@@ -51,6 +51,11 @@ void main() {
     expect(at(PolarAlignStates.adjusting), PolarFlowStep.adjusting);
     expect(at(PolarAlignStates.paused), PolarFlowStep.adjusting);
     expect(at(PolarAlignStates.homing), PolarFlowStep.goingHome);
+    expect(
+      polarFlowStep(const PolarAlignLive(phase: PolarAlignStates.homing, stage: PolarAlignStages.align)),
+      PolarFlowStep.measuring,
+      reason: 'Measure again: the way back is part of the new measurement, not of the check',
+    );
     expect(at(PolarAlignStates.checking), PolarFlowStep.checking);
     expect(
       at(PolarAlignStates.homing, result: _result),
@@ -94,6 +99,21 @@ void main() {
     expect(
       polarReadyGate(_mount(state: 'disconnected'), homing: false),
       PolarReadyGate.noMount,
+    );
+  });
+
+  test('polarReadyGate from here: Start away from Home, the parked and moving gates still hold', () {
+    expect(
+      polarReadyGate(_mount(atHome: false), homing: false, fromHere: true),
+      PolarReadyGate.start,
+    );
+    expect(
+      polarReadyGate(_mount(atHome: false, parked: true), homing: false, fromHere: true),
+      PolarReadyGate.parked,
+    );
+    expect(
+      polarReadyGate(_mount(runtime: 'slewing'), homing: false, fromHere: true),
+      PolarReadyGate.moving,
     );
   });
 

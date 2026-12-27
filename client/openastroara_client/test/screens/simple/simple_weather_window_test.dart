@@ -148,7 +148,6 @@ void main() {
     'a tile for each reading, wind in km/h with its direction and gusts',
     (tester) async {
       await _pump(tester, _wire());
-      expect(find.text('Weather · CloudWatcher'), findsOneWidget);
       expect(_said(tester, 'cloud'), startsWith('Cloud cover 12 %'));
       expect(
         _said(tester, 'sqm'),

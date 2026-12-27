@@ -70,6 +70,9 @@ namespace OpenAstroAra.PlateSolving {
                     ct.ThrowIfCancellationRequested();
 
                     plateSolveResult = await ImageSolver.Solve(renderedImage.RawImageData, parameter, progress, ct);
+                    if (renderedImage.RawImageData?.MetaData?.Image?.ExposureStart is DateTime start && start > DateTime.MinValue) {
+                        plateSolveResult.ExposureStart = start.ToUniversalTime();
+                    }
 
                     solveProgress?.Report(
                         new PlateSolveProgress {
@@ -85,6 +88,15 @@ namespace OpenAstroAra.PlateSolving {
                         // frame is valid regardless; like CenteringSolver's finally-restore it is
                         // best-effort and must not mask the solve result.
                         Logger.Warning($"Restoring filter after plate-solve capture failed: {ex.Message}");
+                    }
+
+                    if (!plateSolveResult.Success
+                            && (parameter.StarCheck == StarCheck.StopWhenBlurred || (parameter.StarCheck == StarCheck.NameTheCause && remainingAttempts <= 0))) {
+                        plateSolveResult.Stars = await Task.Run(() => FrameStarsJudge.Judge(renderedImage.RawImageData, parameter, ct), CancellationToken.None);
+                        if (parameter.StarCheck == StarCheck.StopWhenBlurred && plateSolveResult.Stars == FrameStars.Blurred) {
+                            Logger.Warning("Plate solve: the stars are blurred, so the same exposure is not tried again");
+                            return plateSolveResult;
+                        }
                     }
 
                     if (!plateSolveResult.Success && remainingAttempts > 0) {

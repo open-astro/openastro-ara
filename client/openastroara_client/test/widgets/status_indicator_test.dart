@@ -50,10 +50,13 @@ void main() {
           for (final l in StatusLevel.values) StatusDot.of(l, key: ValueKey(l)),
         ]),
       ));
-      final ring = dot(StatusLevel.changing);
-      expect(ring.color, isNull, reason: 'hollow');
-      expect(ring.border, Border.all(color: AraColors.accentInfo, width: 2.5));
-      for (final l in StatusLevel.values.where((l) => l != StatusLevel.changing)) {
+      // Waiting for a device is one of them.
+      const rings = [StatusLevel.changing, StatusLevel.waiting];
+      for (final ring in rings.map(dot)) {
+        expect(ring.color, isNull, reason: 'hollow');
+        expect(ring.border, Border.all(color: AraColors.accentInfo, width: 2.5));
+      }
+      for (final l in StatusLevel.values.where((l) => !rings.contains(l))) {
         expect(dot(l).color, l.color,
             reason: '$l filled: the ring is the level\'s, not the colour\'s (info shares the blue)');
       }

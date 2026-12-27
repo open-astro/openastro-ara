@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
@@ -85,9 +86,10 @@ public static class AutofocusEndpoints {
             .Produces<AutofocusRunDto>(StatusCodes.Status200OK)
             .WithName("GetAutofocusState");
 
-        // §59.12 — the rendered picture of the run: the latest kept probe while the sweep runs, the
-        // confirmation frame at best focus once it completes (auto-stretched, star rings, ≤1024 px). 204 until
-        // a frame exists. X-Frame-Seq lets a poller change-detect without a separate state read.
+        // §59.12 — the rendered picture of the run: the latest probe while it runs, the confirmation frame at
+        // best focus once it completes (auto-stretched, star rings, ≤1024 px). A probe too blurred to measure is
+        // shown too, with a null frame_hfr; a measurable coarse-search probe only on a run the user started, and a
+        // backlash shot never. 204 until a frame exists. X-Frame-Seq lets a poller change-detect without a separate state read.
         autofocus.MapGet("/frame", (AutofocusRunTracker tracker, HttpContext http) => {
             var frame = tracker.GetFrame();
             if (frame is null) {
@@ -107,9 +109,10 @@ public static class AutofocusEndpoints {
         autofocus.MapPost("/cancel", (AutofocusRunTracker tracker) =>
             tracker.TryCancel()
                 ? Results.Accepted()
-                : Results.Problem(title: "not_running", detail: "No autofocus run is in progress.", statusCode: StatusCodes.Status409Conflict))
+                : throw new RefusalException(RefusalCatalog.AutofocusNotRunning, "No autofocus run is in progress."))
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `autofocus-not-running` (ADR 0022).")
             .WithName("CancelAutofocus");
 
         return app;

@@ -15,7 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -235,6 +234,9 @@ namespace OpenAstroAra.Test {
                 Assert.That(mismatches[0].Payload.GetProperty("port_id").GetInt32(), Is.EqualTo(0));
                 Assert.That(mismatches[0].Payload.GetProperty("commanded").GetDouble(), Is.EqualTo(1.0));
                 Assert.That(mismatches[0].Payload.GetProperty("read_back").GetDouble(), Is.EqualTo(0.0));
+                // ADR 0014 — the bytes from before the payload had a record.
+                Assert.That(mismatches[0].Payload.GetRawText(), Is.EqualTo(
+                    "{\"device_id\":\"switch-under-test\",\"device_name\":\"Bench Power Box\",\"port_id\":0,\"port_name\":\"Heater\",\"commanded\":1,\"read_back\":0,\"tolerance_pct\":5}"));
             }
         }
 
@@ -274,7 +276,7 @@ namespace OpenAstroAra.Test {
             // before it, a dead dew-heater write read as success to the sequence).
             proxy.InjectFault(new AlpacaFaultRule { Method = "setswitchvalue", Fault = AlpacaFault.Drop() });
             await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                ((ISwitchMediator)svc).SetSwitchValue(0, 1.0, progress: null!, CancellationToken.None));
+                svc.SetPortAsync(deviceNumber: -1, writableIndex: 0, value: 1.0, CancellationToken.None));
 
             lock (faults) {
                 Assert.That(faults, Has.Count.EqualTo(1), "one fault per failed op occurrence");

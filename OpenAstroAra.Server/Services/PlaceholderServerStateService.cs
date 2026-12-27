@@ -34,10 +34,10 @@ namespace OpenAstroAra.Server.Services;
 ///
 /// <see cref="RestartAsync"/> restarts through <see cref="IDaemonRestarter"/>
 /// (a non-zero exit that <c>Restart=on-failure</c> turns into a restart);
-/// <see cref="RestartOnIdleAsync"/> does the same at once when no run is active, else remembers the
-/// request (in memory, one at a time), says <c>server.restart_pending</c> and restarts once no run is on. "A run is on"
-/// means the catalog-session registry or the sequencer says so, checked again after the notice window
-/// (an auto-flats run starts just after the last session exits).
+/// <see cref="RestartOnIdleAsync"/> does the same at once when nothing holds it (<see cref="RigBusy.HoldsRestart"/>), else
+/// remembers the request (in memory, one at a time), says <c>server.restart_pending</c> and restarts once nothing does.
+/// Work that starts inside the notice window (an auto-flats run starts just after the last session exits) queues the
+/// request again, so it is seen and can be cancelled as before.
 /// </summary>
 public sealed class PlaceholderServerStateService : IServerStateService {
     private static readonly JsonDocument _empty = JsonDocument.Parse("{}");
@@ -47,12 +47,10 @@ public sealed class PlaceholderServerStateService : IServerStateService {
     private readonly INotificationService? _notifications;
     private readonly RigVersions _rig;
     private readonly IDaemonRestarter? _restarter;
-    private readonly RigOccupancy? _occupancy;
+    private readonly RigBusy? _rigBusy;
     private readonly object _idleGate = new();
     private bool _restartOnIdlePending;
-    private bool _queued; // true from a queued request until its 2 s notice starts: the only time it can be cancelled
-    private PendingRestartDto? _pending;
-    private int _queuedGeneration; // bumped by each queued request and each cancel, so a cancelled waiter sees it is stale
+    private PendingRestartDto? _pending; // the request while it waits, null in its 2 s notice: the only time it can be cancelled
 
     public PlaceholderServerStateService(
             IWsBroadcaster? broadcaster = null,
@@ -63,9 +61,9 @@ public sealed class PlaceholderServerStateService : IServerStateService {
             IAlpacaManagementClient? alpaca = null,
             IProfileStore? profiles = null,
             IDaemonRestarter? restarter = null,
-            RigOccupancy? occupancy = null) {
+            RigBusy? rigBusy = null) {
         _restarter = restarter;
-        _occupancy = occupancy;
+        _rigBusy = rigBusy;
         _broadcaster = broadcaster;
         _diagnostics = diagnostics;
         _notifications = notifications;
@@ -204,65 +202,54 @@ public sealed class PlaceholderServerStateService : IServerStateService {
 
     private PendingRestartDto? PendingRestartNow() { lock (_idleGate) { return _pending; } }
 
-    // #1951 / #2141 — anything on the rig holds the restart: a Session that is not terminal (paused and aborting
-    // included), a Polar Align Routine, a Center.
-    private bool RunIsOn() => _occupancy?.Holder() is not null;
+    private bool RigIsBusy() => _rigBusy?.HoldsRestart() == true;
 
-    public async Task<RestartOnIdleAcceptedDto> RestartOnIdleAsync(string reason, string? idempotencyKey, CancellationToken ct) {
+    public Task<RestartOnIdleAcceptedDto> RestartOnIdleAsync(string reason, string? idempotencyKey, CancellationToken ct) {
         var accepted = PlaceholderEquipmentHelpers.Accepted("server.restart-on-idle", idempotencyKey);
+        var request = new PendingRestartDto(reason ?? "", DateTimeOffset.UtcNow, PlannedAtUtc: null, RestartOnIdle: true);
+        var waits = RigIsBusy();
         lock (_idleGate) {
-            if (_restartOnIdlePending) return RestartOnIdleAcceptedDto.From(accepted, _queued); // one pending restart, idempotent
+            if (_restartOnIdlePending) return Task.FromResult(RestartOnIdleAcceptedDto.From(accepted, _pending is not null)); // one pending restart, idempotent
             _restartOnIdlePending = true;
+            if (waits) _pending = request;
         }
-        reason ??= "";
-        var announce = RunIsOn();
-        var generation = 0;
-        if (announce) {
-            lock (_idleGate) {
-                generation = ++_queuedGeneration;
-                _queued = true;
-                _pending = new PendingRestartDto(reason, DateTimeOffset.UtcNow, PlannedAtUtc: null, RestartOnIdle: true);
-            }
-        }
-        _ = Task.Run(() => RestartWhenIdleAsync(reason, announce, generation), CancellationToken.None);
-        return RestartOnIdleAcceptedDto.From(accepted, announce);
+        _ = Task.Run(() => RestartWhenIdleAsync(request, waits), CancellationToken.None);
+        return Task.FromResult(RestartOnIdleAcceptedDto.From(accepted, waits));
     }
-
-    private bool IsCancelled(int generation) { lock (_idleGate) { return generation != _queuedGeneration; } }
 
     public async Task CancelRestartOnIdleAsync(CancellationToken ct) {
         string reason;
         lock (_idleGate) {
-            if (!_queued) return; // nothing queued, or the notice already started: no-op
-            reason = _pending?.Reason ?? "";
-            _queued = false;
+            if (_pending is null) return; // nothing queued, or the notice already started: no-op
+            reason = _pending.Reason;
             _pending = null;
             _restartOnIdlePending = false;
-            _queuedGeneration++;
         }
         await PublishAsync(WsEventCatalog.ServerRestartCancelled,
             new { reason, cancelled_utc = DateTimeOffset.UtcNow.ToString("O") });
     }
 
-    private async Task RestartWhenIdleAsync(string reason, bool announce, int generation) {
-        if (announce) {
-            await PublishAsync(WsEventCatalog.ServerRestartPending,
-                new { reason, requested_utc = DateTimeOffset.UtcNow.ToString("O") });
-        }
+    private bool StillWaits(PendingRestartDto request) { lock (_idleGate) { return ReferenceEquals(_pending, request); } }
+
+    private async Task RestartWhenIdleAsync(PendingRestartDto request, bool waits) {
         while (true) {
-            while (RunIsOn()) {
-                await Task.Delay(TimeSpan.FromSeconds(1));
-                if (announce && IsCancelled(generation)) return;
+            if (waits) {
+                await PublishAsync(WsEventCatalog.ServerRestartPending,
+                    new { reason = request.Reason, requested_utc = request.RequestedUtc.ToString("O") });
+                do {
+                    await Task.Delay(TimeSpan.FromSeconds(1));
+                } while (StillWaits(request) && RigIsBusy());
+                lock (_idleGate) {
+                    if (!ReferenceEquals(_pending, request)) return; // cancelled
+                    _pending = null; // the notice starts: too late to cancel
+                }
             }
-            lock (_idleGate) {
-                if (announce && generation != _queuedGeneration) return; // cancelled while queued
-                _queued = false; // the notice starts: too late to cancel
-                _pending = null;
-            }
-            await EmitRestartImminentAsync(reason);
+            await EmitRestartImminentAsync(request.Reason);
             await Task.Delay(TimeSpan.FromSeconds(2));
-            // A run (auto flats) may start inside the notice window: keep waiting instead of killing it.
-            if (!RunIsOn()) break;
+            if (!RigIsBusy()) break;
+            // Work (auto flats) started inside the notice window: wait for it instead of killing it.
+            lock (_idleGate) { _pending = request; }
+            waits = true;
         }
         _restarter?.Restart();
     }

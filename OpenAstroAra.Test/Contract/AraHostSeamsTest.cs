@@ -35,6 +35,8 @@ namespace OpenAstroAra.Test.Contract {
                     Is.TypeOf<TestHostSeams.FakeGuiderProcessSupervisor>());
                 Assert.That(host.Services.GetRequiredService<IHostPoweroffStarter>(),
                     Is.TypeOf<TestHostSeams.FakeHostPoweroffStarter>());
+                Assert.That(host.Services.GetRequiredService<IHostRestartStarter>(),
+                    Is.TypeOf<TestHostSeams.FakeHostRestartStarter>());
             });
         }
     }

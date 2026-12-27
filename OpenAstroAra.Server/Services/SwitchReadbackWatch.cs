@@ -91,6 +91,9 @@ public sealed class SwitchReadbackWatch {
         _written[portId] = new PortRecord { Commanded = value, WrittenUtc = nowUtc };
     }
 
+    /// <summary>A new write to the port is under way: until it succeeded, no value is expected there.</summary>
+    public void Forget(short portId) => _written.Remove(portId);
+
     /// <summary>Fresh session — called at connect adoption, disconnect, and connection-lost trip.</summary>
     public void Reset() => _written.Clear();
 

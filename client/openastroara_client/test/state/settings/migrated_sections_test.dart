@@ -23,6 +23,7 @@ import 'package:openastroara/state/settings/migrated_sections.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/state/settings/plate_solve_settings_state.dart';
 import 'package:openastroara/state/settings/polar_align_settings_state.dart';
+import 'package:openastroara/state/settings/rig_setup_state.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/settings/unguided_settings_state.dart';
@@ -52,6 +53,7 @@ const _paths = [
   'phd2',
   'plate-solve',
   'polar-align',
+  'rig-setup',
   'safety',
   'site',
   'storage',
@@ -193,6 +195,7 @@ void main() {
     'safety': (c) =>
         c.read(safetyPoliciesProvider.notifier).setMeridianPauseMin(12),
     'phd2': (c) => c.read(phd2SettingsProvider.notifier).setSettleTimeSec(15),
+    'rig-setup': (c) => c.read(rigSetupProvider.notifier).setSettle(9),
     'polar-align': (c) => c
         .read(polarAlignSettingsProvider.notifier)
         .edit((v) => v.copyWith(exposureSeconds: 4)),
@@ -244,6 +247,7 @@ void main() {
       'camera-electronics',
       'dome',
       'equipment-connection',
+      'rig-setup',
       'unguided',
     ])
       r: [null, ...without(rigDefaults[r]!)],

@@ -137,14 +137,14 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
     final noRig = value == null && !reading && !space.hasError;
     final connected = !reading && !noRig;
     final store = devices?.where((d) => d.isAraStore).firstOrNull;
-    final name =
-        store?.friendlyName ??
-        (space.hasError || devices == null
-            ? l10n.shellStorageUnknownDisk
-            : l10n.shellStorageInternal);
     final free = value?.freeBytes;
     final total = value?.totalBytes;
     final hasFigures = free != null && total != null && total > 0;
+    final name =
+        store?.friendlyName(l10n) ??
+        (space.hasError || devices == null || (value != null && !hasFigures)
+            ? l10n.shellStorageUnknownDisk
+            : l10n.shellStorageInternal);
     // The one reason saving can't work right now, said in red.
     final problem = space.hasError
         ? l10n.shellStorageUnreadable
@@ -200,6 +200,12 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
             problem,
             key: const Key('simple-storage-problem'),
             style: kSimpleText.copyWith(color: AraColors.errorText),
+          ),
+        // With no store, frames go to a folder on the server's own disk.
+        if (store?.wearsOut ?? (devices != null && hasFigures))
+          Text(
+            storageInternalReminder(l10n),
+            style: kSimpleText.copyWith(color: AraColors.textSecondary),
           ),
         SizedBox(
           width: double.infinity,

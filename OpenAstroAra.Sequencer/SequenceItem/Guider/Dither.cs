@@ -63,7 +63,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             // A settle timeout or settle failure is never a reason to pause (repo owner, 2026-11-15, #1894):
-            // it logs a warning and the next frame starts; a lost star or runaway is the star-lost watch's
+            // it logs a warning and the next frame starts (after a timeout's second wait, marked unsettled); a lost star or runaway is the star-lost watch's
             // job. A dither the guider refused because it is not guiding restarts guiding once and parks
             // only when that fails (2026-10-18); Resume restarts it again. A rig whose guider is not
             // connected keeps the old behaviour: nothing to wait for.
@@ -85,8 +85,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                     return;
                 }
                 if (sent) {
-                    Logger.Warning($"Dither: the guider did not settle ({error}) — carrying on with the next frame");
-                    progress?.Report(new ApplicationStatus { Status = $"Guider did not settle ({error}) — carrying on" });
+                    // A settle timeout has already had its second wait (the guider mediator gives it one more
+                    // settle timeout while guiding); still unsettled, the next frame starts marked "started
+                    // unsettled" (IGuiderMediator.LastDitherStartedUnsettled), never silently.
+                    var unsettled = guiderMediator.LastDitherStartedUnsettled;
+                    Logger.Warning(unsettled
+                        ? $"Dither: the guider did not settle ({error}) even after a second wait — the next frame starts unsettled"
+                        : $"Dither: the guider did not settle ({error}) — carrying on with the next frame");
+                    progress?.Report(new ApplicationStatus {
+                        Status = unsettled ? $"Guider did not settle ({error}) — next frame starts unsettled" : $"Guider did not settle ({error}) — carrying on"
+                    });
                     return;
                 }
                 if (notGuiding && !restartTried) {

@@ -54,6 +54,16 @@ final companionPlatformProvider = Provider<TargetPlatform>(
   (ref) => defaultTargetPlatform,
 );
 
+/// Whether the app runs on a computer. Its window is never turned, so Simple
+/// Mode keeps the sideways layout there; a phone or a tablet turns.
+final simpleOnComputerProvider = Provider<bool>(
+  (ref) => switch (ref.watch(companionPlatformProvider)) {
+    TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux =>
+      true,
+    _ => false,
+  },
+);
+
 /// The view's shortest side in logical px; overridden in tests. Recomputed
 /// whenever the view metrics change (split-screen, foldables, Slide Over). A
 /// view that is missing or reports a zero size (Android and iOS can before the

@@ -63,6 +63,10 @@ String _filterKey(String name) {
 /// a white disc that would be the brightest thing on screen at night.
 bool filterSpectrum(String name) => _filterKey(name) == 'l';
 
+/// The large [SimpleFilterWheel]'s height for its size: the mark stands over
+/// the rim.
+const kLargeFilterWheelHeight = 1 + 10 / 260;
+
 /// What a cell's ring says.
 enum FilterCellRing { none, here, moving, asked, swap }
 

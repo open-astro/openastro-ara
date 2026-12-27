@@ -412,12 +412,14 @@ class _DestinationCard extends ConsumerWidget {
         .where((d) => d.isAraStore)
         .cast<StorageDevice?>()
         .firstWhere((_) => true, orElse: () => null);
-    final onSystemDisk =
-        devices.asData?.value.any((d) => d.isSystemDisk && d.isAraStore) ??
-        false;
-
-    final free = space.asData?.value?.freeBytes;
-    final total = space.asData?.value?.totalBytes;
+    final folder = space.asData?.value;
+    final free = folder?.freeBytes;
+    final total = folder?.totalBytes;
+    final hasFigures = free != null && total != null && total > 0;
+    // With no store, frames go to a folder on the server's own disk, once the
+    // list says there is none and the folder is there.
+    final wearing =
+        current?.wearsOut ?? (devices.asData != null && hasFigures);
     final usedFraction = (free != null && total != null && total > 0)
         ? 1 - (free / total)
         : null;
@@ -425,12 +427,14 @@ class _DestinationCard extends ConsumerWidget {
     // Name it the way the user labelled it, not /dev/sdb1. friendlyName owns
     // the label→model→path fallback (including empty strings) — one place.
     final title =
-        current?.friendlyName ??
-        (onSystemDisk
-            ? 'Internal storage'
-            : (space.asData?.value?.isFallback ?? false)
+        current?.friendlyName(context.l10n) ??
+        ((folder?.isFallback ?? false)
             ? 'Server default folder'
-            : 'Internal storage');
+            : devices.asData == null && devices.isLoading
+            ? context.l10n.shellStorageReading
+            : devices.asData == null || (folder != null && !hasFigures)
+            ? context.l10n.shellStorageUnknownDisk
+            : context.l10n.shellStorageInternal);
 
     final subtitle = space.when(
       loading: () => 'Reading…',
@@ -462,7 +466,11 @@ class _DestinationCard extends ConsumerWidget {
             final what = Row(
             children: [
               Icon(
-                current != null ? Icons.usb : Icons.sd_card,
+                current == null
+                    ? Icons.sd_card
+                    : current.isInternal
+                    ? Icons.storage
+                    : Icons.usb,
                 size: 32,
                 color: AraColors.textSecondary,
               ),
@@ -538,7 +546,7 @@ class _DestinationCard extends ConsumerWidget {
             const SizedBox(height: 12),
             const _CopyRow(),
           ],
-          if (current == null && !(space.asData?.value == null)) ...[
+          if (wearing) ...[
             const SizedBox(height: 14),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -551,10 +559,7 @@ class _DestinationCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Frames are going to the server\'s internal storage. '
-                    'Sustained imaging wears out SD cards — choose an external '
-                    'drive and it will be reconnected automatically after every '
-                    'restart.',
+                    storageInternalReminder(context.l10n),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AraColors.textSecondary,
                     ),
@@ -662,7 +667,9 @@ class _EjectButtonState extends ConsumerState<StorageEjectButton> {
       ref.invalidate(storageDevicesProvider);
       notify(
         outcome.success
-            ? l10n.storageEjected
+            ? store.first.isInternal
+                  ? l10n.storageEjectedInternal
+                  : l10n.storageEjected
             : outcome.code == 'device_busy'
             ? l10n.storageEjectBusy
             : l10n.storageEjectFailed(outcome.detail ?? outcome.code),

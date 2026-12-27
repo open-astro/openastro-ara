@@ -7,12 +7,14 @@ import 'package:flutter/foundation.dart';
 
 /// Connection state token, lowercased to match the daemon's `EquipmentConnectionState`
 /// serialization. `unknown` is a client-only fallback for an unrecognized token.
-enum SwitchConnectionState { disconnected, connecting, connected, error, unknown }
+enum SwitchConnectionState { disconnected, connecting, connected, error, waiting, unknown }
 
-SwitchConnectionState _connectionFromWire(String? token) {
+SwitchConnectionState _connectionFromWire(String? token, {required bool waiting}) {
   switch (token) {
     case 'disconnected':
       return SwitchConnectionState.disconnected;
+    case 'connecting' || 'error' when waiting:
+      return SwitchConnectionState.waiting;
     case 'connecting':
       return SwitchConnectionState.connecting;
     case 'connected':
@@ -38,6 +40,11 @@ class SwitchPort {
   /// daemon older than #1680.
   final double step;
 
+  /// The place of the port among the writable ones, as the daemon counts them
+  /// for a Set Switch Value step. Null for a read-only port, for a place that
+  /// the daemon is not sure of, and from an older daemon.
+  final int? writableIndex;
+
   const SwitchPort({
     required this.id,
     required this.name,
@@ -46,6 +53,7 @@ class SwitchPort {
     required this.max,
     required this.canWrite,
     this.step = 0,
+    this.writableIndex,
   });
 
   /// Display name, falling back to the port selector when the driver reports
@@ -76,6 +84,7 @@ class SwitchPort {
       max: dbl('max'),
       canWrite: json['can_write'] as bool? ?? false,
       step: dbl('step'),
+      writableIndex: (json['writable_index'] as num?)?.toInt(),
     );
   }
 
@@ -89,10 +98,11 @@ class SwitchPort {
           other.min == min &&
           other.max == max &&
           other.canWrite == canWrite &&
-          other.step == step);
+          other.step == step &&
+          other.writableIndex == writableIndex);
 
   @override
-  int get hashCode => Object.hash(id, name, value, min, max, canWrite, step);
+  int get hashCode => Object.hash(id, name, value, min, max, canWrite, step, writableIndex);
 }
 
 /// A connected (or known-but-disconnected) Switch device and its ports.
@@ -112,6 +122,9 @@ class SwitchDevice {
   });
 
   bool get isConnected => connectionState == SwitchConnectionState.connected;
+
+  /// It did not answer after the rig's boot, and the rig keeps trying.
+  bool get isWaiting => connectionState == SwitchConnectionState.waiting;
 
   factory SwitchDevice.fromJson(Map<String, dynamic> json) {
     final rawPorts = json['ports'];
@@ -137,7 +150,10 @@ class SwitchDevice {
       deviceId: json['device_id'] as String? ?? '',
       alpacaDeviceNumber: (rawDeviceNumber as num?)?.toInt() ?? 0,
       name: json['name'] as String? ?? '',
-      connectionState: _connectionFromWire(json['state'] as String?),
+      connectionState: _connectionFromWire(
+        json['state'] as String?,
+        waiting: json['waiting_for_device'] == true,
+      ),
       ports: ports,
     );
   }

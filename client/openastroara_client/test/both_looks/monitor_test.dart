@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/screens/library/image_library_screen.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
+import 'package:openastroara/state/simple_run_state.dart';
 
+import '../support/frame_events.dart';
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
@@ -44,6 +47,7 @@ void main() {
         _busyRig(),
         socket: link.call,
       );
+      if (look != Look.full) await openPhoneMenu(tester);
       await tester.tap(
         look == Look.full
             ? find.text('Image Library')
@@ -51,7 +55,7 @@ void main() {
       );
       await settle(tester);
       expect(find.byType(ImageLibraryScreen), findsOneWidget);
-      link.send('frame.complete', {'frame_id': 'frame'});
+      link.send('frame.complete', frameComplete('frame'));
       await settle(tester);
       expect(
         shell.read(monitorTrendsProvider).map((f) => f.hfr),
@@ -89,7 +93,7 @@ void main() {
     });
     await settle(tester);
     expect(find.textContaining('Flame Nebula'), findsWidgets);
-    link.send('frame.complete', {'frame_id': 'frame'});
+    link.send('frame.complete', frameComplete('frame'));
     await settle(tester);
     expect(shell.read(monitorTrendsProvider), hasLength(1));
     // It ends: its charts stay, though the open sequence has an older run.
@@ -153,6 +157,80 @@ void main() {
     final page = tester.getRect(find.byKey(const Key('simple-monitor')));
     final last = tester.getRect(find.byKey(const Key('simple-monitor-night')));
     expect(last.bottom, lessThanOrEqualTo(page.bottom));
+    await closeLook(tester, shell);
+  });
+
+  /// A plan of 30 frames on M31, made in Simple on another device.
+  Map<String, Object?> planOnRig({bool running = true}) {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final item = {
+      'id': 'night',
+      'name': 'M31',
+      'description': kSimpleQueueDescription,
+      'created_utc': now,
+      'modified_utc': now,
+      if (running) 'current_run_state': 'running',
+    };
+    return {
+      '/api/v1/sequences': {
+        'items': [item],
+        'has_more': false,
+      },
+      '/api/v1/sequences/night': {
+        ...item,
+        'body': buildImagingRunBody(
+          raDeg: 10.7,
+          decDeg: 41.3,
+          targetName: 'M31',
+          exposureSeconds: 120,
+          frameCount: 30,
+        ),
+      },
+      if (running) '/api/v1/sequences/night/state': {
+        'sequence_id': 'night',
+        'run_id': 'r1',
+        'state': 'running',
+        'frames_captured': 3,
+        'current_instruction_description': 'Exposure 120 s LIGHT — 4/30',
+      },
+    };
+  }
+
+  testWidgets("Full: an app opened in Standard knows the running plan's target and frames", (tester) async {
+    final shell = await showLook(tester, Look.full, FakeRig(planOnRig()));
+    await settle(tester);
+    expect(find.textContaining('Frame 4 of 30 · M 31').hitTestable(), findsOneWidget);
+    final now = shell.read(monitorProvider).now;
+    expect((now.target, now.frame, now.frames), ('M 31', 4, 30));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Full: a plan another device starts is known in Standard too', (tester) async {
+    final link = RigLink();
+    final rig = FakeRig();
+    final shell = await showLook(tester, Look.full, rig, socket: link.call);
+    rig.answers.addAll(planOnRig());
+    link.send('sequence.started', {'sequence_id': 'night'});
+    await settle(tester);
+    await settle(tester);
+    expect(shell.read(simpleRunProvider).targets.map((t) => t.name), ['M31']);
+    await closeLook(tester, shell);
+  });
+
+  // Create Run adds its target to the plan that is open.
+  testWidgets('Full: a plan that waits on the rig is opened only when it is started', (tester) async {
+    final link = RigLink();
+    final rig = FakeRig(planOnRig(running: false));
+    final shell = await showLook(tester, Look.full, rig, socket: link.call);
+    await settle(tester);
+    expect(shell.read(simpleRunProvider).sequenceId, 'night', reason: 'the plan is read');
+    expect(shell.read(selectedSequenceIdProvider), isNull);
+    rig.answers.addAll(planOnRig());
+    link.send('sequence.started', {'sequence_id': 'night'});
+    await settle(tester);
+    await settle(tester);
+    expect(shell.read(selectedSequenceIdProvider), 'night');
+    expect(shell.read(simpleRunProvider).started, isTrue);
     await closeLook(tester, shell);
   });
 }

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 /// The last rig this client connected to: its name and the daemon's
-/// server_uuid (null when remembered before uuids were kept).
+/// server_uuid (null when that daemon doesn't keep it across restarts).
 class LastRig {
   const LastRig(this.name, {this.uuid});
   final String name;
@@ -43,7 +43,9 @@ class LastRigService {
       if (!await f.exists()) return null;
       final decoded = jsonDecode(await f.readAsString());
       if (decoded is! Map || decoded['name'] is! String) return null;
-      final uuid = decoded['uuid'];
+      // Not the older `uuid` key: that id was new at every daemon start, so it
+      // matches no rig. Without one the rig is found by its name.
+      final uuid = decoded['server_uuid'];
       return LastRig(decoded['name'] as String, uuid: uuid is String ? uuid : null);
     } catch (_) {
       return null;
@@ -53,7 +55,7 @@ class LastRigService {
   Future<void> save(LastRig rig) async {
     try {
       await (await _file()).writeAsString(
-          jsonEncode({'name': rig.name, if (rig.uuid != null) 'uuid': rig.uuid}),
+          jsonEncode({'name': rig.name, if (rig.uuid != null) 'server_uuid': rig.uuid}),
           flush: true);
     } catch (_) {
       /* best effort — a failed write only means one more tap next launch */

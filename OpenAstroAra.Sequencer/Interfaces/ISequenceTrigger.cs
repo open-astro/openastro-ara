@@ -31,6 +31,9 @@ namespace OpenAstroAra.Sequencer.Trigger {
         /// <summary>
         /// Before each Sequence Item is executed this method will be called to determine if the trigger should be executed
         /// </summary>
+        /// <remarks>While an item waits before it starts (<see cref="Interfaces.IStartsWhenReady"/>), this is asked again after
+        /// every short wait, with no previous item. A trigger that ran since the last item finished is then passed over until the
+        /// item ran or the run was paused; only an <see cref="Interfaces.IMeridianFlipTrigger"/> is asked every time.</remarks>
         /// <param name="previousItem">The previous instruction that was executed</param>
         /// <param name="nextItem">The next instruction that will be executed next</param>
         /// <returns></returns>

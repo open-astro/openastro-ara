@@ -65,14 +65,18 @@ public sealed partial class AutofocusSweepService {
             return (settings.StepSize, "manual");
         }
         if (calibration?.CurveHalfWidthSteps is { } halfWidth && double.IsFinite(halfWidth) && halfWidth > 0 && settings.Steps >= 1) {
-            var step = (int)Math.Round(HalfWidthSweepFactor * halfWidth / settings.Steps);
-            return (Math.Clamp(step, MinAutoStepSize, MaxAutoStepSize), "measured");
+            return (StepSizeFor(halfWidth, settings.Steps), "measured");
         }
         if (CfzStepSize(focuserStepUm, optics) is int cfz) {
             return (cfz, "cfz");
         }
         return (settings.StepSize, "default");
     }
+
+    /// <summary>The step size that puts the outer probes of a sweep of <paramref name="steps"/> a side at
+    /// <see cref="HalfWidthSweepFactor"/> × <paramref name="halfWidth"/>.</summary>
+    private static int StepSizeFor(double halfWidth, int steps) =>
+        Math.Clamp((int)Math.Round(HalfWidthSweepFactor * halfWidth / steps), MinAutoStepSize, MaxAutoStepSize);
 
     /// <summary>Half the critical focus zone in focuser steps, or null when the focuser doesn't report µm/step
     /// (the ZWO EAF via AlpacaBridge reports 0) or the optics aren't declared. The reducer, when set, scales the

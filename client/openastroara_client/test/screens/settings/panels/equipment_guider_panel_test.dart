@@ -77,7 +77,7 @@ class _FakeProfileApi extends ProfileApi {
   @override
   Future<({OpticsSettings value, String? etag})> getOpticsSection() async => failOptics
       ? throw DioException(requestOptions: RequestOptions(path: '/profile/optics'))
-      : (value: const TestOpticsSettings(focalLengthMm: 400, reducerFactor: 0.8), etag: '"v1"');
+      : (value: const TestOpticsSettings(focalLengthMm: 400, reducerFactor: 0.8, pixelSizeUm: 3.76), etag: '"v1"');
   @override
   Future<({EquipmentConnectionSettings value, String? etag})>
   getEquipmentConnectionSection() async =>
@@ -270,6 +270,23 @@ void main() {
     await _pump(tester, const TestPhd2Settings());
     expect(find.byType(GuiderConnectionSection), findsOneWidget);
     expect(find.byType(GuiderCalibrationSection), findsOneWidget);
+  });
+
+  testWidgets('the dither shows arc-seconds and guide pixels, the settle guide pixels', (tester) async {
+    // Main 3.76 µm behind 400 mm × 0.8 = 2.42″/px; guide 3.75 µm behind 240 mm = 3.22″/px.
+    await _pump(tester, const TestPhd2Settings(guidePixelSize: 3.75, guideFocalLength: 240));
+    await tester.scrollUntilVisible(find.text('Settle tolerance (arc-seconds)'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Dither (main-camera pixels)'), findsOneWidget);
+    expect(find.text('= 12.1″ on the sky, 3.76 guide-camera px'), findsOneWidget);
+    expect(find.text('= 0.47 guide-camera px'), findsOneWidget);
+  });
+
+  testWidgets('without the guide optics the dither and settle ask for them', (tester) async {
+    await _pump(tester, const TestPhd2Settings());
+    await tester.scrollUntilVisible(find.text('Settle tolerance (arc-seconds)'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Enter the main and guide optics to see this in guide-camera pixels'), findsNWidgets(2));
   });
 
   testWidgets('the guider profile is a picker with Automatic first, not a free-text field',

@@ -22,6 +22,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Profile;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
@@ -155,11 +156,14 @@ internal static class ProfileStoreMapper {
     internal static void Apply(IProfileStore store, IProfile profile) {
         ApplySite(store.GetSiteSettings(), profile);
         ApplyPhd2(store.GetPhd2Settings(), profile);
+        // The dither RPC's raOnly; the guider ORs it with its own RaOnly (set_dither_settings, pushed from guider-advanced).
+        profile.GuiderSettings.DitherRAOnly = store.GetGuiderAdvancedSettings().DitherRaOnly ?? false;
         ApplyAutofocus(store.GetAutofocusSettings(), profile);
         ApplyImageFile(store.GetStorageSettings(), profile);
         ApplyPlateSolve(store.GetPlateSolveSettings(), profile);
         ApplyMeridian(store.GetSafetyPolicies(), profile);
         ApplyDome(store.GetDomeSettings(), profile);
+        ApplyRigSetup(store.GetRigSetup(), profile);
     }
 
     internal static void ApplySite(SiteSettingsDto site, IProfile profile) {
@@ -174,8 +178,9 @@ internal static class ProfileStoreMapper {
         var guider = profile.GuiderSettings;
         guider.PHD2ServerHost = phd2.Host;
         guider.PHD2ServerPort = phd2.Port;
-        guider.DitherPixels = phd2.DitherPixels;
-        guider.SettlePixels = phd2.SettlePixels;
+        // A profile.json without these keys (written before they had real units) reads 0: the defaults stand in.
+        guider.DitherMainPx = phd2.DitherMainPx > 0 ? phd2.DitherMainPx : GuidingUnits.DefaultDitherMainPx;
+        guider.SettleArcsec = phd2.SettleArcsec > 0 ? phd2.SettleArcsec : GuidingUnits.DefaultSettleArcsec;
         guider.SettleTime = phd2.SettleTimeSec;
         guider.SettleTimeout = phd2.SettleTimeoutSec;
         // §63.5 guider-engine config — owned by ARA's profile, pushed to the guider daemon on connect
@@ -287,6 +292,11 @@ internal static class ProfileStoreMapper {
         settings.SynchronizeDuringMountSlew = dome.SynchronizeDuringMountSlew;
         settings.DomeSyncTimeoutSeconds = dome.DomeSyncTimeoutSeconds;
     }
+
+    // #1445 — the settle after a slew. The live Profile object outlives a profile switch, so "not set" writes the default:
+    // skipping it would keep the previous profile's wait. The rotator limits and the bridge address are read from the store.
+    internal static void ApplyRigSetup(RigSetupDto rig, IProfile profile) =>
+        profile.TelescopeSettings.SettleTime = rig.SlewSettleSeconds ?? RigSetupValidator.DefaultSlewSettleSeconds;
 
     // FileFormat tokens per the §29 contract: fits / xisf (#1148). The retired fits_rice/fits_gzip
     // tokens of older profiles are plain FITS, like any other value.

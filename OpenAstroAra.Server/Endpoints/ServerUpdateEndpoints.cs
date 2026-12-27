@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System.Threading;
@@ -23,11 +24,23 @@ using System.Threading;
 namespace OpenAstroAra.Server.Endpoints;
 
 /// <summary>§33 client-pushed update (#1122): upload a <c>.deb</c>, apply it through the root
-/// helper, read the outcome after the restart. See <see cref="ServerUpdateService"/>.</summary>
+/// helper, read the outcome after the restart. Refused unless the rig's owner switched it on
+/// (<see cref="PushedUpdateSetting"/>). See <see cref="ServerUpdateService"/>.</summary>
 public static class ServerUpdateEndpoints {
 
     public static IEndpointRouteBuilder MapServerUpdateEndpoints(this IEndpointRouteBuilder app) {
         var update = app.MapGroup("/api/v1/server/update").WithTags("ServerUpdate");
+
+        // Every route that changes something, before the body is read. Reading an outcome stays open: the daemon that
+        // answers for a finished update can be a newer one, with the setting off.
+        update.AddEndpointFilter(async (context, next) =>
+            HttpMethods.IsPost(context.HttpContext.Request.Method)
+                    && !context.HttpContext.RequestServices.GetRequiredService<PushedUpdateSetting>().On
+                ? Rejected(new ServerUpdateRejectedException("pushed_updates_off",
+                    "This rig does not install packages sent over the network. Copy the package to the rig and run "
+                    + "'sudo apt install ./<file>.deb' there. To allow it, set "
+                    + $"{PushedUpdateSetting.EnvVar}=1 in /etc/openastroara/server.env and restart openastroara-server."))
+                : await next(context));
 
         // Raw body, not multipart: one file, no form fields, and the client streams it. The
         // Content-Length pre-check refuses an oversized upload before a byte is buffered; the
@@ -50,6 +63,7 @@ public static class ServerUpdateEndpoints {
                 })
             .Accepts<byte[]>("application/vnd.debian.binary-package", "application/octet-stream")
             .Produces<ServerUpdateStagedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
@@ -65,6 +79,7 @@ public static class ServerUpdateEndpoints {
                     }
                 })
             .Produces<ServerUpdateStatusDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithName("ApplyServerUpdate")
@@ -85,6 +100,7 @@ public static class ServerUpdateEndpoints {
 
     internal static IResult Rejected(ServerUpdateRejectedException ex) {
         var status = ex.Reason switch {
+            "pushed_updates_off" => StatusCodes.Status403Forbidden,
             "unknown_id" => StatusCodes.Status404NotFound,
             "too_large" => StatusCodes.Status413PayloadTooLarge,
             "not_packaged" or "helper_unavailable" or "update_in_progress" => StatusCodes.Status409Conflict,

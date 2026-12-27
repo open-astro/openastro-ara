@@ -7,8 +7,11 @@ import '../../state/app_shell_state.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
+import '../../state/guider/guiding_tune_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/preflight/preflight_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../state/setup/setup_readiness.dart';
@@ -17,14 +20,16 @@ import '../../theme/ara_metrics.dart';
 import '../../widgets/fit_pane.dart';
 import '../../widgets/focus/focusing_pane.dart';
 import '../../widgets/guider/guider_setup_wizard.dart';
+import '../../widgets/guider/guiding_step_card.dart';
 import '../../widgets/imaging/polar_align_panel.dart';
 import '../../widgets/page_with_stop.dart';
 import '../../widgets/preflight/pre_sleep_check.dart';
+import '../../widgets/rig_setup_window.dart';
 import '../calibration/calibration_screen.dart';
 
 /// Setup tab — the dusk ritual as a two-pane surface (§25 flow redesign).
 /// Left: the checklist (Connect equipment → Smart Focus → Polar align →
-/// Calibration frames → Before you sleep), each row with a live readiness glyph. Right: the selected step's
+/// Guiding → Calibration frames → Before you sleep), each row with a live readiness glyph. Right: the selected step's
 /// instrument. Gates are checkmarks, not dams — nothing here blocks; the rail
 /// order just reads as the night (Planning → Checklist → Sequence → Live).
 class SetupTab extends ConsumerWidget {
@@ -54,34 +59,47 @@ class SetupTab extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
+                  // Gap 2 (ADR 0027): what the rig still needs, until done.
+                  RigSetupList(
+                    compact: true,
+                    onlyMissing: true,
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    onFix: (gap) => openStandardRigSetupFix(context, ref, gap),
+                  ),
                   _ChecklistRow(
                     step: SetupStep.connect,
                     selected: shown,
-                    title: 'Connect equipment',
+                    title: context.l10n.checklistConnect,
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.focus,
                     selected: shown,
-                    title: 'Smart Focus',
+                    title: 'Smart Focus', // l10n-ok
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.polarAlign,
                     selected: shown,
-                    title: 'Polar align',
+                    title: context.l10n.polarKnobSection,
+                    onTap: select,
+                  ),
+                  _ChecklistRow(
+                    step: SetupStep.guiding,
+                    selected: shown,
+                    title: context.l10n.gsTitle,
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.calibration,
                     selected: shown,
-                    title: 'Calibration frames',
+                    title: context.l10n.checklistCalibration,
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.preSleep,
                     selected: shown,
-                    title: 'Before you sleep',
+                    title: context.l10n.preSleepTitle,
                     onTap: select,
                   ),
                 ],
@@ -94,6 +112,7 @@ class SetupTab extends ConsumerWidget {
             SetupStep.connect => const _ConnectPane(),
             SetupStep.focus => const FocusingPane(),
             SetupStep.polarAlign => const _PolarAlignPane(),
+            SetupStep.guiding => const _GuidingPane(),
             SetupStep.calibration => const _CalibrationPane(),
             SetupStep.preSleep => const _PreSleepPane(),
           },
@@ -117,28 +136,36 @@ class _ChecklistRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final (state, subtitle) = switch (step) {
       SetupStep.connect => (
         ref.watch(setupConnectStateProvider),
-        _connectSubtitle(ref),
+        _connectSubtitle(l10n, ref),
       ),
       SetupStep.focus => (
         ref.watch(setupFocusStateProvider),
-        _focusSubtitle(ref),
+        _focusSubtitle(l10n, ref),
       ),
       SetupStep.polarAlign => (
         ref.watch(setupPolarAlignStateProvider),
-        _polarAlignSubtitle(ref),
+        _polarAlignSubtitle(l10n, ref),
+      ),
+      SetupStep.guiding => (
+        _guidingState(ref),
+        GuidingStepCard.rowSubtitle(
+          l10n,
+          ref.watch(guidingTuneProvider).tune,
+        ),
       ),
       // No completion signal for calibration frames yet — the library is
       // reusable across nights, so the row stays a neutral shortcut.
       SetupStep.calibration => (
         SetupStepState.pending,
-        'Optional — darks, flats & the dark library',
+        l10n.checklistCalibrationAbout,
       ),
       SetupStep.preSleep => (
         ref.watch(setupPreSleepStateProvider),
-        _preSleepSubtitle(ref),
+        _preSleepSubtitle(l10n, ref),
       ),
     };
     return ListTile(
@@ -158,61 +185,69 @@ class _ChecklistRow extends ConsumerWidget {
     );
   }
 
-  String _connectSubtitle(WidgetRef ref) {
+  SetupStepState _guidingState(WidgetRef ref) {
+    final tune = ref.watch(guidingTuneProvider).tune;
+    if (tune.isRunning) return SetupStepState.inProgress;
+    if (tune.readyTonight) return SetupStepState.done;
+    if (tune.state == 'failed') return SetupStepState.problem;
+    return SetupStepState.pending;
+  }
+
+  String _connectSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final mount = ref.watch(mountProvider).asData?.value;
     final camera = ref.watch(cameraStatusProvider).asData?.value;
     final mountOk =
         mount?.connectionState == EquipmentConnectionState.connected;
     final cameraOk =
         camera?.connectionState == EquipmentConnectionState.connected;
-    if (mountOk && cameraOk) return 'Mount and camera connected';
-    if (!mountOk && !cameraOk) return 'Mount and camera not connected';
-    return mountOk ? 'Camera not connected' : 'Mount not connected';
+    if (mountOk && cameraOk) return l10n.checklistMountCameraConnected;
+    if (!mountOk && !cameraOk) return l10n.checklistMountCameraNotConnected;
+    return mountOk ? l10n.checklistCameraNotConnected : l10n.checklistMountNotConnected;
   }
 
-  String _focusSubtitle(WidgetRef ref) {
+  String _focusSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final live = ref.watch(autofocusLiveProvider);
     final run = live.run;
     return switch (ref.watch(setupFocusStateProvider)) {
       SetupStepState.done when run.isComplete && run.finalHfr != null && run.finalHfr! > 0 =>
-        'In focus — HFR ${run.finalHfr!.toStringAsFixed(2)} at ${run.finalPosition}',
-      SetupStepState.done => 'In focus',
-      SetupStepState.inProgress => 'Autofocus running…',
-      SetupStepState.problem => 'Autofocus failed — see the panel',
-      SetupStepState.pending => 'Main scope and guide camera',
+        l10n.checklistInFocusAt(l10n.decimal(run.finalHfr!, 2), '${run.finalPosition}'),
+      SetupStepState.done => l10n.focusCardInFocus,
+      SetupStepState.inProgress => l10n.focusCardRunning,
+      SetupStepState.problem => l10n.checklistFocusFailed,
+      SetupStepState.pending => l10n.checklistFocusPending,
     };
   }
 
-  String _preSleepSubtitle(WidgetRef ref) {
+  String _preSleepSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final checklist = ref.watch(preflightChecklistProvider);
     final acked =
         ref.watch(preflightPromptProvider).asData?.value.acknowledgedTonight ??
         false;
     final c = checklist.asData?.value;
-    if (checklist.hasError) return 'Could not read the checklist';
-    if (c == null) return 'The pre-flight check, once before bed';
-    if (c.hasFailure) return 'Something needs attention — see the panel';
+    if (checklist.hasError) return l10n.checklistSleepUnread;
+    if (c == null) return l10n.checklistSleepPending;
+    if (c.hasFailure) return l10n.checklistSleepFailure;
     if (acked) {
       return c.hasWarning
-          ? 'Answered tonight, with warnings'
-          : 'All good tonight';
+          ? l10n.checklistSleepAnsweredWarnings
+          : l10n.checklistSleepGood;
     }
     return c.hasWarning
-        ? 'Warnings to look at before bed'
-        : 'Everything checks out';
+        ? l10n.checklistSleepWarnings
+        : l10n.checklistSleepOk;
   }
 
-  String _polarAlignSubtitle(WidgetRef ref) {
+  String _polarAlignSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final live = ref.watch(polarAlignLiveProvider);
     final total = live.totalErrorArcmin;
     return switch (ref.watch(setupPolarAlignStateProvider)) {
       SetupStepState.done when total != null =>
-        'Aligned — ${total.toStringAsFixed(1)}′ from the pole',
-      SetupStepState.done => 'Aligned',
-      SetupStepState.inProgress => 'Alignment in progress…',
+        l10n.checklistAlignedAt(l10n.decimal(total, 1)),
+      SetupStepState.done => l10n.checklistAligned,
+      SetupStepState.inProgress => l10n.checklistAligning,
       SetupStepState.problem =>
-        live.errorMessage ?? 'Alignment failed — see the panel',
-      SetupStepState.pending => 'Not aligned this session',
+        live.errorMessage ?? l10n.checklistAlignFailed,
+      SetupStepState.pending => l10n.checklistNotAligned,
     };
   }
 }
@@ -271,12 +306,14 @@ class _ConnectPane extends ConsumerWidget {
         children: [
           _DeviceRow(
             label: 'Mount',
+            device: EquipmentDeviceType.mount,
             state: mount?.connectionState,
             detail: mount?.name,
             onConfigure: () => openSettingsPanel(ref, 'eq.mount'),
           ),
           _DeviceRow(
             label: 'Camera',
+            device: EquipmentDeviceType.camera,
             state: camera?.connectionState,
             detail: camera?.name,
             onConfigure: () => openSettingsPanel(ref, 'eq.camera'),
@@ -361,11 +398,13 @@ class _GuiderSectionState extends ConsumerState<_GuiderSection> {
 
 class _DeviceRow extends StatelessWidget {
   final String label;
+  final EquipmentDeviceType device;
   final EquipmentConnectionState? state;
   final String? detail;
   final VoidCallback onConfigure;
   const _DeviceRow({
     required this.label,
+    required this.device,
     required this.state,
     required this.detail,
     required this.onConfigure,
@@ -381,6 +420,10 @@ class _DeviceRow extends StatelessWidget {
       EquipmentConnectionState.connecting => (
         AraColors.accentInfo,
         'Connecting…',
+      ),
+      EquipmentConnectionState.waiting => (
+        AraColors.accentInfo,
+        context.l10n.equipmentWaiting(device.name),
       ),
       EquipmentConnectionState.error => (AraColors.accentError, 'Error'),
       _ => (AraColors.textDisabled, 'Not connected'),
@@ -422,6 +465,31 @@ class _PolarAlignPane extends StatelessWidget {
     return FitPane(
       padding: EdgeInsets.all(AraBreakpoints.isShort(context) ? 8 : 12),
       child: const PolarAlignPanel(),
+    );
+  }
+}
+
+/// Guiding step — move to the tuning spot, calibrate, then the Guiding
+/// Assistant: one calibration that every target tonight reuses.
+class _GuidingPane extends ConsumerWidget {
+  const _GuidingPane();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // While the step runs it uses the whole pane: the steps beside a large
+    // guide picture, the calibration plot and the guide graph, in one window.
+    final running = ref.watch(
+      guidingTuneProvider.select((s) => s.tune.isRunning),
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: running ? 1600 : 640),
+          child: const GuidingStepCard(standard: true),
+        ),
+      ),
     );
   }
 }

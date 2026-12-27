@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
@@ -126,6 +127,33 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(() => Current.Disposed, "the teardown");
             Assert.That(Current.Aborts, Is.GreaterThanOrEqualTo(1), "the in-flight exposure is aborted before the camera is let go");
             Assert.That(Trace.IndexOf("cam-1:disconnect"), Is.GreaterThanOrEqualTo(0));
+        }
+
+        [Test]
+        public async Task A_second_exposure_while_one_is_in_flight_is_refused_as_camera_busy() {
+            var frames = new Mock<IFrameRepository>();
+            using var svc = Build(frames: frames.Object);
+            await ConnectAsync(svc, Cam);
+            await ConnectedAsync(svc);
+            // The fake never reports ImageReady, so the first one stays in flight.
+            await svc.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null, CancellationToken.None);
+
+            var refusal = Assert.Throws<RefusalException>(
+                () => { _ = svc.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.CameraBusy));
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => Current.Disposed, "the teardown");
+        }
+
+        [Test]
+        public async Task An_exposure_without_a_frame_catalog_is_refused_as_frame_catalog_unavailable() {
+            using var svc = Build();
+            await ConnectAsync(svc, Cam);
+            await ConnectedAsync(svc);
+
+            var refusal = Assert.Throws<RefusalException>(
+                () => { _ = svc.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.FrameCatalogUnavailable));
         }
 
         [Test]

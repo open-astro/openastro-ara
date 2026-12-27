@@ -46,7 +46,17 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
         /// implementation does not say. Default-implemented so executors that only run a sweep (meridian flip,
         /// filter offsets, fakes) need no change. Read right after the run returns: it describes the latest run.</summary>
         AutofocusFailure? LastFailure => null;
+
+        /// <summary>#1589 — where the focuser stands now and the filter in the beam: a focus found earlier holds only while
+        /// both are the same. Null when the focuser cannot be read.</summary>
+        FocusPlace? CurrentFocus => null;
     }
+
+    /// <summary>A focuser position and the filter it was found through (null without a wheel).</summary>
+    public sealed record FocusPlace(int Position, string? Filter);
+
+    /// <summary>#1589 — the autofocus the user asked for on Resume: when it ended, and what it left.</summary>
+    public sealed record ResumeFocus(DateTimeOffset AtUtc, FocusPlace Place);
 
     /// <summary>The cause of a failed sweep. <paramref name="Cancelled"/>: the user cancelled it (not a fault, never retried).
     /// <paramref name="AtFocuserLimit"/>: the curve minimum sat at the focuser's travel limit.</summary>

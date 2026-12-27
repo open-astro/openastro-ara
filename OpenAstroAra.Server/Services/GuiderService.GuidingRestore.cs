@@ -26,7 +26,7 @@ namespace OpenAstroAra.Server.Services;
 /// <summary>
 /// #2169 — the guider link went down while guiding (rig night 2026-11-21: the guider was killed mid-frame).
 /// The shared reaction's pause stops the light in progress (<see cref="IGuiderEpisodeListener.GuidedWhenLost"/>),
-/// so no unguided frame is saved or counted (a guide camera dropped while guiding is treated the same way).
+/// so no unguided frame is saved or counted (a guide camera dropped while a run was guided is treated the same way).
 /// Once the §63.3 auto-reconnect (or any connect) brings the link
 /// back, PHD2 is up with guiding stopped: guiding is started again and must settle before the runs resume
 /// (<see cref="IGuiderEpisodeListener.RestoreGuidingAsync"/>), and the stopped light is taken again. A start
@@ -34,7 +34,7 @@ namespace OpenAstroAra.Server.Services;
 /// the runs over. A guider loss during the restore cuts it short; the reaction waits for that loss's recovery
 /// and restores again.
 /// A guide camera drop is closed only by real frames (rig check 2026-11-21: the guider said "camera back"
-/// while the camera was still unplugged): a guide step, or a guide frame this service takes to check. From the
+/// while the camera was still unplugged): a guide step, the frames of the guider's own loop, or a guide frame this service takes to check. From the
 /// drop until then the camera watch (<see cref="WatchGuideCameraAsync"/>) takes one such frame now and then,
 /// whether or not a sequence is paused for it. The guider's "camera back" event is a hint that makes the watch
 /// check now. The shared reaction waits for the fault's recovery like any other.
@@ -49,8 +49,8 @@ public sealed partial class GuiderService {
     /// finish before it starts guiding anyway.</summary>
     internal TimeSpan GuidingRestoreReconcileWait { get; set; } = TimeSpan.FromSeconds(30);
 
-    // The last link-down or guide-camera-drop fault published while guiding was on (under _gate). Only
-    // compared by reference, so a stale one never matches a later fault.
+    // The last link-down or guide-camera-drop fault published while guiding was on (under _gate); a camera
+    // drop only when there was a run to guide. Only compared by reference, so a stale one never matches a later fault.
     private EquipmentFaultEvent? _guidedLossFault;
     private int _reconcileStartsAtLinkLoss;        // ReconcileStarts when the link went down (under _gate)
 
@@ -83,6 +83,7 @@ public sealed partial class GuiderService {
     private void StartCameraWatchLocked(EquipmentFaultEvent fault) {
         _cameraBackHint = NewCameraBackHint(); // a "camera back" from before this drop does not count
         _cameraChecksFailed = 0;
+        _cameraDropPausedNoRun = false;
         var token = _shutdownCts.Token;
         _ = Task.Run(() => WatchGuideCameraAsync(fault, token), token);
     }
@@ -92,6 +93,29 @@ public sealed partial class GuiderService {
         if (_cameraFault is not null) {
             LogCameraFramesBack();
             RecoverFaultLocked(ref _cameraFault);
+        }
+    }
+
+    private bool _cameraDropPausedNoRun; // the shared reaction found no run to pause for the open drop (under _gate)
+    private int? _loopFrameSinceDrop; // the first loop frame's number since the camera dropped (under _gate)
+
+    // The guider takes pictures again: the camera is back, whether or not Ara's check frame got a turn. In its loop
+    // that takes two different frame numbers, because a star search repeats the last picture from before the drop.
+    private void OnGuiderFrame(object? sender, GuiderFrameEventArgs e) {
+        var loopFrame = e.LoopFrame;
+        lock (_gate) {
+            if (_cameraFault is null || !ReferenceEquals(sender, _guider)) {
+                return;
+            }
+            // A calibration step does not end a drop that paused a guided run: its guiding is not restarted on top
+            // of a calibration.
+            var back = loopFrame is null
+                ? _cameraDropPausedNoRun || !ReferenceEquals(_cameraFault, _guidedLossFault)
+                : _loopFrameSinceDrop is { } first && first != loopFrame;
+            _loopFrameSinceDrop ??= loopFrame;
+            if (back) {
+                RecoverCameraFaultOnFramesLocked();
+            }
         }
     }
 
@@ -152,7 +176,8 @@ public sealed partial class GuiderService {
         guider.SingleFrameComplete += OnFrame;
         try {
             await guider.CaptureSolverFrameAsync((int)GuideCameraCheckExposure.TotalMilliseconds, binning: null, gain: null,
-                subframe: null, path: null, save: false, ct).ConfigureAwait(false);
+                subframe: null, path: null, save: false, ct,
+                notifyOnError: false).ConfigureAwait(false); // refused while the guider is busy: its own frames tell
             var done = await frame.Task.WaitAsync(GuideCameraCheckExposure + GuideCameraCheckTimeout, ct).ConfigureAwait(false);
             if (!done.Success) {
                 LogGuideCameraCheckFailed(done.Error ?? "the frame failed");

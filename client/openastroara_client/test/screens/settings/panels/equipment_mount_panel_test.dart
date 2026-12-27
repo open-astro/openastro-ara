@@ -596,6 +596,18 @@ void main() {
     expect(api.calls.any((c) => c.startsWith('command:slew')), isTrue);
   });
 
+  testWidgets('GoTo takes three decimals behind a comma', (tester) async {
+    final api = await _pump(
+      tester,
+      _status(canMoveAxis: true, axisRates: const [4.0]),
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'RA (h)'), '5,125');
+    await tester.enterText(find.widgetWithText(TextField, 'Dec (°)'), '-12,250');
+    await tester.tap(find.widgetWithText(FilledButton, 'GoTo'));
+    await tester.pumpAndSettle();
+    expect(api.calls.any((c) => c.startsWith('command:slew')), isTrue);
+  });
+
   testWidgets('a GoTo during a run asks first and slews forced on Slew anyway', (
     tester,
   ) async {

@@ -35,6 +35,8 @@ namespace OpenAstroAra.Server.Services;
 /// </list>
 /// The probe always ends by landing on best from above, so the focuser rests exactly where the sweep
 /// left it. Best-effort: a probe that cannot measure (too few stars, no model) records nothing.
+/// An imaging run measures once: with a settled value stored (<see cref="BacklashSettled"/>) its refocus
+/// skips the probe, which N.I.N.A.'s autofocus never takes at all.
 /// </summary>
 public sealed partial class AutofocusSweepService {
 
@@ -57,6 +59,33 @@ public sealed partial class AutofocusSweepService {
     }
 
     internal readonly record struct BacklashMeasurement(double? UpSteps, bool Verified);
+
+    /// <summary>A backlash worth keeping: verified and above 0. An unverified one can be far off (186 steps from
+    /// a badly defocused run on 2026-12-15, 55 in focus the same night), and a verified 0 was wrong on a ZWO EAF
+    /// (2026-10-17): the flat bottom of the V can hide the shortfall.</summary>
+    internal static bool BacklashSettled(double? upSteps, bool? verified) => verified == true && upSteps > 0;
+
+    /// <summary>False only for a run the sequencer started (a plan step, a trigger, a flip, Resume) when the
+    /// stored backlash is settled: three more frames would cost imaging time for the same answer. The user's
+    /// own run and the filter-offset calibration always measure, as does a run nobody recorded.</summary>
+    private bool BacklashProbeNeeded() {
+        if (_tracker?.Trigger != AutofocusRunTracker.SequenceTrigger
+                || _profiles.GetFocusCalibration() is not { } stored || !BacklashSettled(stored.BacklashUpSteps, stored.BacklashVerified)) {
+            return true;
+        }
+        LogBacklashProbeSkipped(stored.BacklashUpSteps);
+        return false;
+    }
+
+    /// <summary>What the refreshed calibration stores: this run's measurement, except that a settled stored
+    /// value is only replaced by another settled one. Every landing's overshoot is sized from it, so losing
+    /// it leaves the next landings short. A changed focuser or Recalibrate clears the stored value.</summary>
+    internal static (double? UpSteps, bool? Verified) BacklashToStore(FocusCalibrationDto? stored, BacklashMeasurement? measured) {
+        (double? UpSteps, bool? Verified) fresh = measured is { UpSteps: not null } m ? (m.UpSteps, m.Verified) : (null, null);
+        return stored is not null && BacklashSettled(stored.BacklashUpSteps, stored.BacklashVerified) && !BacklashSettled(fresh.UpSteps, fresh.Verified)
+            ? (stored.BacklashUpSteps, stored.BacklashVerified)
+            : fresh;
+    }
 
     /// <summary>The distance below <paramref name="best"/> at which the fitted model predicts
     /// <paramref name="hfr"/> — i.e. how far short of best a focuser that reads <paramref name="hfr"/>
@@ -92,10 +121,11 @@ public sealed partial class AutofocusSweepService {
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Post-success measurement: a capture/metric/focuser fault in the backlash probe must not turn a completed sweep into a failure. Log-and-recover boundary.")]
-    private async Task<BacklashMeasurement> MeasureBacklashQuietlyAsync(AutofocusSettingsDto settings, FocusCurveFitResult fit, int best, double baselineHfr, (int Min, int Max) travel, CancellationToken token) {
+    private async Task<BacklashMeasurement> MeasureBacklashQuietlyAsync(AutofocusSettingsDto settings, FocusCurveFitResult fit, int best, double baselineHfr, Landing landing, CancellationToken token) {
         if (fit.Model is null || !double.IsFinite(baselineHfr) || baselineHfr <= 0 || settings.StepSize <= 0) {
             return new BacklashMeasurement(null, false);
         }
+        var travel = landing.Travel;
         // The control shot must stay inside the focuser's travel: shorten the span to what is below
         // best, and give up when less than one step is.
         var span = Math.Min(BacklashProbeSteps * settings.StepSize, best - travel.Min);
@@ -114,18 +144,18 @@ public sealed partial class AutofocusSweepService {
             var control = await BacklashShotAsync(settings, low, 1, token).ConfigureAwait(false);
             if (control is not double controlHfr || controlHfr <= tolerance) {
                 LogBacklashProbeInconclusive(control is null ? "the control shot had too few stars" : "the control shot did not read out of focus");
-                return await BacklashDoneAsync(new Landing(ApproachOvershoot(settings), travel), best, null, false, token).ConfigureAwait(false);
+                return await BacklashDoneAsync(landing, best, null, false, token).ConfigureAwait(false);
             }
             // 2. straight up to best: a focuser with backlash stops short, and reads it as HFR
             var up = await _focuser.MoveFocuser(best, token).ConfigureAwait(false);
             var back = await BacklashShotAsync(settings, up, 2, token).ConfigureAwait(false);
             if (back is not double backHfr) {
                 LogBacklashProbeInconclusive("the return shot had too few stars");
-                return await BacklashDoneAsync(new Landing(ApproachOvershoot(settings), travel), best, null, false, token).ConfigureAwait(false);
+                return await BacklashDoneAsync(landing, best, null, false, token).ConfigureAwait(false);
             }
             if (backHfr <= tolerance) {
                 LogBacklashMeasured(0, true);
-                return await BacklashDoneAsync(new Landing(ApproachOvershoot(settings), travel), best, 0, true, token).ConfigureAwait(false);
+                return await BacklashDoneAsync(landing, best, 0, true, token).ConfigureAwait(false);
             }
             // Invert the return shot's EXCESS over the measured baseline on the model's own minimum
             // (review of #1319): the confirmation frame routinely reads off the fit's predicted minimum
@@ -134,12 +164,12 @@ public sealed partial class AutofocusSweepService {
             var estimate = InvertBelowBest(fit.Model, best, fit.Model(best) + (backHfr - baselineHfr), span);
             if (estimate is not double offset || offset <= 0) {
                 LogBacklashProbeInconclusive("the fitted curve could not place the return shot");
-                return await BacklashDoneAsync(new Landing(ApproachOvershoot(settings), travel), best, null, false, token).ConfigureAwait(false);
+                return await BacklashDoneAsync(landing, best, null, false, token).ConfigureAwait(false);
             }
             var steps = Math.Max(1, (int)Math.Round(offset));
             if (best + steps > travel.Max) {
                 LogBacklashProbeInconclusive("the compensated return would exceed the focuser's travel");
-                return await BacklashDoneAsync(new Landing(ApproachOvershoot(settings), travel), best, null, false, token).ConfigureAwait(false);
+                return await BacklashDoneAsync(landing, best, null, false, token).ConfigureAwait(false);
             }
             // 3. verify: down again, then up to best + estimate — the counter overshoots by the
             // backlash so the optics land ON best
@@ -148,17 +178,17 @@ public sealed partial class AutofocusSweepService {
             var check = await BacklashShotAsync(settings, compensated, 3, token).ConfigureAwait(false);
             var verified = check is double checkHfr && checkHfr <= tolerance;
             LogBacklashMeasured(steps, verified);
-            return await BacklashDoneAsync(new Landing(ApproachOvershoot(settings), travel), best, steps, verified, token).ConfigureAwait(false);
+            return await BacklashDoneAsync(landing, best, steps, verified, token).ConfigureAwait(false);
         } catch (OperationCanceledException) {
             // A cancel during the probe must not throw away the sweep that already succeeded (the
             // sweep's own catch would restore the pre-sweep position): land on best, record nothing
             // for backlash, and let the sweep complete — same posture as the confirmation frame.
             LogBacklashProbeInconclusive("cancelled during the probe");
-            await LandQuietlyAsync(best, new Landing(ApproachOvershoot(settings), travel)).ConfigureAwait(false);
+            await LandQuietlyAsync(best, landing).ConfigureAwait(false);
             return new BacklashMeasurement(null, false);
         } catch (Exception ex) {
             LogBacklashProbeFailed(ex);
-            await LandQuietlyAsync(best, new Landing(ApproachOvershoot(settings), travel)).ConfigureAwait(false);
+            await LandQuietlyAsync(best, landing).ConfigureAwait(false);
             return new BacklashMeasurement(null, false);
         }
     }
@@ -181,7 +211,7 @@ public sealed partial class AutofocusSweepService {
 
     /// <summary>One probe frame for the backlash phase: its HFR, or null when it had too few stars.</summary>
     private async Task<double?> BacklashShotAsync(AutofocusSettingsDto settings, int position, int index, CancellationToken token) {
-        var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
+        var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
         var result = _metric(frame, token);
         var hfr = result.AverageHFR;
         var kept = result.DetectedStars >= MinStarsPerProbe && hfr > 0 && double.IsFinite(hfr) && !result.NoiseFlooded;
@@ -197,6 +227,9 @@ public sealed partial class AutofocusSweepService {
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Backlash probe: upward backlash {Steps} steps (verified={Verified})")]
     private partial void LogBacklashMeasured(int steps, bool verified);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Backlash probe skipped during the imaging run: {Steps} steps is already verified")]
+    private partial void LogBacklashProbeSkipped(double? steps);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Backlash probe inconclusive: {Reason}; nothing recorded")]
     private partial void LogBacklashProbeInconclusive(string reason);

@@ -123,7 +123,10 @@ Map<String, dynamic> buildImagingRunBody({
   bool warmAtEnd = false,
   bool autofocusAtStart = true,
   int? autofocusEveryNExposures,
-  // The profile's "refocus when it drifts N °C"; null or 0 = off.
+  // The profile's "refocus when the stars get N% bigger"; null or 0 = off.
+  double? autofocusAfterHfrIncreasePct,
+  // The profile's "refocus when it drifts N °C"; null or 0 = off. The backup:
+  // it also works when the frames give no star size to judge.
   double? autofocusAfterTempChangeC,
   double? positionAngleDeg,
   List<FilterPlanStep>? filterPlan,
@@ -170,6 +173,7 @@ Map<String, dynamic> buildImagingRunBody({
     filterName: filterName,
     autofocusAtStart: autofocusAtStart,
     autofocusEveryNExposures: autofocusEveryNExposures,
+    autofocusAfterHfrIncreasePct: autofocusAfterHfrIncreasePct,
     autofocusAfterTempChangeC: autofocusAfterTempChangeC,
     positionAngleDeg: positionAngleDeg,
     filterPlan: filterPlan,
@@ -261,7 +265,10 @@ Map<String, dynamic> buildTargetBlock({
   String? filterName,
   bool autofocusAtStart = true,
   int? autofocusEveryNExposures,
-  // The profile's "refocus when it drifts N °C"; null or 0 = off.
+  // The profile's "refocus when the stars get N% bigger"; null or 0 = off.
+  double? autofocusAfterHfrIncreasePct,
+  // The profile's "refocus when it drifts N °C"; null or 0 = off. The backup:
+  // it also works when the frames give no star size to judge.
   double? autofocusAfterTempChangeC,
   double? positionAngleDeg,
   List<FilterPlanStep>? filterPlan,
@@ -309,6 +316,9 @@ Map<String, dynamic> buildTargetBlock({
   final dither = guide ? ditherEveryNExposures : null;
   final afAtStart = autofocusAtStart && hasFocuser;
   final afEvery = hasFocuser ? autofocusEveryNExposures : null;
+  final afHfr = hasFocuser && (autofocusAfterHfrIncreasePct ?? 0) > 0
+      ? autofocusAfterHfrIncreasePct
+      : null;
   final afTemp = hasFocuser && (autofocusAfterTempChangeC ?? 0) > 0
       ? autofocusAfterTempChangeC
       : null;
@@ -433,6 +443,17 @@ Map<String, dynamic> buildTargetBlock({
             );
       triggers.add(afTriggerDef.build()..['AfterExposures'] = scaled);
     }
+    // Star size first: it shows soft focus whatever caused it (2026-12-21: the
+    // stars grew from 1.5 to 2.4 px in an hour and the temperature said nothing).
+    if (afHfr != null) {
+      final def = triggerForType(autofocusAfterHfrIncreaseType);
+      if (def == null) {
+        throw StateError(
+          'AutofocusAfterHFRIncreaseTrigger missing from the trigger catalog',
+        );
+      }
+      triggers.add(def.build()..['Amount'] = afHfr);
+    }
     if (afTemp != null) {
       final def = triggerForType(autofocusAfterTempChangeType);
       if (def == null) {
@@ -544,9 +565,11 @@ Map<String, dynamic> buildTargetBlock({
   // no PA the plain slew stays; the daemon centres it when "Center target
   // after slew" is on (#1446).
   //
-  // A failed go-to skips the rest of this target (SkipInstructionSetOnError)
-  // instead of the default ContinueOnError: filter, focus, guiding and every
-  // frame after it would run on the wrong patch of sky.
+  // The daemon retries a failed go-to, then pauses the run for the user. A
+  // target below the horizon, or an older daemon, skips the rest of this
+  // target (SkipInstructionSetOnError) instead of the default
+  // ContinueOnError: filter, focus, guiding and every frame after it would
+  // run on the wrong patch of sky.
   //
   // Without guiding and with autofocus, the block slews blind, focuses near
   // the target, and only then centres: a solve on an out-of-focus field fails
@@ -660,14 +683,13 @@ Map<String, dynamic> buildTargetBlock({
   return withConditions(block, [onePass, horizon, ?dawn()]);
 }
 
-/// A copy of [root] with [targetBlock] appended as another target: inserted
-/// before the trailing run of session-END steps (Warm Camera / Park Scope)
-/// when the session ends with any — the new target must still image before
-/// the camera warms up or the scope parks — else at the end. (An imported
-/// NINA sequence that wraps its end steps in an "End" CONTAINER is not
-/// detected — containers are indistinguishable from target blocks here; see
-/// the P1–P5 issue backlog.) Throws [ArgumentError] when [root] isn't a
-/// container — the caller should fall back to creating a fresh run instead.
+/// A copy of [root] with [targetBlock] appended as another target, at
+/// [targetAppendIndex]: before what closes the night (the warm-up and the park,
+/// the Flats and Calibration blocks, the "End" area of an imported NINA plan),
+/// else at the end. The Flats and Calibration blocks themselves go after every
+/// target and block, at [liveAppendIndex]. Throws [ArgumentError] when [root]
+/// isn't a container: the caller should fall back to creating a fresh run
+/// instead.
 Map<String, dynamic> appendTargetToRunBody(
   Map<String, dynamic> root,
   Map<String, dynamic> targetBlock,
@@ -680,7 +702,9 @@ Map<String, dynamic> appendTargetToRunBody(
     );
   }
   final children = childrenOf(root);
-  final insertAt = liveAppendIndex(root);
+  final insertAt = _isFlatsOrCalibration(targetBlock)
+      ? liveAppendIndex(root)
+      : targetAppendIndex(root);
   return withChildren(
     root,
     [...children]..insert(insertAt, inheritDawnStop(root, targetBlock)),
@@ -710,12 +734,62 @@ Map<String, dynamic> withDawnStop(Map<String, dynamic> root, String? dawn) =>
     withChildren(root, [
       for (final c in childrenOf(root))
         // Darks and bias need no dark sky: the Calibration block runs after it.
-        isContainer(c) &&
-                c['Name'] != kCalibrationBlockName &&
-                c['Name'] != kEndFlatsBlockName
-            ? _blockDawn(c, dawn)
-            : c,
+        isContainer(c) && !_isFlatsOrCalibration(c) ? _blockDawn(c, dawn) : c,
     ]);
+
+/// Whether [block] is a target made for a rig with no guider: it measures how
+/// far the mount tracks alone, and nothing in it starts guiding.
+bool madeWithoutGuider(Map<String, dynamic> block) {
+  final types = [for (final c in childrenOf(block)) c[r'$type']];
+  return types.contains(trackingProbeType) && !types.contains(startGuidingType);
+}
+
+/// [root] with each target of [names] that was [madeWithoutGuider] guided: the
+/// probe gives its place, after focus and before the first frame, to Start
+/// Guiding, and dither (every [ditherEveryNExposures] frames, null: none) takes
+/// that of the loops' unguided triggers. The rest of the block stays as it is.
+/// The same [root] when there is none. Pure — unit-tested.
+Map<String, dynamic> withGuiding(
+  Map<String, dynamic> root,
+  Set<String> names, {
+  int? ditherEveryNExposures,
+}) {
+  bool due(Map<String, dynamic> c) =>
+      isContainer(c) && names.contains(c['Name']) && madeWithoutGuider(c);
+  if (!isContainer(root) || !childrenOf(root).any(due)) return root;
+  Map<String, dynamic> guided(Map<String, dynamic> node) {
+    if (node[r'$type'] == trackingProbeType) {
+      return _item(startGuidingType)..['CalibrateEachNight'] = true;
+    }
+    if (!isContainer(node)) return node;
+    final triggers = <Map<String, dynamic>>[];
+    var dither = ditherEveryNExposures;
+    for (final t in triggersOf(node)) {
+      final type = t[r'$type'];
+      if (type == unguidedExposureGuardType || type == centerAfterDriftType) {
+        if (dither != null) {
+          triggers.add(
+            triggerForType(ditherAfterExposuresType)!.build()
+              ..['AfterExposures'] = dither,
+          );
+          dither = null;
+        }
+      } else {
+        triggers.add(
+          type == meridianFlipTriggerType ? {...t, 'RecalibrateGuider': true} : t,
+        );
+      }
+    }
+    return withTriggers(
+      withChildren(node, [for (final c in childrenOf(node)) guided(c)]),
+      triggers,
+    );
+  }
+
+  return withChildren(root, [
+    for (final c in childrenOf(root)) due(c) ? guided(c) : c,
+  ]);
+}
 
 /// A queue of its own for a calibration [block] started with nothing queued.
 Map<String, dynamic> calibrationQueueBody(Map<String, dynamic> block) =>
@@ -925,9 +999,9 @@ Map<String, dynamic> dawnCondition(String label) {
   return def.build()..['SelectedProvider'] = timeProviderValue(label);
 }
 
-/// The root-child index a new target block should land at: the end, but before
-/// any trailing session-end steps (warm/park). Shared by the compose-mood
-/// graft above and the §38.9 live-append (which sends the daemon this index).
+/// The root-child index after [root]'s last block and before any trailing
+/// session-end steps (warm/park): where the Flats and Calibration blocks and
+/// the park at the end go. A new target goes to [targetAppendIndex].
 int liveAppendIndex(Map<String, dynamic> root) {
   if (!isContainer(root)) return 0;
   final children = childrenOf(root);
@@ -938,10 +1012,62 @@ int liveAppendIndex(Map<String, dynamic> root) {
   return insertAt;
 }
 
+/// The root-child index a new target block should land at: the end, but before
+/// the trailing steps and blocks that close the night. Shared by
+/// [appendTargetToRunBody] and the §38.9 live-append (which sends the daemon
+/// this index).
+int targetAppendIndex(Map<String, dynamic> root) {
+  if (!isContainer(root)) return 0;
+  final children = childrenOf(root);
+  var insertAt = children.length;
+  while (insertAt > 0 &&
+      (_isSessionEndStep(children[insertAt - 1]) ||
+          _closesTheNight(children[insertAt - 1]))) {
+    insertAt--;
+  }
+  return insertAt;
+}
+
 /// A leaf step that belongs at the very end of a session — appending a target
 /// after it would image with a warm sensor / a parked mount.
 bool _isSessionEndStep(Map<String, dynamic> node) =>
     isType(node, warmCameraType) || isType(node, parkScopeType);
+
+bool _isFlatsOrCalibration(Map<String, dynamic> block) =>
+    block['Name'] == kEndFlatsBlockName ||
+    block['Name'] == kCalibrationBlockName;
+
+/// Whether [block] closes the night: the Queue's Flats or Calibration block, or
+/// one that warms the camera or parks the mount and images no target. That is
+/// NINA's "End" area, known by what it holds: an import keeps no trace of its
+/// class, and its name is the user's.
+bool _closesTheNight(Map<String, dynamic> block) {
+  if (!isContainer(block)) return false;
+  if (_isFlatsOrCalibration(block)) return true;
+  final steps = _stepsIn(block).toList();
+  return steps.any(_isSessionEndStep) && !steps.any(_isTargetStep);
+}
+
+/// A step only a target has: a light frame, or a go-to on the sky. A slew by
+/// altitude and azimuth is not one: it turns the scope to a flat panel.
+bool _isTargetStep(Map<String, dynamic> step) =>
+    isLightFrame(step) ||
+    isType(step, slewScopeToRaDecType) ||
+    isType(step, centerAndRotateType);
+
+/// Every node under [node], at any depth.
+Iterable<Map<String, dynamic>> _stepsIn(Map<String, dynamic> node) sync* {
+  for (final c in childrenOf(node)) {
+    yield c;
+    yield* _stepsIn(c);
+  }
+}
+
+/// Whether [step] takes a light frame. The rig takes an exposure with no image
+/// type as one.
+bool isLightFrame(Map<String, dynamic> step) =>
+    isType(step, takeExposureType) &&
+    const {'', 'LIGHT'}.contains('${step['ImageType'] ?? ''}'.trim().toUpperCase());
 
 /// Index of the target block named [targetName] among [root]'s children — the
 /// per-target container [buildTargetBlock] emits and [appendTargetToRunBody]

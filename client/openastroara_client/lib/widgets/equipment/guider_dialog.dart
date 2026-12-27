@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/equipment_device_status.dart';
 import '../../models/guider_status.dart';
 import '../../state/guider/guider_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import 'equipment_state_chip.dart';
@@ -54,6 +56,7 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
     final busy = async.isLoading;
     final status = async.asData?.value;
     final connected = status?.isConnected ?? false;
+    final waiting = status?.connectionState == GuiderConnectionState.waiting;
     final actionsLocked = busy || _refreshing;
     final text = Theme.of(context).textTheme;
 
@@ -101,18 +104,27 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                               icon: busy ? const _BusySpinner() : const Icon(Icons.link_off, size: 18),
                               onPressed: actionsLocked ? null : () => notifier.disconnect(),
                             )
-                          else
+                          else ...[
                             IconButton(
                               tooltip: 'Connect',
                               icon: busy ? const _BusySpinner() : const Icon(Icons.link, size: 18),
                               onPressed: actionsLocked ? null : () => _connect(notifier),
                             ),
+                            if (waiting)
+                              IconButton(
+                                tooltip: context.l10n.equipmentStopWaiting,
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: actionsLocked ? null : () => notifier.disconnect(),
+                              ),
+                          ],
                         ],
                       ),
                       const Divider(height: 20, color: AraColors.border),
                       if (status == null)
                         Text('No guider configured on this server.',
                             style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
+                      else if (waiting)
+                        const EquipmentWaitingNote(EquipmentDeviceType.guider)
                       else if (!connected)
                         Text('Not connected.',
                             style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
@@ -128,6 +140,7 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
         GuiderConnectionState.connected => EquipmentConnectionState.connected,
         GuiderConnectionState.connecting => EquipmentConnectionState.connecting,
         GuiderConnectionState.error => EquipmentConnectionState.error,
+        GuiderConnectionState.waiting => EquipmentConnectionState.waiting,
         _ => EquipmentConnectionState.disconnected,
       };
 }

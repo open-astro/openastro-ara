@@ -12,12 +12,14 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,7 +37,8 @@ namespace OpenAstroAra.Test {
 
         private sealed class FaultSink : IEquipmentFaultSink {
             private readonly List<EquipmentFaultEvent> _faults = new();
-            public void Publish(EquipmentFaultEvent fault) { lock (_faults) { _faults.Add(fault); } }
+            public Action? OnPublish;
+            public void Publish(EquipmentFaultEvent fault) { OnPublish?.Invoke(); lock (_faults) { _faults.Add(fault); } }
             public List<EquipmentFaultEvent> Faults { get { lock (_faults) { return _faults.ToList(); } } }
         }
 
@@ -52,12 +55,14 @@ namespace OpenAstroAra.Test {
 
         private FakeDeviceAdapter Current { get { lock (_devices) { return _devices[^1]; } } }
 
-        private DeviceLifecycle<FakeDeviceAdapter> Build(int failedReadThreshold = DeviceHealthTracker.DefaultThreshold) {
+        private DeviceLifecycle<FakeDeviceAdapter> Build(int failedReadThreshold = DeviceHealthTracker.DefaultThreshold, TimeProvider? clock = null, bool regularTicks = false, ILogger? logger = null) {
             var lifecycle = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator",
                 _ => { var d = new FakeDeviceAdapter { ReadFails = _readsFailOnConnect }; lock (_devices) { _devices.Add(d); } return d; },
                 d => new DeviceRead(d.ReadFails ? "CAA not responding" : null, CommitLocked: () => { }),
-                resetSessionLocked: () => { }, failedReadThreshold, NullLogger.Instance, events: null, _faults);
-            lifecycle.RefreshPeriod = TimeSpan.FromMilliseconds(20);
+                resetSessionLocked: () => { }, failedReadThreshold, logger ?? NullLogger.Instance, events: null, _faults, clock: clock);
+            if (!regularTicks) {
+                lifecycle.RefreshPeriod = TimeSpan.FromMilliseconds(20);
+            }
             return lifecycle;
         }
 
@@ -103,6 +108,35 @@ namespace OpenAstroAra.Test {
             lock (_devices) { Assert.That(_devices, Has.Count.EqualTo(2), "recovery built a fresh device"); }
         }
 
+        private sealed class OnLostLine(Action act) : ILogger {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                if (formatter(state, exception).Contains("stopped answering", StringComparison.Ordinal)) {
+                    act();
+                }
+            }
+        }
+
+        [Test]
+        public async Task A_loss_is_told_before_the_device_can_be_connected_again() {
+            DeviceLifecycle<FakeDeviceAdapter> l = null!;
+            // The daemon writes its log line right after the loss is set; a reconnect that is that quick used to come first.
+            using var built = l = Build(logger: new OnLostLine(() => {
+                Assert.That(l.TryRecover(Device), Is.True);
+                Assert.That(SpinWait.SpinUntil(() => l.State == EquipmentConnectionState.Connected, TimeSpan.FromSeconds(10)), Is.True);
+            }));
+            EquipmentConnectionState? whenTold = null;
+            _faults.OnPublish = () => whenTold = l.State;
+            await l.ConnectAsync(Device, null);
+            await ConnectedAsync(l);
+            Current.Answers = false;
+            await WaitForAsync(() => _faults.Faults.Count > 0, "the loss");
+
+            Assert.That(whenTold, Is.EqualTo(EquipmentConnectionState.Error), "a late loss sets off its reaction over a device that is connected again");
+            await WaitForAsync(() => { lock (_devices) { return _devices.Count == 2; } }, "the reconnect");
+        }
+
         [Test]
         public async Task Recovery_refuses_a_device_the_user_disconnected() {
             using var l = Build();
@@ -137,6 +171,77 @@ namespace OpenAstroAra.Test {
             var fault = _faults.Faults.Single();
             Assert.That(fault.Kind, Is.EqualTo(EquipmentFaultKind.Degraded));
             Assert.That(fault.Details, Does.Contain("failed 1 ticks in a row"), "degraded on the first failed read, not the third");
+        }
+
+        [Test]
+        public async Task Extra_refreshes_do_not_degrade_a_device_before_its_regular_ticks_would() {
+            // Rig night 2026-12-21: refreshes came faster around a slew, so 3 failed reads fell inside 1 s.
+            var clock = new DeviceHealthTrackerTest.ManualClock();
+            using var l = Build(clock: clock, regularTicks: true); // the clock stands still until the test moves it
+            await l.ConnectAsync(Device, null);
+            await WaitForAsync(() => l.HasCleanReadSinceConnect, "the seed read");
+            Current.ReadFails = true;
+            for (var i = 0; i < 10; i++) {
+                l.RequestRefresh();
+            }
+            Assert.That(_faults.Faults, Is.Empty, "ten failed reads at one moment are no outage yet");
+
+            clock.Advance(TimeSpan.FromSeconds(4)); // where the third regular tick of a real outage falls
+            l.RequestRefresh();
+            await WaitForAsync(() => _faults.Faults.Count > 0, "the degraded fault");
+            Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.Degraded));
+        }
+
+        [Test]
+        public async Task A_refresh_asked_for_at_the_moment_another_one_ends_reads_the_device() {
+            // A command writes to the device and asks for a refresh while a regular one ends: the value of the write must come,
+            // however the two meet. Each round lets them meet a little later than the one before. A busy machine gets through
+            // fewer rounds, not a longer test: on free cores a lost request shows within the first few hundred.
+            const int rounds = 20_000;
+            var most = TimeSpan.FromSeconds(2);
+            var soon = TimeSpan.FromSeconds(10);
+            int device = 0, shown = 0, lost = 0;
+            using var l = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator", _ => new FakeDeviceAdapter(),
+                _ => { var value = Volatile.Read(ref device); return new DeviceRead(null, CommitLocked: () => Volatile.Write(ref shown, value)); },
+                resetSessionLocked: () => { }, DeviceHealthTracker.DefaultThreshold, NullLogger.Instance, events: null, _faults);
+            l.RefreshPeriod = TimeSpan.FromHours(1); // no regular tick may put a lost one right
+            await l.ConnectAsync(Device, null);
+            await WaitForAsync(() => l.HasCleanReadSinceConnect, "the seed read");
+
+            using var meet = new Barrier(2);
+            using var over = new CancellationTokenSource();
+            var regular = Task.Factory.StartNew(() => {
+                try {
+                    while (true) {
+                        meet.SignalAndWait(over.Token);
+                        l.Refresh();
+                    }
+                } catch (OperationCanceledException) {
+                    // the last round was played
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var command = Task.Factory.StartNew(() => {
+                try {
+                    var clock = Stopwatch.StartNew();
+                    for (var round = 1; round <= rounds && clock.Elapsed < most && lost == 0; round++) {
+                        if (!meet.SignalAndWait(soon)) {
+                            throw new TimeoutException("the regular refresh did not come");
+                        }
+                        Thread.SpinWait(round % 64);
+                        Volatile.Write(ref device, round);
+                        l.RequestRefresh();
+                        // The refresh that was there first may be the one that reads it, on its own thread.
+                        if (!SpinWait.SpinUntil(() => Volatile.Read(ref shown) == round, soon)) {
+                            lost = round;
+                        }
+                    }
+                } finally {
+                    over.Cancel();
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            await Task.WhenAll(regular, command);
+
+            Assert.That(lost, Is.Zero, "the round after which the device kept the value from before the command");
         }
 
         [Test]

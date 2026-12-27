@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../helpers/fake_box.dart' show suiteSample;
 import '../support/fake_section_rig.dart' show rigDefaults, rigStorage;
+import '../support/guide_log_text.dart';
 
 /// A whole rig for a widget test, at the HTTP level: every device connected,
 /// a guider guiding, one night in the library and one saved sequence. Both
@@ -22,6 +24,15 @@ class FakeRig extends HttpOverrides {
 
   /// What a write answers, by its path.
   final replies = <String, Object?>{};
+
+  /// What it does on a write whose answer is then lost on the way, by its path.
+  final lost = <String, void Function()>{};
+
+  /// Writes it says no to: the status and the reason, by their path.
+  final refuse = <String, (int, String)>{};
+
+  /// Its computer is off: nobody answers.
+  var off = false;
 
   /// What the app told the rig to do: the paths of its writes, in order.
   final told = <String>[];
@@ -47,10 +58,34 @@ final onePixel = base64Decode(
 
 const _connected = {'device_id': 'd', 'state': 'connected'};
 
+const _guideLog = 'PHD2_GuideLog_2026-10-03_205800.txt';
+
 Map<String, Object?> rigAnswers() {
   final now = DateTime.now().toUtc();
   final stamp = now.toIso8601String();
+  Map<String, Object?> alpaca(Object? value) => {
+    'Value': value,
+    'ErrorNumber': 0,
+    'ErrorMessage': '',
+  };
   return {
+    // Its AlpacaBridge: everything is up to date, looked up just now.
+    '/management/v1/description': alpaca({
+      'Manufacturer': 'OpenAstro.net',
+      'ClockSynchronized': true,
+      'SyncSystemClockFromClients': true,
+    }),
+    '/management/v1/suite/status': alpaca({
+      ...suiteSample('up_to_date'),
+      'CheckedAt': now.millisecondsSinceEpoch ~/ 1000,
+    }),
+    '/management/v1/update/status': alpaca({
+      'InstalledVersion': '7.2.0',
+      'UpdateAvailable': false,
+      'RigBusy': null,
+      'Installer': {'State': 'idle'},
+    }),
+    '/api/v1/server/busy': {'busy': false, 'reason': null},
     for (final MapEntry(:key, :value) in rigDefaults.entries)
       '/api/v1/profile/$key': value,
     '/api/v1/profile/storage': rigStorage,
@@ -226,6 +261,35 @@ Map<String, Object?> rigAnswers() {
       'name': 'OpenAstro Guider',
       'runtime': {'state': 'guiding', 'rms_total_arcsec': 0.62},
     },
+    // The Checklist's Guiding step: not ready tonight, a spot to move to.
+    // One guide log, of a session that runs since half an hour ago (#1874).
+    '/api/v1/equipment/guider/logs': [
+      {
+        'name': _guideLog,
+        'size_bytes': 9000,
+        'modified_utc': stamp,
+      },
+    ],
+    '/api/v1/equipment/guider/logs/$_guideLog': utf8.encode(
+      guideLogHead +
+          guideLogSession(
+            now.toLocal().subtract(const Duration(minutes: 30)),
+            minutes: 30,
+            ended: false,
+          ),
+    ),
+    '/api/v1/equipment/guider/tuning': {
+      'state': 'idle',
+      'spot': {
+        'ra_hours': 5.5,
+        'dec_deg': 3,
+        'altitude_deg': 58,
+        'azimuth_deg': 170,
+      },
+      'assistant_needed': true,
+      'ready_tonight': false,
+      'now': {},
+    },
     '/api/v1/profiles': {
       'active_id': 'p1',
       'profiles': [
@@ -301,6 +365,22 @@ Map<String, Object?> rigAnswers() {
       'has_more': false,
     },
     '/api/v1/server/time-sync': {'synced': true, 'source': 'ntp'},
+    // What the profile remembers, for editing it.
+    '/api/v1/equipment/remembered': {
+      'profile_id': 'p1',
+      'devices': [
+        {
+          'unique_id': 'cam',
+          'name': 'ASI2600MC',
+          'type': 'camera',
+          'host_name': 'bridge',
+          'ip_address': '10.0.0.5',
+          'ip_port': 11111,
+          'alpaca_device_number': 0,
+          'use_https': false,
+        },
+      ],
+    },
     '/api/v1/equipment/driver/camera': {'driver_version': '1.2'},
     '/api/v1/equipment/guider/darklibrary/status': {
       'connected': true,
@@ -317,6 +397,15 @@ Map<String, Object?> rigAnswers() {
     '/api/v1/notifications': {'items': <Object?>[], 'has_more': false},
     '/api/v1/faults': {'items': <Object?>[], 'has_more': false},
     '/api/v1/server/info': {'server_uuid': 'rig', 'version': '1.0.0'},
+    '/api/v1/server/state': {'pending_restart': null},
+    '/api/v1/end-night/status': {
+      'state': 'idle',
+      'run_id': null,
+      'cancellable': false,
+      'cancel_requested': false,
+      'steps': <Object?>[],
+      'host_actions': ['shut_down', 'restart'],
+    },
   };
 }
 
@@ -334,7 +423,9 @@ class _Client implements HttpClient {
 
   @override
   Future<HttpClientRequest> openUrl(String method, Uri url) async =>
-      _Request(_rig, method, url);
+      _rig.off
+      ? throw const SocketException('the rig is off')
+      : _Request(_rig, method, url);
 
   // The knobs (timeouts, certificates) and close().
   @override
@@ -370,6 +461,13 @@ class _Request implements HttpClientRequest {
     if (answer is Uint8List) return _Response(200, answer);
     if (method != 'GET') {
       _rig.told.add(path);
+      if (_rig.lost[path] case final taken?) {
+        taken();
+        throw const SocketException('lost');
+      }
+      if (_rig.refuse[path] case (final status, final detail)?) {
+        return _Response(status, utf8.encode(jsonEncode({'detail': detail})));
+      }
       return _Response(
         200,
         utf8.encode(jsonEncode(_rig.replies[path] ?? const <String, Object?>{})),

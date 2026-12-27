@@ -38,7 +38,7 @@ public readonly record struct RefusalCause {
 /// <c>openapi.yaml</c> is built from <see cref="All"/>; the client's <c>RefusalCause</c> enum must equal it.</summary>
 public static class RefusalCatalog {
     // Slice 1: the pointing endpoints (Check, solve a frame, Center).
-    public static readonly RefusalCause NoCamera = new("no-camera", 409, "No camera is connected");
+    public static readonly RefusalCause NoCamera = new("no-camera", 409, "No camera is connected", "missing");
     public static readonly RefusalCause CameraBusy = new("camera-busy", 409, "The camera is busy");
     public static readonly RefusalCause GateStuck = new("gate-stuck", 409, "The camera's capture gate is stuck");
     public static readonly RefusalCause CenterInProgress = new("center-in-progress", 409, "Another centring is running", "job_id");
@@ -46,6 +46,41 @@ public static class RefusalCatalog {
     public static readonly RefusalCause SolverNotSet = new("solver-not-set", 422, "The plate solver is not set up");
     public static readonly RefusalCause CaptureSettingsUnsupported = new("capture-settings-unsupported", 422, "The camera cannot take that exposure");
     public static readonly RefusalCause StorageUnavailable = new("storage-unavailable", 409, "The storage disk is missing");
+
+    // The drive is there and critically full, under a policy that then stops imaging (#1847): not the same as a missing one.
+    public static readonly RefusalCause StorageFull = new("storage-full", 409, "The storage disk is full", "free_gb");
+    // The Bahtinov readout runs, so the mask is on: no plan and no autofocus sweep through it (#1299).
+    public static readonly RefusalCause BahtinovFocusActive = new("bahtinov-focus-active", 409, "The Bahtinov focus readout is running");
+    // A skip of the whole target while the plan is on none: not running, in its own start or end steps, or between two.
+    public static readonly RefusalCause NoTargetInHand = new("no-target-in-hand", 409, "The plan is not on a target");
+    // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
+    public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
+
+    // One focus routine at a time (#1675): autofocus, guide-camera focus, the Bahtinov readout and a second calibration
+    // are refused while a focus offset calibration runs, also between its autofocus runs.
+    public static readonly RefusalCause OffsetCalibrationActive = new("offset-calibration-active", 409, "A focus offset calibration is running");
+    // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token).
+    public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
+    // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
+    // no-camera too) lists them all: camera, focuser, filter_wheel. A filter change without its wheel has no `missing`.
+    public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
+    public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected", "missing");
+    // What a focus offset calibration cannot run with: a wheel turned by hand, a focuser without positions, one filter alone.
+    public static readonly RefusalCause OffsetCalibrationManualWheel = new("offset-calibration-manual-wheel", 409, "The filter wheel is a manual one");
+    public static readonly RefusalCause OffsetCalibrationRelativeFocuser = new("offset-calibration-relative-focuser", 409, "The focuser is a relative one");
+    public static readonly RefusalCause OffsetCalibrationNoFilter = new("offset-calibration-no-filter", 409, "No filter to calibrate");
+    // A cancel with no calibration running, and a save or discard with none finished (or its results saved or dropped already).
+    public static readonly RefusalCause OffsetCalibrationNotRunning = new("offset-calibration-not-running", 409, "No focus offset calibration is running");
+    public static readonly RefusalCause OffsetCalibrationNoResults = new("offset-calibration-no-results", 409, "No finished focus offset calibration");
+    // A cancel with no autofocus running, whoever would have started it.
+    public static readonly RefusalCause AutofocusNotRunning = new("autofocus-not-running", 409, "No autofocus is running");
+
+    // "This filter is in" and "Cancel swap" are for the wheel turned by hand (#1298): another wheel is the selected one, or none.
+    public static readonly RefusalCause NotManualFilterWheel = new("not-manual-filter-wheel", 409, "The manual filter wheel is not in use");
+    // The manual wheel's filters are the profile's filter labels, and there are none.
+    public static readonly RefusalCause ManualWheelNoFilters = new("manual-wheel-no-filters", 409, "The manual filter wheel has no filters");
+    // The connected guider's own camera as the main camera: two programs on one sensor break guiding. ?force=true overrides.
+    public static readonly RefusalCause GuideCameraInUse = new("guide-camera-in-use", 409, "The guider is using that camera");
 
     // Slice 2: a GoTo under the profile's horizon limit (#2044).
     public static readonly RefusalCause BelowHorizonLimit = new("below-horizon-limit", 409, "The target is below the horizon limit", "altitude_deg", "limit_deg");
@@ -57,6 +92,10 @@ public static class RefusalCatalog {
 
     // Slice 2: End Night (#1901).
     public static readonly RefusalCause EndNightInProgress = new("end-night-in-progress", 409, "End Night is already running");
+    // #1901 — the host's poweroff or restart was asked for, and the package's helper for it is not on this host.
+    public static readonly RefusalCause HostActionUnavailable = new("host-action-unavailable", 409, "The rig's computer cannot do that from the app");
+    // #1901 — an update installs, or a drive is formatted or checked: the host must not go down in the middle of it.
+    public static readonly RefusalCause HostBusy = new("host-busy", 409, "The rig's computer is installing an update or working on a drive");
 
     // Slice 2: a mount whose reported position is not trusted after a power loss (#2070).
     public static readonly RefusalCause MountPositionUnverified = new("mount-position-unverified", 409, "The mount's position is unverified", "position_unverified_reason", "home_is_sensor_search");
@@ -66,6 +105,10 @@ public static class RefusalCatalog {
     // Polar Align starts from the mount's Home position: a mount that can find Home by itself and is not there is refused.
     // Send it Home first, then start again.
     public static readonly RefusalCause PolarAlignNotHome = new("polar-align-not-home", 409, "The mount is not at Home");
+    // A start from here (polar_align.start_mode "here") whose planned RA turns are not safe from where the mount points:
+    // under the horizon, past the clearance limit, or the counterweight above level, even at the narrowest turn. The
+    // detail says why and where to point instead; point there and start again.
+    public static readonly RefusalCause PolarAlignNotSafeHere = new("polar-align-not-safe-here", 409, "Polar Align cannot turn the mount safely from here", "risks");
     // #2066 — Polar Align holds the mount's motion owner for its whole run (its solves and the adjust loop included): a GoTo,
     // a sync, Center, Park or Home meanwhile is refused, a REST Park or Home whose checks were still running when it took the
     // mount too. A pad move is refused only while a turn runs (or its stop is not confirmed yet). Stop Polar Align first. A
@@ -90,12 +133,23 @@ public static class RefusalCatalog {
     // #2173 — the plate-solve check with no mount connected.
     public static readonly RefusalCause MountNotConnected = new("mount-not-connected", 409, "No mount is connected");
 
+    // A rotator move past the profile's rotator limits (rotator_min_angle_deg, rotator_max_angle_deg). All angles are mechanical.
+    public static readonly RefusalCause RotatorOutOfRange = new("rotator-out-of-range", 409, "The rotator cannot turn to that angle", "target_deg", "min_deg", "max_deg");
+    // The profile limits the rotator, and the rotator does not report where it is: Ara cannot keep it inside them.
+    public static readonly RefusalCause RotatorAngleUnreadable = new("rotator-angle-unreadable", 409, "The rotator's angle cannot be read");
+
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
         EndNightInProgress, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
-        PolarAlignMountParked, PolarAlignNotHome, PolarAlignMovingMount, PolarAlignMountBusy,
+        PolarAlignMountParked, PolarAlignNotHome, PolarAlignNotSafeHere, PolarAlignMovingMount, PolarAlignMountBusy,
         FirstFlipNotCompleted, MountClockNotVerified,
         AboveClearanceLimit,
-        PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected,
+        PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
+        RotatorOutOfRange, RotatorAngleUnreadable,
+        StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
+        OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
+        OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
+        OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
+        NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
     ];
 }

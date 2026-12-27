@@ -14,6 +14,7 @@ import '../state/equipment/safety_monitor_state.dart';
 import '../state/equipment/switch_state.dart';
 import '../state/equipment/weather_state.dart';
 import '../state/notifications/notifications_state.dart';
+import '../state/polar_align/polar_align_state.dart';
 import '../state/sequencer/sequence_list_state.dart';
 import '../state/simple_mode_state.dart';
 
@@ -71,6 +72,10 @@ final rigSnapshotRefreshProvider = Provider<Future<void> Function()>((ref) {
     again(
       ref.read(notificationInboxProvider.exists),
       () => ref.read(notificationInboxProvider.notifier).refresh(),
+    );
+    again(
+      ref.read(polarAlignLiveProvider.exists),
+      () => ref.read(polarAlignLiveProvider.notifier).hydrate(),
     );
     again(
       ref.read(rigRunsProvider.exists),

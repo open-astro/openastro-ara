@@ -69,8 +69,9 @@ namespace OpenAstroAra.Server.Services {
         /// and the run enters its verify stage — <c>homing</c> on a mount that finds Home by itself, <c>checking</c> on
         /// one that does not. A run that a Stop ended meanwhile records nothing.
         /// </summary>
-        private async Task<DoneAt> BeginVerifyAsync(int gen) {
-            var findsHome = _mount.GetInfo().CanFindHome;
+        private async Task<DoneAt> BeginVerifyAsync(PolarAlignSettingsDto settings, int gen) {
+            // From here a run never goes Home: its verify measurement turns back the way the align measurement came.
+            var findsHome = HomeFlow(settings);
             DoneAt done;
             PolarAlignmentRecord row;
             lock (_gate) {
@@ -79,8 +80,9 @@ namespace OpenAstroAra.Server.Services {
                 }
                 RecordLastResultLocked();
                 row = SessionRowLocked("complete");
+                // Nothing to compare the verdict with when something besides the knobs has spoiled the readout.
                 done = new DoneAt(findsHome,
-                    _altErrorArcmin is double alt && _azErrorArcmin is double az ? (alt, az) : null);
+                    !_mountShifted && _altErrorArcmin is double alt && _azErrorArcmin is double az ? (alt, az) : null);
                 BeginMeasurementLocked(PolarAlignStages.Verify, findsHome ? "homing" : "checking");
             }
             LogDone(findsHome);
@@ -91,16 +93,22 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>
         /// The chain after Done, once the mount is stopped: Home, the verify measurement, Home. On a mount that cannot find
-        /// Home: the verify measurement alone, turned the opposite way to the align measurement. The verdict is on the
+        /// Home: the verify measurement alone, turned the opposite way to the align measurement. It takes four points where a
+        /// fourth fits (<see cref="CheckPointsAsync"/>). The verdict is on the
         /// status, and on the <c>polar_align.stage</c> event of the last <c>homing</c>, before the mount is back Home.
         /// </summary>
         private async Task<PolarAlignCheckResultDto> VerifyAfterDoneAsync(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site,
                 PolarAlignSettingsDto settings, DoneAt done, Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
+            var turn = SignedTurnDeg(settings, site);
+            var checkTurn = done.FindsHome ? turn : -turn;
             if (done.FindsHome) {
                 await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);
-                await SetChainStateAsync(gen, "checking").ConfigureAwait(false);
             }
+            var points = await CheckPointsAsync(settings, site, checkTurn, done.FindsHome, end, ct).ConfigureAwait(false);
+            NoteCheckPoints(gen, points);
+            // On a mount that makes no Home trip the state is checking already: the event tells the points.
+            await SetChainStateAsync(gen, "checking").ConfigureAwait(false);
             // Done's stop may have sent AbortSlew: the verify turns start under a reading taken after it.
             RebaselineAbortWatch(gen);
             if (mainCamera is null) {
@@ -108,9 +116,8 @@ namespace OpenAstroAra.Server.Services {
                 await WaitForAbandonedCaptureAsync(guiderClient, ct).ConfigureAwait(false);
             }
             await renewLeaseIfDue().ConfigureAwait(false);
-            var turn = SignedTurnDeg(settings, site);
             var verdict = await RunVerifyStageAsync(guiderClient, mainCamera, workDir, site, settings,
-                done.FindsHome ? turn : -turn, done.AdjustReadout, gen, ct).ConfigureAwait(false);
+                checkTurn, done.AdjustReadout, gen, ct, points: points).ConfigureAwait(false);
             if (done.FindsHome) {
                 await SetChainStateAsync(gen, "homing").ConfigureAwait(false);
                 await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);

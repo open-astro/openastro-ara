@@ -38,6 +38,7 @@ import 'panels/app_language_panel.dart';
 import '../../state/simple_mode_state.dart';
 import 'panels/optics_panel.dart';
 import 'panels/profile_active_panel.dart';
+import 'panels/profile_rig_panel.dart';
 import 'panels/profile_wizard_panel.dart';
 import 'panels/safety_policies_panel.dart';
 import 'panels/safety_site_panel.dart';
@@ -45,6 +46,11 @@ import 'panels/session_calibration_panel.dart';
 import 'panels/session_filenames_panel.dart';
 import 'panels/session_notifications_panel.dart';
 import 'panels/sky_data_panel.dart';
+import 'panels/software_panel.dart';
+import '../simple/phone_page.dart' show phonePageSideways;
+import '../simple/simple_shell.dart' show simpleRailScale;
+import '../../widgets/scroll_from_beside.dart';
+import '../../widgets/update_dot.dart';
 import '../tabs/support_tab.dart';
 import 'panels/session_stats_panel.dart';
 import 'panels/storage_panel.dart';
@@ -63,6 +69,9 @@ class SettingsShell extends ConsumerStatefulWidget {
 
   /// The narrowest room for the list beside a page.
   static const double sideBySide = 600;
+
+  /// The widest a page gets in Simple Mode, at 1x text.
+  static const double widestInSimple = 760;
 
   @override
   ConsumerState<SettingsShell> createState() => _SettingsShellState();
@@ -140,7 +149,23 @@ class _SettingsShellState extends ConsumerState<SettingsShell> {
                 alone: narrow,
                 beforeSave: _takeTyped,
               ),
-              Expanded(child: _PanelBody(panelId: selectedId)),
+              Expanded(
+                child: !simple
+                    ? _PanelBody(panelId: selectedId)
+                    // A field as wide as a computer's window is hard to read
+                    // across.
+                    : ScrollFromBeside(
+                        alignment: Alignment.topLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth:
+                                SettingsShell.widestInSimple *
+                                simpleRailScale(context),
+                          ),
+                          child: _PanelBody(panelId: selectedId),
+                        ),
+                      ),
+              ),
             ],
           ),
         );
@@ -264,10 +289,11 @@ class _PanelRow extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                panel.label,
+                panel.name(context.l10n),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
+            if (panel.id == 'app.updates') const UpdateDot(),
             if (selected)
               const Icon(
                 Icons.chevron_right,
@@ -349,6 +375,8 @@ class _PanelHeaderState extends ConsumerState<_PanelHeader> {
     // In fixed chrome (not the panel's scroll view) so it is ALWAYS visible —
     // panels used to hide Save below the fold of long forms.
     final saveAction = ref.watch(panelSaveActionProvider);
+    // Less on a phone held sideways, where the row is at its narrowest.
+    final gap = phonePageSideways(context) ? 8.0 : 12.0;
     return _headerBar(
       // A narrow window or large text: the title ends in an ellipsis and
       // search shrinks to its icon, so the row never overflows.
@@ -366,7 +394,7 @@ class _PanelHeaderState extends ConsumerState<_PanelHeader> {
               ),
             Expanded(
               child: Text(
-                widget.info?.label ?? 'Settings',
+                widget.info?.name(context.l10n) ?? 'Settings',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -384,11 +412,11 @@ class _PanelHeaderState extends ConsumerState<_PanelHeader> {
                     : const Icon(Icons.save, size: 16),
                 label: Text(_saving ? 'Saving…' : 'Save'),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: gap),
             ],
             if (!widget.alone && ref.watch(simpleModeActiveProvider)) ...[
               const _AdvancedToggle(),
-              const SizedBox(width: 12),
+              SizedBox(width: gap),
             ],
             _SearchButton(
               compact:
@@ -499,12 +527,14 @@ class _PanelBody extends StatelessWidget {
       'sky.data' => const SkyDataPanel(),
       'profile.active' => const ProfileActivePanel(),
       'profile.wizard' => const ProfileWizardPanel(),
+      'profile.rig' => const ProfileRigPanel(),
+      'app.updates' => const SoftwarePanel(),
       'app.language' => const AppLanguagePanel(),
       'app.changelog' => const AboutPanel(),
       'support.logs' => const SupportTab(),
       _ => GenericPlaceholderPanel(
         panelId: panelId,
-        label: findPanelInfo(panelId)?.label ?? panelId,
+        label: findPanelInfo(panelId)?.name(context.l10n) ?? panelId,
         note: 'This section is not available yet.',
       ),
     };

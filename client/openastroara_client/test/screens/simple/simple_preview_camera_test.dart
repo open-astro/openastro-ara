@@ -3,8 +3,11 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
+import 'package:openastroara/models/frame_histogram.dart';
 import 'package:openastroara/models/guide_focus.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart' show SimpleGuideGainSlider;
@@ -18,6 +21,7 @@ import 'package:openastroara/state/focus/guide_focus_state.dart';
 import 'package:openastroara/state/guider/guider_live_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
+import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
@@ -25,6 +29,7 @@ import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import '../../support/phd2_section.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/widgets/imaging/exposure_controls_panel.dart' show FilterDropdown;
+import 'package:openastroara/widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 
 class _Camera extends CameraStatusNotifier {
   @override
@@ -113,6 +118,8 @@ Future<void> _pump(WidgetTester tester, Widget child,
     bool guideRunning = false,
     CapturePhase capture = CapturePhase.idle,
     bool guideSample = false,
+    FrameHistogram? histogram,
+    Locale? locale,
     bool oag = false}) async {
   _g = _GuideFocus(guideRunning
       ? GuideFocusLive(
@@ -125,6 +132,7 @@ Future<void> _pump(WidgetTester tester, Widget child,
       : GuideFocusLive.idle);
   _live = _GuiderLive();
   _c = ProviderContainer(overrides: [
+    if (histogram != null) frameHistogramProvider.overrideWith((ref, id) async => histogram),
     guiderLiveProvider.overrideWith(() => _live),
     cameraStatusProvider.overrideWith(_Camera.new),
     guiderStatusProvider.overrideWith(() => _Guider(guider, runtime)),
@@ -145,7 +153,11 @@ Future<void> _pump(WidgetTester tester, Widget child,
   await tester.pumpWidget(UncontrolledProviderScope(
     key: ObjectKey(_c), // a test that pumps twice gets a fresh scope for its new container
     container: _c,
-    child: MaterialApp(home: Scaffold(body: Center(child: child is SimpleShutter ? child : SingleChildScrollView(child: child)))),
+    child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: Center(child: child is SimpleShutter ? child : SingleChildScrollView(child: child)))),
   ));
   await tester.pump();
   await tester.pump();
@@ -253,6 +265,29 @@ void main() {
     expect(find.text('Gain · offset'), findsNothing);
   });
 
+  testWidgets('in Brazilian Portuguese the Info figures of both cameras have a comma (#1751)', (tester) async {
+    const pt = Locale('pt', 'BR');
+    await _pump(tester, const SimpleInfoPanel(), guideRunning: true, guideSample: true, locale: pt);
+    _c.read(previewCameraProvider.notifier).set(PreviewCamera.guide);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('2,34'), findsOneWidget);
+
+    await _pump(
+      tester,
+      const SimpleInfoPanel(),
+      locale: pt,
+      histogram: const FrameHistogram(
+          bins: [1], minAdu: 0, minCount: 0, maxAdu: 65535, maxCount: 1, meanAdu: 900, stdDev: 50, median: 880,
+          mad: 30, lowClipFraction: 0, highClipFraction: 0.0123, width: 100, height: 100, bitDepth: 16, hfr: 1.87),
+    );
+    _c.read(lastCapturedFrameIdProvider.notifier).set('f1');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('1,87'), findsOneWidget);
+    expect(find.text('1,23 %'), findsOneWidget);
+  });
+
   testWidgets('a guide loop found running stays reachable while the main camera is taking a frame', (tester) async {
     await _pump(tester, const SimpleSettingsPopover(), guideRunning: true, capture: CapturePhase.exposing);
     await tester.tap(_row('guide'));
@@ -260,8 +295,10 @@ void main() {
     expect(_c.read(previewCameraProvider), PreviewCamera.guide, reason: 'its stop is on that row');
   });
 
-  testWidgets('picking Guide swaps to its own exposure and gain, with no Filter or Loop / Single', (tester) async {
-    await _pump(tester, const SimpleSettingsPopover());
+  testWidgets("picking Guide swaps to its gain and a link to Standard's guider page, with no exposure, Filter or "
+      'Loop / Single', (tester) async {
+    var opened = 0;
+    await _pump(tester, SimpleSettingsPopover(onGuiderPage: () => opened++));
     await tester.tap(_row('guide'));
     await tester.pump();
     expect(_c.read(previewCameraProvider), PreviewCamera.guide);
@@ -269,10 +306,15 @@ void main() {
     expect(find.byType(FilterDropdown), findsNothing);
     expect(find.text('Loop'), findsNothing);
     expect(find.text('Single'), findsNothing);
-    expect(find.text("The guider's own"), findsOneWidget, reason: 'the guider keeps its own exposure until one is set');
+    // Ara sets the guide exposure in the Guiding step (maintainer, 2026-12-17).
+    expect(find.byKey(const Key('simple-guide-exposure')), findsNothing);
+    expect(find.byKey(const Key('simple-exposure')), findsNothing);
+    await tester.tap(find.byKey(const Key('simple-guide-expert-settings')));
+    expect(opened, 1);
   });
 
-  testWidgets("Preview › Guide's Exposure is the guider's, which its loop uses (#1884 review)", (tester) async {
+  testWidgets("Preview › Guide reads the guider's exposure, which its loop uses, and sets none (#1884 review)",
+      (tester) async {
     await _pump(tester, Column(children: [
       const SimpleSettingsPopover(),
       const SimpleInfoPanel(),
@@ -282,11 +324,10 @@ void main() {
     _c.read(previewCameraProvider.notifier).set(PreviewCamera.guide);
     await tester.pump();
     await tester.pump();
-    expect(find.descendant(of: find.byKey(const Key('simple-guide-exposure')), matching: find.text('4 s')),
-        findsOneWidget, reason: 'the tile shows and sets the exposure the plain loop runs at');
+    expect(find.byKey(const Key('simple-guide-exposure')), findsNothing, reason: 'Ara sets it, in the Guiding step');
     expect(find.byKey(const Key('simple-exposure')), findsNothing, reason: 'no focus-loop exposure beside this shutter');
     expect(tester.widget<Text>(find.byKey(const Key('caption'))).data, contains('4 s'));
-    expect(find.text('4 s'), findsNWidgets(2), reason: 'the tile and the Info tile agree');
+    expect(find.text('4 s'), findsOneWidget, reason: 'the Info tile reads the exposure the plain loop runs at');
   });
 
   testWidgets("the guider's own loop leaves the Guide row usable and locks Main (#1884 review)", (tester) async {

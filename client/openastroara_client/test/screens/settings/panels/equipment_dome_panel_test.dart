@@ -88,6 +88,7 @@ DomeStatus _status({
   bool canPark = true,
   String runtimeState = 'idle',
   bool following = false,
+  bool parked = false,
 }) => DomeStatus(
   deviceId: 'dome-0',
   name: 'Observatory',
@@ -103,7 +104,7 @@ DomeStatus _status({
   azimuthDeg: 180,
   shutterOpen: true,
   atHome: false,
-  parked: false,
+  parked: parked,
   following: following,
 );
 
@@ -179,6 +180,62 @@ void main() {
     expect(api.calls, contains('command:shutter/open:null'));
   });
 
+  testWidgets('a dome that never moves says so after 3 s', (tester) async {
+    await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Park'));
+    await tester.pump();
+    for (final label in ['Open shutter', 'Close shutter', 'Park', 'Find home']) {
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+            .onPressed,
+        isNull,
+        reason: '$label waits for the move, from the tap',
+      );
+    }
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text("Couldn't move the dome"), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Park'))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('a park that arrives says nothing', (tester) async {
+    final api = await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Park'));
+    await tester.pump();
+    api.status = _status(runtimeState: 'parked', parked: true);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text("Couldn't move the dome"), findsNothing);
+  });
+
+  testWidgets('Stop ends the move with nothing to say', (tester) async {
+    final api = await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find home'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Stop'));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(api.calls, ['command:findhome:null', 'command:abort:null']);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a shutter fault says so', (tester) async {
+    await _pump(tester, _status(runtimeState: 'error'));
+    expect(find.text('Shutter fault: open or close again.'), findsOneWidget);
+    await _pump(tester, _status(canSetShutter: false, runtimeState: 'error'));
+    expect(
+      find.text('Shutter fault: open or close again.'),
+      findsNothing,
+      reason: 'a dome with no shutter reads error too',
+    );
+  });
+
   testWidgets('Slew sends the target azimuth', (tester) async {
     final api = await _pump(tester, _status());
     await tester.enterText(find.widgetWithText(TextField, 'Azimuth (°)'), '90');
@@ -251,6 +308,29 @@ void main() {
       findsOneWidget,
     );
     expect(api.calls.where((c) => c.startsWith('command:follow')), isEmpty);
+  });
+
+  testWidgets('a comma marks thousands in millimetres, not in degrees', (
+    tester,
+  ) async {
+    final profile = _FakeProfileApi(const DomeSettings(domeRadiusMm: 2500));
+    await _pump(tester, _status(), profile: profile);
+    for (final (label, text) in [
+      ('Dome radius (mm)', '3,250'),
+      ('Azimuth tolerance (°)', '2,125'),
+    ]) {
+      final field = _field(label);
+      await tester.scrollUntilVisible(
+        field,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    final saved = profile.settings;
+    expect((saved.domeRadiusMm, saved.azimuthToleranceDegrees), (3250, 2.125));
   });
 
   testWidgets('the geometry is saved, and a refusal says why', (tester) async {

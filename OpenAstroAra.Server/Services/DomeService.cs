@@ -32,7 +32,7 @@ namespace OpenAstroAra.Server.Services;
 /// cache, AbortSlew-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). REST-only — the
 /// <c>IDomeMediator</c> unification is the follow-up.
 /// </summary>
-public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private static readonly DomeStateDto IdleRuntime = new("idle", null, false, false, false);
 
@@ -48,7 +48,11 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     private DomeCaps? _domeCaps;
     // Error maps to NINA ShutterError ("not yet read") so GetInfo honestly signals "unknown" in the
     // ≤2s window between connect and the first refresh, rather than a possibly-false ShutterClosed.
-    private ShutterState _shutterStatusRaw = ShutterState.Error;
+    // Null: the dome has no shutter (NINA ShutterNone).
+    private ShutterState? _shutterStatusRaw = ShutterState.Error;
+    // Goes up when a command was sent and when one that a plan waits for is done. A runtime read that began before the
+    // last of these holds an old state: it is dropped.
+    private int _changes;
 
     public DomeService(ILogger<DomeService>? logger = null, EquipmentEventPublisher? events = null,
             IEquipmentFaultSink? faults = null) {
@@ -97,6 +101,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     public Task<DomeDto?> GetAsync(CancellationToken ct) {
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
@@ -117,7 +123,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
                 : null;
             return Task.FromResult<DomeDto?>(
                 new DomeDto(device.UniqueId, device.Name, state, caps,
-                    state == EquipmentConnectionState.Connected && _follower is { IsFollowing: true } ? runtime with { Following = true } : runtime));
+                    state == EquipmentConnectionState.Connected && _follower is { IsFollowing: true } ? runtime with { Following = true } : runtime,
+                    WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
 
@@ -200,8 +207,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     public async Task<OperationAcceptedDto> AbortSlewAsync(string? idempotencyKey, CancellationToken ct) {
         var client = RequireConnectedClient();
         StopFollowing("the dome was stopped");
-        await Task.Run(() => client.AbortSlew(), CancellationToken.None).ConfigureAwait(false);
-        _lifecycle.Refresh();
+        await Task.Run(() => Send(client, c => c.AbortSlew()), CancellationToken.None).ConfigureAwait(false);
+        _lifecycle.RequestRefresh();
         return Accepted("dome.abort", idempotencyKey);
     }
 
@@ -223,8 +230,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         }
         var client = RequireConnectedClient();
         var target = request.TargetAzimuthDeg;
-        await Task.Run(() => client.SyncToAzimuth(target), CancellationToken.None).ConfigureAwait(false);
-        _lifecycle.Refresh();
+        await Task.Run(() => Send(client, c => c.SyncToAzimuth(target)), CancellationToken.None).ConfigureAwait(false);
+        _lifecycle.RequestRefresh();
         return Accepted("dome.sync", idempotencyKey);
     }
 
@@ -243,10 +250,17 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         Justification = "Background control boundary: the blocking ASCOM SlewToAzimuth/Park/OpenShutter/CloseShutter can throw arbitrary driver/HTTP exceptions, and a concurrent Disconnect/Dispose can dispose the captured client mid-call; any escape must be contained and logged, never fault the fire-and-forget task or the daemon. CA1031's log-and-recover boundary applies.")]
     private void RunControlInBackground(string op, IDomeDevice client, Action<IDomeDevice> action) {
         try {
-            action(client);
-            _lifecycle.Refresh();
+            Send(client, action);
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogControlFailed(ex, op);
+        }
+    }
+
+    private void Send(IDomeDevice client, Action<IDomeDevice> action) {
+        action(client);
+        lock (_gate) {
+            _changes++;
         }
     }
 
@@ -254,17 +268,22 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     // channel). Capabilities are read once per session, on the first tick that finds them missing.
     private DeviceRead ReadRuntime(IDomeDevice client) {
         bool needCaps;
+        int changes;
         lock (_gate) {
             needCaps = _domeCaps is null;
+            changes = _changes;
         }
         var (runtime, rawShutter) = ReadRuntime(client, out var readError);
         var caps = needCaps ? ReadCaps(client) : (DomeCaps?)null;
         return new DeviceRead(readError, CommitLocked: () => {
-            _runtime = runtime;
-            _shutterStatusRaw = rawShutter;
             if (caps is not null) {
                 _domeCaps = caps;
             }
+            if (changes != _changes) {
+                return; // read before the last change
+            }
+            _runtime = runtime;
+            _shutterStatusRaw = rawShutter;
         });
     }
 
@@ -288,7 +307,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Per-field read boundary: an unsupported/transiently-failing dome property throws; that field falls back to its default rather than failing the whole runtime read. CA1031's log-and-recover boundary applies.")]
-    private static (DomeStateDto Runtime, ShutterState RawShutter) ReadRuntime(IDomeDevice c, out string? readError) {
+    private static (DomeStateDto Runtime, ShutterState? RawShutter) ReadRuntime(IDomeDevice c, out string? readError,
+            ShutterState unreadableShutter = ShutterState.Error) {
         readError = null;
         bool slewing;
         // Slewing is the essential read (every ASCOM dome must implement it): a streak of failures
@@ -298,8 +318,9 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         catch (Exception ex) { slewing = false; readError = ex.Message; }
         double? azimuth;
         try { azimuth = c.Azimuth; } catch (Exception) { azimuth = null; }
-        ShutterState shutter;
-        try { shutter = c.ShutterStatus; } catch (Exception) { shutter = ShutterState.Error; }
+        ShutterState? shutter;
+        try { shutter = c.ShutterStatus; }
+        catch (Exception) { shutter = SaysItHasNoShutter(c) ? null : unreadableShutter; }
         bool atHome;
         try { atHome = c.AtHome; } catch (Exception) { atHome = false; }
         bool parked;
@@ -317,6 +338,14 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
             : shutterOpen ? "shutter_open"
             : "idle";
         return (new DomeStateDto(state, azimuth, shutterOpen, atHome, parked), shutter);
+    }
+
+    // Asked again at each failed shutter read, and only a clear "no" counts: a read of CanSetShutter that failed too must
+    // not hide the fault of a real shutter.
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Per-field read boundary: a dome that does not answer has not said that it has no shutter, so the shutter fault stands. CA1031's log-and-recover boundary applies.")]
+    private static bool SaysItHasNoShutter(IDomeDevice c) {
+        try { return !c.CanSetShutter; } catch (Exception) { return false; }
     }
 
     private static OperationAcceptedDto Accepted(string operationType, string? idempotencyKey) =>

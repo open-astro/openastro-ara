@@ -195,6 +195,71 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task SealAndDrain_leaves_its_thread_free_while_a_publish_runs() {
+            // A publish that blocks its thread before its first await, after another one has finished.
+            // The drain must hand back a task to wait on. It must not look again and again on the
+            // thread that asked: that burns a core for as long as the publish takes.
+            var count = 0;
+            var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var letGo = false;
+            var pump = new CoalescingAsyncPublisher(() => {
+                if (Interlocked.Increment(ref count) == 2) {
+                    secondStarted.SetResult();
+                    SpinWait.SpinUntil(() => Volatile.Read(ref letGo));
+                }
+                return Task.CompletedTask;
+            });
+            pump.Poke();
+            var second = Task.Run(pump.Poke);
+            Task? drain = null;
+            var ask = new Thread(() => Volatile.Write(ref drain, pump.SealAndDrainAsync())) { IsBackground = true };
+            try {
+                await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5)); // precondition: the second publish runs
+                ask.Start();
+                Assert.That(ask.Join(TimeSpan.FromSeconds(5)), Is.True, "the drain holds the thread that asked for it");
+                Assert.That(Volatile.Read(ref drain)!.IsCompleted, Is.False, "the publish is not over");
+            } finally {
+                Volatile.Write(ref letGo, true);
+            }
+            await second;
+            await drain!.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task A_poke_at_the_moment_the_pump_ends_is_published_and_the_drain_ends() {
+            // The end of a night: the last ticks land on another thread just as the pump runs out of work.
+            // A tick that neither side takes is never published, and the run waits for it for ever.
+            for (var round = 0; round < 20_000; round++) {
+                var state = 0;
+                var published = -1;
+                var pump = new CoalescingAsyncPublisher(() => {
+                    Volatile.Write(ref published, Volatile.Read(ref state));
+                    return Task.CompletedTask;
+                });
+                var here = 0;
+                void Meet() {
+                    Interlocked.Increment(ref here);
+                    SpinWait.SpinUntil(() => Volatile.Read(ref here) == 2);
+                }
+                var spin = round % 32;
+                var other = Task.Run(() => {
+                    Meet();
+                    Thread.SpinWait(spin);
+                    Volatile.Write(ref state, 1);
+                    pump.Poke();
+                });
+                Meet();
+                pump.Poke();
+                await other;
+
+                var drained = Task.Run(pump.SealAndDrainAsync);
+                Assert.That(await Task.WhenAny(drained, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(drained), $"round {round}: the drain never ends");
+                Assert.That(published, Is.EqualTo(1), $"round {round}: the last poke was not published");
+            }
+        }
+
+        [Test]
         public void A_null_delegate_throws_up_front() {
             Assert.Throws<ArgumentNullException>(() => _ = new CoalescingAsyncPublisher(null!));
         }

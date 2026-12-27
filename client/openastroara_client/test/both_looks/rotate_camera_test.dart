@@ -51,7 +51,7 @@ void main() {
       c.read(planetariumSelectionProvider.notifier).set(_m31);
       c.read(planFramingProvider.notifier).set(_framed);
       expect(
-        await follow(tester, look, const Way(['section:plan', '#simple-run-rotate'], shows: '#rotation-assist-start')),
+        await follow(tester, look, const Way(['section:plan', 'fold:#simple-run-options', '#simple-run-rotate'], shows: '#rotation-assist-start')),
         isNull,
       );
       expect(stopInReach(), isTrue);
@@ -95,7 +95,7 @@ void main() {
     c.read(planetariumSelectionProvider.notifier).set(_m31);
     c.read(planFramingProvider.notifier).set(_framed);
     expect(
-      await follow(tester, Look.simple, const Way(['section:plan', '#simple-run-rotate'], shows: '#rotation-assist-start')),
+      await follow(tester, Look.simple, const Way(['section:plan', 'fold:#simple-run-options', '#simple-run-rotate'], shows: '#rotation-assist-start')),
       isNull,
     );
     final start = find.byKey(const Key('rotation-assist-start'));
@@ -156,8 +156,8 @@ void main() {
     final c = await showLook(tester, Look.simple, FakeRig(_rotator('connected')));
     c.read(planetariumSelectionProvider.notifier).set(_m31);
     c.read(planFramingProvider.notifier).set(_framed);
-    expect(await follow(tester, Look.simple, const Way(['section:plan'], shows: '#simple-run-framing')), isNull);
-    expect(find.text('Framing 35° · off center'), findsOneWidget);
+    expect(await follow(tester, Look.simple, const Way(['section:plan', 'fold:#simple-run-options'], shows: '#simple-run-framing')), isNull);
+    expect(find.text('Framing 35° · off center').hitTestable(), findsOneWidget);
     expect(find.byKey(const Key('simple-run-rotate')), findsNothing);
     await closeLook(tester, c);
   });

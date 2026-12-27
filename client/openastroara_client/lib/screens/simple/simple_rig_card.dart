@@ -5,15 +5,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/server.dart';
+import '../../services/box_api.dart' show PutBack;
 import '../../services/last_rig_service.dart';
 import '../../services/multicast_lock.dart';
+import '../../state/box_state.dart';
 import '../../state/launch_gate_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/server_state.dart';
+import '../../state/settings/settings_nav.dart';
+import '../../state/simple_mode_state.dart';
+import '../../state/software_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
-import 'simple_shell.dart' show SimplePanel;
+import '../../widgets/new_box_rows.dart';
+import 'companion_portrait_shell.dart' show simpleSideways;
+import 'phone_sheet.dart';
+import 'simple_shell.dart'
+    show SimplePanel, openSimpleSettingsPage, simpleRailScale;
 
 /// #1559 — a typed rig address: "astro-pi.local" or "192.0.2.24:5555"; the
 /// port defaults to 5555. Null when there is nothing to try.
@@ -40,10 +49,14 @@ AraServer? parseRigAddress(String text) {
 const double _kRowBesideWidth = 260;
 
 class SimpleRigCard extends ConsumerStatefulWidget {
-  const SimpleRigCard({super.key, this.onClose});
+  const SimpleRigCard({super.key, this.onClose, this.address});
 
   /// Folds the card back into its bar (a narrow window); null hides ×.
   final VoidCallback? onClose;
+
+  /// The address being typed, where it outlives the card (a phone turned, a
+  /// panel opened over it); else the card's own.
+  final TextEditingController? address;
 
   @override
   ConsumerState<SimpleRigCard> createState() => _SimpleRigCardState();
@@ -54,9 +67,12 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
   /// the last two rescans, not once while the card was up.
   final _seen = <AraServer, int>{};
   int _scan = 0;
-  final _address = TextEditingController();
+  late final _address = widget.address ?? TextEditingController();
   Timer? _rescan;
-  bool _addressOpen = false;
+  late bool _addressOpen = _address.text.isNotEmpty;
+
+  /// The keyboard comes by itself only for a field that was just asked for.
+  bool _addressAsked = false;
 
   /// The rig being connected, while its handshake runs.
   AraServer? _connecting;
@@ -94,7 +110,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
   void dispose() {
     unawaited(MulticastLock.release());
     _rescan?.cancel();
-    _address.dispose();
+    if (widget.address == null) _address.dispose();
     _closeFocus.dispose();
     super.dispose();
   }
@@ -138,6 +154,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_updates(ref)) return const _UpdateBar();
     ref.listen(discoveredServersProvider, (_, next) {
       // AsyncData only: a rescan's loading state still carries the last rig, which is no new sighting.
       if (next case AsyncData(:final value, isLoading: false)) setState(() => _seen[value] = _scan);
@@ -156,6 +173,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
     ];
     String name(AraServer s) => s.mdnsName ?? s.hostname;
 
+    final side = simpleSideways(context, ref);
     Widget row(AraServer s, {required bool isSession}) {
       final isFound = found.contains(s);
       final busy = _connecting != null;
@@ -163,7 +181,8 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
         key: Key('simple-rig-card-row-${s.hostname}:${s.port}'),
         constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.fromLTRB(AraSpace.s12, AraSpace.s4, AraSpace.s4, AraSpace.s4),
-        decoration: BoxDecoration(
+        // Sideways the rows are on one card.
+        decoration: side ? null : BoxDecoration(
           color: AraColors.tileFill,
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
         ),
@@ -221,17 +240,29 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
     // for rigs…" says it when nothing is found.
     Widget heading(String text) => Semantics(header: true, child: Text(text.toUpperCase(), style: AraText.section));
 
+    final addAddress = TextButton(
+      key: const Key('simple-rig-card-address-open'),
+      onPressed: () => setState(() => _addressOpen = _addressAsked = true),
+      child: Text(l10n.simpleRigAddByAddress),
+    );
+
     final failed = _failed;
+    final rows = [
+      if (session != null) row(session, isSession: true),
+      for (final s in others) row(s, isSession: false),
+    ];
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: BoxConstraints(
+        maxWidth: side ? 440 * simpleRailScale(context) : 440,
+      ),
       child: SimplePanel(
         key: const Key('simple-rig-card'),
-        padding: const EdgeInsets.all(AraSpace.s16),
+        padding: EdgeInsets.all(side ? AraSpace.s12 : AraSpace.s16),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AraSpace.s12,
+            spacing: side ? AraSpace.s8 : AraSpace.s12,
             children: [
               Row(
                 children: [
@@ -240,7 +271,9 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                       header: true,
                       child: Text(
                         offline ? l10n.simpleRigGoOnline : l10n.simpleRigConnectTitle,
-                        style: kSimpleReading,
+                        style: side
+                            ? PhoneSheetHeader.titleStyle
+                            : kSimpleReading,
                       ),
                     ),
                   ),
@@ -254,10 +287,30 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                     ),
                 ],
               ),
+              if (_updateWords(ref, l10n) case final words?)
+                _UpdateNote(words)
+              else
               Text(
                 offline || session == null ? l10n.simpleRigOfflineHint : l10n.simpleRigDropped(name(session)),
-                style: kSimpleText.copyWith(color: AraColors.textSecondary),
+                style: side
+                    ? kSimpleUnit
+                    : kSimpleText.copyWith(color: AraColors.textSecondary),
               ),
+              if (side)
+                PhoneGroup(
+                  rows: [
+                    ...rows,
+                    if (others.isEmpty)
+                      PhoneCell(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AraSpace.s12,
+                          vertical: AraSpace.s12,
+                        ),
+                        child: Text(l10n.simpleRigLooking, style: kSimpleUnit),
+                      ),
+                  ],
+                )
+              else ...[
               if (session != null) ...[
                 heading(l10n.simpleRigThisSession),
                 row(session, isSession: true),
@@ -267,6 +320,13 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                 Text(l10n.simpleRigLooking, style: kSimpleText.copyWith(color: AraColors.textSecondary))
               else
                 for (final s in others) row(s, isSession: false),
+              ],
+              // Sideways the two quiet buttons share a line: the card is as
+              // high as the phone allows.
+              NewBoxRows(
+                overShell: true,
+                beside: side && !_addressOpen ? addAddress : null,
+              ),
               if (failed != null)
                 // Announced as it appears, as the message pills are.
                 Semantics(
@@ -277,16 +337,10 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                     style: kSimpleText.copyWith(color: AraColors.errorText),
                   ),
                 ),
-              if (!_addressOpen)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    key: const Key('simple-rig-card-address-open'),
-                    onPressed: () => setState(() => _addressOpen = true),
-                    child: Text(l10n.simpleRigAddByAddress),
-                  ),
-                )
-              else
+              if (!_addressOpen) ...[
+                if (!side)
+                  Align(alignment: Alignment.centerLeft, child: addAddress),
+              ] else
                 Row(
                   spacing: AraSpace.s8,
                   children: [
@@ -294,7 +348,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                       child: TextField(
                         key: const Key('simple-rig-card-address'),
                         controller: _address,
-                        autofocus: true,
+                        autofocus: _addressAsked,
                         style: kSimpleText,
                         decoration: InputDecoration(
                           labelText: l10n.simpleRigAddByAddress,
@@ -333,8 +387,8 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
   }
 }
 
-/// #1559 — the card folded into one line beside Stop, on a window too narrow
-/// to hold it between the rails: the rails stay usable, and Connect opens it.
+/// #1559 — the card folded into one line beside Stop: the deck or the bar stays
+/// usable, and Connect opens it.
 class SimpleRigBar extends ConsumerWidget {
   const SimpleRigBar({super.key, required this.onOpen, this.focusNode});
 
@@ -345,6 +399,7 @@ class SimpleRigBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (_updates(ref)) return const _UpdateBar();
     final l10n = context.l10n;
     return SimplePanel(
       key: const Key('simple-rig-bar'),
@@ -371,4 +426,88 @@ class SimpleRigBar extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The rig is away because its SBC gets new software: nothing to connect to, and
+/// nothing to warn of.
+bool _updates(WidgetRef ref) => ref.watch(rigAwayProvider) == RigAway.updates;
+
+/// Opens Software & updates, in the look on the screen.
+class _ShowUpdate extends ConsumerWidget {
+  const _ShowUpdate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
+    key: const Key('rig-update-show'),
+    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+    onPressed: () => ref.read(simpleModeActiveProvider)
+        ? openSimpleSettingsPage(context, 'app.updates')
+        : openSettingsPanel(ref, 'app.updates'),
+    child: Text(context.l10n.boxShow),
+  );
+}
+
+/// In the place of the Connect card and of its bar while the SBC is being
+/// updated: the rig comes back by itself.
+class _UpdateBar extends StatelessWidget {
+  const _UpdateBar();
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 440),
+    child: SimplePanel(
+      key: const Key('rig-update-bar'),
+      padding: const EdgeInsets.fromLTRB(
+        AraSpace.s12,
+        AraSpace.s4,
+        AraSpace.s4,
+        AraSpace.s4,
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AraSpace.s12,
+        runSpacing: AraSpace.s4,
+        children: [
+          Text(context.l10n.softwareUpdating, style: kSimpleText),
+          const _ShowUpdate(),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Why an update is the reason that the rig does not answer, or null: it went
+/// back to the old versions, or the SBC fell silent in the middle of it.
+String? _updateWords(WidgetRef ref, AppLocalizations l10n) {
+  if (ref.watch(offlineModeProvider)) return null;
+  final host = ref.watch(activeServerProvider)?.hostname;
+  if (ref.watch(
+    boxSetupsProvider.select((all) => all[host]?.lost ?? false),
+  )) {
+    return l10n.softwareLost;
+  }
+  return switch (ref.watch(softwareProvider.select((s) => s.putBack))) {
+    PutBack.done => '${l10n.softwareFailed}. ${l10n.softwareBack}',
+    PutBack.failed => '${l10n.softwareFailed}. ${l10n.softwareNotBack}',
+    _ => null,
+  };
+}
+
+/// [_updateWords] on the Connect card, with the way to the page.
+class _UpdateNote extends StatelessWidget {
+  const _UpdateNote(this.words);
+
+  final String words;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    key: const Key('rig-update-note'),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: AraSpace.s12,
+    children: [
+      Expanded(child: Text(words, style: kSimpleText)),
+      const _ShowUpdate(),
+    ],
+  );
 }

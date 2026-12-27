@@ -25,9 +25,11 @@ void main() {
       final rig = _rig('connecting');
       final c = await showLook(tester, look, rig);
       expect(
-        await follow(tester, look, const Way([...devices, '#simple-gear-focuser-cancel'], shows: '#simple-gear')),
+        await follow(tester, look, const Way(devices, shows: '#simple-gear-focuser-cancel')),
         isNull,
       );
+      await tester.tap(find.byKey(const Key('simple-gear-focuser-cancel')));
+      await settle(tester);
       expect(rig.told, contains('$_focuser/disconnect'));
       await closeLook(tester, c);
     });

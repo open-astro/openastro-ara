@@ -66,6 +66,7 @@ namespace OpenAstroAra.Equipment.Model {
             clone.DitherAmount = DitherAmount;
             clone.Offset = Offset;
             clone.Night = Night;
+            clone.WaitsInPlan = WaitsInPlan;
             return clone;
         }
 
@@ -170,6 +171,12 @@ namespace OpenAstroAra.Equipment.Model {
         /// </summary>
         [XmlIgnore]
         public DateOnly? Night { get; set; }
+
+        /// <summary>A plan's exposure that waits for a cold sensor before it starts
+        /// (<see cref="OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator.WaitForColdSensor"/>): the capture does not
+        /// wait itself but throws <see cref="OpenAstroAra.Core.Model.SequenceItemNotReadyException"/>.</summary>
+        [XmlIgnore]
+        public bool WaitsInPlan { get; set; }
 
         private bool _enableSubSample;
 

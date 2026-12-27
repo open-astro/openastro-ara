@@ -36,6 +36,11 @@ namespace OpenAstroAra.Server.Services;
 /// </summary>
 public sealed class AutofocusRunTracker {
 
+    /// <summary>The <see cref="Trigger"/> of a run the user started (the focuser's autofocus endpoint).</summary>
+    public const string ManualTrigger = "manual";
+    /// <summary>The <see cref="Trigger"/> of a run the sequencer started: a plan step, a trigger, a flip or Resume.</summary>
+    public const string SequenceTrigger = "sequence";
+
     private readonly object _gate = new();
 
     private string _state = "idle";
@@ -81,7 +86,7 @@ public sealed class AutofocusRunTracker {
             _state = "running";
             _mode = mode;
             _phase = mode == "smart" ? "smart" : "coarse";
-            _trigger = _pendingTrigger ?? "sequence";
+            _trigger = _pendingTrigger ?? SequenceTrigger;
             _pendingTrigger = null;
             _started = DateTimeOffset.UtcNow;
             _completed = null;
@@ -151,11 +156,25 @@ public sealed class AutofocusRunTracker {
             var probe = new AutofocusProbeDto(_probes.Count + 1, phase, position, Finite(hfr), stars, kept,
                 asymmetry is double a && double.IsFinite(a) ? Math.Round(a, 3) : null);
             _probes.Add(probe);
-            // Progress counts the fine sweep's probes, or a Smart run's shots (out of SmartMaxShots).
+            // Progress counts the fine sweep's probes, or a Smart run's shots (out of SmartMaxShots, plus the
+            // shots taken again: ShotRepeated).
             if (phase is "fine" or "smart") {
                 _completedSteps++;
             }
             return probe;
+        }
+    }
+
+    /// <summary>A Smart shot was taken again at <paramref name="position"/>: the run is one shot longer, and
+    /// the one of the two that is not used (the earlier, unless <paramref name="useNew"/> is false) is not kept.</summary>
+    public void ShotRepeated(int position, bool useNew) {
+        lock (_gate) {
+            _totalSteps++;
+            bool AtPosition(AutofocusProbeDto p) => p.Phase == "smart" && p.Position == position;
+            var unused = useNew ? _probes.FindIndex(AtPosition) : _probes.FindLastIndex(AtPosition);
+            if (unused >= 0) {
+                _probes[unused] = _probes[unused] with { Kept = false };
+            }
         }
     }
 
@@ -193,13 +212,14 @@ public sealed class AutofocusRunTracker {
         }
     }
 
-    /// <summary>Attach a rendered frame (JPEG) of the probe at <paramref name="position"/>.</summary>
+    /// <summary>Attach a rendered frame (JPEG) of the probe at <paramref name="position"/>. An
+    /// <paramref name="hfr"/> that is not a measurement (NaN, 0) leaves the picture without one.</summary>
     public void SetFrame(byte[] jpeg, int position, double hfr) {
         lock (_gate) {
             _frame = jpeg;
             _frameSeq++;
             _framePosition = position;
-            _frameHfr = Finite(hfr);
+            _frameHfr = double.IsFinite(hfr) && hfr > 0 ? Finite(hfr) : null;
         }
     }
 
@@ -258,6 +278,15 @@ public sealed class AutofocusRunTracker {
         get {
             lock (_gate) {
                 return _state == "running";
+            }
+        }
+    }
+
+    /// <summary>Who started the current or latest run; null before the first one.</summary>
+    public string? Trigger {
+        get {
+            lock (_gate) {
+                return _trigger;
             }
         }
     }

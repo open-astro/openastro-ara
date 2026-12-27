@@ -72,6 +72,8 @@ namespace OpenAstroAra.Test {
 
             await sut.SolveImageAndLearnOptics(Mock.Of<IImageData>(), null, null, CancellationToken.None);
             Assert.That(store.GetOpticsSettings().FocalLengthMm, Is.EqualTo(265).Within(0.5), "the interactive entry point learns");
+            imageSolver.Verify(s => s.Solve(It.IsAny<IImageData>(), It.Is<PlateSolveParameter>(p => p.TrustProvenScale), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            imageSolver.Verify(s => s.Solve(It.IsAny<IImageData>(), It.Is<PlateSolveParameter>(p => !p.TrustProvenScale), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once, "it measures changed optics, so tonight's scale does not bind it");
         }
 
         [Test]

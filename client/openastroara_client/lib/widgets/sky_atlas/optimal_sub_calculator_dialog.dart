@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../screens/simple/phone_page.dart' show pageBar;
 import '../../state/planning/planning_prefs_state.dart';
 import '../../state/planning/sky_model_calibration_state.dart';
 import '../../state/settings/camera_electronics_state.dart';
@@ -55,10 +56,15 @@ Future<void> openSubCalculatorPage(BuildContext context, WidgetRef ref) {
   final form = _seededForm(ref);
   return Navigator.of(context).push(
     AraPageRoute<void>(
-      builder: (context) => Scaffold(
-        appBar: AppBar(
-          title: Text(context.l10n.subCalculatorTitle),
-          actions: const [HelpIcon(helpKey: 'plan.optimal_sub_calculator')],
+      builder: (_) => Builder(builder: (context) => Scaffold(
+        appBar: pageBar(
+          context,
+          title: context.l10n.subCalculatorTitle,
+          about: const HelpIcon(helpKey: 'plan.optimal_sub_calculator'),
+          AppBar(
+            title: Text(context.l10n.subCalculatorTitle),
+            actions: const [HelpIcon(helpKey: 'plan.optimal_sub_calculator')],
+          ),
         ),
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(AraSpace.s16),
@@ -69,7 +75,7 @@ Future<void> openSubCalculatorPage(BuildContext context, WidgetRef ref) {
             ),
           ),
         ),
-      ),
+      )),
     ),
   );
 }
@@ -164,6 +170,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
     void Function(double) apply, {
     String? hint,
     int digits = 2,
+    bool thousands = false,
   }) {
     // Only a fractional tail is trimmed: with digits 0 there is no point, and
     // stripping the integer's own zeros turned 50000 into 5 — which the
@@ -175,7 +182,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
       getCanonical: fmt,
       hint: hint,
       parse: (s) {
-        final v = double.tryParse(s.trim());
+        final v = context.l10n.readNumber(s, thousands: thousands);
         if (v != null) apply(v);
       },
     );
@@ -258,12 +265,14 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Aperture (mm)',
           () => _in.apertureMm,
           (v) => _set(_in.copyWith(apertureMm: v)),
+          thousands: true,
           digits: 1,
         ),
         _num(
           'Focal length (mm)',
           () => _in.focalLengthMm,
           (v) => _set(_in.copyWith(focalLengthMm: v)),
+          thousands: true,
           digits: 1,
         ),
         _num(
@@ -289,6 +298,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Full well (e⁻)',
           () => _in.fullWellE,
           (v) => _set(_in.copyWith(fullWellE: v)),
+          thousands: true,
           digits: 0,
         ),
         _num(

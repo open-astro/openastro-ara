@@ -469,6 +469,7 @@ namespace OpenAstroAra.Test {
             var mount = new FakeStopMount(tracking: true) { ReadSampledBefore = TimeSpan.FromSeconds(1) };
             var ws = new WsRecorder();
             using var svc = NewStopService(mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
             await InFirstTurnAsync(svc, mount).ConfigureAwait(false);
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -486,6 +487,7 @@ namespace OpenAstroAra.Test {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0, clock: clock);
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
             clock.AutoAdvance = false; // the turn's time never runs out: the Stop finds its motor running
             var turning = clock.TimerSet.Task;
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);

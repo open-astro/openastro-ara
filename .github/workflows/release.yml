@@ -1,14 +1,27 @@
-# Publish a GitHub Release for every version tag (docs/RELEASES.md).
+# Publish a GitHub Release for every version tag, and have the server package of that tag
+# released on apt (docs/RELEASES.md).
 #
-# Ara releases are SOURCE ONLY. A Release is the tag, its plain-language notes
-# and one source tarball with every git submodule inside
-# (openastro-ara-<semver>-source.tar.gz, built by scripts/source-archive.sh)
-# plus its .sha256. No .deb, apt package or app binary is attached: users build
-# the release themselves. GitHub's own "Source code" links leave the
-# submodules out, which is why the tarball is attached.
+# A Release is the tag, its plain-language notes and the source:
+#   openastro-ara-<semver>-source.tar.gz      the source with every git submodule
+#                                             (scripts/source-archive.sh), with its
+#                                             .sha256. GitHub's own "Source code"
+#                                             links leave the submodules out.
+# The server package is not on it. It is published only on https://apt.openastro.net:
+# that repository builds its own from the tag. There is no ready-made app yet.
 #
-# Ported from AlpacaBridge's release.yml, without its .deb, attestation, apt and
-# prune jobs.
+#   build     the tag, VERSION and the notes agree; builds the source tarball
+#   package   builds the server package and installs it on a clean Debian trixie, where
+#             the server must start. A check only: the package is thrown away. It is no
+#             artifact either, because anybody could download that.
+#   publish   the GitHub Release, with the notes and the source tarball
+#   apt       starts the release run of the OpenAstro APT repository
+#
+# A contract with that repository (open-astro/apt-openastro-net, build_debs.sh and
+# build_from_tag.sh; docs/RELEASES.md has the whole list): it releases a tag only when the
+# job "Publish the GitHub Release" of this workflow passed for it, and it builds the package
+# with packaging/build-release.sh. Do not rename either one here alone.
+#
+# Ported from AlpacaBridge's release.yml, without its attestation and prune jobs.
 #
 # Flow: /bump-release (.claude/commands/bump-release.md) cuts the release on a
 # PR into stable/X.Y (VERSION, README badge, pubspec version, notes in
@@ -19,18 +32,19 @@
 #   Beta tag   vX.Y.Z-beta.N: VERSION holds X.Y.Z~betaN, the tag must sit on its
 #              own stable/X.Y, the notes come only from
 #              docs/releases/X.Y.Z-beta.N.md, and the Release is a pre-release.
-#   Stable tag vX.Y.Z: VERSION holds X.Y.Z, CHANGELOG.md must have the dated
+#   Stable tag vX.Y.Z: VERSION holds X.Y.Z, the tag must sit on its own
+#              stable/X.Y or on master, CHANGELOG.md must have the dated
 #              "## [X.Y.Z] - YYYY-MM-DD" section; the notes are
 #              docs/releases/X.Y.Z.md with a link to that section, or the
 #              section itself when there is no notes file.
 #
 # Dry run: `gh workflow run release.yml --ref <branch> -f tag=vX.Y.Z-beta.N`
-# runs every check, builds the notes and the tarball from the branch's checkout
-# and uploads them as a run artifact to look at (kept 1 day). Nothing is published.
+# runs build and package from the branch's checkout and uploads the notes and the
+# source tarball as a run artifact to look at (kept 1 day). Nothing is published.
 #
-# Two jobs, so the write token exists only where it is used: `build` (read-only)
-# does every check and builds the assets, `publish` (contents: write, tag pushes
-# only) creates the Release from build's artifact and runs no repository code.
+# The write token exists only where it is used: `publish` (contents: write, tag
+# pushes only) creates the Release from the build job's artifact and runs no
+# repository code. Every other job reads at most.
 
 name: Release
 
@@ -66,14 +80,16 @@ jobs:
       # variable so the two paths cannot drift.
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     outputs:
+      version: ${{ steps.tag.outputs.version }}
       semver: ${{ steps.tag.outputs.semver }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - name: Checkout (full history, every submodule)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # Full history: the beta check compares the tag with stable/X.Y, and
-          # the tarball is stamped with the tagged commit's time.
+          # Full history of every branch: the branch check below compares the tag
+          # with origin/stable/X.Y and origin/master, and the tarball is stamped
+          # with the tagged commit's time.
           fetch-depth: 0
           submodules: recursive  # the tarball carries third_party/erfa, supernovas and astap
           lfs: false
@@ -88,19 +104,36 @@ jobs:
           # notes_name=<semver>.md, stable_branch=stable/X.Y. Exit 2 on a bad tag.
           python3 scripts/release-tag.py "${RELEASE_TAG}" | tee -a "${GITHUB_OUTPUT}"
 
-      - name: Require a beta tag on its own stable branch
-        # Beta tags only: vX.Y.Z-beta.N must sit on stable/X.Y for its own X.Y.
-        # Any stable/* is not enough: a newer stable branch cut from master
-        # holds all of master's older history, so a 1.0 beta tag on a master
-        # commit would pass as "on stable/1.1" and publish master's unreleased
-        # work. A stable tag is gated by its bare VERSION and dated CHANGELOG
-        # section, which only /bump-release writes. A dry run is checked the
-        # same way as the tag it names.
-        if: steps.tag.outputs.prerelease == 'true'
+      - name: Require the tag on a branch it may be released from
+        # A beta tag vX.Y.Z-beta.N must sit on stable/X.Y for its own X.Y. Any
+        # stable/* is not enough: a newer stable branch cut from master holds all
+        # of master's older history, so a 1.0 beta tag on a master commit would
+        # pass as "on stable/1.1" and publish master's unreleased work. A dry run
+        # of a beta is checked the same way.
+        #
+        # A stable tag vX.Y.Z must sit on that branch too, or on master. Its
+        # VERSION and its dated CHANGELOG section do not show that the work was
+        # reviewed and merged: any branch can hold both, and anyone who can push
+        # can tag it. The package installs as root on every rig. A dry run of a
+        # stable tag is not checked: it publishes nothing, so it may try a
+        # release PR's branch before the merge.
+        if: github.event_name == 'push' || steps.tag.outputs.prerelease == 'true'
         env:
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
           STABLE_BRANCH: ${{ steps.tag.outputs.stable_branch }}
         run: |
           set -euo pipefail
+          if [ "${PRERELEASE}" != "true" ]; then
+            for branch in "${STABLE_BRANCH}" master; do
+              if git merge-base --is-ancestor HEAD "refs/remotes/origin/${branch}" 2> /dev/null; then
+                echo "${RELEASE_TAG} is on ${branch}."
+                exit 0
+              fi
+            done
+            echo "ERROR: stable tag ${RELEASE_TAG} ($(git rev-parse HEAD)) is not on ${STABLE_BRANCH} or master." >&2
+            echo "Merge the release PR first, then tag its merge commit (docs/RELEASES.md)." >&2
+            exit 1
+          fi
           if ! git rev-parse --verify --quiet "refs/remotes/origin/${STABLE_BRANCH}" > /dev/null; then
             echo "ERROR: there is no ${STABLE_BRANCH}; beta tag ${RELEASE_TAG} must be cut from it." >&2
             exit 1
@@ -142,6 +175,7 @@ jobs:
           mkdir -p release
           notes=release/release-notes.md
           docs="https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/RELEASES.md"
+          deploy="https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/DEPLOY.md"
           if [ "${PRERELEASE}" = "true" ]; then
             # A beta has no dated CHANGELOG section; its notes file is required.
             if [ ! -f "docs/releases/${NOTES_NAME}" ]; then
@@ -183,6 +217,9 @@ jobs:
             fi
           fi
           {
+            echo ""
+            echo "Install or update Ara Server on the rig with apt: ${deploy}#quick-start"
+            echo "A new version can take a few hours to reach apt."
             echo ""
             echo "Build it from source: ${docs}#building-a-release"
             echo "Use the attached openastro-ara-${SEMVER}-source.tar.gz (it includes the submodules), not GitHub's \"Source code\" links."
@@ -229,12 +266,43 @@ jobs:
         env:
           PRERELEASE: ${{ steps.tag.outputs.prerelease }}
         run: |
-          echo "Dry run for ${RELEASE_TAG} (prerelease=${PRERELEASE}): notes and tarball built (run artifact source-release), nothing published."
+          echo "Dry run for ${RELEASE_TAG} (prerelease=${PRERELEASE}): notes and tarball built (run artifact source-release). The package job builds the server package and tries it. Nothing is published."
+
+  package:
+    name: Build the server package and install it on a clean Debian
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      DEB_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Checkout (every submodule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: recursive  # the astrometry libraries and the solver build from third_party/
+          lfs: false
+          persist-credentials: false
+
+      - name: Build the package
+        # The way the apt repository builds it: the same script, in the system the package
+        # is for. On an arm64 runner, so nothing is cross-compiled or emulated.
+        run: |
+          docker run --rm -v "${PWD}:/src" -w /src debian:trixie bash -euc '
+            packaging/build-release.sh --install-deps
+            packaging/build-release.sh ./dist'
+
+      - name: Install it on a clean Debian and start the server
+        # SYS_TIME: see try-package.sh.
+        run: |
+          docker run --rm --cap-add SYS_TIME -v "${PWD}:/src:ro" debian:trixie \
+            bash /src/packaging/try-package.sh "/src/dist/openastroara-server_${DEB_VERSION}_arm64.deb"
 
   publish:
-    name: Publish the GitHub Release
+    name: Publish the GitHub Release  # the apt repository looks for this name
     if: github.event_name == 'push'
-    needs: build
+    needs: [build, package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -244,7 +312,7 @@ jobs:
       SEMVER: ${{ needs.build.outputs.semver }}
       PRERELEASE: ${{ needs.build.outputs.prerelease }}
     steps:
-      - name: Fetch the release files
+      - name: Fetch the notes and the source tarball
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: source-release
@@ -257,17 +325,87 @@ jobs:
           set -euo pipefail
           tarball="openastro-ara-${SEMVER}-source.tar.gz"
           (cd release && sha256sum -c "${tarball}.sha256")
-          # Explicit on both paths: a re-run of a stable tag clears a pre-release
-          # mark that was set by hand, instead of leaving it as it was.
-          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
-            echo "Release ${RELEASE_TAG} already exists; updating its notes and assets."
-            gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
+          if found="$(gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft,assets 2> /dev/null)"; then
+            echo "Release ${RELEASE_TAG} already exists; checking its files."
+            # The digest of a file on the Release, or nothing when it is not there.
+            # An upload that broke off leaves the name, but not the state 'uploaded'.
+            on_release() {
+              jq -r --arg name "$1" '.assets[] | select(.name == $name and .state == "uploaded") | .digest // error("no digest for \(.name)")' <<< "${found}"
+            }
+            files=()
+            for file in "${tarball}" "${tarball}.sha256"; do
+              there="$(on_release "${file}")"
+              if [ "${there}" = "sha256:$(sha256sum < "release/${file}" | cut -d ' ' -f 1)" ]; then
+                continue
+              fi
+              # A published file is never replaced: apt and the rigs may already have this
+              # version. One commit always gives the same bytes (source-archive.sh), so other
+              # bytes mean that the tag was moved to another commit. Nobody can download from
+              # a draft, so there it does not matter.
+              if [ -n "${there}" ] && [ "$(jq -r .isDraft <<< "${found}")" != "true" ]; then
+                echo "::error::${RELEASE_TAG} is already published, and its ${file} is not the one built here, so it was made from another commit. Nothing on the Release was changed. Do not reuse this version: release the next version instead (docs/RELEASES.md)."
+                exit 1
+              fi
+              files+=("release/${file}")
+            done
+            if [ "${#files[@]}" -gt 0 ]; then
+              gh release upload "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --clobber "${files[@]}"
+            fi
+            # Explicit: a re-run of a stable tag clears a pre-release mark that was
+            # set by hand, and publishes the draft of a run that stopped halfway.
+            gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false \
               --title "${RELEASE_TAG}" --notes-file release/release-notes.md --prerelease="${PRERELEASE}"
           else
-            gh release create "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
-              --title "${RELEASE_TAG}" --notes-file release/release-notes.md --verify-tag --prerelease="${PRERELEASE}"
+            # gh keeps the Release a draft until every file is up.
+            gh release create "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag \
+              --title "${RELEASE_TAG}" --notes-file release/release-notes.md --prerelease="${PRERELEASE}" \
+              "release/${tarball}" "release/${tarball}.sha256"
           fi
-          # --clobber: a re-run of the tag replaces the assets instead of failing.
-          gh release upload "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --clobber \
-            "release/${tarball}" "release/${tarball}.sha256"
-          echo "Published ${RELEASE_TAG} with ${tarball} and its .sha256."
+          echo "Published ${RELEASE_TAG} with its source tarball."
+
+  apt:
+    # The token is minted for the apt repository and Actions: write only. The
+    # job's own GITHUB_TOKEN holds nothing: the App token does the work.
+    #
+    # Skipped while the repository variable APT_RELEASE_APP_CLIENT_ID is not set. The
+    # apt repository looks for new tags every few hours, so the package then only
+    # arrives later.
+    name: Start the apt release
+    if: github.event_name == 'push' && vars.APT_RELEASE_APP_CLIENT_ID != ''
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The Release is already out, and the apt repository also finds the tag by itself
+    # later. A red run here would read as a failed release and invite a second tag.
+    continue-on-error: true
+    permissions: {}
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ needs.build.outputs.prerelease }}
+    steps:
+      - name: Mint the App token
+        id: app_token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e  # v3.5.0
+        with:
+          client-id: ${{ vars.APT_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.APT_RELEASE_APP_PRIVATE_KEY }}
+          owner: open-astro
+          repositories: apt-openastro-net
+          permission-actions: write
+
+      - name: Start the apt Release workflow
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          target=server
+          if [ "${PRERELEASE}" = "true" ]; then
+            target=server-beta
+          fi
+          gh workflow run release.yml --repo open-astro/apt-openastro-net --ref main -f "targets=${target}"
+          echo "Started the apt release of ${RELEASE_TAG} (${target})."
+
+      - name: Say what a failure here means
+        if: failure()
+        run: |
+          echo "::warning title=Release published, apt not started::${RELEASE_TAG} is published and complete. Only the start of the apt run failed. Do not tag again. The apt repository looks for new releases every few hours and will pick it up by itself."

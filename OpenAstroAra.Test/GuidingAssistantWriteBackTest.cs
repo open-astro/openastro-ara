@@ -23,7 +23,7 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class GuidingAssistantWriteBackTest {
 
-        private static Phd2SettingsDto Phd2() => new("localhost", 4400, "Ara", true, 1, 3, 1.5, 10, 60, false,
+        private static Phd2SettingsDto Phd2() => new("localhost", 4400, "Ara", true, 1, 3, 1.5, 10, 60,
             GuideExposureMs: 1500, MinimumMove: 0.15, DecMinimumMove: 0.2, DecGuideMode: "auto");
 
         [TestCase("North", "north")]

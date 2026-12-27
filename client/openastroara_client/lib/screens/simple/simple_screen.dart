@@ -43,17 +43,31 @@ abstract class SimpleScreen {
   /// ⌘. / Ctrl+.: only the Screen that runs the plan acts on it.
   void onStopShortcut(BuildContext context, WidgetRef ref) {}
 
-  /// What the settings chip opens beside the rail.
+  /// What the settings chip opens, in the [PhoneSheet] that names the Screen.
   Widget panel(SimpleScreenHost host);
+
+  /// Beside the name on that sheet: a state in a word or two; null for none.
+  Widget? phoneAbout(BuildContext context, WidgetRef ref) => null;
+
+  /// On a phone held sideways: in how many columns the panel's groups stand.
+  /// One keeps the panel narrow, with the picture beside it.
+  int phoneColumns(WidgetRef ref) => 1;
+
+  /// A routine's [PhoneSteps], in the header of that sheet sideways.
+  Widget? phoneSteps(BuildContext context, WidgetRef ref) => null;
 
   /// A sheet that takes the panel's place (Queue: the plan's sheet); null for
   /// Screens without one.
   Widget? overlay(SimpleScreenHost host) => null;
 
-  /// The rail's shutter button.
+  /// The shutter button.
   Widget get shutter;
 
-  /// The settings chip's caption on the rail.
+  /// The words in the middle before the first picture: what a tap on [shutter]
+  /// does now. Null while that already runs, or when there is nothing to start.
+  String? hint(BuildContext context, WidgetRef ref);
+
+  /// The settings chip's caption.
   String caption(BuildContext context, WidgetRef ref);
 
   /// What fills the screen behind the panels instead of the last frame; null
@@ -91,6 +105,8 @@ class SimpleScreenHost {
     this.onPickInSky,
     this.onSheetDone,
     this.onSeeAll,
+    this.onMonitor,
+    this.onGuiderPage,
   });
 
   /// Queue: open the run sheet to add a target, or to edit row [i].
@@ -106,4 +122,10 @@ class SimpleScreenHost {
 
   /// Plan's Tonight's Best row: See all opens the Best page.
   final VoidCallback? onSeeAll;
+
+  /// Plan while it images, on a phone held sideways: opens the Monitor page.
+  final VoidCallback? onMonitor;
+
+  /// Guide: Standard's guider settings page, for an expert's numbers.
+  final VoidCallback? onGuiderPage;
 }

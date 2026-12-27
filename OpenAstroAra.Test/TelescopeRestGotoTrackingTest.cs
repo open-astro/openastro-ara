@@ -169,6 +169,37 @@ namespace OpenAstroAra.Test {
             });
         }
 
+        // #1901 — such a GoTo is not read as a slew yet, so the shutdown sends no AbortSlew: it counts its stop all the same.
+        [Test]
+        public async Task A_goto_on_its_way_when_the_shutdown_stops_the_mount_is_dropped() {
+            var log = new WarningLog();
+            await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: false));
+            var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var guider = new Mock<IGuiderMediator>();
+            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
+            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+                stopAsked.TrySetResult();
+                return stopDone.Task;
+            });
+            using var svc = await ConnectedAsync(box, log, () => guider.Object);
+            svc.StopGuidingBeforeMoveTimeout = TimeSpan.FromSeconds(30); // the GoTo waits until the test lets it go
+            var ladder = new ShutdownLadder(telescope: svc) { TrackingOffTimeout = TimeSpan.FromMilliseconds(50) };
+
+            var slew = svc.SlewAsync(new SlewRequestDto(6.0, 6.0), idempotencyKey: null, CancellationToken.None);
+            await stopAsked.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await ladder.StopTrackingAsync(CancellationToken.None);
+            stopDone.SetResult(true);
+            await slew;
+
+            await WaitForAsync(() => PutIndex(box, GotoVerb) >= 0 || log.Messages.Any(m => m.Contains("dropped", StringComparison.Ordinal)), "the goto neither went out nor was dropped");
+            Assert.Multiple(() => {
+                Assert.That(PutIndex(box, GotoVerb), Is.EqualTo(-1), "the goto never reaches the mount after the stop");
+                Assert.That(PutIndex(box, "tracking", TrackingOn), Is.EqualTo(-1), "tracking is not turned back on after the stop");
+                Assert.That(PutIndex(box, "abortslew"), Is.EqualTo(-1), "the mount read as standing still");
+            });
+        }
+
         [Test]
         public async Task A_stop_during_the_tracking_write_drops_the_goto_and_turns_tracking_off_again() {
             // The stop lands while the GoTo's own Tracking=true write is on the wire (after the first abort

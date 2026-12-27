@@ -30,7 +30,6 @@ void openFullMonitor(BuildContext context) {
     Navigator.of(context).push(
       AraPageRoute<void>(
         builder: (page) => SimpleMonitorScreen(
-          ownStop: false,
           onOpen: (to) {
             Navigator.of(page).pop();
             switch (to) {
@@ -73,7 +72,7 @@ void openFullSkyAlbum(BuildContext context) {
               if (busy) return;
               busy = true;
               ImagingRunResult? result;
-              var failed = false;
+              Object? error;
               try {
                 result = await createImagingRun(
                   ref,
@@ -89,7 +88,7 @@ void openFullSkyAlbum(BuildContext context) {
                 );
               } catch (e) {
                 debugPrint('[album] create-run failed: $e');
-                failed = true;
+                error = e;
               }
               busy = false;
               if (result != null && !result.cancelled && page.mounted) {
@@ -99,7 +98,7 @@ void openFullSkyAlbum(BuildContext context) {
                 messenger,
                 targetName: target.name,
                 result: result,
-                failed: failed,
+                error: error,
               );
             },
           ),

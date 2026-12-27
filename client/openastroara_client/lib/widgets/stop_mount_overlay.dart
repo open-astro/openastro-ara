@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/verify_position_result.dart';
+import '../models/ws_event.dart';
+import '../models/ws_event_types.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/plate_solve/plate_solve_api_state.dart';
 import '../state/sequencer/sequence_editor_state.dart'
@@ -18,12 +20,14 @@ import '../theme/ara_colors.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
 
-/// §57.8 telescope slew lifecycle WS tokens (mirrors `WsEventCatalog`).
-abstract final class SlewWsEvents {
-  static const started = 'telescope.slew_started';
-  static const complete = 'telescope.slew_complete';
-  static const aborted = 'telescope.slew_aborted';
-}
+/// Whether [event] is a stop that a running plan pauses for. Not when Ara ended
+/// the last move of its own sky flats for a plan that starts (#1185): nobody
+/// pressed Stop, and the plan goes on. A stop whose payload cannot be read is
+/// one that pauses.
+bool slewStopPausesPlan(WsEvent? event) =>
+    event?.type == WsEventTypes.telescopeSlewAborted &&
+    event?.payloadAs(TelescopeSlewAbortedPayload.fromJson)?.reason !=
+        'sky_flats';
 
 /// §57.2/57.3/57.4 — the Stop Mount panic button. Wraps the app shell's body:
 /// while the daemon reports an autonomous slew in progress (any source —
@@ -98,18 +102,22 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
       if (event == null) return;
+      // The event's name alone shows and takes away the Stop button. The payload
+      // only gives the coordinates: with one that cannot be read they are left out.
       switch (event.type) {
-        case SlewWsEvents.started:
+        case WsEventTypes.telescopeSlewStarted:
+          final slew = event.payloadAs(TelescopeSlewStartedPayload.fromJson);
           setState(() {
             _slewing = true;
             _stopRequested = false;
-            _targetRa = _numOrNull(event.payload['target_ra_hours']);
-            _targetDec = _numOrNull(event.payload['target_dec_degrees']);
+            _targetRa = slew?.targetRaHours;
+            _targetDec = slew?.targetDecDegrees;
           });
-        case SlewWsEvents.complete:
+        case WsEventTypes.telescopeSlewComplete:
           setState(() => _slewing = false);
-        case SlewWsEvents.aborted:
+        case WsEventTypes.telescopeSlewAborted:
           setState(() => _slewing = false);
+          if (!slewStopPausesPlan(event)) return;
           // Arm the paused-run capture HERE, not in _stopMount (#837 r1): the
           // abort may not be ours — another connected client, or the server
           // itself. Clearing the previous cycle's id also stops a stale run
@@ -119,9 +127,10 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
           _pausedRunIds.clear();
           _awaitingPause = true;
           if (!widget.quiet) {
+            final stop = event.payloadAs(TelescopeSlewAbortedPayload.fromJson);
             _showStoppedModal(
-              haltedRa: _numOrNull(event.payload['halted_ra_hours']),
-              haltedDec: _numOrNull(event.payload['halted_dec_degrees']),
+              haltedRa: stop?.haltedRaHours,
+              haltedDec: stop?.haltedDecDegrees,
             );
           }
         case SequenceWsEvents.paused:
@@ -189,10 +198,8 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
 
   Widget _slewBanner(BuildContext context) {
     final theme = Theme.of(context);
-    final target = _targetRa != null && _targetDec != null
-        ? ' to RA ${_targetRa!.toStringAsFixed(2)}h, '
-              'Dec ${_targetDec! >= 0 ? '+' : ''}${_targetDec!.toStringAsFixed(1)}°'
-        : '';
+    final l10n = context.l10n;
+    final target = positionText(l10n, _targetRa, _targetDec, decDigits: 1);
     return Material(
       key: const ValueKey('stop_mount_banner'),
       elevation: 8,
@@ -203,7 +210,12 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Mount is slewing$target', style: theme.textTheme.bodyMedium),
+            Text(
+              target == null
+                  ? l10n.stopMountSlewing
+                  : l10n.stopMountSlewingTo(target),
+              style: theme.textTheme.bodyMedium,
+            ),
             const SizedBox(height: 12),
             ConstrainedBox(
               // §57.3 — sized for panic-press.
@@ -219,7 +231,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
                 // Single-tap, no confirmation gate — the button IS the
                 // confirmation (§57.3).
                 onPressed: _stopRequested ? null : _stopMount,
-                child: Text(_stopRequested ? 'STOPPING…' : '⛔ STOP MOUNT'),
+                child: Text(_stopRequested ? l10n.stopMountStopping : l10n.stopMountButton),
               ),
             ),
           ],
@@ -282,12 +294,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     final messenger = ScaffoldMessenger.of(context);
     if (api == null || ids.isEmpty) {
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No paused run to act on — nothing was running, or the pause '
-            'has not landed yet. Use the Sequence tab for sequence control.',
-          ),
-        ),
+        SnackBar(content: Text(context.l10n.stopMountNoPausedRun)),
       );
       return;
     }
@@ -330,8 +337,6 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     if (api == null) return null;
     return api.verifyPosition();
   }
-
-  static double? _numOrNull(dynamic v) => v is num ? v.toDouble() : null;
 }
 
 enum _StopModalAction { resume, skipTarget, endSession }
@@ -375,7 +380,7 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
       if (!mounted) return;
       setState(() {
         _verified = result;
-        if (result == null) _verifyError = 'No server connection — cannot take a verification image.';
+        if (result == null) _verifyError = context.l10n.stopMountVerifyNoServer;
       });
     } catch (e) {
       if (!mounted) return;
@@ -388,28 +393,21 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final position = widget.haltedRa != null && widget.haltedDec != null
-        ? 'RA ${widget.haltedRa!.toStringAsFixed(2)}h, '
-              'Dec ${widget.haltedDec! >= 0 ? '+' : ''}${widget.haltedDec!.toStringAsFixed(1)}°'
-        : 'unknown';
+    final l10n = context.l10n;
+    final position = positionText(l10n, widget.haltedRa, widget.haltedDec, decDigits: 1);
     final verified = _verified;
     return adaptiveAlertDialog(
       // Scrollable: the verification lines push a 600 px-tall window past its
       // height, and the modal must never clip the Resume / Skip / End choices.
       scrollable: true,
-      title: const Text('Mount stopped at user request'),
+      title: Text(l10n.stopMountTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Current position: $position'),
+          Text(position == null ? l10n.stopMountPositionUnknown : l10n.stopMountPosition(position)),
           const SizedBox(height: 8),
-          Text(
-            'Any running sequence pauses; a frame or flat set in progress finishes first. '
-            'Cooler, guider, and other equipment are still running. Verify '
-            'the mount is in a safe position before resuming.',
-            style: theme.textTheme.bodySmall,
-          ),
+          Text(l10n.stopMountBody, style: theme.textTheme.bodySmall),
           const SizedBox(height: 12),
           OutlinedButton.icon(
             key: const ValueKey('stop_modal_verify'),
@@ -417,18 +415,19 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
             icon: _verifying
                 ? const SizedBox(width: 16, height: 16, child: AdaptiveProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.camera_alt_outlined, size: 18),
-            label: Text(_verifying ? 'Taking a 2 s image and solving…' : 'Verify Position — show me an image'),
+            label: Text(_verifying ? l10n.stopMountVerifying : l10n.stopMountVerify),
           ),
           if (verified != null) ...[
             const SizedBox(height: 8),
-            for (final line in verified.lines)
+            for (final (i, line) in verified.lines(l10n).indexed)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   line,
                   key: const ValueKey('stop_modal_verify_line'),
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: line.startsWith('Image did not solve') ? AraColors.accentBusy : null,
+                    // The first line says whether the image solved.
+                    color: i == 0 && !verified.success ? AraColors.accentBusy : null,
                   ),
                 ),
               ),
@@ -452,7 +451,7 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
             Navigator.of(context).pop();
             widget.onAction(_StopModalAction.resume);
           },
-          child: const Text('Resume sequence'),
+          child: Text(l10n.stopMountResume),
         ),
         adaptiveDialogAction(
           context,
@@ -461,7 +460,7 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
             Navigator.of(context).pop();
             widget.onAction(_StopModalAction.skipTarget);
           },
-          child: const Text('Skip this target'),
+          child: Text(l10n.planSkipTarget),
         ),
         adaptiveDialogAction(
           context,
@@ -470,7 +469,7 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
             Navigator.of(context).pop();
             widget.onAction(_StopModalAction.endSession);
           },
-          child: const Text('End session'),
+          child: Text(l10n.stopMountEndSession),
         ),
         adaptiveDialogAction(
           context,
@@ -478,7 +477,7 @@ class _MountStoppedDialogState extends State<_MountStoppedDialog> {
           isDefault: true,
           key: const ValueKey('stop_modal_close'),
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(l10n.stopMountClose),
         ),
       ],
     );

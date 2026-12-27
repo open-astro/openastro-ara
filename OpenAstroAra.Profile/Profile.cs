@@ -28,33 +28,16 @@ namespace OpenAstroAra.Profile {
 
     [Serializable()]
     [DataContract]
-    [KnownType(typeof(ApplicationSettings))]
     [KnownType(typeof(AstrometrySettings))]
     [KnownType(typeof(CameraSettings))]
     [KnownType(typeof(DomeSettings))]
     [KnownType(typeof(FilterWheelSettings))]
     [KnownType(typeof(FocuserSettings))]
-    [KnownType(typeof(FramingAssistantSettings))]
     [KnownType(typeof(GuiderSettings))]
     [KnownType(typeof(ImageFileSettings))]
-    [KnownType(typeof(ImageSettings))]
     [KnownType(typeof(MeridianFlipSettings))]
     [KnownType(typeof(PlateSolveSettings))]
-    [KnownType(typeof(RotatorSettings))]
-    [KnownType(typeof(FlatDeviceSettings))]
-    [KnownType(typeof(SequenceSettings))]
     [KnownType(typeof(TelescopeSettings))]
-    [KnownType(typeof(WeatherDataSettings))]
-    [KnownType(typeof(FlatWizardSettings))]
-    [KnownType(typeof(PlanetariumSettings))]
-    [KnownType(typeof(SwitchSettings))]
-    [KnownType(typeof(SnapShotControlSettings))]
-    [KnownType(typeof(SafetyMonitorSettings))]
-    [KnownType(typeof(PluginSettings))]
-    [KnownType(typeof(GnssSettings))]
-    [KnownType(typeof(DockPanelSettings))]
-    [KnownType(typeof(AlpacaSettings))]
-    [KnownType(typeof(ImageHistorySettings))]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1724:Type names should not match namespaces",
         Justification = "Per the Microsoft CA1724 guidance for shipping libraries: Profile is the central, widely-referenced domain entity of this community-facing library, and the only conflict is the legacy ASP.NET System.Web.Profile namespace, which this headless .NET application does not reference. Renaming would be a breaking change with no real consumer benefit.")]
     public sealed class Profile : SerializableINPC, IProfile {
@@ -87,77 +70,38 @@ namespace OpenAstroAra.Profile {
         /// Setting default values prior to deserialization
         /// </summary>
         [System.Diagnostics.CodeAnalysis.MemberNotNull(
-            nameof(ApplicationSettings), nameof(AstrometrySettings), nameof(CameraSettings),
-            nameof(DomeSettings), nameof(FilterWheelSettings), nameof(FlatWizardSettings),
-            nameof(FocuserSettings), nameof(FramingAssistantSettings), nameof(GuiderSettings),
-            nameof(ImageFileSettings), nameof(ImageSettings), nameof(MeridianFlipSettings),
-            nameof(PlanetariumSettings), nameof(PlateSolveSettings), nameof(RotatorSettings),
-            nameof(FlatDeviceSettings), nameof(SequenceSettings), nameof(SwitchSettings),
-            nameof(TelescopeSettings), nameof(WeatherDataSettings), nameof(SnapShotControlSettings),
-            nameof(SafetyMonitorSettings), nameof(PluginSettings), nameof(GnssSettings),
-            nameof(DockPanelSettings), nameof(AlpacaSettings), nameof(ImageHistorySettings))]
+            nameof(AstrometrySettings), nameof(CameraSettings), nameof(DomeSettings),
+            nameof(FilterWheelSettings), nameof(FocuserSettings), nameof(GuiderSettings),
+            nameof(ImageFileSettings), nameof(MeridianFlipSettings), nameof(PlateSolveSettings),
+            nameof(TelescopeSettings))]
         private void SetDefaultValues() {
             this.Description = string.Empty;
-            ApplicationSettings = new ApplicationSettings();
             AstrometrySettings = new AstrometrySettings();
             CameraSettings = new CameraSettings();
             DomeSettings = new DomeSettings();
             FilterWheelSettings = new FilterWheelSettings();
-            FlatWizardSettings = new FlatWizardSettings();
             FocuserSettings = new FocuserSettings();
-            FramingAssistantSettings = new FramingAssistantSettings();
             GuiderSettings = new GuiderSettings();
             ImageFileSettings = new ImageFileSettings();
-            ImageSettings = new ImageSettings();
             MeridianFlipSettings = new MeridianFlipSettings();
-            PlanetariumSettings = new PlanetariumSettings();
             PlateSolveSettings = new PlateSolveSettings();
-            RotatorSettings = new RotatorSettings();
-            FlatDeviceSettings = new FlatDeviceSettings();
-            SequenceSettings = new SequenceSettings();
-            SwitchSettings = new SwitchSettings();
             TelescopeSettings = new TelescopeSettings();
-            WeatherDataSettings = new WeatherDataSettings();
-            SnapShotControlSettings = new SnapShotControlSettings();
-            SafetyMonitorSettings = new SafetyMonitorSettings();
-            PluginSettings = new PluginSettings();
-            GnssSettings = new GnssSettings();
-            DockPanelSettings = new DockPanelSettings();
-            AlpacaSettings = new AlpacaSettings();
-            ImageHistorySettings = new ImageHistorySettings();
         }
 
         /// <summary>
         /// Register propertychanged handlers after deserialization is complete
         /// </summary>
         private void RegisterHandlers() {
-            ApplicationSettings.PropertyChanged += SettingsChanged;
             AstrometrySettings.PropertyChanged += SettingsChanged;
             CameraSettings.PropertyChanged += SettingsChanged;
             DomeSettings.PropertyChanged += SettingsChanged;
             FilterWheelSettings.PropertyChanged += SettingsChanged;
-            FlatWizardSettings.PropertyChanged += SettingsChanged;
             FocuserSettings.PropertyChanged += SettingsChanged;
-            FramingAssistantSettings.PropertyChanged += SettingsChanged;
             GuiderSettings.PropertyChanged += SettingsChanged;
             ImageFileSettings.PropertyChanged += SettingsChanged;
-            ImageSettings.PropertyChanged += SettingsChanged;
             MeridianFlipSettings.PropertyChanged += SettingsChanged;
-            PlanetariumSettings.PropertyChanged += SettingsChanged;
             PlateSolveSettings.PropertyChanged += SettingsChanged;
-            RotatorSettings.PropertyChanged += SettingsChanged;
-            FlatDeviceSettings.PropertyChanged += SettingsChanged;
-            SequenceSettings.PropertyChanged += SettingsChanged;
-            SwitchSettings.PropertyChanged += SettingsChanged;
             TelescopeSettings.PropertyChanged += SettingsChanged;
-            WeatherDataSettings.PropertyChanged += SettingsChanged;
-            SnapShotControlSettings.PropertyChanged += SettingsChanged;
-            SafetyMonitorSettings.PropertyChanged += SettingsChanged;
-            PluginSettings.PropertyChanged += SettingsChanged;
-            GnssSettings.PropertyChanged += SettingsChanged;
-            DockPanelSettings.PropertyChanged += SettingsChanged;
-            AlpacaSettings.PropertyChanged += SettingsChanged;
-            ImageHistorySettings.PropertyChanged += SettingsChanged;
         }
 
         /// <summary>
@@ -227,9 +171,6 @@ namespace OpenAstroAra.Profile {
         public string Location => Path.Combine(CoreUtil.APPLICATIONTEMPPATH, "Profiles", $"{Id}.profile");
 
         [DataMember]
-        public IApplicationSettings ApplicationSettings { get; set; }
-
-        [DataMember]
         public IAstrometrySettings AstrometrySettings { get; set; }
 
         [DataMember]
@@ -245,16 +186,10 @@ namespace OpenAstroAra.Profile {
         public IFocuserSettings FocuserSettings { get; set; }
 
         [DataMember]
-        public IFramingAssistantSettings FramingAssistantSettings { get; set; }
-
-        [DataMember]
         public IGuiderSettings GuiderSettings { get; set; }
 
         [DataMember]
         public IImageFileSettings ImageFileSettings { get; set; }
-
-        [DataMember]
-        public IImageSettings ImageSettings { get; set; }
 
         [DataMember]
         public IMeridianFlipSettings MeridianFlipSettings { get; set; }
@@ -263,49 +198,7 @@ namespace OpenAstroAra.Profile {
         public IPlateSolveSettings PlateSolveSettings { get; set; }
 
         [DataMember]
-        public IRotatorSettings RotatorSettings { get; set; }
-
-        [DataMember]
-        public IFlatDeviceSettings FlatDeviceSettings { get; set; }
-
-        [DataMember]
-        public ISequenceSettings SequenceSettings { get; set; }
-
-        [DataMember]
-        public ISwitchSettings SwitchSettings { get; set; }
-
-        [DataMember]
         public ITelescopeSettings TelescopeSettings { get; set; }
-
-        [DataMember]
-        public IWeatherDataSettings WeatherDataSettings { get; set; }
-
-        [DataMember]
-        public IFlatWizardSettings FlatWizardSettings { get; set; }
-
-        [DataMember]
-        public IPlanetariumSettings PlanetariumSettings { get; set; }
-
-        [DataMember]
-        public ISnapShotControlSettings SnapShotControlSettings { get; set; }
-
-        [DataMember]
-        public ISafetyMonitorSettings SafetyMonitorSettings { get; set; }
-
-        [DataMember]
-        public IPluginSettings PluginSettings { get; set; }
-
-        [DataMember]
-        public IGnssSettings GnssSettings { get; set; }
-
-        [DataMember]
-        public IDockPanelSettings DockPanelSettings { get; set; }
-
-        [DataMember]
-        public IAlpacaSettings AlpacaSettings { get; set; }
-
-        [DataMember]
-        public IImageHistorySettings ImageHistorySettings { get; set; }
 
         /// <summary>
         /// Deep Clone an existing profile, create a new Id and append "Copy" to the name

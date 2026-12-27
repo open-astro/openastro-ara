@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -55,11 +56,43 @@ void main() {
     return ServerApi(server, dio: dio);
   }
 
-  // #2066 — the ladder's worst case is 17 rungs (EmergencyStopService's RungTimeout comment).
-  test('Emergency Stop waits longer than the ladder can take: 17 rungs at 10 s each', () async {
+  test('whether the rig may be updated is one clear yes, or a no that says why', () async {
+    Future<RigUse> use(int status, Object? body) =>
+        apiWith(_CannedAdapter(status, body)).use();
+    expect(await use(200, {'busy': false, 'reason': null}), RigUse.free);
+    expect(await use(200, {'busy': true, 'reason': 'tracking'}), RigUse.tracking);
+    expect(await use(200, {'busy': true, 'reason': 'exposure'}), RigUse.busy);
+    expect(await use(200, {'busy': true, 'reason': 'other'}), RigUse.busyOther);
+    // One from before it could say, one that fails, and one that says nothing.
+    expect(await use(404, {'busy': false}), RigUse.unclear);
+    expect(await use(503, {'busy': false}), RigUse.unclear);
+    expect(await use(200, {'busy': 'no'}), RigUse.unclear);
+    expect(await use(200, null), RigUse.unclear);
+  });
+
+  test('a port where nobody listens is no Ara Server, one that stays silent may be', () async {
+    final free = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = free.port;
+    await free.close();
+    final nobody = ServerApi(AraServer(hostname: '127.0.0.1', port: port));
+    expect(await nobody.use(), RigUse.nobody);
+
+    final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(silent.close);
+    silent.listen((socket) => socket.destroy());
+    final hangsUp = ServerApi(
+      AraServer(hostname: '127.0.0.1', port: silent.port),
+    );
+    expect(await hangsUp.use(), RigUse.unclear);
+  });
+
+  // #1911 — the daemon's worst case: 13 rungs and 12 routines, 10 s each
+  // (EmergencyStopService's RungTimeout comment). Giving up before it would
+  // say "failed" of a stop that is still at work.
+  test('Emergency Stop waits longer than the daemon can take: 250 s', () async {
     final adapter = _CannedAdapter(200, const <String, dynamic>{});
     await apiWith(adapter).emergencyStop();
-    expect(adapter.lastRequest!.receiveTimeout, greaterThan(const Duration(seconds: 170)));
+    expect(adapter.lastRequest!.receiveTimeout, greaterThan(const Duration(seconds: 250)));
   });
 
   group('ServerApi §27 connect/disconnect', () {

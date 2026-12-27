@@ -180,6 +180,11 @@ class InstructionField {
   final num? min;
   final num? max;
 
+  /// A `number` field that can hold a thousand of its unit: seconds, minutes,
+  /// ADU. In English a typed "1,000" is then 1000 (`readNumber`). In the others
+  /// the comma is a decimal sign: an angle of "45,125" is 45.125.
+  final bool thousands;
+
   /// Optional relevance predicate over the field's **sibling node** (the
   /// instruction/condition/trigger map this field belongs to). When it returns
   /// false the editor greys out and disables the field because the other fields'
@@ -200,6 +205,7 @@ class InstructionField {
     this.requiresUserInput = false,
     this.min,
     this.max,
+    this.thousands = false,
     this.enabledWhen,
   }) : assert(
          enumLabels == null || enumValues == null,
@@ -524,6 +530,7 @@ const List<InstructionDef> instructionCatalog = [
         'Exposure (s)',
         InstructionFieldType.number,
         defaultValue: 1.0,
+        thousands: true,
       ),
       // -1 is the NINA sentinel for "use the camera's profile default" (not 0).
       InstructionField(
@@ -579,6 +586,7 @@ const List<InstructionDef> instructionCatalog = [
         'Duration (min)',
         InstructionFieldType.number,
         defaultValue: 5.0,
+        thousands: true,
       ),
     ],
   ),
@@ -594,6 +602,7 @@ const List<InstructionDef> instructionCatalog = [
         'Duration (min)',
         InstructionFieldType.number,
         defaultValue: 5.0,
+        thousands: true,
       ),
     ],
   ),
@@ -688,6 +697,7 @@ const List<InstructionDef> instructionCatalog = [
         'Fixed target ADU (0 = automatic)',
         InstructionFieldType.number,
         defaultValue: 0.0,
+        thousands: true,
       ),
       InstructionField(
         'TargetAduTolerancePct',
@@ -738,6 +748,7 @@ const List<InstructionDef> instructionCatalog = [
         'Target (mean ADU)',
         InstructionFieldType.number,
         defaultValue: 25000.0,
+        thousands: true,
       ),
       InstructionField(
         'TargetAduTolerancePct',
@@ -768,12 +779,14 @@ const List<InstructionDef> instructionCatalog = [
         'Stop above (ADU)',
         InstructionFieldType.number,
         defaultValue: 50000.0,
+        thousands: true,
       ),
       InstructionField(
         'StopAtMinAdu',
         'Stop below (ADU)',
         InstructionFieldType.number,
         defaultValue: 5000.0,
+        thousands: true,
       ),
       // -1 is the NINA sentinel for "use the camera's profile default".
       InstructionField(
@@ -861,6 +874,7 @@ const List<InstructionDef> instructionCatalog = [
         InstructionFieldType.number,
         defaultValue: 0.0,
         min: 0,
+        thousands: true,
       ),
       InstructionField(
         'EccentricityTolerance',
@@ -875,6 +889,7 @@ const List<InstructionDef> instructionCatalog = [
         InstructionFieldType.number,
         defaultValue: null,
         min: 0,
+        thousands: true,
       ),
     ],
   ),
@@ -939,9 +954,9 @@ const List<InstructionDef> instructionCatalog = [
   // §10.6 Switch multi-instance PR3 — drives one writable port of a power-box /
   // switch hub. SwitchIndex addresses the WRITABLE-port collection (the order the
   // Settings → Equipment → Switch panel lists writable ports), not the raw ASCOM
-  // port id. AlpacaDeviceNumber picks the hub when several are connected; -1 (the
+  // port id. AlpacaDeviceNumber picks the hub when Ara knows several; -1 (the
   // default every NINA import carries, since NINA has no such field) = the
-  // lowest-numbered one.
+  // lowest-numbered one, connected or not.
   InstructionDef(
     type:
         'OpenAstroAra.Sequencer.SequenceItem.Switch.SetSwitchValue, OpenAstroAra.Sequencer',
@@ -970,6 +985,7 @@ const List<InstructionDef> instructionCatalog = [
         'Value',
         InstructionFieldType.number,
         defaultValue: 0.0,
+        thousands: true,
       ),
     ],
   ),
@@ -988,6 +1004,7 @@ const List<InstructionDef> instructionCatalog = [
         'Seconds',
         InstructionFieldType.number,
         defaultValue: 1.0,
+        thousands: true,
       ),
     ],
   ),

@@ -31,6 +31,10 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
             IProgress<ApplicationStatus>? progress,
             string targetName = "");
 
+        /// <summary>Waits a short while (about 30 s) when an exposure of this type has to wait until the sensor is cold
+        /// again. True when it waited: ask again. False when the exposure can start now.</summary>
+        Task<bool> WaitForColdSensor(string imageType, CancellationToken token, IProgress<ApplicationStatus>? progress);
+
         Task<IRenderedImage> CaptureAndPrepareImage(
             CaptureSequence sequence,
             PrepareImageParameters parameters,

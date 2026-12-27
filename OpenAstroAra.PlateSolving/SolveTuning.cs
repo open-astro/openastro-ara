@@ -91,6 +91,21 @@ namespace OpenAstroAra.PlateSolving {
             return Math.Abs(solvedArcsecPerPixel - expectedArcsecPerPixel) / expectedArcsecPerPixel > ScaleMismatchTolerance;
         }
 
+        /// <summary>How far a solved scale may be from the profile's, as a factor either way. A reducer, a Barlow or a forgotten
+        /// binning stays inside it. The false solve of 2026-12-21 (0.21"/px on a 1.43"/px rig) was 7 times off.</summary>
+        public const double PlausibleScaleFactor = 4;
+
+        /// <summary>True when no wrong optics setting explains the solved scale: it is more than
+        /// <see cref="PlausibleScaleFactor"/> off, or, once this rig has solved at its own scale tonight
+        /// (<paramref name="opticsProven"/>), off at all. A solver that reports no scale is trusted.</summary>
+        public static bool FalseScale(double expectedArcsecPerPixel, double solvedArcsecPerPixel, bool opticsProven) {
+            if (!ScaleMismatch(expectedArcsecPerPixel, solvedArcsecPerPixel)) {
+                return false;
+            }
+            var factor = solvedArcsecPerPixel / expectedArcsecPerPixel;
+            return opticsProven || factor > PlausibleScaleFactor || factor < 1 / PlausibleScaleFactor;
+        }
+
         /// <summary>Angular distance in degrees between two positions (null-safe: NaN when either is null).</summary>
         public static double SeparationDeg(Coordinates? a, Coordinates? b) {
             if (a is null || b is null) {

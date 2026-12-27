@@ -70,7 +70,7 @@ public sealed partial class SesameClient : ISesameClient, IDisposable {
             Timeout = RequestTimeout,
             MaxResponseContentBufferSize = MaxBodyBytes,
         };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenAstroAra/1.0 (+https://github.com/open-astro/openastro-ara)");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"OpenAstroAra/{ServerIdentity.Version} (+https://github.com/open-astro/openastro-ara)");
     }
 
     /// <summary>The request URL for a name (internal for the test).</summary>

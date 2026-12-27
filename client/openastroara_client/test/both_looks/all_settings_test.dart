@@ -23,6 +23,7 @@ const _all = Way([
 const _clearance = Way([
   'tip:Settings',
   '#simple-menu-nav-Mount',
+  'fold:#simple-mount-limits-open',
   '#simple-mount-clearance-change',
 ], shows: 'Re-center after flip');
 
@@ -136,7 +137,7 @@ void main() {
       final container = await showLook(tester, look, _rig());
       expect(await follow(tester, look, _all), isNull);
       for (final back in [
-        () => tester.tap(find.byType(BackButtonIcon).hitTestable()),
+        () => tester.tap(find.byTooltip('Back').hitTestable().last),
         () => tester.binding.handlePopRoute(),
       ]) {
         await tester.tap(find.text('When to stop').first);
@@ -255,7 +256,7 @@ void main() {
       expect(await follow(tester, look, _all), isNull);
       for (final page in simpleSettingsGroups.first.panels) {
         final row = find.ancestor(
-          of: find.text(page.label).last,
+          of: find.text(page.label!).last,
           matching: find.byType(InkWell),
         );
         expect(tester.getSize(row.first).height, greaterThanOrEqualTo(44));
@@ -285,11 +286,14 @@ void main() {
       final container = await showLook(tester, look, FakeRig());
       // Pressed by hand: following the whole way would scroll to the limit.
       for (final spot in _clearance.presses) {
-        await tester.tap(
-          spot.startsWith('#')
-              ? find.byKey(Key(spot.substring(1)))
-              : find.byTooltip('Settings'),
-        );
+        final fold = spot.startsWith('fold:');
+        final press = fold
+            ? find.byKey(Key(spot.substring(6)))
+            : spot.startsWith('#')
+            ? find.byKey(Key(spot.substring(1)))
+            : find.byTooltip('Settings');
+        if (fold && press.evaluate().isEmpty) continue;
+        await tester.tap(press);
         await settle(tester);
       }
       final limit = find.descendant(

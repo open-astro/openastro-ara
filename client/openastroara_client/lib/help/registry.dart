@@ -87,7 +87,10 @@ const Map<String, Help> helpRegistry = {
         'start" shows a prompt when you start a run (answering with "remember my choice" '
         'updates this setting); "Panel flats at end" starts the flats automatically when the '
         'run completes and sends a notification to light your panel; "Sky flats at twilight" '
-        'generates the flats sequence ready to run — start it yourself at twilight; "Never" '
+        'starts the flats by itself at the next dawn: the telescope moves to the sky '
+        'position set below, so unpark a parked mount first (Ara does not). When the run ends '
+        'after sunrise it is too late: Ara says so and moves nothing, and you can start the '
+        'flats from Calibration in the evening; "Never" '
         'stays quiet. Aborted or stopped runs never trigger flats — only a run that completes '
         'on its own.',
     relatedSettings: [],
@@ -233,7 +236,9 @@ const Map<String, Help> helpRegistry = {
         'altitude below the horizon, so you can start the run early and let it park on the '
         'wait until twilight arrives. Around -9 degrees (nautical twilight) the sky is dim '
         'enough that stars are gone yet bright enough to reach the target within the exposure '
-        'bounds. Dawn flats fire as the sun rises up through the same altitude.',
+        'bounds. Dawn flats fire as the sun rises up through the same altitude. The highest '
+        'value is -1, just before sunrise: Ara does not turn the telescope for sky flats '
+        'while the sun is up.',
     relatedSettings: ['session.calibration.sky_flat_target_adu'],
     keywords: ['sky flats', 'twilight', 'sun', 'altitude', 'nautical', 'wait'],
   ),
@@ -301,9 +306,9 @@ const Map<String, Help> helpRegistry = {
         "missing:\n\n"
         "1. It should have been installed alongside ARA Core via apt. If it "
         "wasn't, install it on the daemon host:\n\n"
-        "    sudo apt install alpaca-bridge\n\n"
+        "    sudo apt install alpacabridge\n\n"
         "2. Check the service is running on the daemon host:\n\n"
-        "    systemctl status alpaca-bridge\n\n"
+        "    systemctl status alpacabridge\n\n"
         "3. Devices are discovered over UDP port 32227 on the DAEMON's subnet "
         "— gear on a different network segment won't be found. A non-standard "
         "bridge, on a different host or port, can be entered as an address "
@@ -850,9 +855,12 @@ const Map<String, Help> helpRegistry = {
     key: 'session.notifications.on_disk_space_low',
     title: 'Disk space low',
     body:
-        'Fires when free space on the save directory drops below ~10 GB — about one hour of LRGB capture at 4096x4096 16-bit FITS.'
-        'Threshold is fixed in v0.0.1; making it configurable is a v0.1.0 enhancement.',
-    relatedSettings: ['session.storage.save_directory'],
+        'Fires when free space on the save directory drops below your limit. The default is 10 GB — about one hour of LRGB capture at 4096x4096 16-bit FITS.\n\n'
+        'Change the limit in Settings → Your night → Storage, under **Warn below (GB free)**.',
+    relatedSettings: [
+      'session.storage.min_free_disk_warn_gb',
+      'session.storage.save_directory',
+    ],
   ),
 
   // §37.12 Site — help on the genuinely non-obvious controls. Site name,
@@ -863,8 +871,8 @@ const Map<String, Help> helpRegistry = {
     body:
         'A measured azimuth/altitude polygon describing actual obstructions at your site (trees, roof line, neighbor\'s house). '
         'When on, target visibility checks use this polygon instead of the flat default-altitude floor — much more accurate for low-altitude targets.\n\n'
-        'The polygon import + measurement workflow lives in Sky Atlas → "Capture horizon mask".'
-        'Until you\'ve imported one, leave this off and the flat horizon will be used.',
+        'Type the points in here, with "Add vertex": one point for each obstruction. '
+        'Until there is a point, the flat horizon is used.',
     relatedSettings: [
       'safety.site.use_custom_horizon',
       'safety.site.default_horizon_altitude_deg',
@@ -889,7 +897,7 @@ const Map<String, Help> helpRegistry = {
         '* **5-6**: Suburban / bright suburban (most backyard astrophotographers)\n'
         '* **7-8**: Suburban-urban transition / urban\n'
         '* **9**: Inner city — narrowband filters required\n\n'
-        'Used by quality-score estimation + suggested exposure ranges in Don\'t know your class? lightpollutionmap.info or darkskies.org.',
+        'Used by quality-score estimation + suggested exposure ranges. Don\'t know your class? lightpollutionmap.info or darkskies.org.',
     learnMoreUrl: 'https://en.wikipedia.org/wiki/Bortle_scale',
     relatedSettings: ['safety.site.typical_seeing_arcsec'],
   ),
@@ -954,7 +962,7 @@ const Map<String, Help> helpRegistry = {
     title: 'Max sequence runtime',
     body:
         'A safety ceiling on how long one sequence run may execute, in minutes. '
-        'A run still going past the ceiling is stopped gracefully — same as pressing Stop — '
+        'A run still going past the ceiling is stopped gracefully — same as stopping it yourself — '
         'and a notification explains why.\n\n'
         '**0 (the default) means no limit.** Useful as unattended-rig insurance: a stuck loop '
         'or an over-ambitious plan can\'t keep the mount tracking into the morning.',
@@ -1085,7 +1093,7 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.auto_connect_on_boot',
     title: 'Auto-connect on boot',
     body:
-        'Whether to automatically open the Alpaca connection to this device when Ara starts.\n\n'
+        'Whether to automatically open the Alpaca connection to this device when Ara starts. A device that does not answer yet, such as a mount that joins the Wi-Fi late, is tried again until it does.\n\n'
         '**Defaults split by side-effect risk:**\n\n'
         '*Connect-by-default* (minor or no actuation):\n'
         '* Camera — USB link power-up only\n'
@@ -1150,7 +1158,7 @@ const Map<String, Help> helpRegistry = {
         '* **Coarse search** first: software-binned probes walk toward smaller stars until the sweep is centred on focus (small grey dots).\n'
         '* **V-curve**: each fine probe is a dot (hollow = too few stars to trust); the line is the curve Ara fitted; the dashed marker is the fitted best, the solid one the position it moved to.\n'
         '* **HFR at focus (measured)** comes from one confirmation frame taken *at* best focus — the picture shown — so it is a measurement, not the fit\'s prediction.\n'
-        '* **Smart Focus** (after one good sweep) usually needs two or three shots: it reads how far off focus the stars are and moves there. If the first shot already reads in focus it still takes one shot either side as a check; both must be clearly worse, or it runs the full sweep instead of trusting the number. The V through those three shots then says where the bottom really is: if that is off the centre, a fourth shot goes there and stays only if it is sharper, and a fifth confirms the final position.\n'
+        '* **Smart Focus** (after one good sweep) usually needs two or three shots: it reads how far off focus the stars are and moves there. If the first shot already reads in focus it still takes one shot either side as a check; both must read worse, one of them clearly, or it runs the full sweep instead of trusting the number. The V through those three shots then says where the bottom really is: if that is off the centre, a fourth shot goes there to check, and a fifth confirms the final position.\n'
         '* **Cancel** stops the run and puts the focuser back where it started when the profile says so. It also cancels a run a sequence started.\n\n'
         'A sequence\'s own refocus leaves the same record here, so you can check last night\'s run in the morning.',
     relatedSettings: ['img.autofocus.method', 'img.autofocus.step_size_auto', 'img.autofocus.steps', 'img.autofocus.step_size'],
@@ -1176,16 +1184,17 @@ const Map<String, Help> helpRegistry = {
     title: 'Polar alignment: Home, Start, adjust, Done',
     body:
         '* **Home** — every run starts from the mount\'s Home position (tube at the pole, counterweights down). On a mount that can find Home by itself, tap Home and wait until it gets there; on any other mount, put it in its home position yourself. A parked mount is unparked first.\n'
-        '* **Start Polar Alignment** — the camera solves a frame at each of three stops while the RA motor makes two turns of the profile\'s turn (10° for a new profile), the way the *Polar align turn direction* setting says (east in the north, west in the south unless you change it). The circle through the three points is where the mount\'s axis really points (a camera not square to the axis adds nothing false). Keep a hand on the mount\'s power switch the first time you run this on a mount.\n'
+        '* **Start Polar Alignment** — the camera solves a frame at each of three stops while the RA motor makes two turns, each half of the *Measurement spread* setting (60° in all by default), the way the *Polar align turn direction* setting says (east in the north, west in the south unless you change it). The circle through the three points is where the mount\'s axis really points (a camera not square to the axis adds nothing false). Keep a hand on the mount\'s power switch the first time you run this on a mount.\n'
         '* **Adjust** — every solve then shows your knob adjustments live. Lower/Raise and Move east/west name the knob to turn. Press Done whenever you are happy with it: nothing holds it back.\n'
-        '* **Done** — the mount goes Home, three more solves around two RA turns measure the result with nothing taken from the live readout, and the mount goes Home again. The result says how good the alignment really is. Adjust again starts a new run from Home.\n'
-        '* **Frames per point** — each of the three points averages several frames (3 by default). A point that stays scattered over 3″ after one retake marks the result *noisy*.\n'
+        '* **Measure again** — comes up when the photos show that more than the knobs moved: the mount slipped, the tripod leans or the camera turned in its holder. The numbers then go grey, because they no longer count. Nothing moves until you tap it: take your hands off the mount first. It goes back to where the run began and measures afresh. A shift too small to matter is not mentioned.\n'
+        '* **Done** — the mount goes Home, a new measurement over the same turn gives the result with nothing taken from the live readout, and the mount goes Home again. It takes a fourth point where there is time and room for it, so that a mount that does not turn cleanly shows: its ± grows, and the result says so. The result says how good the alignment really is. Adjust again starts a new run from Home.\n'
+        '* **Frames per point** — each point averages several frames (3 by default). A point that stays scattered over 3″ after one retake marks the result *noisy*.\n'
         '* Every measuring turn is the RA motor alone, never a GoTo or a Dec move, as NINA\'s three-point polar alignment. The mount\'s own limits still apply.\n'
         '* **Stop** stops the mount where it is, in every step and while it goes Home.\n'
         '* **Azimuth** is a true arc on the sky (cos alt applied). NINA shows the angle itself, about 1/cos(latitude) larger (1.5× at 48°); the Standard look shows NINA\'s figure beside Ara\'s.\n'
         '* A measurement that starts more than 2° from the pole warns that the correction is less reliable: get closer, then run again. Over 10°, check the site location and that the mount turned only in RA.',
     relatedHelpKeys: [
-      'img.polar.seed_rotation_deg',
+      'img.polar.turn_spread_deg',
       'img.polar.coarse_exposure_seconds',
       'img.polar.camera',
       'img.polar.frames_per_point',
@@ -1378,26 +1387,25 @@ const Map<String, Help> helpRegistry = {
   // §63 OpenAstro Guider — help on the genuinely non-obvious controls. Host/port/profile
   // are self-explanatory; settle-time + force-calibration get help because
   // their behaviour interacts with §35 + §38 in non-obvious ways.
-  'eq.guider.dither_pixels': Help(
-    key: 'eq.guider.dither_pixels',
+  'eq.guider.dither_main_px': Help(
+    key: 'eq.guider.dither_main_px',
     title: 'Dither amplitude',
     body:
-        'How many guide-camera pixels to shift the mount between exposures. Larger amplitudes randomize fixed-pattern noise more aggressively but mean longer settle times.\n\n'
-        '* **3-5 px**: conservative. Settles fast on most mounts.\n'
+        'How far to shift the picture between exposures, in **main-camera pixels** (what moves in your frames). Ara turns it into guide-camera pixels with both image scales when it dithers, as PHD2 does. Larger amplitudes randomize fixed-pattern noise more but take longer to settle.\n\n'
+        '* **3-5 px**: conservative. Settles fast on most mounts. 5 is the default.\n'
         '* **5-10 px**: aggressive. Better noise reduction in stacks; needs a stable mount + good RMS.\n'
-        '* **>10 px**: usually overkill; can push the guide star off the chip on small guide scopes.',
+        '* **>10 px**: usually overkill.',
     relatedSettings: [
       'eq.guider.dither_every_n_frames',
-      'eq.guider.settle_pixels',
+      'eq.guider.settle_arcsec',
     ],
   ),
-  'eq.guider.settle_pixels': Help(
-    key: 'eq.guider.settle_pixels',
+  'eq.guider.settle_arcsec': Help(
+    key: 'eq.guider.settle_arcsec',
     title: 'Settle threshold',
     body:
-        'Once a dither completes, OpenAstro Guider considers the guider re-settled when guide-RMS error stays below this many pixels for `settle_time` seconds.\n\n'
-        'Tight thresholds (0.5-1.0 px) catch the last bit of motion but waste time on mounts that hover at 1 px RMS — they\'ll never converge.\n'
-        '1.5 px (default) is a sensible middle ground. Loosen to 2-3 px for slower mounts; tighten only if your guide RMS routinely sits below 1 px.',
+        'Once a dither completes, the guider is settled when the guide error stays inside this many **arc-seconds** for `settle_time` seconds. Arc-seconds mean the same on any guide scope; Ara turns them into guide-camera pixels when it dithers.\n\n'
+        '1.5″ is the default. On a night of poor seeing a dither uses twice the recent guiding RMS instead when that is larger (up to 4″), so it can still settle.',
     relatedSettings: [
       'eq.guider.settle_time_sec',
       'eq.guider.settle_timeout_sec',
@@ -1407,20 +1415,12 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.guider.settle_timeout_sec',
     title: 'Settle timeout',
     body:
-        'Hard maximum on settle wait. If the threshold isn\'t met by this point, exposure resumes anyway. The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
+        'How long to wait for the settle. If the guider has not settled by then, Ara waits once more while it guides; still unsettled, the next exposure starts and is marked "started unsettled". The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
         '60s is the default. Bump to 120-180s on slow mounts; drop to 30s if you\'d rather skip frames than burn time on a stuck guider.',
     relatedSettings: [
-      'eq.guider.settle_pixels',
+      'eq.guider.settle_arcsec',
       'safety.policies.guider_retry_timeout',
     ],
-  ),
-  'eq.guider.force_calibration_each_session': Help(
-    key: 'eq.guider.force_calibration_each_session',
-    title: 'Force calibration each session',
-    body:
-        'OpenAstro Guider caches calibration data (guide-pulse direction, ratio, backlash) and reuses it across sessions by default. Forcing a fresh calibration each session is safer if your guide-scope orientation can shift overnight (loose dovetail, scope swap, etc) but adds 2-5 min to every startup.\n\n'
-        'Recommended **off** for permanent setups (observatory rig); **on** for portable setups (grab-and-go scope, traveling kit).',
-    relatedSettings: ['safety.policies.meridian_guider_recal'],
   ),
   // §63.5 guider-engine config — pushed to the guider daemon on connect.
   'eq.guider.guide_focal_length': Help(
@@ -1870,8 +1870,8 @@ const Map<String, Help> helpRegistry = {
     key: 'imaging.defaults.exposure',
     title: 'Default exposure',
     body:
-        'The exposure length pre-filled for new captures and sequence rows. Just a starting point — every sequence can '
-        'override it. The exposure planner can compute an optimal length from your sky brightness and camera electronics.',
+        'The exposure length a plain capture starts at, and the fallback for plans. A plan takes the length recommended '
+        'for your telescope, camera, filter and sky. It uses this one when the Optics are not set, or when you pick Basic.',
   ),
   'imaging.defaults.frame_type': Help(
     key: 'imaging.defaults.frame_type',
@@ -2034,7 +2034,7 @@ const Map<String, Help> helpRegistry = {
     title: 'Permanent pier',
     body:
         'Turn this on when the mount stays on a fixed pier and keeps its polar alignment from night to night. '
-        'Simple Mode\'s Night Setup then skips the polar alignment step. It is saved in the rig\'s site profile, '
+        'Simple Mode\'s Preflight then skips the polar alignment step. It is saved in the rig\'s site profile, '
         'so every device connected to the rig agrees, and Simple Mode\'s own switch is the same setting.',
   ),
   'safety.site.horizon_azimuth': Help(
@@ -2360,6 +2360,40 @@ const Map<String, Help> helpRegistry = {
         'beats a bright one, and no software filter can undo a backlight at full blast.',
   ),
 
+  // ── Rig limits & bridge (profile.rig) ───────────────────────────────────
+  'profile.rig.settle': Help(
+    key: 'profile.rig.settle',
+    title: 'Settle time after a slew',
+    body:
+        'After a slew the mount still shakes a little. Ara waits this long before it goes on. '
+        'Leave it empty for the default of 5 seconds; 0 does not wait at all.\n\n'
+        'After a meridian flip Ara uses the time set for the flip.',
+    keywords: ['settle', 'shake', 'vibration', 'slew'],
+  ),
+  'profile.rig.rotator_limits': Help(
+    key: 'profile.rig.rotator_limits',
+    title: 'Rotator limits',
+    body:
+        'The camera\'s cables turn with the rotator. With both angles set, Ara turns it inside them, says so when a '
+        'target needs an angle outside, and stops a rotator that turns the other way round.\n\n'
+        'They are the rotator\'s own (mechanical) angles, not the sky angle. The range runs up from the minimum to '
+        'the maximum: -170 to 170 is almost a full turn, 350 to 10 is 20 degrees across zero.\n\n'
+        'Ara cannot see a cable that is already wound, so start with the cables free. Changing Reverse changes what '
+        'the angles mean: set the limits again after it.',
+    relatedHelpKeys: ['eq.rotator.reverse', 'eq.rotator.sky_angle'],
+    keywords: ['cable wrap', 'rotator limit', 'mechanical angle'],
+  ),
+  'profile.rig.bridge': Help(
+    key: 'profile.rig.bridge',
+    title: 'AlpacaBridge address',
+    body:
+        'Ara finds AlpacaBridge by itself on the rig and on its network. Give an address only when it does not, for '
+        'example when AlpacaBridge runs on another network. Write a host or host:port; without a port Ara uses '
+        '6800.\n\n'
+        'Ara asks this address next to the ones it finds, so nothing it found before goes away.',
+    keywords: ['alpacabridge', 'not found', 'address', 'port'],
+  ),
+
   // ── Unguided (img.unguided, #1264) ─────────────────────────────────────
   'img.unguided.ceiling': Help(
     key: 'img.unguided.ceiling',
@@ -2497,12 +2531,12 @@ const Map<String, Help> helpRegistry = {
         'Only matters on a rig with a Polar Aligner. On, Polar align turns its motors after each measurement. Off, it shows the turns and you make them by hand.',
     relatedSettings: ['img.polar.polar_aligner_auto'],
   ),
-  'img.polar.seed_rotation_deg': Help(
-    key: 'img.polar.seed_rotation_deg',
-    title: 'Polar align turn',
+  'img.polar.turn_spread_deg': Help(
+    key: 'img.polar.turn_spread_deg',
+    title: 'Measurement spread',
     body:
-        'Each of the two RA turns between the three frames that measure the axis, from 5° to 30° (10° by default, as NINA). A Start turns twice by it and no further. The mount turns with its RA motor, never a GoTo.',
-    relatedSettings: ['img.polar.seed_rotation_deg'],
+        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It makes two turns of half of it. The check after Done makes three turns of a third where it takes a fourth point. Neither goes further than the spread. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
+    relatedSettings: ['img.polar.turn_spread_deg'],
   ),
   'img.polar.coarse_exposure_seconds': Help(
     key: 'img.polar.coarse_exposure_seconds',
@@ -2534,7 +2568,7 @@ const Map<String, Help> helpRegistry = {
     key: 'img.polar.frames_per_point',
     title: 'Frames per point',
     body:
-        'A measurement solves three points around two RA turns. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
+        'A measurement solves three points around two RA turns; the check after Done takes a fourth where there is time and room for it. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
         'A point whose solves scatter more than 3″ is retaken once. If it is still scattered, the run goes on, but the readout or the result says the measurement is noisy: check focus and seeing, or take more frames per point.',
     relatedSettings: ['img.polar.frames_per_point'],
   ),

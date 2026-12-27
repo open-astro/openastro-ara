@@ -1,8 +1,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -12,13 +11,14 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
+    /// <summary>NINA's USB-traffic limit. ASCOM Alpaca has no such camera setting and Ara reaches cameras no other way
+    /// (ADR 0003), so an imported plan keeps the step and the step always says why it did nothing.</summary>
     [JsonObject(MemberSerialization.OptIn)]
     public class SetUSBLimit : SequenceItem, IValidatable, IEstimatesOwnDuration {
-        public SetUSBLimit(ICameraMediator cameraMediator) {
-            this.cameraMediator = cameraMediator;
+        public SetUSBLimit() {
         }
 
-        private SetUSBLimit(SetUSBLimit cloneMe) : this(cloneMe.cameraMediator) {
+        private SetUSBLimit(SetUSBLimit cloneMe) {
             CopyMetaData(cloneMe);
         }
 
@@ -27,8 +27,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
                 USBLimit = USBLimit
             };
         }
-
-        private ICameraMediator cameraMediator;
 
         [JsonProperty]
         public int USBLimit { get; set; } = 0;
@@ -44,23 +42,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            cameraMediator.SetUSBLimit(USBLimit);
-            return Task.CompletedTask;
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, Loc.Instance["Lbl_SequenceItem_Validation_CannotSetUSBLimit"]);
         }
 
         public bool Validate() {
-            var i = new List<string>();
-            var info = cameraMediator.GetInfo();
-            if (!info.Connected) {
-                i.Add(Loc.Instance["LblCameraNotConnected"]);
-            } else if (!info.CanSetUSBLimit) {
-                i.Add(Loc.Instance["Lbl_SequenceItem_Validation_CannotSetUSBLimit"]);
-            } else if (USBLimit < info.USBLimitMin || USBLimit > info.USBLimitMax) {
-                i.Add(Loc.Instance["Lbl_SequenceItem_Validation_InvalidUSBLimit"]);
-            }
-
-            Issues = i;
-            return i.Count == 0;
+            Issues = new List<string> { Loc.Instance["Lbl_SequenceItem_Validation_CannotSetUSBLimit"] };
+            return false;
         }
 
         public override void AfterParentChanged() {

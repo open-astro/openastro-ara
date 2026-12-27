@@ -25,7 +25,7 @@ class _MemLog extends ClientErrorLog {
   ValueListenable<ClientErrorLogStatus> get status => statusNotifier;
 
   @override
-  Future<int> exportTo(String path) async {
+  Future<int> exportTo(String path, {bool redactEverything = false}) async {
     if (failExport) throw const FileSystemException('disk full');
     exports.add(path);
     return 42;

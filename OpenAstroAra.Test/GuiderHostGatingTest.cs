@@ -18,10 +18,10 @@ using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
+using OpenAstroAra.TestHarness.Net;
 using System;
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -45,12 +45,12 @@ namespace OpenAstroAra.Test {
         private static readonly Guid ProfileB = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
 
         // A coordinator whose first backoff blocks on `gate`; the unit then reads Active → Recovered.
-        private static GuiderRecoveryCoordinator GatedRecovery(Task gate, Mock<IGuiderProcessSupervisor> supervisor) {
+        private static GuiderRecoveryCoordinator GatedRecovery(Task gate, Mock<IGuiderProcessSupervisor> supervisor, HostGoingDown? goingDown = null) {
             supervisor.Setup(s => s.QueryStatusAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GuiderProcessStatus.Active);
             return new GuiderRecoveryCoordinator(supervisor.Object, Mock.Of<INotificationService>(),
                 Mock.Of<IDiagnosticsService>(), NullLogger<GuiderRecoveryCoordinator>.Instance,
-                new[] { TimeSpan.Zero }, (_, ct) => gate.WaitAsync(ct), TimeSpan.FromSeconds(1));
+                new[] { TimeSpan.Zero }, (_, ct) => gate.WaitAsync(ct), TimeSpan.FromSeconds(1), goingDown);
         }
 
         private static GuiderService NewService(HeadlessProfileService profile, GuiderRecoveryCoordinator recovery,
@@ -86,8 +86,7 @@ namespace OpenAstroAra.Test {
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
-            Assert.That(fake.DropConnections(), Is.GreaterThan(0), "expected a live connection to drop");
-            await fake.DisposeAsync().ConfigureAwait(false);
+            await fake.GoAwayAsync().ConfigureAwait(false); // drops the live connection
             Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
         }
 
@@ -99,15 +98,6 @@ namespace OpenAstroAra.Test {
 
         private static async Task<EquipmentConnectionState?> StateAsync(GuiderService svc) =>
             (await svc.GetAsync(CancellationToken.None).ConfigureAwait(false))?.State;
-
-        // A loopback port nothing listens on: bind an ephemeral one, read it back, release it.
-        private static int ClosedLoopbackPort() {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            return port;
-        }
 
         // ── (1) recovery reconnects only to the connection that dropped ──
 
@@ -176,6 +166,182 @@ namespace OpenAstroAra.Test {
             Assert.That(GuiderService.RecoveryAbandonReason(noProfile, "127.0.0.1", 4400, null), Is.Null);
         }
 
+        // ── #1901 the connect on boot waits for a guider that is not up yet ──
+
+        [Test]
+        public async Task A_guider_that_is_not_up_at_boot_is_waited_for() {
+            await using var fake = StartFake();
+            using var closed = new HeldPort(); // nothing listens on it
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = closed.Port;
+            using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // no unit here to start and wait for
+            var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
+
+            Assert.That(svc.TryBootConnect(record), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.True);
+
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = fake.Port;
+            Assert.That(svc.TryBootConnect(record), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "the next try connects");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.False);
+            Assert.That(svc.BootWaitState, Is.Null);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_wait_for_the_guider_ends_when_the_person_decides(bool connects) {
+            using var closed = new HeldPort(); // nothing listens on it
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = closed.Port;
+            using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
+            svc.TryBootConnect(record);
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+
+            if (connects) {
+                await svc.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
+            } else {
+                await svc.DisconnectAsync(null, CancellationToken.None);
+            }
+
+            Assert.That(svc.BootWaitState, Is.Null);
+            Assert.That(svc.TryBootConnect(record), Is.False);
+        }
+
+        private static readonly DiscoveredDeviceDto BootRecord = new("", "", DeviceType.Guider, "", "", 0, 0, false);
+
+        // A guider service whose tries stand still between "nothing listens there" and the dial, until the test lets one go on.
+        private static (GuiderService Service, SemaphoreSlim TryGoesOn, Func<int> Tries) HeldTries(HeldPort closed) {
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = closed.Port;
+            var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
+            var goesOn = new SemaphoreSlim(0);
+            var tries = 0;
+            svc.IsLocalGuiderHostDecision = async (_, _) => {
+                Interlocked.Increment(ref tries);
+                await goesOn.WaitAsync(CancellationToken.None);
+                return false;
+            };
+            return (svc, goesOn, () => Volatile.Read(ref tries));
+        }
+
+        [Test]
+        public async Task A_connect_pressed_during_a_try_for_the_guider_goes_out_when_that_try_fails() {
+            using var port = new HeldPort();
+            var (svc, goesOn, tries) = HeldTries(port);
+            using var disposed = svc;
+            svc.TryBootConnect(BootRecord);
+            Assert.That(await WaitUntilAsync(() => tries() == 1), Is.True);
+
+            await svc.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
+            goesOn.Release(); // nothing listens yet: that try fails
+            Assert.That(await WaitUntilAsync(() => tries() == 2), Is.True, "the person's connect goes out");
+            Assert.That(await StateAsync(svc), Is.EqualTo(EquipmentConnectionState.Connecting));
+
+            goesOn.Release();
+            Assert.That(await WaitUntilAsync(() => StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True, "it failed, and says so");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.False);
+            Assert.That(tries(), Is.EqualTo(2), "nobody tries again");
+        }
+
+        [Test]
+        public async Task The_toggle_ends_a_try_for_the_guider_that_is_under_way_and_the_app_sees_no_failure() {
+            using var port = new HeldPort();
+            var (svc, goesOn, tries) = HeldTries(port);
+            using var disposed = svc;
+            svc.TryBootConnect(BootRecord);
+            goesOn.Release();
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True, "the first try fails");
+            svc.TryBootConnect(BootRecord);
+            Assert.That(await WaitUntilAsync(() => tries() == 2), Is.True);
+            var seen = (await svc.GetAsync(CancellationToken.None))!;
+            Assert.That((seen.State, seen.WaitingForDevice), Is.EqualTo((EquipmentConnectionState.Error, true)), "a try looks like the pause before it");
+
+            svc.StopBootWait();
+            await using var fake = FakeGuider.Start(port);
+            goesOn.Release();
+            Assert.That(await svc.GetAsync(CancellationToken.None), Is.Null, "let go, not failed");
+            await Task.Delay(300);
+            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(fake.ConnectionCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_boot_try_that_found_no_guider_listening_dials_none() {
+            // A dial there logs its whole stack trace, at every try.
+            using var port = new HeldPort();
+            var (svc, goesOn, tries) = HeldTries(port);
+            using var disposed = svc;
+            svc.TryBootConnect(BootRecord);
+            Assert.That(await WaitUntilAsync(() => tries() == 1), Is.True);
+            await using var fake = FakeGuider.Start(port); // up after the look: a dial now would reach it
+            goesOn.Release();
+
+            Assert.That(await WaitUntilAsync(() => svc.BootWaitState == EquipmentConnectionState.Error), Is.True);
+            Assert.That(fake.ConnectionCount, Is.Zero, "the next try looks again");
+        }
+
+        private static async Task StandsStillAsync(HostGoingDown host) =>
+            Assert.That(await WaitUntilAsync(() => host.Waiting > 0), Is.True, "the recovery went on while the host goes down");
+
+        [Test]
+        public async Task A_remote_guider_lost_while_the_host_goes_down_is_reported_only_if_the_host_stays_up() {
+            await using var fake = StartFake();
+            using var host = new HostGoingDown();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var notifications = new Mock<INotificationService>();
+            using var svc = NewService(new HeadlessProfileService(), GatedRecovery(Task.CompletedTask, supervisor, host), supervisor, () => ProfileA, notifications.Object);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None);
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected && fake.ConnectionCount >= 1), Is.True);
+
+            host.Commit();
+            fake.DropConnections();
+            await StandsStillAsync(host);
+            notifications.Verify(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(fake.ConnectionCount, Is.Zero, "no reconnect");
+
+            host.CallOff();
+            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True);
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider connection lost"), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_guider_that_did_not_come_back_is_not_reported_while_the_host_goes_down() {
+            await using var fake = StartFake();
+            using var host = new HostGoingDown();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            var notifications = new Mock<INotificationService>();
+            var gaveUp = 0;
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback<NotificationDto, CancellationToken>((n, _) => {
+                    if (n.Title == "Guider connection lost") {
+                        host.Commit(); // the retries are under way when the shutdown starts
+                    } else if (n.Title == "Guider not reconnected") {
+                        Interlocked.Increment(ref gaveUp);
+                    }
+                }).Returns(Task.CompletedTask);
+            using var svc = NewService(new HeadlessProfileService(), GatedRecovery(Task.CompletedTask, supervisor, host), supervisor, () => ProfileA, notifications.Object);
+            svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            svc.ReconnectGraceFromSeconds = _ => TimeSpan.FromMilliseconds(300);
+            await ConnectThenLoseForGoodAsync(svc, fake);
+
+            await StandsStillAsync(host);
+            Assert.That(Volatile.Read(ref gaveUp), Is.Zero);
+
+            host.CallOff();
+            Assert.That(await WaitUntilAsync(() => Volatile.Read(ref gaveUp) == 1), Is.True, "the host stays up: the guider is really gone");
+        }
+
         // ── (2) local-unit control only for a local guider host ──
 
         [Test]
@@ -222,26 +388,28 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Connect_to_a_remote_host_never_asks_systemd_to_start_the_local_unit() {
+            using var closed = new HeldPort(); // nothing listens on it
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // the profile names another machine
 
-            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", ClosedLoopbackPort()), null, CancellationToken.None).ConfigureAwait(false);
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", closed.Port), null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected == false && StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True,
                 "an unreachable remote guider must settle into Error");
-            supervisor.Verify(s => s.RequestStart(), Times.Never, "a remote guider host must not start the LOCAL systemd unit");
+            supervisor.Verify(s => s.RequestStartAsync(It.IsAny<CancellationToken>()), Times.Never, "a remote guider host must not start the LOCAL systemd unit");
         }
 
         [Test]
         public async Task Connect_to_a_local_host_still_asks_systemd_to_start_the_unit() {
+            using var closed = new HeldPort(); // nothing listens on it
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
 
             // 127.0.0.1 is loopback → local by the real decision; the closed port makes the probe fail.
-            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", ClosedLoopbackPort()), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => supervisor.Invocations.Count > 0 && supervisor.Invocations[0].Method.Name == nameof(IGuiderProcessSupervisor.RequestStart)), Is.True,
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", closed.Port), null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => supervisor.Invocations.Count > 0 && supervisor.Invocations[0].Method.Name == nameof(IGuiderProcessSupervisor.RequestStartAsync)), Is.True,
                 "a local unreachable guider is started through systemd before connecting");
         }
 
@@ -259,8 +427,8 @@ namespace OpenAstroAra.Test {
                 "a remote guider that comes back must be reconnected within the grace window");
             supervisor.Verify(s => s.QueryStatusAsync(It.IsAny<CancellationToken>()), Times.Never,
                 "a remote guider has no local unit to supervise");
-            supervisor.Verify(s => s.RequestRestart(), Times.Never);
-            supervisor.Verify(s => s.RequestStart(), Times.Never);
+            supervisor.Verify(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()), Times.Never);
+            supervisor.Verify(s => s.RequestStartAsync(It.IsAny<CancellationToken>()), Times.Never);
             // The skipped coordinator would have posted "Guider connection lost"; with no sequence
             // running the fault reaction stays quiet too, so the remote branch must alert on its own.
             notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider connection lost"), It.IsAny<CancellationToken>()), Times.Once,
@@ -276,7 +444,7 @@ namespace OpenAstroAra.Test {
 
             var accepted = await svc.RestartGuiderAsync("idem-r", CancellationToken.None).ConfigureAwait(false);
             Assert.That(accepted.OperationType, Is.EqualTo("guider.restart"));
-            supervisor.Verify(s => s.RequestRestart(), Times.Never, "the local unit is not the guider this profile uses");
+            supervisor.Verify(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()), Times.Never, "the local unit is not the guider this profile uses");
         }
 
 
@@ -299,7 +467,7 @@ namespace OpenAstroAra.Test {
             Task<IPAddress[]> Resolve(string name, CancellationToken _) => name switch {
                 "raspberrypi.site1" => Task.FromResult(new[] { IPAddress.Parse("192.168.4.1") }),
                 "raspberrypi.site2" => Task.FromResult(new[] { IPAddress.Parse("192.168.4.2") }),
-                _ => Task.FromException<IPAddress[]>(new SocketException()),
+                _ => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException()),
             };
             Assert.That(await GuiderService.IsLocalGuiderHostAsync("raspberrypi.site1", "raspberrypi", ours, Resolve, CancellationToken.None), Is.True,
                 "our label in a domain that resolves to our own address is us");
@@ -322,7 +490,7 @@ namespace OpenAstroAra.Test {
         public async Task Remote_host_recovery_decides_locality_once_per_pass_and_posts_a_Warning() {
             // #1234: the attempts inside one pass used to re-run the decision (interfaces + DNS) each time.
             // PHD2 goes away for good, so a 1.5 s window at 200 ms makes several attempts before giving up.
-            var fake = StartFake();
+            await using var fake = StartFake();
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var notifications = new Mock<INotificationService>();
             var posted = new System.Collections.Generic.List<NotificationDto>();
@@ -342,8 +510,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
             Volatile.Write(ref decisions, 0); // count only what the recovery pass decides, whatever the user connect asked
-            Assert.That(fake.DropConnections(), Is.GreaterThan(0), "expected a live connection to drop");
-            await fake.DisposeAsync().ConfigureAwait(false);
+            await fake.GoAwayAsync().ConfigureAwait(false); // drops the live connection
             Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
 
             Assert.That(await Task.WhenAny(gaveUp.Task, Task.Delay(TimeSpan.FromSeconds(15))).ConfigureAwait(false), Is.SameAs(gaveUp.Task),
@@ -357,7 +524,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_remote_guider_that_never_returns_leaves_a_guider_process_failed_diagnostic() {
-            var fake = StartFake();
+            await using var fake = StartFake();
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var diagnostics = new Mock<IDiagnosticsService>();
             DiagnosticEventDto? recorded = null;

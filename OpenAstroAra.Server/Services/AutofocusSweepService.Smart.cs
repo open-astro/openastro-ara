@@ -39,10 +39,15 @@ namespace OpenAstroAra.Server.Services;
 ///    samples no longer rebuild a map → Classic, silently (mode is visible in `autofocus.started`).
 ///  * Shot 1 has &lt; <see cref="SmartMinStars"/> stars, or its features predict no magnitude
 ///    (starless / more defocused than anything calibrated) → `autofocus.fallback_classic` + Classic.
-///  * Shot 1 reads in focus: bracket it, shots 2-3 at ± the calibration's half-width. Either side not
-///    clearly worse, or the parabola's vertex outside the bracket → `bracket_failed` + Classic. Otherwise
-///    shot 4 at the vertex when it sits off the centre (kept only when clearly sharper than the centre),
-///    then shot 5, a confirmation frame at the final position.
+///  * Any shot whose binned reading is far out of focus (<see cref="FarOutLimit(double?)"/>) counts as one that
+///    cannot be trusted, whatever its star count and HFR. Only a bracket shot still counts when its HFR is that of a
+///    blurred shot too.
+///  * Shot 1 reads in focus: bracket it, shots 2-3 at ± the calibration's half-width. Neither side clearly
+///    worse, one side flat, or the parabola's vertex outside the bracket → `bracket_failed` + Classic.
+///    Otherwise shot 4 at the vertex when it sits off the centre, then shot 5, a confirmation frame at the
+///    final position. With both sides clearly worse, shot 4 is kept only when clearly sharper than the
+///    centre. With a lopsided bracket (the near side rose less, as when the temperature moved focus) the
+///    centre is off focus: the run rests at the vertex, or runs Classic when shot 4 reads worse there.
 ///  * Shot 2 worse than shot 1 (direction guess wrong — magnitude-only map, §59.2): reverse with HALF
 ///    the magnitude, shot 3. Still worse → restore the start position, `fallback_classic`, Classic.
 ///  * Shot 2 improved but missed the target: continue by ±20% of the move, shot 3, keep the better of
@@ -57,13 +62,22 @@ public sealed partial class AutofocusSweepService {
     /// is the looser <see cref="MinStarsPerProbe"/>).</summary>
     internal const int SmartMinStars = 30;
 
-    /// <summary>The Smart run's shot budget — its progress denominator on the run record.</summary>
+    /// <summary>The Smart run's shot budget — its progress denominator on the run record. A bracket shot taken
+    /// again at a longer exposure adds one to that.</summary>
     internal const int SmartMaxShots = 5;
     /// <summary>The vertex shot must beat the centre shot by this much to move focus there.</summary>
     internal const double VertexImprovementFactor = 0.97;
-    /// <summary>A bracket shot must read at least this × the centre HFR to count as "clearly worse" —
+    /// <summary>The bracket's stronger side must read at least this × the centre HFR ("clearly worse") —
     /// the bracket sits where the calibration says HFR has doubled, so 1.3 leaves room for seeing.</summary>
     internal const double BracketRiseFactor = 1.3;
+    /// <summary>The bracket's weaker side must read at least this × the centre HFR. A start a few steps off
+    /// focus moves one side up the V and the other down it: 24-28 steps of temperature drift on a ±79 bracket
+    /// read 2.3-2.4× and 1.21× (2026-12-15), and the V through them put focus within 6 steps of where the
+    /// full sweep then found it. Two shots 5 steps apart differed by 1.5 % that night, so 1.1 is a rise.</summary>
+    internal const double BracketWeakRiseFactor = 1.1;
+    /// <summary>After a lopsided bracket, the shot at the vertex may read at most this × the centre HFR (shot
+    /// noise); worse than that, the three shots did not describe the V and the full sweep runs.</summary>
+    internal const double VertexNoiseFactor = 1.03;
     /// <summary>A bracket shot under this × the centre HFR means the centre is NOT the minimum.</summary>
     internal const double BracketDropFactor = 0.97;
 
@@ -127,16 +141,19 @@ public sealed partial class AutofocusSweepService {
 
         try {
             // Read once for the run, inside the run's fault boundary: the focuser's travel and the overshoot
-            // every landing from above uses.
-            var landing = new Landing(ApproachOvershoot(settings),
+            // every landing from above uses. Never less than the full sweep's: a small profile step does not take up
+            // the focuser's play (a 10-step one left the optics 22 steps short of the position reported).
+            var (sweepStep, _) = await ResolveStepSizeQuietlyAsync(settings, token).ConfigureAwait(false);
+            var landing = new Landing(Math.Max(ApproachOvershoot(settings), SweepOvershoot(settings with { StepSize = sweepStep })),
                 (_travelRange is null ? null : await _travelRange(token).ConfigureAwait(false)) ?? (0, int.MaxValue));
+            _restoreLanding = landing;
             // Shot 1 — read the rig's current defocus where it stands. Published AFTER the prediction so
             // the §59.15 shot_complete event can carry predicted_offset + direction_source.
-            var shot1 = await CaptureSmartShotAsync(1, startPosition, settings, progress, token).ConfigureAwait(false);
+            var shot1 = await CaptureSmartShotAsync(1, startPosition, settings, progress, token, NearFocusHfr()).ConfigureAwait(false);
             if (!shot1.Trustworthy) {
                 await PublishShotCompleteAsync(1, startPosition, shot1, null, null).ConfigureAwait(false);
                 return await FallBackAsync(UntrustworthyReason(shot1, "the Smart shot"),
-                    "too_few_stars", startPosition, restore: false).ConfigureAwait(false);
+                    UntrustworthyWireReason(shot1), startPosition, restore: false).ConfigureAwait(false);
             }
             if (shot1.Hfr <= targetHfr) {
                 // Reads as in focus — but one shot against a stored number is a claim, not a check (a
@@ -159,8 +176,16 @@ public sealed partial class AutofocusSweepService {
                     return await FallBackAsync($"no room for a ±{bracket}-step bracket inside the focuser travel [{travel.Min}, {travel.Max}]",
                         "bracket_failed", startPosition, restore: false).ConfigureAwait(false);
                 }
+                // A side lies a half-width out on purpose, and where the stars are big in focus that reads over the
+                // limit. It counts when full resolution shows the blur too: the stars it finds far out are small. Not
+                // beside a centre without a binned reading, which can be far out itself.
+                SmartShot Side(SmartShot side) => side with {
+                    FarOut = side.FarOut && !(double.IsFinite(shot1.Binned) && side.Hfr >= FineGateRatio * shot1.Hfr),
+                };
                 var minusPosition = await _focuser.MoveFocuser(minusTarget, token).ConfigureAwait(false);
-                var minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false);
+                // Shot 1 was in focus, so both sides are near it whatever they read: too few stars there means
+                // a short exposure (seven brackets were refused for it on 2026-12-21).
+                var minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
                 // The + side is entered from above as well, through an overshoot of at least one bracket (and
                 // never less than the backlash overshoot, BracketMoves), so it is a
                 // downward move like every other sample and backlash cannot shorten it. Compensating an upward
@@ -169,12 +194,32 @@ public sealed partial class AutofocusSweepService {
                 // steps short (1.27 where the downward sweep read 1.8), and the bracket saw "no clear rise".
                 await _focuser.MoveFocuser(overshoot, token).ConfigureAwait(false);
                 var plusPosition = await _focuser.MoveFocuser(plusTarget, token).ConfigureAwait(false);
-                var plus = await TakeSmartShotAsync(3, plusPosition, settings, progress, token).ConfigureAwait(false);
+                var plus = Side(await TakeSmartShotAsync(3, plusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
+                var finalShots = 3;
+                // HFR shifts a few percent with the exposure, so the shots taken at a shorter one than the
+                // run ended up with are taken again: the three must compare like with like.
+                if (plus.Trustworthy && minus.Trustworthy) {
+                    if (minus.Exposure < _exposure) {
+                        await _focuser.MoveFocuser(minusPosition, token).ConfigureAwait(false);
+                        minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false));
+                        _tracker?.ShotRepeated(minusPosition, useNew: true);
+                        finalShots++;
+                    }
+                    if (shot1.Exposure < _exposure) {
+                        await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                        var centre = await TakeSmartShotAsync(1, startPosition, settings, progress, token).ConfigureAwait(false);
+                        shot1 = centre.Trustworthy ? centre : shot1;
+                        _tracker?.ShotRepeated(startPosition, useNew: centre.Trustworthy);
+                        finalShots++;
+                    }
+                }
                 var verdict = BracketVerdict(shot1.Hfr, plus, minus);
                 LogSmartBracket(bracket, shot1.Hfr, plus.Hfr, minus.Hfr, verdict ?? "confirmed");
                 // Shot 4 — the V through the three shots has a vertex; when it sits off the centre, go
-                // there and let the frame decide: the new position is kept only when it is clearly
-                // sharper than the centre shot. A vertex outside the bracket is not a V at all.
+                // there and let the frame decide. Both sides clearly up: the centre is near enough to focus
+                // that the new position must prove itself sharper. A lopsided bracket says the centre is off
+                // focus, so the vertex stands unless its frame contradicts the V. A vertex outside the
+                // bracket is not a V at all.
                 var minusOffset = minusPosition - startPosition;
                 var plusOffset = plusPosition - startPosition;
                 var vertexOffset = verdict is null ? ParabolaVertexOffset(minusOffset, minus.Hfr, shot1.Hfr, plusOffset, plus.Hfr) : null;
@@ -187,7 +232,6 @@ public sealed partial class AutofocusSweepService {
                         "bracket_failed", back, restore: false).ConfigureAwait(false);
                 }
                 var vertexSteps = (int)Math.Round(vertexOffset!.Value);
-                var finalShots = 3;
                 FocusPoint? vertexShotTaken = null;
                 int final;
                 if (vertexSteps == 0) {
@@ -196,8 +240,18 @@ public sealed partial class AutofocusSweepService {
                     var vertexPosition = await LandFromAboveAsync(startPosition + vertexSteps, landing, token).ConfigureAwait(false);
                     var vertexShot = await TakeSmartShotAsync(4, vertexPosition, settings, progress, token).ConfigureAwait(false);
                     vertexShotTaken = new FocusPoint(vertexPosition, vertexShot.Hfr, vertexShot.Features.StarCount);
-                    finalShots = 4;
-                    var accepted = vertexShot.Trustworthy && vertexShot.Hfr < shot1.Hfr * VertexImprovementFactor;
+                    finalShots++;
+                    var lopsided = Math.Min(plus.Hfr, minus.Hfr) < shot1.Hfr * BracketRiseFactor;
+                    if (lopsided && (!vertexShot.Trustworthy || vertexShot.Hfr > shot1.Hfr * VertexNoiseFactor)) {
+                        LogSmartVertex(vertexSteps, vertexShot.Hfr, shot1.Hfr, "refused");
+                        var contradicted = vertexShot.Trustworthy
+                            ? $"the shot at its vertex reads worse than the centre ({vertexShot.Hfr:0.##} vs {shot1.Hfr:0.##})"
+                            : UntrustworthyReason(vertexShot, "the shot at its vertex");
+                        var back = await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                        return await FallBackAsync($"the ±{bracket}-step bracket did not confirm focus: {contradicted}",
+                            "bracket_failed", back, restore: false).ConfigureAwait(false);
+                    }
+                    var accepted = lopsided || (vertexShot.Trustworthy && vertexShot.Hfr < shot1.Hfr * VertexImprovementFactor);
                     LogSmartVertex(vertexSteps, vertexShot.Hfr, shot1.Hfr, accepted ? "kept" : "centre kept");
                     final = accepted ? vertexPosition : await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
                 }
@@ -264,12 +318,12 @@ public sealed partial class AutofocusSweepService {
             // Shot 2 — at predicted focus. Every move from here on lands like the calibration's samples:
             // an upward one through the backlash overshoot (LandAsync), a downward one directly.
             var position2 = await LandAsync(startPosition, startPosition + move, landing, token).ConfigureAwait(false);
-            var shot2 = await TakeSmartShotAsync(2, position2, settings, progress, token).ConfigureAwait(false);
+            var shot2 = await TakeSmartShotAsync(2, position2, settings, progress, token, NearFocusHfr()).ConfigureAwait(false);
             if (!shot2.Trustworthy) {
                 // A starless/thin shot 2 (clouds, a bad move) has MedianHFR 0 and would "win" every raw
                 // HFR comparison — never trust it as an improvement (review round-2 finding).
                 return await FallBackAsync(UntrustworthyReason(shot2, "shot 2"),
-                    "too_few_stars", startPosition, restore: settings.RestorePositionOnFailure).ConfigureAwait(false);
+                    UntrustworthyWireReason(shot2), startPosition, restore: settings.RestorePositionOnFailure).ConfigureAwait(false);
             }
 
             if (shot2.Hfr < shot1.Hfr) {
@@ -347,10 +401,12 @@ public sealed partial class AutofocusSweepService {
         return Math.Max(1, settings.StepSize * Math.Max(1, settings.Steps) / 2);
     }
 
-    /// <summary>Null when both bracket shots confirm the centre is the minimum; otherwise why not.</summary>
+    /// <summary>Null when the bracket shots place the minimum between them: neither side reads better than the
+    /// centre, one is clearly worse (<see cref="BracketRiseFactor"/>) and the other at least rises
+    /// (<see cref="BracketWeakRiseFactor"/>); otherwise why not.</summary>
     internal static string? BracketVerdict(double centreHfr, double plusHfr, bool plusTrustworthy, double minusHfr, bool minusTrustworthy) {
         if (!plusTrustworthy || !minusTrustworthy) {
-            return "a bracket shot had too few stars";
+            return "a bracket shot had too few stars or was far out of focus";
         }
         if (plusHfr < centreHfr * BracketDropFactor) {
             return $"HFR is lower on the + side ({plusHfr:0.##} vs {centreHfr:0.##})";
@@ -358,8 +414,8 @@ public sealed partial class AutofocusSweepService {
         if (minusHfr < centreHfr * BracketDropFactor) {
             return $"HFR is lower on the − side ({minusHfr:0.##} vs {centreHfr:0.##})";
         }
-        if (plusHfr < centreHfr * BracketRiseFactor || minusHfr < centreHfr * BracketRiseFactor) {
-            return $"no clear rise either side ({minusHfr:0.##} / {centreHfr:0.##} / {plusHfr:0.##})";
+        if (Math.Max(plusHfr, minusHfr) < centreHfr * BracketRiseFactor || Math.Min(plusHfr, minusHfr) < centreHfr * BracketWeakRiseFactor) {
+            return $"no clear rise on both sides ({minusHfr:0.##} / {centreHfr:0.##} / {plusHfr:0.##})";
         }
         return null;
     }
@@ -411,7 +467,7 @@ public sealed partial class AutofocusSweepService {
         return await _focuser.MoveFocuser(position, token).ConfigureAwait(false);
     }
 
-    /// <summary>How a run lands from above: the overshoot (<see cref="ApproachOvershoot(int, double?)"/>) and
+    /// <summary>How a run lands from above: the overshoot (<see cref="SweepOvershoot"/>) and
     /// the focuser travel it must stay inside, read once per run.</summary>
     internal readonly record struct Landing(int Approach, (int Min, int Max) Travel);
 
@@ -430,6 +486,15 @@ public sealed partial class AutofocusSweepService {
 
     private int ApproachOvershoot(AutofocusSettingsDto settings) =>
         ApproachOvershoot(settings.StepSize, _profiles.GetFocusCalibration()?.BacklashUpSteps);
+
+    /// <summary>The overshoot of a full sweep, its coarse search and its landing, and the least a Smart run uses. A sweep
+    /// sized from the V has steps shorter than a focuser's play can be (10 steps against 32 on 2026-12-25), so until a
+    /// verified measurement says how much play there is, it is the whole half-width of the sweep.</summary>
+    private int SweepOvershoot(AutofocusSettingsDto settings) {
+        var stored = _profiles.GetFocusCalibration();
+        var approach = ApproachOvershoot(settings.StepSize, stored?.BacklashUpSteps);
+        return BacklashSettled(stored?.BacklashUpSteps, stored?.BacklashVerified) ? approach : Math.Max(approach, settings.Steps * settings.StepSize);
+    }
 
     /// <summary>The vertex of the parabola through (−bracket, minusHfr), (0, centreHfr), (+bracket, plusHfr),
     /// as a signed step offset from the centre; null when the three points do not curve upward.</summary>
@@ -459,47 +524,56 @@ public sealed partial class AutofocusSweepService {
     private static string? BracketVerdict(double centreHfr, SmartShot plus, SmartShot minus) =>
         BracketVerdict(centreHfr, plus.Hfr, plus.Trustworthy, minus.Hfr, minus.Trustworthy);
 
-    private readonly record struct SmartShot(double Hfr, FocusFeatureVector Features, bool NoiseFlooded = false) {
+    private readonly record struct SmartShot(double Hfr, FocusFeatureVector Features, double Exposure, bool NoiseFlooded, double Binned, bool FarOut) {
         /// <summary>Enough real stars to trust the shot's HFR: a noise-flooded frame fails this even
-        /// though its blob count is huge.</summary>
-        public bool Trustworthy => !NoiseFlooded && Features.StarCount >= SmartMinStars;
+        /// though its blob count is huge, and so does a frame the binned reading shows far out of focus, however
+        /// small its HFR (2026-12-25: 1.4 and 2.2 px, 120 to 170 steps out, both reported as focused).</summary>
+        public bool Trustworthy => !NoiseFlooded && !FarOut && Features.StarCount >= SmartMinStars;
     }
 
     // Capture + publish, for shots 2/3 (no prediction fields). Shot 1 captures and publishes separately
     // so its event can carry predicted_offset + direction_source (computed between the two).
     private async Task<SmartShot> TakeSmartShotAsync(
             int shotIndex, int position, AutofocusSettingsDto settings,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var shot = await CaptureSmartShotAsync(shotIndex, position, settings, progress, token).ConfigureAwait(false);
+            IProgress<ApplicationStatus> progress, CancellationToken token, double? nearFocusHfr = null) {
+        var shot = await CaptureSmartShotAsync(shotIndex, position, settings, progress, token, nearFocusHfr).ConfigureAwait(false);
         await PublishShotCompleteAsync(shotIndex, position, shot, null, null).ConfigureAwait(false);
         return shot;
     }
 
+    // With nearFocusHfr, a shot with too few stars that reads no wider than it is taken again at a longer exposure.
     private async Task<SmartShot> CaptureSmartShotAsync(
             int shotIndex, int position, AutofocusSettingsDto settings,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
+            IProgress<ApplicationStatus> progress, CancellationToken token, double? nearFocusHfr = null) {
         progress.Report(new ApplicationStatus {
             Status = $"Smart Focus: shot {shotIndex} at position {position}",
             Progress = shotIndex,
             MaxProgress = SmartMaxShots,
             ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
         });
-        var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
-        var result = _metric(frame, token);
+        var (frame, result, binned, farOut) = nearFocusHfr is double near
+            ? await ShootEnoughStarsAsync(settings, position, near, progress, token).ConfigureAwait(false)
+            : await ShootAsync(settings, token).ConfigureAwait(false);
         var features = FocusFeatureExtractor.Extract(result);
         // The COMPARISON metric is the feature median (robust to the outliers a single frame carries),
         // not the detector's AverageHFR — Smart decisions ride on one frame per step, so the median's
         // outlier resistance matters more here than in the 9-probe sweep.
         var hfr = features.MedianHFR;
-        LogSmartShot(shotIndex, position, hfr, features.StarCount, features.MedianRimCoreAsymmetry);
+        LogSmartShot(shotIndex, position, hfr, features.StarCount, features.MedianRimCoreAsymmetry, binned);
         await RecordProbeAsync("smart", position, hfr, features.StarCount, kept: true, totalSteps: SmartMaxShots, frame,
             features.StarCount > 0 ? features.MedianRimCoreAsymmetry : null).ConfigureAwait(false);
-        return new SmartShot(hfr, features, result.NoiseFlooded);
+        return new SmartShot(hfr, features, _exposure, result.NoiseFlooded, binned, farOut);
     }
 
-    private static string UntrustworthyReason(SmartShot shot, string which) => shot.NoiseFlooded
-        ? $"{which} is noise, not stars ({shot.Features.StarCount} blobs) — check the camera's gain and offset"
-        : $"only {shot.Features.StarCount} stars on {which} (need {SmartMinStars})";
+    private string UntrustworthyReason(SmartShot shot, string which) => shot switch {
+        { NoiseFlooded: true } => $"{which} is noise, not stars ({shot.Features.StarCount} blobs) — check the camera's gain and offset",
+        { FarOut: true } => $"{which} is far out of focus (binned HFR {shot.Binned:0.#}, limit {FarOutLimit():0.#})",
+        _ => $"only {shot.Features.StarCount} stars on {which} in {shot.Exposure:0.#} s (need {SmartMinStars})",
+    };
+
+    // The `fallback_classic` reason of a shot that does not count.
+    private static string UntrustworthyWireReason(SmartShot shot) =>
+        shot is { NoiseFlooded: false, FarOut: true } ? "outside_calibrated_range" : "too_few_stars";
 
     // §59.15 — the shot_complete event; shot 1 additionally carries the SIGNED predicted move and where
     // its direction came from ("classifier" | "heuristic") once a prediction exists.
@@ -590,8 +664,8 @@ public sealed partial class AutofocusSweepService {
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Smart Focus skipped: calibration is thermally stale ({DriftC:0.#} °C drift > {LimitC} °C) — running the Classic sweep")]
     private partial void LogSmartSkippedStale(double driftC, double limitC);
 
-    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Smart Focus shot {Shot}: position {Position} HFR {Hfr:0.###} ({Stars} stars, rim-core asymmetry {Asymmetry:+0.00;-0.00;0.00})")]
-    private partial void LogSmartShot(int shot, int position, double hfr, int stars, double asymmetry);
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Smart Focus shot {Shot}: position {Position} HFR {Hfr:0.###} ({Stars} stars, rim-core asymmetry {Asymmetry:+0.00;-0.00;0.00}, binned HFR {Binned:0.##})")]
+    private partial void LogSmartShot(int shot, int position, double hfr, int stars, double asymmetry, double binned);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Smart Focus direction {Direction:+#;-#} read from the frame (confidence {Confidence:0.##}, features: {Features}) — §59.3 side classifier")]
     private partial void LogSmartDirectionClassified(int direction, double confidence, string features);

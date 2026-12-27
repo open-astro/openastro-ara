@@ -167,14 +167,14 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// timeout and takes no cancellation token, but the ack is immediate so that window is small.</remarks>
         public async Task CaptureSolverFrameAsync(
             int? exposureMs, int? binning, int? gain, IReadOnlyList<int>? subframe, string? path, bool save,
-            CancellationToken ct) {
+            CancellationToken ct, bool notifyOnError = true) {
             ct.ThrowIfCancellationRequested();
             if (!Connected) {
                 throw new InvalidOperationException("guider is not connected");
             }
             var request = BuildCaptureSolverFrameRequest(exposureMs, binning, gain, subframe, path, save);
             Logger.Info($"Phd2 - capture_single_frame (exposureMs={exposureMs}, binning={binning}, save={save || path is not null}).");
-            var response = await SendMessage<GenericPhdMethodResponse>(request);
+            var response = await SendMessage<GenericPhdMethodResponse>(request, notifyOnError: notifyOnError);
             if (response.error != null) {
                 throw new GuiderRpcException("capture_single_frame", response.error.code, response.error.message);
             }

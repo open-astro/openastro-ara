@@ -14,7 +14,7 @@ function el() {
 function page(chart) {
   const posts = [], timers = [];
   const p = loadPageFunctions(
-    ['setFrameTarget', 'toggleFrame', 'updateFrame', 'postFraming', 'framingPayload', 'cleanName', 'addFrameToSequence'],
+    ['setFrameTarget', 'toggleFrame', 'updateFrame', 'postFraming', 'framingPayload', 'cleanName', 'addFrameToSequence', 'mosaicPanels'],
     {
       CHART: chart, LOOK_TURN: 0, API: 'http://daemon', D2R: Math.PI / 180,
       frameOn: true, frameRotDeg: 55, frameRaDeg: 10.685, frameDecDeg: 41.269, frameTargetName: 'M 31',
@@ -22,7 +22,7 @@ function page(chart) {
       frameCols: 1, frameRows: 1, frameOverlap: 10, frameCatPaDeg: 35,
       optics: { ok: false }, _frameGeo: {}, _savedTimeSpeed: null, _framingPosted: '', _framingTimer: null,
       document: { getElementById: () => el() },
-      renderFramePanel() {}, mosaicData() { return {}; }, araHeaders: (h) => h,
+      renderFramePanel() {}, aboutFrame() {}, placeFrame() {}, postCard() {}, timeOpen: () => false, mosaicData() { return {}; }, araHeaders: (h) => h,
       setTimeout(f) { timers.push(f); return timers.length; },
       fetch(url, init) { posts.push(JSON.parse(init.body)); return Promise.resolve({ ok: true }); },
     },

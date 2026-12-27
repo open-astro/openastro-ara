@@ -4405,6 +4405,12 @@ In case a longer duration is needed, a duration can be specified and the applica
   <data name="LblTrackingModeNotSupported" xml:space="preserve">
     <value>Tracking mode not supported by the mount</value>
   </data>
+  <data name="LblTrackingModesUnread" xml:space="preserve">
+    <value>Ara could not read from the mount which tracking rates it offers. Check the connection to the mount</value>
+  </data>
+  <data name="LblTrackingModeRefused" xml:space="preserve">
+    <value>The mount did not accept the tracking mode {0}. The reason is in the rig's log</value>
+  </data>
   <data name="Lbl_SequenceItem_Utility_Annotation_Description" xml:space="preserve">
     <value>A utility item to add annotations to a sequence</value>
   </data>
@@ -4497,9 +4503,6 @@ In case a longer duration is needed, a duration can be specified and the applica
   </data>
   <data name="Lbl_SequenceItem_Switch_SetSwitchValue_Description" xml:space="preserve">
     <value>Sets a value for a given switch from the switch hub</value>
-  </data>
-  <data name="LblSwitchNotConnected" xml:space="preserve">
-    <value>Switch is not connected!</value>
   </data>
   <data name="Lbl_SequenceItem_Validation_InvalidSwitchValue" xml:space="preserve">
     <value>Invalid value for selected switch! Minimum {0} / Maximum {1} / StepSize {2}</value>
@@ -4675,9 +4678,6 @@ Add Deep Sky Object Sequences here or add Targets via Sky Atlas or Framing Assis
   </data>
   <data name="LblForceGuidingCalibration" xml:space="preserve">
     <value>Force calibration</value>
-  </data>
-  <data name="Lbl_SequenceItem_Validation_NoSwitchSelected" xml:space="preserve">
-    <value>No switch selected!</value>
   </data>
   <data name="Lbl_SequenceItem_Imaging_SmartExposure_DitherTooltip" xml:space="preserve">
     <value>Command a dither after the specified amount of exposures. A value of 0 will disable dither for this item.</value>
@@ -5184,9 +5184,6 @@ There the sequence can be planned from scratch using fine granular instructions,
 Large sample sizes can help prevent short term issues like wind gusts or guiding issues to trigger an autofocus.
 For quickly changing conditions a smaller sample size will help to respond more quickly to shifting focus, for example for temperature sensitive optics on a quickly changing ambient temperature.</value>
   </data>
-  <data name="Lbl_SequenceItem_Validation_NoWritableSwitch" xml:space="preserve">
-    <value>No writable switch available</value>
-  </data>
   <data name="LblPHD2ROIPct" xml:space="preserve">
     <value>ROI percentage to find guide star</value>
   </data>
@@ -5206,7 +5203,7 @@ For quickly changing conditions a smaller sample size will help to respond more 
     <value>Dew Heater</value>
   </data>
   <data name="Lbl_SequenceItem_Validation_Camera_DewHeater_NotPresent" xml:space="preserve">
-    <value>The connected camera lacks a dew heater that can be controlled</value>
+    <value>Ara found no dew heater for this camera. If the camera has one, connect its heater switch first.</value>
   </data>
   <data name="LblAddTargetToTargetList" xml:space="preserve">
     <value>Add target to target list</value>
@@ -6472,10 +6469,7 @@ This is evaluated AFTER the "Park mount before moving the shutter" setting.</val
     <value>Set USB Limit</value>
   </data>
   <data name="Lbl_SequenceItem_Validation_CannotSetUSBLimit" xml:space="preserve">
-    <value>Camera cannot set USB limit</value>
-  </data>
-  <data name="Lbl_SequenceItem_Validation_InvalidUSBLimit" xml:space="preserve">
-    <value>Invalid value for USB limit for the camera</value>
+    <value>Ara cannot set a USB limit: ASCOM Alpaca has no such setting. Remove this step from the plan.</value>
   </data>
   <data name="LblHighFullwellMode" xml:space="preserve">
     <value>High Fullwell Mode</value>

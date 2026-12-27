@@ -266,6 +266,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyTelescope {
 
         public IList<TrackingMode> TrackingModes => trackingModes;
 
+        /// <summary>True while the mount has not answered which tracking rates it offers (or whether tracking can be
+        /// set at all): a mode missing from <see cref="TrackingModes"/> is then not known to be unsupported.</summary>
+        public bool TrackingModesUnread { get; set; }
+
         private bool atHome;
 
         public bool AtHome {

@@ -53,7 +53,7 @@ final selectedTabIndexProvider =
         SelectedTabIndexNotifier.new);
 
 /// The steps of the Checklist tab, top to bottom.
-enum SetupStep { connect, focus, polarAlign, calibration, preSleep }
+enum SetupStep { connect, focus, polarAlign, guiding, calibration, preSleep }
 
 /// The step the Checklist shows beside its list.
 class SetupStepNotifier extends Notifier<SetupStep> {

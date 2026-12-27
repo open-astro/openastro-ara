@@ -774,6 +774,34 @@ namespace OpenAstroAra.Test.PolarAlign {
                 ? TelescopeService.PositionUnverifiedRefusal(reason, CanFindHome, ((IMountMotionControl)this).HomeIsSensorSearch)
                 : null);
 
+        /// <summary>As TelescopeService (#2173): the device the trust is kept under, while connected.</summary>
+        public string? PoseDeviceId => IsConnected ? "fake-gem" : null;
+
+        /// <summary>As TelescopeService: every command the mount was sent counts.</summary>
+        public long PoseCommandCount {
+            get {
+                lock (_lock) {
+                    return _commands.Count;
+                }
+            }
+        }
+
+        /// <summary>How many times a plate solve trusted the position (<see cref="TrustPositionBySolve"/>).</summary>
+        public int TrustedBySolve { get; private set; }
+
+        /// <summary>As TelescopeService: a solve that agreed trusts the position, unless the session or a command moved on.</summary>
+        public string? TrustPositionBySolve(long sessionEpoch, long commandCount, double decDeg) {
+            lock (_lock) {
+                if (!_connected || _sessionEpoch != sessionEpoch || _commands.Count != commandCount) {
+                    return null;
+                }
+                var cleared = PositionUnverifiedReason;
+                PositionUnverifiedReason = null;
+                TrustedBySolve++;
+                return cleared ?? string.Empty;
+            }
+        }
+
         public Task ConfirmHomeAsync(CancellationToken ct) {
             lock (_lock) {
                 IntegrateLocked();
@@ -900,6 +928,12 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public long TrackingWriteCount => Interlocked.Read(ref _trackingWrites);
 
+        /// <summary>When the mount took its last tracking write; the write itself returns <see cref="TrackingWriteReturnsAfter"/>
+        /// later, as TelescopeService does (it reads the mount again first).</summary>
+        public DateTimeOffset? TrackingWrittenAt { get; private set; }
+
+        public TimeSpan TrackingWriteReturnsAfter { get; set; }
+
         /// <summary>Called with each tracking write's value before the mount takes it.</summary>
         public Action<bool>? OnTrackingWrite { get; set; }
 
@@ -914,8 +948,12 @@ namespace OpenAstroAra.Test.PolarAlign {
                 }
                 _tracking = trackingEnabled;
                 AddSampleLocked(force: true);
-                return true;
+                TrackingWrittenAt = DateTimeOffset.UtcNow;
             }
+            if (TrackingWriteReturnsAfter > TimeSpan.Zero) {
+                Thread.Sleep(TrackingWriteReturnsAfter);
+            }
+            return true;
         }
 
         /// <summary>The mediator's unleased motor command (production's is a no-op stub; PA takes it only off the daemon).</summary>
@@ -1101,6 +1139,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         // ── ITelescopeService: the REST surface PA never touches ────────────────────────────
 
         public Task<TelescopeDto?> GetAsync(CancellationToken ct) => throw Unmodelled(nameof(GetAsync));
+        public MountMotionReading MotionReading => throw Unmodelled(nameof(MotionReading));
         public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) => throw Unmodelled(nameof(ConnectAsync));
         public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) => throw Unmodelled(nameof(DisconnectAsync));
         public Task<bool> ForgetAsync(CancellationToken ct) => throw Unmodelled(nameof(ForgetAsync));

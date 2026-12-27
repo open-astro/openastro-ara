@@ -61,7 +61,7 @@ Future<void> setMultiStar(GuiderAdvancedClient api, bool on) async {
 /// Test access to the panel's pure helpers.
 abstract final class GuiderAdvancedPanelTestHooks {
   static (Object?, String?) parse(GuiderAdvancedField f, String raw) =>
-      _GuiderAdvancedPanelState.parseNumber(f, raw);
+      _GuiderAdvancedPanelState.parseNumber(l10nFor(const Locale('en')), f, raw);
   static String? crossFieldProblem(GuiderAdvancedSettings d) =>
       _GuiderAdvancedPanelState.crossFieldProblem(d);
 }
@@ -202,11 +202,19 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
 
   /// Parse a number field: empty → null (keep the guider's); otherwise a
   /// positive number or an error message. Pure — tested.
-  static (Object?, String?) parseNumber(GuiderAdvancedField f, String raw) {
+  static (Object?, String?) parseNumber(
+    AppLocalizations l10n,
+    GuiderAdvancedField f,
+    String raw,
+  ) {
     final t = raw.trim();
     if (t.isEmpty) return (null, null);
-    final n = num.tryParse(t);
-    if (n == null || !n.isFinite || n < 0 || (n == 0 && !f.allowZero)) {
+    final n = l10n.readNumber(
+      t,
+      // Counts and milliseconds; no decimal field of the guider gets there.
+      thousands: f.kind == GuiderAdvancedKind.integer,
+    );
+    if (n == null || n < 0 || (n == 0 && !f.allowZero)) {
       return (null, f.allowZero ? '0 or more' : 'A positive number');
     }
     if ((f.min != null && n < f.min!) || (f.max != null && n > f.max!)) {
@@ -280,7 +288,7 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
   }
 
   void _onText(GuiderAdvancedField f, String raw) {
-    final (value, error) = parseNumber(f, raw);
+    final (value, error) = parseNumber(context.l10n, f, raw);
     setState(() {
       if (error != null) {
         _errors[f.key] = error;
@@ -468,7 +476,11 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
               ),
             ),
           const SizedBox(height: 8),
-          Row(
+          // A Wrap, so the three buttons go to two lines on a phone (390 px).
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
             children: [
               TextButton(
                 onPressed: _loading || _applying || !_profileLoaded
@@ -477,12 +489,10 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
                 // Clears the profile's values only; nothing already sent is undone.
                 child: const Text("All guider's"),
               ),
-              const Spacer(),
               TextButton(
                 onPressed: () => Navigator.of(context).maybePop(),
                 child: const Text('Done'),
               ),
-              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed:
                     _loading ||
@@ -514,12 +524,19 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
         ? "Guider's (${f.format(guiderValue)})"
         : "Guider's";
     final Widget editor = switch (f.kind) {
+      // An Ara-only setting has no guider's value: unset reads as Off.
       GuiderAdvancedKind.toggle => DropdownButton<bool?>(
         key: Key('ga-${f.key}'),
         isDense: true,
-        value: _draft[f.key] as bool?,
+        value: f.araOnly
+            ? (_draft[f.key] as bool? ?? false)
+            : _draft[f.key] as bool?,
         items: [
-          DropdownMenuItem<bool?>(value: null, child: Text(guiderLabel)),
+          if (!f.araOnly)
+            DropdownMenuItem<bool?>(
+              value: null,
+              child: Text(f.unsetLabel ?? guiderLabel),
+            ),
           const DropdownMenuItem<bool?>(value: true, child: Text('On')),
           const DropdownMenuItem<bool?>(value: false, child: Text('Off')),
         ],

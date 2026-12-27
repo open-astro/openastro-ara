@@ -21,6 +21,10 @@ abstract interface class LibraryClient {
     int limit = 200,
   });
 
+  /// Every frame of [sessionId], through all pages. Throws when a page is
+  /// missing, so a caller never takes a part for the whole.
+  Future<SessionFiles> sessionFiles(String sessionId);
+
   /// GET url serving the frame's capture-time thumbnail JPEG (§40.4).
   String thumbnailUrl(String frameId);
 
@@ -146,6 +150,46 @@ class LibraryApi implements LibraryClient {
   }
 
   @override
+  Future<SessionFiles> sessionFiles(String sessionId) async {
+    const limit = 200;
+    final ids = <String>{};
+    final targets = <String>{};
+    String? cursor;
+    while (true) {
+      final res = await _dio.get<dynamic>(
+        '/api/v1/sessions/$sessionId/frames',
+        queryParameters: <String, dynamic>{'limit': limit, 'cursor': ?cursor},
+      );
+      final before = ids.length;
+      final frames = _parsePage(
+        res.data,
+        'session frames',
+        (json) => (
+          id: json['id'] as String? ?? '',
+          light: json['frame_type'] == 'light',
+          target: (json['target_name'] as String? ?? '').trim(),
+        ),
+        (f) => f.id.isNotEmpty,
+        limit,
+        logTruncation: false,
+      );
+      for (final f in frames) {
+        ids.add(f.id);
+        if (f.light) targets.add(f.target);
+      }
+      final data = res.data as Map<String, dynamic>;
+      if (data['has_more'] != true) {
+        return (ids: ids.toList(growable: false), targets: targets);
+      }
+      final next = data['next_cursor'];
+      if (next is! String || next.isEmpty || ids.length == before) {
+        throw const FormatException('session frames has more but no next page');
+      }
+      cursor = next;
+    }
+  }
+
+  @override
   String thumbnailUrl(String frameId) =>
       '$_baseUrl/api/v1/frames/$frameId/thumbnail';
 
@@ -184,6 +228,9 @@ class LibraryApi implements LibraryClient {
         'frame_ids': frameIds,
         'delete_from_disk': deleteFromDisk,
       },
+      // The daemon answers once the files are gone; a slow disk with many
+      // files needs more than the 12 s default.
+      options: Options(receiveTimeout: const Duration(seconds: 60)),
     );
   }
 

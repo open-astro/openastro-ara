@@ -129,7 +129,8 @@ public static partial class EquipmentEndpoints {
             return result is IResult r ? r : Results.Ok(result);
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+        } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
+            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
@@ -153,16 +154,14 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    /// <summary>POST /equipment/filterwheel/change. Out of range is the caller's mistake (400);
-    /// not connected, or a manual wheel with no filters, is a state conflict (409). Both used to
-    /// surface as 500. A disposed service is the daemon shutting down and stays a 5xx.</summary>
+    /// <summary>POST /equipment/filterwheel/change. Out of range is the caller's mistake (400); a wheel that is not
+    /// connected, or a manual one with no filters, is refused by the wheel's service (ADR 0022) as
+    /// <c>filter-wheel-not-connected</c> or <c>manual-wheel-no-filters</c>.</summary>
     internal static async Task<IResult> ChangeFilterAsync(FilterChangeRequestDto request, string? key, IFilterWheelService svc, CancellationToken ct) {
         try {
             return Results.Accepted(value: await svc.ChangeFilterAsync(request, key, ct));
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
@@ -183,51 +182,44 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    /// <summary>#1450 — POST /equipment/camera/exposure: 409 when there is nowhere to save the frame (the
+    /// <summary>#1450 — POST /equipment/camera/exposure: refused when there is nowhere to save the frame (the
     /// store drive is not mounted, or the disk is full under an abort/pause policy), the same refusal as
-    /// sequence start. Before this Take One got a 202, the capture was dropped in the background and the
+    /// sequence start; <c>no-camera</c>, <c>camera-busy</c> or <c>frame-catalog-unavailable</c> (#1847) from the camera service. Before this Take One got a 202, the capture was dropped in the background and the
     /// client waited out exposure + 20 s for a frame that was never taken.</summary>
     internal static async Task<IResult> StartExposureAsync(ExposureRequestDto request, string? key, ICameraService svc, CancellationToken ct) {
         if (svc.StoreRefusal() is { } noStore) {
-            return Results.Problem(title: SequenceEndpoints.NoStoreProblemTitle, detail: noStore, statusCode: StatusCodes.Status409Conflict);
+            throw noStore;
         }
         try {
             return Results.Accepted(value: await svc.StartExposureAsync(request, key, ct));
         } catch (ArgumentOutOfRangeException ex) {
             // A gain, offset, binning or exposure the camera cannot take is a bad request, not a 500.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            // #1584: camera not connected / an exposure already in flight is a state conflict, not a 500.
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
     /// <summary>#1298 — POST /equipment/filterwheel/installed: the user reports the filter now in
-    /// the manual wheel. 409 when the selected wheel is not the manual one or is not connected;
-    /// 400 for a slot it does not have.</summary>
+    /// the manual wheel. Refused as <c>not-manual-filter-wheel</c> when the selected wheel is not the manual one, and
+    /// as a change is when it is not connected or has no filters; 400 for a slot it does not have.</summary>
     internal static async Task<IResult> ReportFilterInstalledAsync(FilterInstalledRequestDto request, FilterWheelRouter router, CancellationToken ct) {
         if (!router.ManualSelected) {
-            return Results.Problem(title: "not_manual_filter_wheel",
-                detail: "The selected filter wheel moves its own filters; /installed is for the manual filter wheel.",
-                statusCode: StatusCodes.Status409Conflict);
+            throw new RefusalException(RefusalCatalog.NotManualFilterWheel,
+                "The selected filter wheel moves its own filters; /installed is for the manual filter wheel.");
         }
         try {
             await router.Manual.ReportInstalledAsync(request.Position, ct);
             return Results.NoContent();
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
     /// <summary>#1298 — POST /equipment/filterwheel/swap/cancel: drop a standing hand-swap prompt.
-    /// 409 when the selected wheel is not the manual one.</summary>
+    /// Refused as <c>not-manual-filter-wheel</c> when the selected wheel is not the manual one.</summary>
     internal static async Task<IResult> CancelManualSwapAsync(FilterWheelRouter router, CancellationToken ct) {
         if (!router.ManualSelected) {
-            return Results.Problem(title: "not_manual_filter_wheel",
-                detail: "The selected filter wheel moves its own filters; there is no hand swap to cancel.",
-                statusCode: StatusCodes.Status409Conflict);
+            throw new RefusalException(RefusalCatalog.NotManualFilterWheel,
+                "The selected filter wheel moves its own filters; there is no hand swap to cancel.");
         }
         await router.Manual.CancelPendingAsync(ct);
         return Results.NoContent();
@@ -249,7 +241,9 @@ public static partial class EquipmentEndpoints {
 
         // Discovery (shared across device types) — already functional via
         // AlpacaEquipmentDiscoveryService since Phase 6.
-        equipment.MapGet("/discover/{type}", async (string type, bool? forceRefresh, IEquipmentDiscoveryService svc, CancellationToken ct) => {
+        // ?bridge=host[:port] also asks the AlpacaBridge at that address (the wizard's typed one, before a profile
+        // holds it); without it the active profile's address is asked, if it has one.
+        equipment.MapGet("/discover/{type}", async (string type, bool? forceRefresh, string? bridge, IEquipmentDiscoveryService svc, CancellationToken ct) => {
             if (!Enum.TryParse<DeviceType>(type, ignoreCase: true, out var deviceType)) {
                 return Results.Problem(
                     type: "https://openastro.net/errors/unknown-device-type",
@@ -271,9 +265,19 @@ public static partial class EquipmentEndpoints {
                             "portal is not needed. Its Alpaca devices can be found via " +
                             "POST /equipment/guider/discover.");
             }
-            var devices = await svc.DiscoverAsync(deviceType, forceRefresh ?? false, ct);
+            bridge = string.IsNullOrWhiteSpace(bridge) ? null : bridge.Trim();
+            if (AlpacaBridgeAddress.Error(bridge) is { } badBridge) {
+                return Results.Problem(detail: badBridge, statusCode: StatusCodes.Status400BadRequest);
+            }
+            var devices = await svc.DiscoverAsync(deviceType, forceRefresh ?? false, bridge, ct);
             return Results.Ok(devices);
         });
+
+        equipment.MapGet("/remembered", GetRememberedAsync)
+            .Produces<RememberedEquipmentDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .WithName("GetRememberedEquipment")
+            .WithSummary("The devices the active profile remembers, also the ones that are switched off. A list that cannot be read is a 500, never an empty list.");
 
         // A device's driver and SDK versions (Simple Mode's device windows).
         // The guider's camera: its Alpaca pick lives in the guider settings, not the equipment selections.
@@ -300,22 +304,20 @@ public static partial class EquipmentEndpoints {
             var dto = await GetCameraWithHeaterAsync(svc, switches, ct); return dto is null ? Results.NotFound() : Results.Ok(dto);
         });
         // The guider's camera is refused as the main camera while the guider is connected (409
-        // `guide_camera_in_use`): two clients on one sensor break guiding. `?force=true` overrides for the
+        // `guide-camera-in-use`): two clients on one sensor break guiding. `?force=true` overrides for the
         // user who knows (the guider is about to be disconnected, or the match is a false positive).
         camera.MapPost("/connect", async ([FromBody] ConnectRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key,
-                bool? force, ICameraService svc, IEquipmentSelectionStore selectionStore, IGuiderService guider, IProfileStore profiles, CancellationToken ct) => {
-            if (force != true && await GuideCameraInUseAsync(request.Device, guider, profiles, ct)) {
-                return Results.Problem(
-                    title: "guide_camera_in_use",
-                    detail: CameraConnectGuard.Detail(request.Device, profiles.GetPhd2Settings()),
-                    statusCode: StatusCodes.Status409Conflict);
-            }
-            return await ConnectAndRememberAsync(request, selectionStore, local => svc.ConnectAsync(local, key, ct), ct);
-        });
+                bool? force, ICameraService svc, IEquipmentSelectionStore selectionStore, IGuiderService guider, IProfileStore profiles, CancellationToken ct) =>
+            await ConnectCameraAsync(request, key, force, svc, selectionStore, guider, profiles, ct))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `guide-camera-in-use` (ADR 0022): the device is the connected guider's own camera. `force=true` connects it all the same.");
         camera.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         camera.MapPost("/exposure", async ([FromBody] ExposureRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             await StartExposureAsync(request, key, svc, ct))
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera`, `camera-busy` or `frame-catalog-unavailable`.")
             .Produces<ExposureResponseDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -499,6 +501,7 @@ public static partial class EquipmentEndpoints {
                 FilterOffsetCalibrationService offsets) => RunAutofocus(autofocus, jobs, profiles, tracker, bahtinov, offsets))
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, or `bahtinov-focus-active` while the Bahtinov readout runs.")
             .WithName("RunAutofocus");
 
         // ─── FilterWheel ───
@@ -510,10 +513,14 @@ public static partial class EquipmentEndpoints {
             await ConnectAndRememberAsync(request, selectionStore, local => svc.ConnectAsync(local, key, ct), ct));
         filterwheel.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFilterWheelService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
-        // An out-of-range slot is the caller's mistake (400) and a wheel that is not connected
-        // (or a manual one with no filters) a state conflict (409); both used to surface as 500.
+        // An out-of-range slot is the caller's mistake (400), and a wheel that is not connected
+        // (or a manual one with no filters) a refusal (409).
         filterwheel.MapPost("/change", ([FromBody] FilterChangeRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IFilterWheelService svc, CancellationToken ct) =>
-            ChangeFilterAsync(request, key, svc, ct));
+            ChangeFilterAsync(request, key, svc, ct))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `filter-wheel-not-connected`, or `manual-wheel-no-filters` when the manual filter wheel has no filters.");
         // #1298 — manual filter wheel: the user reports the filter now in the train (completes a
         // pending hand swap to it), or drops a standing swap prompt. 409 when the selected wheel
         // is not the manual one.
@@ -521,11 +528,13 @@ public static partial class EquipmentEndpoints {
             ReportFilterInstalledAsync(request, router, ct))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `not-manual-filter-wheel` when the manual filter wheel is not the selected one, `filter-wheel-not-connected` or `manual-wheel-no-filters`.");
         filterwheel.MapPost("/swap/cancel", (FilterWheelRouter router, CancellationToken ct) =>
             CancelManualSwapAsync(router, ct))
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `not-manual-filter-wheel` (ADR 0022).");
         // #1675 — calibrate each filter's focus offset as a background job; the results wait on the daemon
         // for Save or Discard.
         MapOffsetCalibration(filterwheel);
@@ -673,7 +682,11 @@ public static partial class EquipmentEndpoints {
         guider.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         guider.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.StartGuidingAsync(key, ct)));
+            Results.Accepted(value: await svc.StartGuidingAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("While the Checklist's Guiding step runs, the 409 problem carries the `reason` `another-routine-running` with the `routine` `guiding_step` (ADR 0022).")
+            .WithName("StartGuiding");
         guider.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.StopGuidingAsync(key, ct)));
         guider.MapPost("/dither", async (double pixels, [FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
@@ -692,6 +705,7 @@ public static partial class EquipmentEndpoints {
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).")
             .WithName("StartGuideFocus");
         guider.MapPost("/focus/stop", async (IGuideFocusService focus) => {
             await focus.StopAsync();
@@ -789,7 +803,45 @@ public static partial class EquipmentEndpoints {
                 GuiderLiveResultAsync(async () => new GuidingAssistantApplyResultDto(await live.ApplyGuidingAssistantAsync(request.Which ?? Array.Empty<string>(), ct))))
             .Produces<GuidingAssistantApplyResultDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile.");
+            .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile; dither_ra_only, Ara's own, turns on RA-only dither.");
+        // The Checklist's Guiding step (2026-12-18): move to the tuning spot, calibrate, then the Guiding Assistant, run
+        // by the daemon, which applies its results itself (Undo puts the earlier values back). Start needs the person's "Move the mount" (400 without it), 409 while it runs or with no spot.
+        guider.MapGet("/tuning", async (GuidingTuneService tune, CancellationToken ct) => Results.Ok(await tune.GetAsync(ct)))
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK)
+            .WithName("GetGuidingTune")
+            .WithSummary("The Guiding step: its part, the tuning spot, tonight's calibration and the Guiding Assistant's last run.");
+        guider.MapPost("/tuning/start", ([FromBody] GuidingTuneStartRequestDto request, GuidingTuneService tune, CancellationToken ct) =>
+                GuiderLiveResultAsync(() => tune.StartAsync(request, ct)))
+            .Accepts<GuidingTuneStartRequestDto>("application/json")
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("StartGuidingTune").WithSummary("Move the mount to the tuning spot (move_confirmed must be true), check the guide rate and binning, calibrate, then the Guiding Assistant (auto, always or skip), whose results are applied.");
+        guider.MapPost("/tuning/stop", (GuidingTuneService tune) => GuiderLiveActionAsync(tune.StopAsync))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("StopGuidingTune").WithSummary("Stop the Guiding step's part that runs; the mount stays where it is.");
+        guider.MapPost("/tuning/undo", (GuidingTuneService tune, CancellationToken ct) => GuiderLiveResultAsync(() => tune.UndoAsync(ct)))
+            .Produces<GuidingTuneDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("UndoGuidingTune").WithSummary("Put back the guider settings the Guiding step's last auto-apply replaced, and send them to the guider.");
+        // Guide darks: what exists and whether a build is needed, a build (with the cover closed by Ara or the cap
+        // the person puts on: continue), stop, and the match question every guide binning/exposure switch asks.
+        guider.MapGet("/guide-darks", async (GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.GetAsync(ct)))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK)
+            .WithName("GetGuideDarks")
+            .WithSummary("The guide darks Ara built per binning, whether any are missing, and the build's progress.");
+        guider.MapGet("/guide-darks/match", async ([FromQuery] int binning, [FromQuery(Name = "exposure_ms")] int exposureMs,
+                GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.MatchAsync(binning, exposureMs, ct)))
+            .Produces<GuideDarksMatchDto>(StatusCodes.Status200OK)
+            .WithName("MatchGuideDarks")
+            .WithSummary("Are there guide darks for this binning and exposure on the guide camera, gain and cooler setpoint now?");
+        guider.MapPost("/guide-darks/build", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Start())))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("BuildGuideDarks").WithSummary("Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).");
+        guider.MapPost("/guide-darks/continue", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Continue())))
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithName("ContinueGuideDarks").WithSummary("The cap is on the guide scope: the guide dark build goes on.");
+        guider.MapPost("/guide-darks/stop", (GuideDarksService darks) => GuiderLiveActionAsync(darks.StopAsync))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("StopGuideDarks").WithSummary("Stop the guide dark build; a cover Ara closed is opened again.");
         guider.MapPost("/live/deselect", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.DeselectStarAsync(ct)))
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("GuiderLiveDeselectStar").WithSummary("Drop the guider's selected star.");
@@ -946,24 +998,34 @@ public static partial class EquipmentEndpoints {
         return app;
     }
 
-    internal const string OffsetCalibrationRefusedTitle = "offset_calibration_refused";
+    /// <summary>GET /equipment/remembered. "Could not be read" must not look like "no devices": a client that edits a
+    /// profile would take the second for an empty rig.</summary>
+    internal static async Task<IResult> GetRememberedAsync(IEquipmentSelectionStore store, CancellationToken ct) {
+        try {
+            return Results.Ok(await store.ReadRememberedAsync(ct));
+        } catch (RememberedEquipmentUnreadableException ex) {
+            return Results.Problem(
+                type: "https://openastro.net/errors/remembered-equipment-unreadable",
+                title: "The remembered devices could not be read",
+                detail: ex.Message,
+                statusCode: StatusCodes.Status500InternalServerError);
+        }
+    }
 
-    /// <summary>#1675 — the other focus routines' refusal while an offset calibration runs, including between its
-    /// autofocus runs (it moves the wheel and focuser there). Null when none runs. <paramref name="before"/>
-    /// finishes "Stop it before …".</summary>
-    internal static IResult? OffsetCalibrationConflict(FilterOffsetCalibrationService? offsets, string before) =>
-        offsets is { IsRunning: true }
-            ? Results.Problem(title: OffsetCalibrationRefusedTitle,
-                detail: $"A focus offset calibration is running. Stop it before {before}.",
-                statusCode: StatusCodes.Status409Conflict)
-            : null;
+    /// <summary>#1675 — the other focus routines' refusal while an offset calibration runs, <c>offset-calibration-active</c>,
+    /// also between its autofocus runs (it moves the wheel and focuser there). <paramref name="before"/> finishes
+    /// "Stop it before …".</summary>
+    internal static void ThrowIfCalibratingOffsets(FilterOffsetCalibrationService? offsets, string before) {
+        if (offsets is { IsRunning: true }) {
+            throw new RefusalException(RefusalCatalog.OffsetCalibrationActive,
+                $"A focus offset calibration is running. Stop it before {before}.");
+        }
+    }
 
     /// <summary>The body of <c>POST /equipment/guider/focus/start</c>.</summary>
     internal static async Task<IResult> StartGuideFocusAsync(GuideFocusStartRequestDto request, IGuideFocusService focus,
             FilterOffsetCalibrationService? offsets, CancellationToken ct) {
-        if (OffsetCalibrationConflict(offsets, "focusing the guide camera") is { } calibrating) {
-            return calibrating;
-        }
+        ThrowIfCalibratingOffsets(offsets, "focusing the guide camera");
         try {
             await focus.StartAsync(request, ct);
             return Results.Accepted();
@@ -982,12 +1044,28 @@ public static partial class EquipmentEndpoints {
     internal static void MapPolarAlign(IEndpointRouteBuilder polar) {
         polar.MapGet("/status", async (IPolarAlignService svc, CancellationToken ct) =>
             Results.Ok(await svc.GetStatusAsync(ct)));
-        // No body: the handler binds none, so whatever a caller sends is ignored. The run starts from the mount's Home
-        // position: a mount that can find Home and is not there is the polar-align-not-home Refusal, a parked mount
-        // polar-align-mount-parked, a guider that guides or another routine moving the mount polar-align-mount-busy.
-        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
-            await PolarAlignStartAsync(svc, key, ct))
-            .WithSummary("Start polar alignment from the mount's Home position: measure, adjust, then Done.");
+        // No body: the handler binds none, so whatever a caller sends is ignored. The query's `mode` names where the run
+        // starts ("home" or "here"; none = the profile's last choice; 400 for any other). From Home a mount that can find
+        // Home and is not there is the polar-align-not-home Refusal; from here a turn that is not safe from where the mount
+        // points is polar-align-not-safe-here. A parked mount is polar-align-mount-parked, a guider that guides or another
+        // routine moving the mount polar-align-mount-busy.
+        polar.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromQuery] string? mode,
+                IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignStartAsync(svc, key, ct, mode))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Start polar alignment from the mount's Home position, or from where it points (mode=here): measure, adjust, then Done.");
+        // The repeat test: the verify measurement `count` times from Home, or from here with the query's mode=here (2–5,
+        // default 3), nothing adjusted between them; the same refusals as /start, 400 for a count or mode out of range.
+        polar.MapPost("/precision", async ([FromHeader(Name = "Idempotency-Key")] string? key, [FromBody] PolarAlignPrecisionRequestDto? request,
+                [FromQuery] string? mode, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignPrecisionAsync(svc, request?.Count, key, ct, mode))
+            .Accepts<PolarAlignPrecisionRequestDto>(isOptional: true, "application/json")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Measure Polar Align's precision: the verify measurement repeated from Home (or from here), nothing adjusted.");
         polar.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.StopAsync(key, ct)))
             .WithSummary("Stop polar alignment and the mount where it is, a Find Home in flight included.");
@@ -996,6 +1074,14 @@ public static partial class EquipmentEndpoints {
         polar.MapPost("/complete", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.CompleteAsync(key, ct)))
             .WithSummary("Done adjusting: the mount goes Home, the alignment is verified, and the mount goes Home again.");
+        // "Measure again" in the adjust phase, for a readout that something besides the knobs has spoiled (readout_caution
+        // mount_shifted): the mount goes back to where the run began and is measured as at a start. 409 outside the adjust
+        // phase, and polar-align-not-safe-here when a run from here has no safe turn left (it goes on adjusting).
+        polar.MapPost("/remeasure", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignMeasureAgainAsync(svc, key, ct))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Measure again while adjusting: the mount goes back to where the run began and the axis is measured afresh.");
         // Live view: the guide camera's latest frame as a JPEG (proxied from the guider daemon).
         polar.MapGet("/frame.jpg", async (IPolarAlignService svc, CancellationToken ct) =>
             await svc.GetLiveFrameJpegAsync(ct) is byte[] jpeg
@@ -1023,6 +1109,7 @@ public static partial class EquipmentEndpoints {
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running` (with `routine`), `no-camera`, `focuser-not-connected` or `filter-wheel-not-connected` (with `missing`), `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.")
             .WithName("CalibrateFilterOffsets");
         // The running calibration or its results waiting for Save or Discard; 404 when there are none.
         filterwheel.MapGet("/offsets/calibration", (FilterOffsetCalibrationService svc) =>
@@ -1031,24 +1118,27 @@ public static partial class EquipmentEndpoints {
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithName("GetFilterOffsetCalibration");
         filterwheel.MapPost("/offsets/calibration/cancel", (FilterOffsetCalibrationService svc) =>
-            svc.TryCancel() ? Results.NoContent() : NothingToActOn("No offset calibration is running."))
+            svc.TryCancel() ? Results.NoContent()
+                : throw new RefusalException(RefusalCatalog.OffsetCalibrationNotRunning, "No offset calibration is running."))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `offset-calibration-not-running` (ADR 0022).")
             .WithName("CancelFilterOffsetCalibration");
         filterwheel.MapPost("/offsets/calibration/save", (FilterOffsetCalibrationService svc) =>
-            svc.TrySave() ? Results.NoContent() : NothingToActOn("No finished offset calibration to save."))
+            svc.TrySave() ? Results.NoContent()
+                : throw new RefusalException(RefusalCatalog.OffsetCalibrationNoResults, "No finished offset calibration to save."))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `offset-calibration-no-results` (ADR 0022).")
             .WithName("SaveFilterOffsetCalibration");
         filterwheel.MapPost("/offsets/calibration/discard", (FilterOffsetCalibrationService svc) =>
-            svc.TryDiscard() ? Results.NoContent() : NothingToActOn("No finished offset calibration to discard."))
+            svc.TryDiscard() ? Results.NoContent()
+                : throw new RefusalException(RefusalCatalog.OffsetCalibrationNoResults, "No finished offset calibration to discard."))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `offset-calibration-no-results` (ADR 0022).")
             .WithName("DiscardFilterOffsetCalibration");
     }
-
-    private static IResult NothingToActOn(string detail) =>
-        Results.Problem(title: "no_offset_calibration", detail: detail, statusCode: StatusCodes.Status409Conflict);
 
     internal static async Task<IResult> StartOffsetCalibrationAsync(FilterOffsetCalibrationRequestDto request, FilterOffsetCalibrationService svc, CancellationToken ct) {
         try {
@@ -1056,13 +1146,11 @@ public static partial class EquipmentEndpoints {
             return Results.Accepted($"/api/v1/jobs/{job.JobId}", job);
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            return Results.Problem(title: OffsetCalibrationRefusedTitle, detail: ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
-    /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: 409 while the Bahtinov readout runs, else
-    /// the sweep enqueued as a background job (202).</summary>
+    /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: refused (ADR 0022) as <c>offset-calibration-active</c> while a focus offset
+    /// calibration runs and as <c>bahtinov-focus-active</c> while the Bahtinov readout runs, else the sweep enqueued as a background job (202).</summary>
     internal static IResult RunAutofocus(
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor autofocus,
             IBatchJobService jobs,
@@ -1071,14 +1159,10 @@ public static partial class EquipmentEndpoints {
             IBahtinovFocusService bahtinov,
             FilterOffsetCalibrationService? offsets = null) {
         // #1675 — one focus routine at a time.
-        if (OffsetCalibrationConflict(offsets, "running autofocus") is { } calibrating) {
-            return calibrating;
-        }
+        ThrowIfCalibratingOffsets(offsets, "running autofocus");
         // #1299 — the Bahtinov readout has the camera, and the mask is probably still on: a sweep through
         // it would fit diffraction spikes. The user finishes (and takes the mask off) first.
-        if (BahtinovFocusEndpoints.MaskOnConflict(bahtinov, "running autofocus") is { } refused) {
-            return refused;
-        }
+        BahtinovFocusEndpoints.ThrowIfMaskOn(bahtinov, "running autofocus");
         // Real progress: the job's total is the sweep's probe count (from the
         // profile's §37.11 settings), and the sweep reports structured
         // Progress/MaxProgress per probe — a polling client sees 3/9, not 0→1.
@@ -1271,14 +1355,36 @@ public static partial class EquipmentEndpoints {
     // InvalidOperationException → 409 (typed, same as the guide ops), and a daemon-rejected lease (e.g.
     // "starting rejected while guiding") throws GuiderRpcException → 422 — rather than a raw 500. Stop is
     // best-effort about the lease (it never throws not-connected), so it needs no such mapping.
-    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
+    public static async Task<IResult> PolarAlignStartAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct, string? mode = null) {
         ArgumentNullException.ThrowIfNull(svc);
+        if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+            return Results.Problem("mode must be \"home\" or \"here\"", statusCode: StatusCodes.Status400BadRequest);
+        }
         try {
-            return Results.Accepted(value: await svc.StartAsync(idempotencyKey, ct));
+            return Results.Accepted(value: mode is null ? await svc.StartAsync(idempotencyKey, ct) : await svc.StartFromAsync(mode, idempotencyKey, ct));
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             // A declared Refusal (parked, not at Home, #2070's unverified mount position, #2071's mount-clock-not-verified) keeps its own answer (RefusalHandler, ADR 0022).
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
+        }
+    }
+
+    /// <summary>POST /polaralign/precision: the start's answers, and 400 for a count out of range.</summary>
+    public static async Task<IResult> PolarAlignPrecisionAsync(IPolarAlignService svc, int? count, string? idempotencyKey, CancellationToken ct, string? mode = null) {
+        ArgumentNullException.ThrowIfNull(svc);
+        if (mode is not null && !PolarAlignStartModes.IsValid(mode)) {
+            return Results.Problem("mode must be \"home\" or \"here\"", statusCode: StatusCodes.Status400BadRequest);
+        }
+        try {
+            return Results.Accepted(value: mode is null
+                ? await svc.StartPrecisionAsync(count, idempotencyKey, ct)
+                : await svc.StartPrecisionFromAsync(count, mode, idempotencyKey, ct));
+        } catch (ArgumentOutOfRangeException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
         }
     }
@@ -1288,6 +1394,16 @@ public static partial class EquipmentEndpoints {
         try {
             return Results.Accepted(value: await command());
         } catch (System.InvalidOperationException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+        }
+    }
+
+    /// <summary>POST /polaralign/remeasure: a declared Refusal (no safe turn from here) keeps its own answer.</summary>
+    public static async Task<IResult> PolarAlignMeasureAgainAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(svc);
+        try {
+            return Results.Accepted(value: await svc.MeasureAgainAsync(idempotencyKey, ct));
+        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
@@ -1557,6 +1673,16 @@ public static partial class EquipmentEndpoints {
         }
     }
 
+    /// <summary>The body of <c>POST /equipment/camera/connect</c>: refused as <c>guide-camera-in-use</c> (ADR 0022) when the
+    /// device is the connected guider's own camera, unless <paramref name="force"/>; else its 202.</summary>
+    internal static async Task<IResult> ConnectCameraAsync(ConnectRequestDto request, string? key, bool? force, ICameraService svc,
+            IEquipmentSelectionStore selectionStore, IGuiderService guider, IProfileStore profiles, CancellationToken ct) {
+        if (force != true && await GuideCameraInUseAsync(request.Device, guider, profiles, ct)) {
+            throw new RefusalException(RefusalCatalog.GuideCameraInUse, CameraConnectGuard.Detail(request.Device, profiles.GetPhd2Settings()));
+        }
+        return await ConnectAndRememberAsync(request, selectionStore, local => svc.ConnectAsync(local, key, ct), ct);
+    }
+
     // True when the requested main camera is the connected guider's own camera (CameraConnectGuard). A
     // guider that is not connected holds no camera, so the same device is then free to be the main camera.
     // Extracted for unit testing.
@@ -1579,12 +1705,20 @@ public static partial class EquipmentEndpoints {
     /// whatever address the client discovered it under (the CM4's hotspot, field and home addresses
     /// all named the same bridge on 2026-10-16, and each move left half the rig "offline" at boot).</summary>
     internal static ConnectRequestDto Localized(ConnectRequestDto request) =>
-        request.Device is null ? request : request with { Device = HostLocality.LocalizeDevice(request.Device) };
+        request with { Device = HostLocality.LocalizeDevice(request.Device) };
 
     public static async Task<IResult> ConnectAndRememberAsync(
             ConnectRequestDto request, IEquipmentSelectionStore selectionStore,
             System.Func<ConnectRequestDto, Task<OperationAcceptedDto>> connect, CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
+        if (request?.Device is null) {
+            return Results.Problem(
+                type: "https://openastro.net/errors/no-device",
+                title: "No device in the connect request",
+                statusCode: StatusCodes.Status400BadRequest,
+                detail: "The body must name the device to connect: { \"device\": { ... } }, as GET /equipment/discover/{type} returns it. " +
+                        "To connect the remembered device again, use POST /equipment/{type}/reconnect.");
+        }
         // The route connects the request it is handed, never its own: one localized record is both
         // dialled and remembered.
         var local = Localized(request);

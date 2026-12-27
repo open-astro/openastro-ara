@@ -47,10 +47,11 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.Is<CenterOptions>(o => o.RefocusWhenBlurred && o.Attempts == null && o.MaxSolveOffsetDeg == null),
                     It.IsAny<IProgress<PlateSolveProgress>?>(),
                     It.IsAny<IProgress<ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
-                .Returns((OpenAstroAra.Astrometry.Coordinates _, IProgress<PlateSolveProgress>? sp,
+                .Returns((OpenAstroAra.Astrometry.Coordinates _, CenterOptions _, IProgress<PlateSolveProgress>? sp,
                         IProgress<ApplicationStatus>? _, CancellationToken ct) => {
                     captureProgress?.Invoke(sp);
                     return behaviour(ct);
@@ -149,6 +150,20 @@ namespace OpenAstroAra.Test {
             Assert.That(refusal.Message, Does.Contain("centering GoTo"));
         }
 
+        // Item L — the centring GoTo would be refused inside the job; Center answers the refusal now, before a job is queued.
+        [Test]
+        public async Task Center_is_refused_up_front_while_the_mounts_position_is_unverified() {
+            var jobs = new Mock<IBatchJobService>(MockBehavior.Strict); // any Enqueue = test failure
+            var telescope = new Mock<ITelescopeService>();
+            telescope.Setup(t => t.PositionUnverifiedRefusalAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(TelescopeService.PositionUnverifiedRefusal(MountPoseTrust.AtHomeOnConnect, canFindHome: true));
+
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => PlateSolveEndpoints.CenterAsync(new CenterRequestDto(5.5, 20.0),
+                Mock.Of<ICenteringService>(), jobs.Object, Profile(attempts: 1).Object, telescope: telescope.Object));
+
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
+        }
+
         [Test]
         public async Task A_nonsense_attempt_budget_still_yields_a_sane_one_step_job() {
             var jobs = new InMemoryBatchJobService(null);
@@ -173,12 +188,43 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_center_that_never_converges_fails_the_job_with_an_honest_reason() {
             var jobs = new InMemoryBatchJobService(null);
-            var centering = Centering(_ => Task.FromResult(new PlateSolveResult { Success = false }));
+            var centering = Centering(_ => Task.FromResult(new PlateSolveResult { Success = false, Coordinates = AnyTarget }));
             var job = jobs.Enqueue("center", 3, PlateSolveEndpoints.CenterWork(centering.Object, AnyTarget, 3));
 
             var final = await WaitForTerminalAsync(jobs, job.JobId);
             Assert.That(final.State, Is.EqualTo("failed"));
             Assert.That(final.ErrorMessage, Does.Contain("did not converge"));
+        }
+
+        [TestCase(FrameStars.Blurred, "The stars are too blurred to match the picture to the sky. Focus the telescope, then center again.")]
+        [TestCase(FrameStars.HardlyAny, "There are hardly any stars in the picture. Check for clouds, a cap left on, or a focus that is far off.")]
+        [TestCase(FrameStars.Usable, "The picture could not be matched to the sky, so the target is not centered. Check the focus, the exposure time and the plate solver.")]
+        public async Task A_center_whose_picture_does_not_match_the_sky_says_why(FrameStars stars, string says) {
+            var jobs = new InMemoryBatchJobService(null);
+            var centering = Centering(_ => Task.FromResult(new PlateSolveResult { Success = false, Stars = stars }));
+            var job = jobs.Enqueue("center", 3, PlateSolveEndpoints.CenterWork(centering.Object, AnyTarget, 3));
+
+            var final = await WaitForTerminalAsync(jobs, job.JobId);
+
+            Assert.That((final.State, final.ErrorMessage), Is.EqualTo(("failed", says)));
+        }
+
+        // The solver program answers "not solved" when the cancel kills it.
+        [Test]
+        public async Task A_center_cancelled_during_its_solve_records_cancelled_not_failed() {
+            var jobs = new InMemoryBatchJobService(null);
+            var started = new TaskCompletionSource();
+            var centering = Centering(async ct => {
+                started.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+                return new PlateSolveResult { Success = false };
+            });
+            var job = jobs.Enqueue("center", 3, PlateSolveEndpoints.CenterWork(centering.Object, AnyTarget, 3));
+
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            jobs.TryCancel(job.JobId);
+
+            Assert.That((await WaitForTerminalAsync(jobs, job.JobId)).State, Is.EqualTo("cancelled"));
         }
 
         [Test]

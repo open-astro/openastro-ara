@@ -37,6 +37,7 @@ import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
+import '../../support/safety_section.dart';
 
 /// The rig's calibration routes: its sessions, and the matching-flats
 /// requests sent.
@@ -326,7 +327,10 @@ Future<(ProviderContainer, _Calibration, _Seq, _Run)> _pump(
       home: Scaffold(
         body: SizedBox(
           width: 400,
-          child: child ?? SimpleNightCalibration(startUtc: _night.start, endUtc: _night.end),
+          child: child ?? Column(children: [
+            SimpleNightCalibration(startUtc: _night.start, endUtc: _night.end),
+            SimpleNightFoot(startUtc: _night.start, endUtc: _night.end),
+          ]),
         ),
       ),
     ),
@@ -404,10 +408,26 @@ void main() {
       expect(childrenOf(childrenOf(seq.bodies['queue-cal']!).single), isEmpty, reason: 'nothing asked');
     });
 
+    testWidgets('with the twilight sky picked, Take flats says that the telescope will move, and where it will point', (tester) async {
+      final (c, _, _, _) = await _pump(tester, [_session(darks: true, bias: true)], overrides: [safetyFromRig()]);
+      expect(find.textContaining('The telescope moves'), findsNothing, reason: 'a panel moves nothing');
+      c.read(simpleFlatLightProvider.notifier).set(SimpleFlatLight.sky);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('it points 75° up, toward the east. If the mount is parked, unpark it first.'), findsOneWidget);
+    });
+
+    testWidgets('with the flats on file, nothing is said about the telescope', (tester) async {
+      final (c, _, _, _) = await _pump(tester, [_session(flats: true)], overrides: [safetyFromRig()]);
+      c.read(simpleFlatLightProvider.notifier).set(SimpleFlatLight.sky);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('simple-calibration-take-darks')), findsOneWidget);
+      expect(find.textContaining('The telescope moves'), findsNothing);
+    });
+
     testWidgets('everything on file says so and offers nothing', (tester) async {
       await _pump(tester, [_session(flats: true, darks: true, bias: true)]);
       expect(find.text('Flats on file'), findsOneWidget);
-      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byKey(const Key('simple-calibration-take-flats')), findsNothing);
       expect(find.byType(OutlinedButton), findsNothing);
     });
 
@@ -898,6 +918,26 @@ void main() {
           await tester.pump();
         }
         expect(cal.calls, ['delete darks=false defectmap=true', 'delete darks=true defectmap=false']);
+      });
+
+      testWidgets('Delete of the dark library and of the bad-pixel map asks with a red button', (tester) async {
+        await _pump(tester, [], child: panel(), overrides: [
+          guiderStatusProvider.overrideWith(() => _Guider('stopped')),
+          guiderCalibrationProvider.overrideWith(() => _GuiderCal(built)),
+          simpleCalibrationTabProvider.overrideWith(_GuideTab.new),
+        ]);
+        for (final id in ['defects', 'darks']) {
+          await tester.ensureVisible(find.byKey(Key('simple-calibration-guide-delete-$id')));
+          await tester.tap(find.byKey(Key('simple-calibration-guide-delete-$id')));
+          await tester.pump();
+          final delete = tester.widget<Material>(find
+              .descendant(
+                of: find.byKey(Key('simple-calibration-guide-delete-$id-ask-confirm')),
+                matching: find.byType(Material),
+              )
+              .first);
+          expect(delete.color, AraColors.emergencyStop, reason: id);
+        }
       });
 
       testWidgets('files the rig could not read (a Guider restart) are unknown: no Not built, no Build, and Try again reads them', (tester) async {

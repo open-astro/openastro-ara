@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.Trigger;
@@ -49,14 +50,14 @@ namespace OpenAstroAra.Server.Services;
 public sealed partial class SequencerService {
 
     private readonly Func<ITelescopeMediator?>? _telescopeResolver;
-    private readonly Func<ISafetyMonitorMediator?>? _safetyMonitorResolver;
+    private readonly Func<ISafetyMonitorRole?>? _safetyMonitorResolver;
     private readonly Func<SafetyReactionService?>? _safetyReactionResolver;
 
     /// <summary>The mount Resume reads after a failed flip, as the daemon wired it (tests).</summary>
     internal ITelescopeMediator? MountForResume => _telescopeResolver?.Invoke();
 
     /// <summary>The safety monitor Resume asks before it moves the mount, as the daemon wired it (tests).</summary>
-    internal ISafetyMonitorMediator? SafetyMonitorForResume => _safetyMonitorResolver?.Invoke();
+    internal ISafetyMonitorRole? SafetyMonitorForResume => _safetyMonitorResolver?.Invoke();
 
     /// <summary>The safety reaction (monitor and weather limits together) Resume asks before it moves the
     /// mount, as the daemon wired it (tests).</summary>
@@ -152,10 +153,14 @@ public sealed partial class SequencerService {
                 $"The target is crossing the meridian, where your profile pauses the mount, so {stays}. Press Resume in {minutes} min"));
             return true;
         }
+        if (GuiderIsStarting(id)) {
+            HoldFlipPause(id, run, GuiderStartingLine);
+            return true;
+        }
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -213,7 +218,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -292,10 +297,14 @@ public sealed partial class SequencerService {
                 $"The target is crossing the meridian, where your profile pauses the mount, so Ara does not move the mount. Press Resume in {minutes} min"));
             return true;
         }
+        if (GuiderIsStarting(id)) {
+            HoldFlipPause(id, run, GuiderStartingLine);
+            return true;
+        }
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -379,15 +388,15 @@ public sealed partial class SequencerService {
         return false;
     }
 
-    /// <summary>The mount's stop count (Stop Mount, Emergency Stop, a park, a Find Home) when the run paused; null when
-    /// the mount service gives none.</summary>
+    /// <summary>The mount's stop count (Stop Mount, Emergency Stop, a park, a Find Home) now, noted when a run pauses; null
+    /// when the mount service gives none.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Runs on the engine thread at the pause: a resolver fault leaves the count unknown, which Resume reads as 'nothing since'. Log-and-recover boundary.")]
-    private void NoteMountStopsAtPause(RunState run) {
+    private long? MountStopsNow() {
         try {
-            run.MountStopsAtPause = (_telescopeResolver?.Invoke() as IMountMotionControl)?.AbortEpoch;
+            return (_telescopeResolver?.Invoke() as IMountMotionControl)?.AbortEpoch;
         } catch (Exception) {
-            run.MountStopsAtPause = null;
+            return null;
         }
     }
 
@@ -433,7 +442,7 @@ public sealed partial class SequencerService {
             // fall through to the monitor
         }
         try {
-            return _safetyMonitorResolver?.Invoke()?.GetInfo() is { Connected: true, IsSafe: false };
+            return _safetyMonitorResolver?.Invoke()?.GetReading() == SafetyReading.Unsafe;
         } catch (Exception) {
             return false;
         }
@@ -572,23 +581,12 @@ public sealed partial class SequencerService {
                 : StillParked(mount) ? "The mount is still parked"
                 : await RestAgainAsync(mount).ConfigureAwait(false);
             if (failure != MountStoppedFailure && recovery.RestIfItFails) {
-                NoteMountStopsAtPause(run); // the park just sent is the flip's own rest again
+                run.MountStopsAtPause = MountStopsNow(); // the park just sent is the flip's own rest again
             }
             var aim = recovery.Target is null ? "get the mount ready for the next target" : "bring the mount back to the target";
             var line = $"Resume could not {aim}: {failure}. {rest}. Check the mount, then press Resume";
-            // The state goes back before the claim is released: a second tap in between must find
-            // either this task holding the gate or a paused run, never a free gate on a mount at rest.
-            // The alert comes last, after the claim: the next tap never waits on the notification store.
-            var pausedAgain = run.TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
-            if (pausedAgain) {
-                run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser); // the claim had settled the kind
-                run.SetDescription(line);
-                _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
-                WriteCheckpointIfOwner(run, id);
-                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
-            }
-            run.ReleaseResumeRefinementClaim();
-            if (pausedAgain) {
+            if (run.PauseAgainAfterRecovery(line)) {
+                AnnouncePause(id, run, needsUser: true);
                 await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
             }
             return;

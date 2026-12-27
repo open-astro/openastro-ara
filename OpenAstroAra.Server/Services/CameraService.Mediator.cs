@@ -28,6 +28,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.ImageData;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -63,14 +64,34 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
     // (§18.J caps the workflow at 900s) plus download + margin with room to spare.
     private static readonly TimeSpan CaptureGateMaxWait = TimeSpan.FromMinutes(20);
 
+    /// <summary>Waits until no exposure runs and takes the shared in-flight gate; the caller releases it.</summary>
+    private async Task WaitForCaptureGateAsync(CancellationToken ct) {
+        var gateDeadline = DateTimeOffset.UtcNow + CaptureGateMaxWait;
+        while (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0) {
+            ct.ThrowIfCancellationRequested();
+            if (DateTimeOffset.UtcNow >= gateDeadline) {
+                throw new TimeoutException(
+                    $"timed out after {CaptureGateMaxWait.TotalMinutes:0} min waiting for an in-progress capture to release the camera. Likely a manual capture running a very long exposure or a download stalled on a slow bridge; check the daemon log for an active capture. If none is running the in-flight gate is stuck and the daemon must be restarted to clear it — a reconnect does not reset the gate.");
+            }
+            await Task.Delay(CaptureGatePollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// Synchronous live snapshot for the Sequencer from the §32.4 cache (never throws after
     /// Dispose). Populates what the instructions consume: <c>Connected</c> (TakeExposure/cooling
-    /// guards), name/id, plus temperature + cooler state for the camera-control instructions'
-    /// display surface. The ~40 remaining CameraInfo members stay at defaults — no registered
-    /// instruction reads them headless.
+    /// guards), name/id, temperature + cooler state, readout modes and the dew heater for the
+    /// camera-control instructions. The ~40 remaining CameraInfo members stay at defaults — no
+    /// registered instruction reads them headless.
     /// </summary>
     public CameraInfo GetInfo() {
+        var info = GetCameraInfo();
+        // Outside _gate: the switch service takes its own lock.
+        info.HasDewHeater = info.Connected && _dewHeater?.Invoke()?.HasDewHeater(info.DeviceId) == true;
+        return info;
+    }
+
+    private CameraInfo GetCameraInfo() {
         lock (_gate) {
             var connected = _lifecycle.Live is not null;
             var runtime = _runtime;
@@ -85,6 +106,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                 // reports no set-point regulation; left unset, every cooling step failed validation.
                 CanSetTemperature = connected && _capabilities?.CanSetTemperature == true,
                 TemperatureSetPoint = connected ? runtime.CoolerSetpointC ?? double.NaN : double.NaN,
+                ReadoutModes = connected ? _capabilities?.ReadoutModes ?? [] : [],
             };
         }
     }
@@ -123,6 +145,12 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
             }
         }
 
+        var imageType = string.IsNullOrWhiteSpace(sequence.ImageType) ? ImageTypes.LIGHT : sequence.ImageType;
+        if (await HoldForColdSensorAsync(imageType, sequence.WaitsInPlan ? TimeSpan.Zero : TimeSpan.MaxValue, progress, token).ConfigureAwait(false)
+                && sequence.WaitsInPlan) {
+            throw new SequenceItemNotReadyException("the camera's cooler stopped");
+        }
+
         var request = new ExposureRequestDto(
             ExposureSec: sequence.ExposureTime,
             Gain: sequence.Gain < 0 ? null : sequence.Gain, // NINA convention: -1 = camera default
@@ -130,20 +158,11 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
             BinY: Math.Max(1, (int)(sequence.Binning?.Y ?? 1)),
             FilterName: sequence.FilterType?.Name,
             CameraOffset: sequence.Offset < 0 ? null : sequence.Offset); // same -1 convention as Gain
-        var imageType = string.IsNullOrWhiteSpace(sequence.ImageType) ? ImageTypes.LIGHT : sequence.ImageType;
         var effectiveTarget = string.IsNullOrWhiteSpace(targetName) ? "Sequence capture" : targetName;
 
         // Acquire the shared in-flight gate (REST rejects when busy; the sequencer WAITS — a
         // sequence capture must queue behind a manual snapshot, not abort the run).
-        var gateDeadline = DateTimeOffset.UtcNow + CaptureGateMaxWait;
-        while (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0) {
-            token.ThrowIfCancellationRequested();
-            if (DateTimeOffset.UtcNow >= gateDeadline) {
-                throw new TimeoutException(
-                    $"timed out after {CaptureGateMaxWait.TotalMinutes:0} min waiting for an in-progress capture to release the camera. Likely a manual capture running a very long exposure or a download stalled on a slow bridge; check the daemon log for an active capture. If none is running the in-flight gate is stuck and the daemon must be restarted to clear it — a reconnect does not reset the gate.");
-            }
-            await Task.Delay(CaptureGatePollInterval, token).ConfigureAwait(false);
-        }
+        await WaitForCaptureGateAsync(token).ConfigureAwait(false);
         try {
             // Re-snapshot under the gate: a disconnect/reconnect during a long queue wait can
             // supersede the client we grabbed before the loop, and we must not issue ASCOM commands
@@ -432,12 +451,63 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
     }
 
     // Per-exposure settings ride on the CaptureSequence; these WPF-era knobs are no-ops headless.
-    public void SetReadoutMode(short mode) { }
-    public void SetReadoutModeForNormalImages(short mode) { }
     public void SetBinning(short x, short y) { }
-    public void SetDewHeater(bool onOff) { }
-    public void SetUSBLimit(int usbLimit) { }
     void ICameraMediator.SetSubSambleRectangle(ObservableRectangle observableRectangle) { }
+
+    // ── #1545 the camera steps of an imported plan ───────────────────────────────────────────────
+
+    // Wall-clock ceiling for one property write: a call that takes longer is a hung driver. No terminal condition:
+    // the write returning is the command done.
+    internal static readonly DeviceCommandPolicy WritePolicy = new(Contracts.DeviceType.Camera,
+        HardTimeout: TimeSpan.FromMinutes(1), PollInterval: TimeSpan.FromMilliseconds(100), MaxPolls: 600);
+    private DeviceCommand? _command;
+    private DeviceCommand Command => _command ??= new DeviceCommand(WritePolicy, _faults, _logger);
+
+    private static EquipmentRefusedException NotConnected() => new(EquipmentRefusalCause.NotConnected, CameraNotConnectedMessage);
+
+    async Task ICameraMediator.SetReadoutMode(short mode, CancellationToken ct) {
+        if (_lifecycle.Live is null) {
+            throw NotConnected();
+        }
+        // As in NINA, the mode changes between exposures: under a running one the driver refuses it or spoils the frame.
+        await WaitForCaptureGateAsync(ct).ConfigureAwait(false);
+        try {
+            var client = _lifecycle.Live ?? throw NotConnected();
+            await Command.RunAsync(new DeviceCommandRequest($"change to readout mode {mode}",
+                Call: () => WriteReadoutModeIfListed(client, mode),
+                IsLive: () => _lifecycle.IsLive(client),
+                CurrentDevice: () => _lifecycle.DeviceIfCurrent(client)), ct).ConfigureAwait(false);
+        } finally {
+            Interlocked.Exchange(ref _captureInFlight, 0);
+            RefreshCacheOnce();
+        }
+    }
+
+    // The list comes from the driver, not from the cached capabilities, as in SetReadoutModeAsync. A driver without
+    // one has a single mode, number 0 (as in NINA): the camera is in it already.
+    private void WriteReadoutModeIfListed(ICameraDevice client, short mode) {
+        IList<string>? modes;
+        try { modes = client.ReadoutModes; } catch (ASCOM.NotImplementedException) { modes = null; }
+        var highest = Math.Max(modes?.Count ?? 0, 1) - 1;
+        if (mode < 0 || mode > highest) {
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported,
+                $"This camera has no readout mode {mode}. The highest is {highest}.");
+        }
+        if (modes is { Count: > 0 }) {
+            WriteReadoutMode(client, mode);
+        }
+    }
+
+    async Task ICameraMediator.SetDewHeater(bool onOff, CancellationToken ct) {
+        var info = GetInfo();
+        if (!info.Connected) {
+            throw NotConnected();
+        }
+        if (_dewHeater?.Invoke() is not { } heater) {
+            throw DewHeaterPairing.NoHeater();
+        }
+        await heater.SetDewHeaterAsync(info.DeviceId, onOff, ct).ConfigureAwait(false);
+    }
 
     // ── #1187 sequencer cooling (NINA CameraVM.CoolCamera/WarmCamera semantics) ──────────────────
     // Every set-point and cooler write goes through SetCoolerAsync, so the §25.5.5 capability gate
@@ -702,7 +772,10 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                     // #2076 — a long imported ramp must not re-send the set-point (and run the fan
                     // interlock, the cooler reading off) every 15 s for its whole duration.
                     if (cooling && CoolerNotResponding((await ReadCoolingTelemetryAsync().ConfigureAwait(false))?.CoolerOn, CoolingRampInterval)) {
-                        return NotRespondingShortfall();
+                        var shortfall = NotRespondingShortfall();
+                        // The plan's Resume cools to the target, not to a step of this ramp.
+                        await WriteStepAsync(target).ConfigureAwait(false);
+                        return shortfall;
                     }
                 }
             }
@@ -712,9 +785,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
 
             var telemetry = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
                 ?? throw new InvalidOperationException("camera is not connected");
-            var best = Distance(telemetry.Temperature, target);
-            var idle = TimeSpan.Zero;
-            var pinned = TimeSpan.Zero; // consecutive no-progress polls at saturated (or unreadable) power
+            var stall = new CoolingStall(Distance(telemetry.Temperature, target));
             while (!Reached(telemetry.Temperature, target, cooling)) {
                 var span = Math.Abs(start - target);
                 ReportCooling(progress, label, target, double.IsNaN(span) || span == 0 ? 0 : 1 - (Distance(telemetry.Temperature, target) / span));
@@ -724,22 +795,15 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                 if (CoolerNotResponding(telemetry.CoolerOn, CoolingPollInterval)) {
                     return NotRespondingShortfall();
                 }
-                var distance = Distance(telemetry.Temperature, target);
-                if (best - distance >= CoolingProgressC) {
-                    best = distance;
-                    idle = TimeSpan.Zero;
-                    pinned = TimeSpan.Zero;
-                    continue;
-                }
-                idle += CoolingPollInterval;
-                pinned = Saturated(telemetry.CoolerPowerPct, cooling) ? pinned + CoolingPollInterval : TimeSpan.Zero;
-                if (pinned >= CoolingStallTimeout || idle >= CoolingRegulatingTimeout) {
+                stall.Poll(Distance(telemetry.Temperature, target), Saturated(telemetry.CoolerPowerPct, cooling),
+                    !cooling || CoolerResponseWatch.Runs(telemetry.CoolerOn, telemetry.CoolerPowerPct, telemetry.Temperature, target));
+                if (stall.AtFullPower || stall.WithHeadroom) {
                     var power = telemetry.CoolerPowerPct is double p ? p.ToString("0", CultureInfo.InvariantCulture) + " %" : "unknown";
-                    var bound = pinned >= CoolingStallTimeout
-                        ? string.Create(CultureInfo.InvariantCulture, $"pinned at that power for {pinned.TotalMinutes:0} min")
-                        : string.Create(CultureInfo.InvariantCulture, $"still regulating after {idle.TotalMinutes:0} min");
+                    var bound = stall.AtFullPower
+                        ? string.Create(CultureInfo.InvariantCulture, $"pinned at that power for {stall.Pinned.TotalMinutes:0} min")
+                        : string.Create(CultureInfo.InvariantCulture, $"still regulating after {stall.Idle.TotalMinutes:0} min");
                     return string.Create(CultureInfo.InvariantCulture,
-                        $"could not reach {target:0.#} °C (sensor at {telemetry.Temperature:0.#} °C, cooler power {power}, no progress for {idle.TotalMinutes:0} min, {bound})");
+                        $"could not reach {target:0.#} °C (sensor at {telemetry.Temperature:0.#} °C, cooler power {power}, no progress for {stall.Idle.TotalMinutes:0} min, {bound})");
                 }
             }
             return null;
@@ -748,6 +812,37 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
             // toward a target nobody is waiting for.
             await HoldSetpointAtSensorAsync(offsAtStart).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>How long a sensor has not closed on its target, one poll at a time. Progress restarts it.
+    /// Progress counts from the reading at which the cooler started to run: a sensor that warmed up while the
+    /// cooler was stopped has to come back first.</summary>
+    private sealed class CoolingStall(double distance) {
+        private double _best = distance;
+        private bool _ran;
+
+        /// <summary>Time without progress.</summary>
+        public TimeSpan Idle { get; private set; }
+
+        /// <summary>Consecutive no-progress polls at saturated (or unreadable) power.</summary>
+        public TimeSpan Pinned { get; private set; }
+
+        public bool AtFullPower => Pinned >= CoolingStallTimeout;
+        public bool WithHeadroom => Idle >= CoolingRegulatingTimeout;
+
+        public void Poll(double distance, bool saturated, bool runs) {
+            if (!runs || !_ran) {
+                _best = Math.Max(_best, distance);
+            }
+            _ran = runs;
+            if (_best - distance >= CoolingProgressC) {
+                _best = distance;
+                Idle = Pinned = TimeSpan.Zero;
+                return;
+            }
+            Idle += CoolingPollInterval;
+            Pinned = saturated && runs ? Pinned + CoolingPollInterval : TimeSpan.Zero;
         }
     }
 

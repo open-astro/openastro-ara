@@ -5,8 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/camera_status.dart';
 import '../models/equipment_device_status.dart';
+import '../models/filter_wheel_status.dart';
+import '../models/guider_status.dart';
+import '../models/mount_status.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/switch_device.dart';
+import '../models/ws_event_types.dart';
+import '../services/guider_api.dart' show GuideStartFailed;
+import '../services/mount_pose_reason.dart';
 import 'diagnostics/diagnostics_state.dart';
 import 'equipment/camera_state.dart';
 import 'equipment/dome_state.dart';
@@ -19,12 +25,14 @@ import 'equipment/rotator_state.dart';
 import 'equipment/safety_monitor_state.dart';
 import 'equipment/switch_state.dart';
 import 'equipment/weather_state.dart';
+import 'guider/guider_state.dart';
 import 'plan_edit_lost_state.dart';
 import 'saved_server_state.dart';
 import 'sequencer/sequence_editor_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/equipment_connection_state.dart' show EquipmentDeviceType;
 import 'simple_calibration_state.dart' show simpleCalibrationRunStateProvider;
+import 'ws/ws_providers.dart';
 
 /// What the rig's live state asks or tells the person (#1846, ADR 0021).
 /// Both looks show every kind (ADR 0027), Simple Mode as a pill and the full UI
@@ -39,6 +47,13 @@ enum RigPromptKind {
   /// #1716 — the guider fell back to its earlier calibration.
   guiderCalibrationFailed,
 
+  /// #1756 — a start of the guider that failed after it began to calibrate.
+  guideStartFailed,
+
+  /// #1298 — the wheel waits for the person to put a filter in by hand, and a
+  /// run may wait with it.
+  filterSwap,
+
   /// #1559 — a device of the profile went into error.
   deviceFailed,
 
@@ -48,6 +63,13 @@ enum RigPromptKind {
   /// Another device took the target being edited here off the list of the
   /// night, so the edit closed.
   planTargetGone,
+
+  /// Item L — the mount said Home as soon as it connected (its position is
+  /// unverified): asked once per connection, so the person answers before
+  /// they press Start. Shown as a banner in both looks
+  /// (`MountHomeConnectBanner`), never as the dialog or a pill; to drop it,
+  /// remove this kind, [RigPromptsNotifier.confirmHome] and that banner.
+  mountHomeOnConnect,
 }
 
 /// One open Prompt: its facts, and no sentence of the app's. The look that
@@ -60,6 +82,8 @@ class RigPrompt {
     this.sequenceId,
     this.rigWords,
     this.target,
+    this.slot,
+    this.current,
     this.switchUp = false,
   });
 
@@ -70,11 +94,19 @@ class RigPrompt {
 
   /// [RigPromptKind.runWaits]: which run, and what the rig says it waits for
   /// (the plan's own text, or why the rig paused); null when it says nothing.
+  /// [RigPromptKind.guideStartFailed]: the guider's own reason, or null.
   final String? sequenceId;
   final String? rigWords;
 
   /// [RigPromptKind.planTargetGone]: its name on the list.
+  /// [RigPromptKind.filterSwap]: the filter to put in; null when the rig
+  /// gives no name.
   final String? target;
+
+  /// [RigPromptKind.filterSwap]: the slot to put in, and the filter that is in
+  /// now (null when that is not known).
+  final int? slot;
+  final String? current;
 
   /// [RigPromptKind.dew]: a switch box is connected, which may feed the dew
   /// heaters.
@@ -88,11 +120,21 @@ class RigPrompt {
       other.sequenceId == sequenceId &&
       other.rigWords == rigWords &&
       other.target == target &&
+      other.slot == slot &&
+      other.current == current &&
       other.switchUp == switchUp;
 
   @override
-  int get hashCode =>
-      Object.hash(kind, device, sequenceId, rigWords, target, switchUp);
+  int get hashCode => Object.hash(
+    kind,
+    device,
+    sequenceId,
+    rigWords,
+    target,
+    slot,
+    current,
+    switchUp,
+  );
 }
 
 /// The open Prompts, oldest first: when one is raised, which two are the same,
@@ -107,6 +149,9 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   bool _coolerOff = false;
   RigPrompt? _waiting;
 
+  /// The hand swap the wheel waits for, open or closed by hand.
+  RigPrompt? _swap;
+
   /// A waiting run nobody picked, which the rig's list of runs told of, and
   /// its state once read: the list has no words.
   String? _unpickedId;
@@ -117,21 +162,47 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
 
   final _reconnect = <EquipmentDeviceType, Future<bool> Function()>{};
 
+  /// The guider is read now and then while [RigPromptKind.guideStartFailed] is
+  /// open: a plan that starts guiding pushes nothing.
+  ProviderSubscription<void>? _guiderReads;
+
+  /// [RigPromptKind.mountHomeOnConnect] was raised on this connection.
+  bool _homeAsked = false;
+
   @override
   List<RigPrompt> build() {
     ref.watch(activeServerProvider);
     _diagnostics = const {};
     _coolerOff = false;
     _waiting = null;
+    _swap = null;
     _unpickedId = null;
     _unpicked = null;
     _unpickedStale = false;
+    _homeAsked = false;
     ref.listen(diagnosticsStateProvider, (_, next) => _onDiagnostics(next));
+    ref.listen(mountProvider, (_, next) => _onMountPose(next.value));
     ref.listen(cameraStatusProvider, (_, next) => _onCooler(next.value));
     ref.listen(sequenceRunStateProvider, (_, _) => _onRuns());
     ref.listen(simpleCalibrationRunStateProvider, (_, _) => _onRuns());
     ref.listen(rigRunsProvider, (_, _) => _onRuns());
     ref.listen(planEditLostProvider, (_, target) => _onPlanEdit(target));
+    ref.listen(filterWheelProvider, (_, next) => _onWheel(next));
+    ref.listen(
+      filterWheelReadsProvider,
+      (_, _) => _onWheel(ref.read(filterWheelProvider)),
+    );
+    ref.listen(wsEventsProvider, (_, next) {
+      // Not `value`: a link made anew still carries the last event.
+      final event = next.asData?.value;
+      if (event?.type == WsEventTypes.filterWheelManualSwap) {
+        _onSwapEvent(event!.payloadAs(FilterWheelManualSwapPayload.fromJson));
+      }
+    });
+    ref.listen(guideStartLateFailureProvider, (_, f) => _onGuideStart(f));
+    ref.listen(guiderStatusProvider, _onGuider);
+    _guiderReads = null;
+    listenSelf((_, now) => _readGuider(now));
     _watchDevice(EquipmentDeviceType.camera, cameraStatusProvider);
     _watchDevice(EquipmentDeviceType.mount, mountProvider);
     _watchDevice(EquipmentDeviceType.focuser, focuserProvider);
@@ -148,6 +219,8 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       _onCooler(ref.read(cameraStatusProvider).value);
       _onRuns();
       _onPlanEdit(ref.read(planEditLostProvider));
+      _onWheel(ref.read(filterWheelProvider));
+      _onMountPose(ref.read(mountProvider).value);
     });
     return const [];
   }
@@ -228,12 +301,101 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     ref.listen(provider, (previous, next) {
       final was = previous?.value?.connectionState;
       final now = next.value?.connectionState;
+      // #1901 — a device the rig waits for has not failed. A wait ends in error
+      // only when somebody's own connect failed.
       if (now == EquipmentConnectionState.error && was != now) {
         _raise(RigPrompt(RigPromptKind.deviceFailed, device: device));
-      } else if (now == EquipmentConnectionState.connected) {
+      } else if (now == EquipmentConnectionState.connected ||
+          now == EquipmentConnectionState.waiting) {
         _withdraw((p) => p.device == device);
       }
     });
+  }
+
+  /// The read decides, whatever the last event said: an event can come late or
+  /// get lost.
+  void _onWheel(AsyncValue<FilterWheelStatus?> read) {
+    // Asked before the event: the read that follows it decides.
+    if (ref.read(filterWheelProvider.notifier).readsAgain) return;
+    // A wheel that cannot be read may still wait.
+    if (read case AsyncData(value: final wheel)) {
+      _onSwap(
+        wheel != null && wheel.manual && wheel.isAwaitingUser
+            ? _swapTo(
+                wheel.pendingSlot!,
+                wheel.pending?.name,
+                wheel.current?.name,
+              )
+            : null,
+      );
+    }
+  }
+
+  /// Heard too, not only read: a swap that ends and is asked for again (a step
+  /// the plan tries once more) looks like one swap to the reads around it.
+  /// One that cannot be read ([p] null) says nothing: the read that follows it
+  /// decides.
+  void _onSwapEvent(FilterWheelManualSwapPayload? p) {
+    if (p == null) return;
+    final slot = p.pendingSlot;
+    _onSwap(
+      slot == null
+          ? null
+          : _swapTo(
+              slot,
+              p.pendingName,
+              p.currentName,
+            ),
+    );
+  }
+
+  static RigPrompt _swapTo(int slot, String? target, String? current) =>
+      RigPrompt(
+        RigPromptKind.filterSwap,
+        slot: slot,
+        target: target == '' ? null : target,
+        current: current == '' ? null : current,
+      );
+
+  void _onSwap(RigPrompt? swap) {
+    if (swap == _swap) return;
+    _swap = swap;
+    _withdrawKind(RigPromptKind.filterSwap);
+    if (swap != null) _raise(swap);
+  }
+
+  void _onGuideStart(GuideStartFailed? failed) {
+    _withdrawKind(RigPromptKind.guideStartFailed);
+    if (failed != null) {
+      _raise(
+        RigPrompt(RigPromptKind.guideStartFailed, rigWords: failed.reason),
+      );
+    }
+  }
+
+  void _readGuider(List<RigPrompt> open) {
+    if (open.any((p) => p.kind == RigPromptKind.guideStartFailed)) {
+      _guiderReads ??= ref.listen(guiderPollProvider, (_, _) {});
+    } else {
+      _guiderReads?.close();
+      _guiderReads = null;
+    }
+  }
+
+  /// A guider that gets on with it has no failed start to tell. One that reads
+  /// the same as before may have been read before the start failed.
+  void _onGuider(
+    AsyncValue<GuiderStatus?>? before,
+    AsyncValue<GuiderStatus?> now,
+  ) {
+    int stage(AsyncValue<GuiderStatus?>? s) => switch (s?.value?.runtimeState) {
+      GuiderRuntimeState.guiding => 2,
+      GuiderRuntimeState.calibrating || GuiderRuntimeState.settling => 1,
+      _ => 0,
+    };
+    if (stage(now) > stage(before)) {
+      _withdrawKind(RigPromptKind.guideStartFailed);
+    }
   }
 
   /// The run that waits for the person: a calibration run, the sequence that
@@ -310,6 +472,31 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     _onRuns();
   }
 
+  /// Item L — asked once per connection while the mount's position is
+  /// unverified because it said Home as it connected; gone once it is trusted
+  /// or the mount disconnects.
+  void _onMountPose(MountStatus? m) {
+    if (m == null || !m.isConnected) {
+      _homeAsked = false;
+      _withdrawKind(RigPromptKind.mountHomeOnConnect);
+      return;
+    }
+    if (m.poseReason != MountPoseReason.atHomeOnConnect) {
+      _withdrawKind(RigPromptKind.mountHomeOnConnect);
+      return;
+    }
+    if (_homeAsked) return;
+    _homeAsked = true;
+    _raise(const RigPrompt(RigPromptKind.mountHomeOnConnect));
+  }
+
+  /// Yes of a [RigPromptKind.mountHomeOnConnect]: the person says the mount
+  /// is at Home. Throws the rig's refusal (it does not report Home).
+  Future<void> confirmHome(RigPrompt prompt) async {
+    await ref.read(mountProvider.notifier).confirmHome();
+    close(prompt);
+  }
+
   /// The person closed [prompt].
   void close(RigPrompt prompt) => _withdraw((p) => p == prompt);
 
@@ -317,6 +504,33 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   /// device is back, and the next failure says so again.
   Future<void> reconnect(RigPrompt prompt) async =>
       _reconnect[prompt.device]?.call();
+
+  /// "It is in" of a [RigPromptKind.filterSwap]. False: another action of the
+  /// wheel is at work, nothing was sent. Throws the rig's refusal.
+  Future<bool> swapDone(RigPrompt prompt) =>
+      _answerSwap((wheel) => wheel.reportInstalled(prompt.slot!));
+
+  /// Cancel of a [RigPromptKind.filterSwap]: a run that waits for it fails
+  /// that step. Answers as [swapDone] does.
+  Future<bool> cancelSwap(RigPrompt prompt) =>
+      _answerSwap((wheel) => wheel.cancelManualSwap());
+
+  Future<bool> _answerSwap(
+    Future<bool> Function(FilterWheelNotifier wheel) answer,
+  ) async {
+    final wheel = ref.read(filterWheelProvider.notifier);
+    try {
+      return await answer(wheel);
+    } catch (_) {
+      // The rig may have done it, and only its reply was lost.
+      if (ref.mounted) unawaited(wheel.refresh());
+      rethrow;
+    } finally {
+      // An answer is no Later: a wheel that still waits asks again, though the
+      // tap closed the pill.
+      if (_swap case final swap? when ref.mounted) _raise(swap);
+    }
+  }
 
   /// Resume of a [RigPromptKind.runWaits]. The editor's unsaved settings of
   /// that run go to the rig first (#2168). Throws the rig's refusal.

@@ -38,6 +38,9 @@ public sealed partial class AutofocusSweepService {
     /// Bayer tiles; 8 measured ~22 px native HFR on an 80 px disc where full resolution read 4.6.</summary>
     internal const int CoarseBinFactor = 8;
 
+    /// <summary>A frame whose binned sides would be shorter than this is measured without binning.</summary>
+    internal const int MinBinnedSide = 32;
+
     /// <summary>Probe budget for the coarse pass (direction + expansion + refinement).</summary>
     internal const int CoarseMaxProbes = 20;
 
@@ -53,6 +56,10 @@ public sealed partial class AutofocusSweepService {
     /// defocused: about twice the 1.2-1.5 px the rigs measure at focus, where the fine-sweep fixtures put the
     /// V's HFR-doubling point (2.5-3).</summary>
     internal const double CoarseDefocusedHfr = 3.0;
+
+    /// <summary>Stars the sharpest full-resolution read needs before it can centre the sweep when the binned
+    /// frame measured nothing at all. Against a binned neighbour it needs <see cref="SmartMinStars"/>.</summary>
+    internal const int SharpCentreMinStars = 10;
 
     /// <summary>How many times the fine sweep may re-centre on an edge minimum before failing.</summary>
     internal const int MaxSweepRecentres = 2;
@@ -76,7 +83,7 @@ public sealed partial class AutofocusSweepService {
     /// +∞ when too few stars are measurable (treated as "worse than anything measured").</summary>
     internal static double DefaultCoarseMetric(AnalysisFrame frame, CancellationToken ct) {
         var factor = CoarseBinFactor;
-        if (frame.Width / factor < 32 || frame.Height / factor < 32) {
+        if (frame.Width / factor < MinBinnedSide || frame.Height / factor < MinBinnedSide) {
             factor = 1;
         }
         var (pixels, width, height) = SoftwareBin(frame.Pixels.Span, frame.Width, frame.Height, factor);
@@ -115,10 +122,14 @@ public sealed partial class AutofocusSweepService {
     /// <summary>
     /// Find the centre for the fine sweep. Returns <paramref name="start"/> unchanged when the start
     /// already brackets the minimum (the usual in-session refocus), a new centre when focus lies
-    /// elsewhere, or null (logged) when no position yields measurable stars or the probe budget runs
-    /// out before the minimum is bracketed.
+    /// elsewhere, or null (logged) when no position yields measurable stars, the blur is the same everywhere, or the
+    /// probe budget runs out before the minimum is bracketed.
+    /// Every probe is entered moving down, like the sweep's: an upward one goes past its position by
+    /// <paramref name="landing"/>'s overshoot and comes back. Moved straight up, a focuser with play turns without moving
+    /// the camera, so the search compared one blur with itself and noise picked the direction (2026-12-25: three
+    /// searches read 10.7 to 11.6 px on three positions that read 11.5, 12.9 and 15.1 from above, and went the wrong way).
     /// </summary>
-    private async Task<int?> CoarseCentreAsync(AutofocusSettingsDto settings, int start, (int Min, int Max) travel, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    private async Task<int?> CoarseCentreAsync(AutofocusSettingsDto settings, int start, Landing landing, IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (_coarseMetric is null) {
             return start;
         }
@@ -129,51 +140,74 @@ public sealed partial class AutofocusSweepService {
         var measured = new Dictionary<int, double>();
         // Positions where the binned frame lost every star but full resolution still measured enough of them.
         var sharpUnbinned = new HashSet<int>();
-        var sharpReads = new Dictionary<int, (int Stars, double Hfr, bool Flooded)>();
+        var sharpReads = new Dictionary<int, StarDetectionResult>();
+        var farOutAt = new HashSet<int>();
         _lastCoarseFailure = null;
+        _longestExposure = 0;
+        _mostStars = 0;
+        var travel = landing.Travel;
+        // Null until the first probe: which side of its play the focuser rests on is not known yet.
+        int? at = null;
 
-        async Task<double> Measure(int position) {
+        async Task<int> GoTo(int position) {
+            var reached = at is int from && position < from
+                ? await _focuser.MoveFocuser(position, token).ConfigureAwait(false)
+                : await LandFromAboveAsync(position, landing, token).ConfigureAwait(false);
+            at = position;
+            return reached;
+        }
+
+        async Task<double> Measure(int position, bool enoughStars = false) {
             if (measured.TryGetValue(position, out var known)) {
                 return known;
             }
             token.ThrowIfCancellationRequested();
             Report(progress, $"Autofocus: coarse search at {position}");
-            var reached = await _focuser.MoveFocuser(position, token).ConfigureAwait(false);
-            var frame = await _frames.CaptureForAnalysisAsync(settings.ExposureSeconds, settings.Binning, token).ConfigureAwait(false);
-            var hfr = _coarseMetric(frame, token);
+            var reached = await GoTo(position).ConfigureAwait(false);
+            var (frame, sharp, hfr, far) = enoughStars
+                ? await ShootEnoughStarsAsync(settings, position, NearFocusHfr(), progress, token).ConfigureAwait(false)
+                : await ShootAsync(settings, token).ConfigureAwait(false);
             // #1445 — full resolution beside every binned reading, so a run that walks away from focus on
             // bad frames (a slew still settling, a passing cloud) shows it in the log: the binned/full-res
             // ratio swings with defocus, so no rule is drawn from it until real runs show the pattern.
-            var sharp = _metric(frame, token);
             LogCoarseProbe(reached, hfr, sharp.AverageHFR, sharp.DetectedStars);
-            sharpReads[position] = (sharp.DetectedStars, sharp.AverageHFR, sharp.NoiseFlooded);
+            sharpReads[position] = sharp;
             measured[position] = hfr;
+            if (far) {
+                farOutAt.Add(position);
+            }
             // +∞ has two causes: discs too big even for the binned frame, or stars so sharp and faint
             // (a narrowband filter) that binning averages them into the noise. Full resolution tells
             // whether anything is there; the neighbours decide which side of the V it is.
-            if (!double.IsFinite(hfr)
-                    && sharp.DetectedStars >= MinStarsPerProbe && sharp.AverageHFR > 0 && double.IsFinite(sharp.AverageHFR) && !sharp.NoiseFlooded) {
+            if (!double.IsFinite(hfr) && Measurable(sharp)) {
                 sharpUnbinned.Add(position);
             }
             // The coarse metric reports no star count (∞ = too few to measure); the run record shows it as 0.
-            await RecordProbeAsync("coarse", reached, hfr, 0, double.IsFinite(hfr), CoarseMaxProbes, null).ConfigureAwait(false);
+            // A frame nothing could be measured on is always shown: big blurred discs tell the user why (2026-12-15).
+            // The others only when the user started the run and is watching: a picture cost ~1.2 s on that rig.
+            var measurable = double.IsFinite(hfr);
+            var shown = !measurable || _tracker?.Trigger == AutofocusRunTracker.ManualTrigger;
+            await RecordProbeAsync("coarse", reached, hfr, 0, measurable, CoarseMaxProbes, shown ? frame : null).ConfigureAwait(false);
             return hfr;
         }
 
         var pos = start;
-        var h = await Measure(pos).ConfigureAwait(false);
+        var h = await Measure(pos, enoughStars: true).ConfigureAwait(false);
         int dir;
         // A flat one-step probe is a wing only when the start is clearly defocused at full resolution: nothing
         // measurable there, or an HFR over twice the stored in-focus HFR (else CoarseDefocusedHfr). At the V's
         // bottom a small step reads flat too, and that must stay put.
-        bool StartClearlyDefocused() {
-            if (!sharpReads.TryGetValue(start, out var read) || read.Flooded || read.Stars < MinStarsPerProbe || !(read.Hfr > 0) || !double.IsFinite(read.Hfr)) {
-                return true;
-            }
-            var inFocus = _profiles.GetFocusCalibration()?.InFocusHfr;
-            return read.Hfr > (inFocus > 0 ? 2 * inFocus.Value : CoarseDefocusedHfr);
-        }
+        bool StartClearlyDefocused() => !Measurable(sharpReads[start]) || sharpReads[start].AverageHFR > NearFocusHfr();
         bool InTravel(int position) => position >= travel.Min && position <= travel.Max;
+        // Never leap more than a quarter of a bounded travel in one move.
+        var maxStep = baseStep * CoarseMaxStepMultiplier;
+        if (travel.Min != int.MinValue && travel.Max != int.MaxValue) {
+            maxStep = (int)Math.Min(maxStep, Math.Max(probeStep, ((long)travel.Max - travel.Min) / 4));
+        }
+        // Far out the V's wings are flat, so there a neighbour must differ by more than noise to say anything.
+        var farOut = farOutAt.Contains(start);
+        bool Lower(double neighbour) => neighbour < (farOut ? h * (1 - CoarseNoiseBand) : h);
+        bool Higher(double neighbour) => neighbour > h * (1 + CoarseNoiseBand);
         while (true) {
             var up = start + probeStep;
             var hUp = InTravel(up) ? await Measure(up).ConfigureAwait(false) : double.PositiveInfinity;
@@ -188,17 +222,42 @@ public sealed partial class AutofocusSweepService {
                     return start;
                 }
             }
-            if (hUp < h) {
+            if (!double.IsFinite(h) && sharpUnbinned.Contains(start) && probeStep == baseStep) {
+                // The binned frame lost the start and at least one far neighbour. When full resolution shows a
+                // V across the same positions, its sharpest one is the centre.
+                var down = Math.Max(start - probeStep, travel.Min);
+                var hDown = down < start ? await Measure(down).ConfigureAwait(false) : double.PositiveInfinity;
+                var needed = double.IsFinite(hUp) || double.IsFinite(hDown) ? SmartMinStars : SharpCentreMinStars;
+                if (SharpestOfV(sharpReads, needed, NearFocusHfr()) is int sharpest) {
+                    LogCoarseSharpCentre(sharpest, sharpReads[sharpest].AverageHFR, sharpReads[sharpest].DetectedStars);
+                    return sharpest;
+                }
+            }
+            if (Lower(hUp)) {
                 dir = 1;
                 pos = up;
                 h = hUp;
             } else {
                 var down = start - probeStep;
                 var hDown = InTravel(down) ? await Measure(down).ConfigureAwait(false) : double.PositiveInfinity;
-                if (hDown < h) {
+                if (Lower(hDown)) {
                     dir = -1;
                     pos = down;
                     h = hDown;
+                } else if (farOut) {
+                    if (Higher(hUp) && Higher(hDown)) {
+                        // A minimum all the same: a rig whose stars are this big in focus, not yet measured.
+                        LogCoarseResult(start, h);
+                        return start;
+                    }
+                    if (probeStep >= maxStep || measured.Count + 2 > CoarseMaxProbes) {
+                        _lastCoarseFailure = $"the stars are big and blurred everywhere from {Math.Max(down, travel.Min)} to {Math.Min(up, travel.Max)} — {FocusByHand}";
+                        LogSweepFailed(_lastCoarseFailure);
+                        return null;
+                    }
+                    // Not a direction yet: look further out on both sides.
+                    probeStep = Math.Min(maxStep, probeStep < baseStep ? baseStep : probeStep * 2);
+                    continue;
                 } else if (double.IsFinite(h)) {
                     if (probeStep < baseStep && Math.Abs(hUp - h) <= CoarseNoiseBand * h && Math.Abs(hDown - h) <= CoarseNoiseBand * h && StartClearlyDefocused()) {
                         // Both neighbours one step out read the same as the start within noise, and the start is far out: a flat wing.
@@ -213,7 +272,19 @@ public sealed partial class AutofocusSweepService {
                         probeStep = baseStep;
                         continue;
                     }
-                    _lastCoarseFailure = $"no measurable stars at {start} or ±{probeStep} — check the sky, the exposure, or rough-focus by hand";
+                    // One longer frame before giving up, unless the start already read as blurred. It only starts
+                    // the search again when it shows sharp stars, so a covered or clouded sky, or a focuser far
+                    // out, costs that one frame.
+                    if (!Measurable(sharpReads[start]) || LooksSharp(sharpReads[start], NearFocusHfr())) {
+                        await GoTo(start).ConfigureAwait(false);
+                        if (await ShootLongerAsync(settings, start, sharpReads[start].DetectedStars, progress, token).ConfigureAwait(false) is { } longer
+                                && LooksSharp(longer.Result, NearFocusHfr())) {
+                            return await CoarseCentreAsync(settings, start, landing, progress, token).ConfigureAwait(false);
+                        }
+                    }
+                    _lastCoarseFailure = _mostStars == 0
+                        ? $"no measurable stars at {start} or ±{probeStep} in frames of up to {_longestExposure:0.#} s — check for clouds or a cover, or rough-focus by hand"
+                        : $"too little to focus on at {start} or ±{probeStep}: at most {_mostStars} stars in frames of up to {_longestExposure:0.#} s, and they do not show where focus is — check for clouds, or rough-focus by hand";
                     LogSweepFailed(_lastCoarseFailure);
                     return null;
                 }
@@ -223,11 +294,6 @@ public sealed partial class AutofocusSweepService {
 
         // Expand: double the step while HFR keeps improving; the first rise brackets the minimum.
         var step = probeStep;
-        // Never leap more than a quarter of a bounded travel in one move.
-        var maxStep = baseStep * CoarseMaxStepMultiplier;
-        if (travel.Min != int.MinValue && travel.Max != int.MaxValue) {
-            maxStep = (int)Math.Min(maxStep, Math.Max(probeStep, ((long)travel.Max - travel.Min) / 4));
-        }
         var bracketed = false;
         while (measured.Count < CoarseMaxProbes) {
             step = Math.Min(step * 2, maxStep);
@@ -246,7 +312,7 @@ public sealed partial class AutofocusSweepService {
             }
         }
         if (!bracketed) {
-            _lastCoarseFailure = $"coarse search ran {measured.Count} probes without bracketing focus (best HFR {h:0.#} at {pos}) — rough-focus by hand";
+            _lastCoarseFailure = $"focus is further away than the search can reach (it went from {start} to {pos}) — {FocusByHand}";
             LogSweepFailed(_lastCoarseFailure);
             return null;
         }
@@ -266,7 +332,36 @@ public sealed partial class AutofocusSweepService {
             }
         }
         LogCoarseResult(pos, h);
+        // The walk ended near focus but with too few stars there: find the exposure the sweep needs first.
+        if (pos != start && TooFewNearFocus(sharpReads[pos], farOutAt.Contains(pos), NearFocusHfr())) {
+            await GoTo(pos).ConfigureAwait(false);
+            var read = sharpReads[pos];
+            while (TooFewNearFocus(read, farOut: false, NearFocusHfr())
+                    && await ShootLongerAsync(settings, pos, read.DetectedStars, progress, token).ConfigureAwait(false) is { } longer) {
+                read = longer.Result;
+            }
+        }
         return pos;
+    }
+
+    /// <summary>The position with the sharpest full-resolution read, when the reads form a V: that read has
+    /// <paramref name="minStars"/> stars and is near focus, and the worst one is clearly blurrier
+    /// (<see cref="FineGateRatio"/>). Null otherwise, as on the flat field of a few false stars that full
+    /// resolution reports far from focus.</summary>
+    private static int? SharpestOfV(Dictionary<int, StarDetectionResult> reads, int minStars, double nearFocusHfr) {
+        int? sharpest = null;
+        double best = double.PositiveInfinity, worst = 0;
+        foreach (var (position, read) in reads) {
+            if (!Measurable(read)) {
+                continue;
+            }
+            worst = Math.Max(worst, read.AverageHFR);
+            if (read.AverageHFR < best) {
+                best = read.AverageHFR;
+                sharpest = position;
+            }
+        }
+        return sharpest is int p && reads[p].DetectedStars >= minStars && best <= nearFocusHfr && worst >= FineGateRatio * best ? p : null;
     }
 
     /// <summary>Production travel source: an absolute focuser's cached [Min, Max] once its driver has
@@ -321,6 +416,9 @@ public sealed partial class AutofocusSweepService {
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus coarse search: the binned frame lost the stars at {Position} but full resolution sees them, between measurable neighbours (HFR {Up:0.##} above, {Down:0.##} below) — keeping it as the sweep centre")]
     private partial void LogCoarseSharpStart(int position, double up, double down);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus coarse search: the binned frame lost the stars but full resolution is sharpest at {Position} (HFR {Hfr:0.###}, {Stars} stars) — centring the fine sweep there")]
+    private partial void LogCoarseSharpCentre(int position, double hfr, int stars);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus coarse search: centring the fine sweep at {Position} (HFR {Hfr:0.##})")]
     private partial void LogCoarseResult(int position, double hfr);

@@ -80,6 +80,11 @@ internal interface ITelescopeDevice : IDeviceAdapter {
     /// <summary>#2067 — the mount's state in one answer, with the driver's own time stamp on it (ASCOM Platform 7
     /// DeviceState); null, or with no <c>TimeStamp</c>, from a driver that has none.</summary>
     TelescopeState? ReadState() => null;
+    /// <summary>The mount's guide rates, degrees per second (ASCOM GuideRateRightAscension / GuideRateDeclination).
+    /// A test double that does not know them throws, which reads as "the mount does not say".</summary>
+    double GuideRateRightAscension { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    double GuideRateDeclination { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    bool CanSetGuideRates => false;
 }
 
 internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
@@ -316,6 +321,9 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     public void FindHome() => client.FindHome();
     public void SlewToCoordinatesAsync(double raHours, double decDegrees) => client.SlewToCoordinatesAsync(raHours, decDegrees);
     public void SyncToCoordinates(double raHours, double decDegrees) => client.SyncToCoordinates(raHours, decDegrees);
+    public double GuideRateRightAscension { get => client.GuideRateRightAscension; set => client.GuideRateRightAscension = value; }
+    public double GuideRateDeclination { get => client.GuideRateDeclination; set => client.GuideRateDeclination = value; }
+    public bool CanSetGuideRates => client.CanSetGuideRates;
 
     internal static DateTime AsUtc(DateTime value) => value.Kind switch {
         DateTimeKind.Local => value.ToUniversalTime(),

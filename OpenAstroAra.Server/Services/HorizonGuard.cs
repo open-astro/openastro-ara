@@ -59,7 +59,7 @@ public static partial class HorizonGuard {
     /// <summary>The horizon altitude at <paramref name="azimuthDeg"/>: the §36 custom-horizon
     /// skyline interpolated via the ONE shared implementation
     /// (<see cref="CustomHorizonValidator.AltitudeAtAzimuth"/>), else the flat default floor.</summary>
-    private static double HorizonLimitDeg(IProfileStore? profiles, SiteSettingsDto site, double azimuthDeg) {
+    internal static double HorizonLimitDeg(IProfileStore? profiles, SiteSettingsDto site, double azimuthDeg) {
         if (!site.UseCustomHorizon) {
             return site.DefaultHorizonAltitudeDeg;
         }

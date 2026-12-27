@@ -74,6 +74,10 @@ _Avoid_: event catalog entry, message type
 
 ### Rig
 
+**SBC**:
+The small computer on the telescope that runs AlpacaBridge, Ara Server and Ara Guider. A **new SBC** runs AlpacaBridge but no Ara Server yet; once Ara Server is on it, the app shows a rig.
+_Avoid_: box (in person-facing text; the code says `box`), Pi, server (for the computer)
+
 **Profile Section**:
 One named part of a profile, such as Storage or Site, read and saved as a whole.
 _Avoid_: settings group, settings page
@@ -109,7 +113,7 @@ The ASIAir-like presentation of the same app, which hides options without removi
 _Avoid_: Easy Mode, Beginner Mode
 
 **Companion Mode**:
-The phone presentation of the app, built on Simple Mode, with no Standard behind it.
+Simple Mode on a phone, with no Standard behind it. Not a layout: Simple Mode has the same layout on every device.
 _Avoid_: Mobile Mode
 
 **Preflight**:
@@ -121,7 +125,7 @@ One of Simple Mode's five views (Preview, Focus, Polar align, Guide, Queue). Pre
 _Avoid_: mode, panel, page
 
 **Monitor**:
-The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's left rail at any window width, from the phone deck's Monitor word, or from Standard's bottom bar. Not a Screen.
+The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's menu or from Standard's bottom bar. Not a Screen.
 _Avoid_: Cockpit, Night Watch, Dashboard
 
 **Conditions tile**:
@@ -135,7 +139,7 @@ A Monitor tile a tap has widened over the whole grid, clear of Emergency Stop; a
 For a site and a date, when it is dark and where a Target is during that dark. The Sky Album's **Night** identifies the observing night a light belongs to.
 
 **Tonight's Best**:
-The Targets ranked for the rest of tonight, one list for both looks, with sort, filters and Why. In Simple Mode it is a page pushed over the shell like Monitor, not a Screen, opened from the left rail's Best item, the phone deck's Best word or See all on Plan's Tonight's Best row; in Standard it is Planning's Tonight's Sky panel.
+The Targets ranked for the rest of tonight, one list for both looks, with sort, filters and Why. In Simple Mode it is a page pushed over the shell like Monitor, not a Screen, opened from the menu's Best or from See all in Plan's Tonight's Best list; in Standard it is Planning's Tonight's Sky panel.
 _Avoid_: Suggestions, Best list
 
 **Prompt**:
@@ -199,5 +203,5 @@ A pull request that brings a Stable Branch's fixes into `master` or a newer Stab
 _Avoid_: back-port, forward-port, cherry-pick, sync
 
 **Release Notes**:
-The plain-language page `docs/releases/<version>.md` that is the body of a GitHub Release, written for an astronomer deciding whether to build it tonight. `CHANGELOG.md` is the technical record, not the release notes.
+The plain-language page `docs/releases/<version>.md` that is the body of a GitHub Release, written for an astronomer deciding whether to install it tonight. `CHANGELOG.md` is the technical record, not the release notes.
 _Avoid_: changelog (for the notes), release summary

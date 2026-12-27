@@ -14,6 +14,7 @@
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -31,6 +32,9 @@ namespace OpenAstroAra.Server.Services;
 /// sweep). Other open issues (disk space, guider recovery, equipment reconnects) deliberately
 /// do NOT defer: they say nothing about whether stars are measurable, and probe frames are
 /// never persisted so even a disk-critical state is irrelevant to focusing.
+///
+/// A parked mount defers too: a scope that stands still sees trails, not a field to focus on. Nothing is
+/// posted for that one (the user parked it, or the plan did), and a rig without a connected mount never waits.
 ///
 /// Failure posture: a broken or slow diagnostics read returns null (don't defer) — diagnostics
 /// must never be able to freeze focusing. The user hears about a deferral once per episode
@@ -61,10 +65,14 @@ public sealed partial class DiagnosticsAutofocusGate : IAutofocusConditionGate {
     private readonly IDiagnosticsService _diagnostics;
     private readonly INotificationService? _notifications;
     private readonly ILogger<DiagnosticsAutofocusGate> _logger;
+    private readonly ITelescopeMediator? _telescope;
     private readonly object _episodeGate = new();
     private readonly System.Diagnostics.Stopwatch _sinceLastRead = new();
     private string? _cachedReason;
     private string? _episodeReason;
+    private bool _parked;
+
+    internal const string ParkedReason = "the mount is parked";
 
     /// <summary>
     /// One diagnostics read serves every trigger of a RunTriggers pass: the sequencer asks
@@ -80,10 +88,12 @@ public sealed partial class DiagnosticsAutofocusGate : IAutofocusConditionGate {
     public DiagnosticsAutofocusGate(
             IDiagnosticsService diagnostics,
             INotificationService? notifications = null,
-            ILogger<DiagnosticsAutofocusGate>? logger = null) {
+            ILogger<DiagnosticsAutofocusGate>? logger = null,
+            ITelescopeMediator? telescope = null) {
         _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics));
         _notifications = notifications;
         _logger = logger ?? NullLogger<DiagnosticsAutofocusGate>.Instance;
+        _telescope = telescope;
     }
 
     /// <inheritdoc/>
@@ -91,6 +101,16 @@ public sealed partial class DiagnosticsAutofocusGate : IAutofocusConditionGate {
         // The lock also serializes concurrent callers behind one read: whoever arrives while
         // a read is in flight gets the freshly cached answer instead of issuing its own.
         lock (_episodeGate) {
+            var parked = _telescope?.GetInfo() is { Connected: true, AtPark: true };
+            if (parked != _parked) {
+                _parked = parked;
+                if (parked) {
+                    LogDeferred(ParkedReason);
+                }
+            }
+            if (parked) {
+                return ParkedReason;
+            }
             if (_sinceLastRead.IsRunning && _sinceLastRead.Elapsed < CacheTtl) {
                 return _cachedReason;
             }

@@ -63,8 +63,14 @@ const STATE = {
   // the engine, its objects and the drawing; nothing a person chose
   ...same('araSky stel lastStarScale _catLayer _catGeos _frameGeo _frameLayer _scopeGeo _scopeLayer '
     + 'startView pinchBaseFov lastClampReport araViewCaps araIdleThrottle'),
-  // what was posted last, so that the same is not posted twice, and timers
-  ...same('_msgTimer _frameBuildTimer _framingPosted _framingTimer'),
+  // what was posted last, so that the same is not posted twice, and timers; the box
+  // size last zoomed for
+  ...same('_msgTimer _frameBuildTimer _framingPosted _cardPosted _framingTimer _frameFitted'),
+  // the room a phone held sideways leaves, which the app says again to the next page,
+  // and what of the picked object's card is laid out in it
+  ...same('side SIDE_TOOLS _pickAside _pickSeen _aimedUntil'),
+  // the zoom before the page fitted the box
+  _frameZoom: ['clear', 'keep', 'keep', 'clear'],
   // never written
   ...same('D2R ARA_TOKEN ARA_PAGE NO_ANSWER DSS_BASE FRAME_FOV DISPLAY_LAYERS CAT_COLORS MIN_FOV MAX_FOV DEBUG'),
 };

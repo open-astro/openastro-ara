@@ -169,6 +169,30 @@ void main() {
         reason: 'the local log keeps full info (§54.1); only the export is cut');
   });
 
+  test('exportTo can take the names and addresses out as well', () async {
+    // What a lost rig and a crash write; the names and addresses are made up.
+    final l = log();
+    await l.record(
+      'uncaught',
+      "SocketException: Failed host lookup: 'observatory.local'\n"
+          'uri=http://192.168.0.10:5555/api/v1/server/info',
+      stack: StackTrace.fromString('#0 main (file:///Users/sam/ara/main.dart:1:1)'),
+    );
+    final plain = '${dir.path}/plain.log';
+    await l.exportTo(plain);
+    expect(File(plain).readAsStringSync(), current().readAsStringSync(),
+        reason: 'the plain export keeps them (§54.1)');
+
+    final out = '${dir.path}/redacted.log';
+    await l.exportTo(out, redactEverything: true);
+    final text = File(out).readAsStringSync();
+    for (final personal in ['observatory', '192.168.', 'sam']) {
+      expect(text, isNot(contains(personal)));
+    }
+    expect(text, contains('uri=http://[REDACTED-IP]:5555/api/v1/server/info'),
+        reason: 'the request that failed stays readable');
+  });
+
   test('exportTo with nothing recorded still writes the header', () async {
     final l = log();
     final out = '${dir.path}/empty.log';

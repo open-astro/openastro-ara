@@ -119,6 +119,8 @@ namespace OpenAstroAra.Test {
                 .ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Calls.Contains("set_camera_gain")).ConfigureAwait(false), Is.True,
                 "precondition: the connect ran to the gain push");
+            Assert.That(await WaitUntilAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected).ConfigureAwait(false), Is.True,
+                "precondition: the connect is over; a push before that is refused");
             return svc;
         }
 

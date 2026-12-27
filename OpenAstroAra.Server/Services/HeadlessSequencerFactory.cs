@@ -52,10 +52,7 @@ namespace OpenAstroAra.Server.Services;
 
 /// <summary>
 /// Headless implementation of <see cref="ISequencerFactory"/> for the
-/// OpenAstroAra daemon. The inherited <c>SequencerFactory</c> needs an
-/// <c>IProfileService</c> + a <c>PluginOptionsAccessor</c> + builds WPF
-/// <c>CollectionViewSource</c> wrappers for sidebar UI — none of which
-/// the daemon needs since Flutter drives the sidebar via REST + WS.
+/// OpenAstroAra daemon. Flutter drives the sidebar via REST + WS.
 /// This implementation provides just enough surface to satisfy the
 /// JSON converters: prototype lookup via <see cref="GetItem{T}"/>
 /// /etc., plus the <c>DateTimeProviders</c> list the
@@ -106,10 +103,9 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         TriggersView = CollectionViewSource.GetDefaultView(Triggers);
     }
 
-    // Same Clone-prototype-or-default pattern as the inherited
-    // SequencerFactory (see SequencerFactory.cs lines 144-158). Returning
-    // null when no prototype matches lets the JSON converters fall back
-    // to UnknownSequenceContainer / UnknownSequenceItem.
+    // Clone-prototype-or-default. Returning null when no prototype matches
+    // lets the JSON converters fall back to UnknownSequenceContainer /
+    // UnknownSequenceItem.
 
     public T GetContainer<T>() where T : ISequenceContainer =>
         (T)(Containers.FirstOrDefault(x => x.GetType() == typeof(T))?.Clone() ?? default(T)!);
@@ -170,18 +166,16 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     /// dependency tree gets DI-wired.
     /// </summary>
     public static HeadlessSequencerFactory WithDefaults(
-            ISafetyMonitorMediator? safetyMonitorMediator = null,
+            ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
             IFocuserMediator? focuserMediator = null,
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
-            ISwitchMediator? switchMediator = null,
+            ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
-            IFlatDeviceMediator? flatDeviceMediator = null,
-            IWeatherDataMediator? weatherDataMediator = null,
             IProfileService? profileService = null,
             IImagingMediator? imagingMediator = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
@@ -195,8 +189,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IFrameSolveFeed? frameSolveFeed = null,
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
-        Build(safetyMonitorMediator, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
-            switchMediator, domeMediator, domeFollower, filterWheelMediator, flatDeviceMediator, weatherDataMediator,
+        Build(safetyMonitor, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
+            switches, domeMediator, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
             guidingRestartRecenter, equipmentConnections, constructorOverrides: null);
@@ -208,18 +202,16 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "The NighttimeCalculator behind the time sources lives as long as the factory, a daemon singleton; its only resource is a 10-minute reference-date timer.")]
     private static HeadlessSequencerFactory Build(
-            ISafetyMonitorMediator? safetyMonitorMediator = null,
+            ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
             IFocuserMediator? focuserMediator = null,
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
-            ISwitchMediator? switchMediator = null,
+            ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
-            IFlatDeviceMediator? flatDeviceMediator = null,
-            IWeatherDataMediator? weatherDataMediator = null,
             IProfileService? profileService = null,
             IImagingMediator? imagingMediator = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
@@ -246,7 +238,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // Prototypes never execute, so a default ActiveProfile + no-op events
         // suffice; reconciling the real user-edited profile (IProfileStore /
         // profile.json) is an execution-engine concern decided later.
-        safetyMonitorMediator ??= new HeadlessSafetyMonitorMediator();
+        safetyMonitor ??= new NoSafetyMonitor();
         telescopeMediator ??= new HeadlessTelescopeMediator();
         guiderMediator ??= new HeadlessGuiderMediator();
         focuserMediator ??= new HeadlessFocuserMediator();
@@ -256,16 +248,12 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // construction (clone/validate — never executed headless without real wiring).
         imagingMediator ??= new HeadlessImagingMediator();
         rotatorMediator ??= new HeadlessRotatorMediator();
-        switchMediator ??= new HeadlessSwitchMediator();
+        switches ??= new UnwiredSwitches();
         domeMediator ??= new HeadlessDomeMediator();
         // §38k-21 — the one non-mediator dependency a dome instruction needs.
         domeFollower ??= new HeadlessDomeFollower();
-        // §38k-19/20 + §38k-22 — the remaining device mediators + the profile stub. SwitchFilter and the
-        // autofocus triggers take the filter wheel; no instruction takes the flat-device or weather stub
-        // (Program.cs DI still resolves them).
+        // §38k-22 — the filter wheel (SwitchFilter and the autofocus triggers take it) and the profile stub.
         filterWheelMediator ??= new HeadlessFilterWheelMediator();
-        flatDeviceMediator ??= new HeadlessFlatDeviceMediator();
-        weatherDataMediator ??= new HeadlessWeatherDataMediator();
         profileService ??= new HeadlessProfileService();
         // §58 — the meridian-flip trigger needs an IMeridianFlipExecutor to construct. The throwing
         // placeholder keeps the prototype JSON-resolvable for clone/validate; Program.cs hands in the real
@@ -301,12 +289,9 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // to drop through the twilight altitude); profile-only dep for the observer site.
             [typeof(WaitForSunAltitude)] = () => new WaitForSunAltitude(profileService),
             // §38k-9 — first equipment-bound instruction prototype.
-            // WaitUntilSafe polls ISafetyMonitorMediator.GetInfo() until
-            // IsSafe transitions true; with the headless stub it reports
-            // "not connected" so the JSON path still works for
-            // serialization round-trip + validation while the real
-            // Alpaca-backed wiring is pending.
-            [typeof(WaitUntilSafe)] = () => new WaitUntilSafe(safetyMonitorMediator),
+            // WaitUntilSafe polls ISafetyMonitorRole.GetReading() until
+            // it reads Safe.
+            [typeof(WaitUntilSafe)] = () => new WaitUntilSafe(safetyMonitor),
             // §38k-10 — second equipment-mediator + telescope-bound
             // instruction. SetTracking calls telescopeMediator.SetTrackingMode
             // at Execute time; the headless stub no-ops.
@@ -321,7 +306,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(FindHome)] = () => new FindHome(telescopeMediator, guiderMediator),
             // #1446 — with "Center target after slew" on, the slew centres through the §28
             // CenteringService (the same executor as Center and Rotate below).
-            [typeof(SlewScopeToRaDec)] = () => new SlewScopeToRaDec(telescopeMediator, guiderMediator, profileService, centeringExecutor),
+            [typeof(SlewScopeToRaDec)] = () => new SlewScopeToRaDec(telescopeMediator, guiderMediator, profileService, centeringExecutor, autofocusExecutor),
             // §48.4 — the §39.5 sky-flat generator emits SlewScopeToAltAz (point the mount at
             // the twilight sky patch) wrapped by a WaitForSunAltitude gate; both must resolve
             // through the factory or those generated bodies fail to load.
@@ -332,17 +317,18 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(MoveFocuserAbsolute)] = () => new MoveFocuserAbsolute(focuserMediator),
             [typeof(MoveFocuserRelative)] = () => new MoveFocuserRelative(focuserMediator),
             [typeof(MoveFocuserByTemperature)] = () => new MoveFocuserByTemperature(focuserMediator),
-            // §38k-13 — camera-control instructions. All five take only
+            // §38k-13 — camera-control instructions. They take only
             // ICameraMediator (no IImagingMediator / image pipeline), so
             // they register against the headless camera stub: Cool/Warm
             // report "didn't succeed" off the not-connected sentinel, and
-            // SetUSBLimit / SetReadoutMode / DewHeater no-op.
+            // SetReadoutMode / DewHeater are refused. SetUSBLimit takes no
+            // camera: Alpaca has no such setting (ADR 0003).
             // §14e PRb — the capture instruction itself; NINA-imported bodies + the §38.7
             // starter templates resolve to it via the §38k-6 namespace remap.
             [typeof(OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)] = () => new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(cameraMediator, imagingMediator),
             [typeof(CoolCamera)] = () => new CoolCamera(cameraMediator),
             [typeof(WarmCamera)] = () => new WarmCamera(cameraMediator),
-            [typeof(SetUSBLimit)] = () => new SetUSBLimit(cameraMediator),
+            [typeof(SetUSBLimit)] = () => new SetUSBLimit(),
             [typeof(SetReadoutMode)] = () => new SetReadoutMode(cameraMediator),
             [typeof(DewHeater)] = () => new DewHeater(cameraMediator),
             // §38k-14 — guider instructions on the existing guider stub.
@@ -357,8 +343,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // only on IRotatorMediator.
             [typeof(MoveRotatorMechanical)] = () => new MoveRotatorMechanical(rotatorMediator),
             // §38k-17 — switch instruction. SetSwitchValue depends only on
-            // ISwitchMediator.
-            [typeof(SetSwitchValue)] = () => new SetSwitchValue(switchMediator),
+            // ISwitchRole.
+            [typeof(SetSwitchValue)] = () => new SetSwitchValue(switches),
             // §38k-18 — dome instructions. Five depend only on IDomeMediator;
             // Enable/DisableDomeSynchronization also take the telescope stub.
             // (SynchronizeDome follows below: it also needs an IDomeFollower.)
@@ -379,8 +365,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // real plans). Execution goes through the §59 AutofocusSweepService and the §28
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
             // JSON-resolvable and its Execute fails loudly rather than skipping focus/centering.
-            [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor),
-            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotatorMediator),
+            [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor, telescopeMediator),
+            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor),
             // #1264 — the unguided tracking probe (run builder emits it only without a guider).
             // Executes through ITrackingProbeExecutor (TrackingProbeService in Program.cs DI); a
             // null executor keeps the prototype JSON-resolvable and its Execute fails loudly.
@@ -436,7 +422,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // Smart Exposure). Carries AfterExposures + a TriggerRunner holding a Dither.
             [typeof(DitherAfterExposures)] = () => new DitherAfterExposures(),
             // §38 NINA import fidelity — the autofocus sibling: run autofocus every N exposures.
-            [typeof(AutofocusAfterExposures)] = () => new AutofocusAfterExposures(autofocusConditionGate),
+            [typeof(AutofocusAfterExposures)] = () => new AutofocusAfterExposures(autofocusConditionGate, imageHistory),
             // #1264 — the unguided exposure guard: steps the imaging loop's exposure down/up a rung
             // from the §59.5 analysis of each light (through IFrameQualityFeed).
             [typeof(OpenAstroAra.Sequencer.Trigger.Telescope.UnguidedExposureGuard)] = () => new OpenAstroAra.Sequencer.Trigger.Telescope.UnguidedExposureGuard(frameQualityFeed),
@@ -444,7 +430,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // §28 centering seam when the field has drifted past the threshold. Removed in #242, re-ported
             // so imported plans no longer load it as UnknownSequenceTrigger.
             [typeof(OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger)] = () => new OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger(
-                frameSolveFeed, centeringExecutor, telescopeMediator, cameraMediator),
+                frameSolveFeed, centeringExecutor, telescopeMediator, cameraMediator, autofocusExecutor),
             // §59.5 — the remaining autofocus trigger family: time interval, focuser-temp
             // delta, HFR drift, first-use-of-a-filter. Each reads the daemon's session
             // image history (plus the equipment it observes) and consults the §59.9
@@ -471,6 +457,19 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             triggers: Instantiate(SequenceKinds.All.Where(e => e.Role == SequenceNodeRole.Trigger), constructors).Cast<ISequenceTrigger>().ToList(),
             // A body naming a provider (the full UI's editor does) resolves through this list.
             dateTimeProviders: timeSources);
+    }
+
+    // The default when no safety monitor is handed in: the prototype constructs, and nothing reads safe.
+    private sealed class NoSafetyMonitor : ISafetyMonitorRole {
+        public SafetyReading GetReading() => SafetyReading.NotConnected;
+    }
+
+    // The default when no switches are handed in: the prototype constructs, and a run refuses.
+    private sealed class UnwiredSwitches : ISwitchRole {
+        public SwitchPortRange GetPortRange(int deviceNumber, short writableIndex) => throw Unwired();
+        public Task SetPortAsync(int deviceNumber, short writableIndex, double value, CancellationToken ct) => throw Unwired();
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without switches");
     }
 
     // The default when no connections are handed in: the prototypes construct, and a run refuses.

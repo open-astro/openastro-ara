@@ -10,10 +10,11 @@ import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../models/camera_status.dart' show DewHeaterRef;
+import '../../models/camera_status.dart' show CameraStatus, DewHeaterRef;
 import '../../models/equipment_device_status.dart';
 import '../../services/equipment_driver_api.dart';
 import '../../models/filter_wheel_status.dart';
+import '../../models/dome_status.dart';
 import '../../models/focuser_status.dart';
 import '../../models/switch_device.dart';
 import '../../models/weather_status.dart';
@@ -28,8 +29,12 @@ import '../../models/guider_status.dart';
 import '../../models/mount_status.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/filter_wheel_command_state.dart';
+import '../../state/equipment/device_command_state.dart'
+    show DeviceCommandNotifier;
+import '../../state/equipment/dome_command_state.dart';
 import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/dome_shutter_state.dart';
+import '../../state/equipment/flat_panel_command_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/equipment/rotator_command_state.dart';
@@ -40,6 +45,8 @@ import '../../state/equipment/weather_state.dart';
 import '../../state/guider/guider_equipment_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/settings/cooling_fan_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/focus_presets.dart';
@@ -62,8 +69,6 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/sky_tonight.dart' show moonPhase;
-import '../../widgets/equipment/equipment_status_chip.dart'
-    show switchChipLevel;
 import '../../widgets/equipment/switch_port_layout.dart'
     show
         SwitchPortKind,
@@ -78,7 +83,11 @@ import '../../widgets/equipment/switch_port_layout.dart'
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart' show StatusBlink, StatusDot;
 import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleText;
-import 'simple_shell.dart' show SimpleSegment, SimpleSegments, simpleRailScale;
+import 'companion_portrait_shell.dart' show kSidewaysPanelWidth;
+import 'phone_sheet.dart';
+import 'sideways_rows.dart';
+import 'simple_shell.dart'
+    show SimpleSegment, SimpleSegments, openSimpleSettingsPage, simpleRailScale;
 import 'simple_mount_controls.dart';
 import 'simple_mount_limits.dart';
 import '../../util/tracking_rate_words.dart';
@@ -87,51 +96,73 @@ import '../../widgets/imaging/guider_advanced_dialog.dart'
     show GuiderAdvancedPanel;
 import '../../widgets/page_with_stop.dart' show AraPageRoute;
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/mount_pointing_readout.dart';
 
 /// One window per device in Simple Mode (design/briefs/simple-mode-settings.md):
 /// the same widget opens from the device's dot in the top bar and as its page
 /// in Settings. Bare minimum, no Connect / Disconnect (Settings › Devices has
 /// those).
 
-/// The status dot and "Type · name" every device window starts with.
-class SimpleDeviceHeader extends StatelessWidget {
-  const SimpleDeviceHeader({super.key, required this.type, this.status});
+/// A device's state as its window's dot.
+StatusDot simpleDeviceDot(EquipmentDeviceStatus? s) => StatusDot(
+  color: switch (s?.connectionState) {
+    EquipmentConnectionState.connected => AraColors.accentConnected,
+    EquipmentConnectionState.connecting ||
+    EquipmentConnectionState.waiting => AraColors.accentInfo,
+    EquipmentConnectionState.error => AraColors.accentError,
+    _ => AraColors.textDisabled,
+  },
+  ring: (s?.isConnecting ?? false) || (s?.isWaiting ?? false),
+);
 
-  final String type;
-  final EquipmentDeviceStatus? status;
+/// The guider's, whose states are its own.
+StatusDot simpleGuiderDot(GuiderConnectionState? state) => StatusDot(
+  color: switch (state) {
+    GuiderConnectionState.connected => AraColors.accentConnected,
+    GuiderConnectionState.connecting ||
+    GuiderConnectionState.waiting => AraColors.accentInfo,
+    GuiderConnectionState.error => AraColors.accentError,
+    _ => AraColors.textDisabled,
+  },
+  ring:
+      state == GuiderConnectionState.connecting ||
+      state == GuiderConnectionState.waiting,
+);
+
+/// Stands first among a window's lines, in no room: the sheet has the device's
+/// name and state on it, and a sentence that comes first keeps close under them.
+class _WindowTop extends StatelessWidget {
+  const _WindowTop();
 
   @override
-  Widget build(BuildContext context) {
-    final s = status;
-    final color = switch (s?.connectionState) {
-      EquipmentConnectionState.connected => AraColors.accentConnected,
-      EquipmentConnectionState.connecting => AraColors.accentInfo,
-      EquipmentConnectionState.error => AraColors.accentError,
-      _ => AraColors.textDisabled,
-    };
-    return Row(
-      spacing: AraSpace.s8,
-      children: [
-        StatusDot(
-          color: color,
-          ring: s?.connectionState == EquipmentConnectionState.connecting,
-        ),
-        Expanded(
-          child: Text(
-            s == null || s.name.isEmpty ? type : '$type · ${s.name}',
-            style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-/// A °C value as the windows show it: a real minus sign, no ".0".
-String simpleCelsius(double c) {
-  final rounded = c == c.roundToDouble()
-      ? c.toStringAsFixed(0)
-      : c.toStringAsFixed(1);
+/// Under the header of a window whose device is not connected: that it connects,
+/// that the rig waits for it (#1901), or neither.
+class SimpleNotConnected extends StatelessWidget {
+  const SimpleNotConnected(this.device, this.state, {super.key});
+
+  final EquipmentDeviceType device;
+  final EquipmentConnectionState? state;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    switch (state) {
+      EquipmentConnectionState.connecting => context.l10n.deviceConnecting,
+      EquipmentConnectionState.waiting =>
+        '${context.l10n.equipmentWaiting(device.name)}. '
+            '${context.l10n.equipmentWaitingDetail}',
+      _ => context.l10n.deviceNotConnected,
+    },
+    style: AraText.caption,
+  );
+}
+
+/// A °C value as the windows show it: a real minus sign, the language's decimal sign, no ".0".
+String simpleCelsius(AppLocalizations l, double c) {
+  final rounded = l.decimal(c, c == c.roundToDouble() ? 0 : 1);
   return '${rounded.replaceFirst('-', '−')} °C';
 }
 
@@ -166,27 +197,25 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
     // sends no target and the target row says the setting is not loaded.
     final defaults = ref.watch(imagingDefaultsProvider);
     final target = _dragTarget ?? defaults.value?.coolerTargetC;
+    final sideways = PhoneLook.sidewaysOf(context);
     final children = <Widget>[
-      SimpleDeviceHeader(type: context.l10n.deviceCamera, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.camera, s?.connectionState),
       );
     } else {
       final caps = s.capabilities;
       final now = [
-        if (s.ccdTemperature != null) simpleCelsius(s.ccdTemperature!),
+        if (s.ccdTemperature != null) simpleCelsius(context.l10n, s.ccdTemperature!),
         if (s.coolerPowerPct != null)
           context.l10n.devicePowerPercent(s.coolerPowerPct!.round()),
       ].join(' · ');
-      // What the sensor reads, first.
-      if (now.isNotEmpty) {
+      // What the sensor reads, first; sideways in the panel's header, when it
+      // has the room.
+      if (now.isNotEmpty &&
+          (widget.inSettings || simpleCameraReading(context, s) == null)) {
         children.add(
           _row(
             'Current temperature',
@@ -210,7 +239,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
             context.l10n.deviceCooler,
             _OnOff(
               id: 'simple-camera-cooler',
-              on: s.coolerOn,
+              on: s.coolerSwitchedOn,
               onChanged: (on) => _run(
                 () => ref
                     .read(cameraStatusProvider.notifier)
@@ -241,31 +270,44 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
         } else if (caps.canSetTemperature && s.coolerOn && target != null) {
           const lo = SimpleCameraWindow.targetMin,
               hi = SimpleCameraWindow.targetMax;
-          children.add(
-            _row(
-              'Target',
-              context.l10n.deviceTarget,
-              Text(simpleCelsius(target), style: kSimpleText),
-            ),
+          final slider = AdaptiveSlider(
+            key: const Key('simple-camera-target'),
+            min: lo,
+            max: hi,
+            divisions: ((hi - lo) / SimpleCameraWindow.targetStep).round(),
+            value: target.clamp(lo, hi),
+            label: simpleCelsius(context.l10n, target),
+            onChanged: (v) => setState(() => _dragTarget = v),
+            onChangeEnd: (v) {
+              setState(() => _dragTarget = null);
+              _setTarget(v, s.coolerOn);
+            },
           );
-          children.add(
-            AdaptiveSlider(
-              key: const Key('simple-camera-target'),
-              min: lo,
-              max: hi,
-              divisions: ((hi - lo) / SimpleCameraWindow.targetStep).round(),
-              value: target.clamp(lo, hi),
-              label: simpleCelsius(target),
-              onChanged: (v) => setState(() => _dragTarget = v),
-              onChangeEnd: (v) {
-                setState(() => _dragTarget = null);
-                _setTarget(v, s.coolerOn);
-              },
-            ),
-          );
+          if (sideways) {
+            children.add(
+              SideSlide(
+                label: context.l10n.deviceTargetShort,
+                value: simpleCelsius(context.l10n, target),
+                widest: simpleCelsius(context.l10n, lo),
+                slider: slider,
+              ),
+            );
+          } else {
+            children
+              ..add(
+                _row(
+                  'Target',
+                  context.l10n.deviceTarget,
+                  Text(simpleCelsius(context.l10n, target), style: kSimpleText),
+                ),
+              )
+              ..add(slider);
+          }
         }
       }
-      if (caps != null && caps.hasCooler) {
+      if (caps != null && caps.hasCooler && sideways) {
+        children.add(const PhoneLines(children: [_FanRow()]));
+      } else if (caps != null && caps.hasCooler) {
         children.addAll([
           const Divider(height: AraSpace.s16),
           const ProfileCoolingFanPicker(style: kSimpleText),
@@ -291,12 +333,16 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
         _versions(context, ref.watch(deviceDriverProvider('camera')).value),
       );
     }
-    return Column(
+    if (sideways) {
+      return _SideBody(
+        key: const Key('simple-device-camera'),
+        groups: _sideGroups(children),
+      );
+    }
+    return PanelLines(
       key: const Key('simple-device-camera'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
       // Tight: each row is already 44 pt, and a slider sits under its row.
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -368,6 +414,153 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
       simpleWindowRow(label, value, id: id);
 }
 
+/// What a device does now, for the header of its panel on a sideways phone.
+/// Null: the header has its name.
+String? simpleDeviceDoing(BuildContext context, EquipmentDeviceStatus? s) =>
+    switch (s) {
+      CameraStatus() => simpleCameraReading(context, s),
+      MountStatus(parked: true) => context.l10n.deviceParked,
+      MountStatus(tracking: true) => context.l10n.deviceTracking,
+      DomeStatus(isBusy: false, runtimeState: != 'error') =>
+        s.shutterOpen ? context.l10n.deviceOpen : context.l10n.deviceClosed,
+      _ => null,
+    };
+
+/// What the sensor reads now ("−10 °C · 34 % power") for the header of the
+/// Camera panel on a sideways phone. Null where it doesn't fit beside the name
+/// (large text, a longer language) or there is nothing to say: the panel then
+/// has it on a line of its own.
+String? simpleCameraReading(BuildContext context, CameraStatus? s) {
+  if (s == null || !s.isConnected || !PhoneLook.sidewaysOf(context)) {
+    return null;
+  }
+  final l10n = context.l10n;
+  final line = [
+    if (s.ccdTemperature != null) simpleCelsius(l10n, s.ccdTemperature!),
+    if (s.coolerPowerPct != null)
+      l10n.devicePowerPercent(s.coolerPowerPct!.round()),
+  ].join(' · ');
+  if (line.isEmpty) return null;
+  double wide(String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  // The header's margins, the gaps and the close button.
+  const rest = AraSpace.s16 + AraSpace.s12 + AraSpace.s8 + 44 + AraSpace.s4 + 4;
+  final room = kSidewaysPanelWidth * simpleRailScale(context) - rest;
+  return wide(l10n.deviceCamera, PhoneSheetHeader.titleStyle) +
+              wide(line, kSimpleUnit) <=
+          room
+      ? line
+      : null;
+}
+
+/// A device's panel on a sideways phone: [groups] of lines one under the other,
+/// or a [PhoneSplit], which puts a drawn control beside its lines.
+class _SideBody extends StatelessWidget {
+  const _SideBody({super.key, required this.groups});
+
+  final List<Widget> groups;
+
+  /// The least two columns need at 1x text. The device's own page in Settings
+  /// has only what the list of pages leaves it.
+  static const double _two = 440;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, room) => PhoneLook(
+      sideways: true,
+      columns:
+          room.maxWidth < MediaQuery.textScalerOf(context).scale(_two) ? 1 : 2,
+      child: PhoneLines(gap: AraSpace.s8, children: groups),
+    ),
+  );
+}
+
+/// Stop, right under the rows that started a move, while [onStop] is given and
+/// the panel is one column: the Stop in the dial or the pad is then a scroll
+/// away. Nothing at all beside it, in two columns.
+class _StopBelow extends StatelessWidget {
+  const _StopBelow({super.key, required this.onStop});
+
+  final VoidCallback? onStop;
+
+  @override
+  Widget build(BuildContext context) => PhoneCell(
+    padding: const EdgeInsets.all(AraSpace.s8),
+    child: onStop == null || PhoneLook.columnsOf(context) > 1
+        ? const SizedBox.shrink()
+        : SizedBox(
+            width: double.infinity,
+            child: SimpleWindowButton(
+              label: context.l10n.deviceStop,
+              fill: AraColors.emergencyStop,
+              onTap: onStop,
+            ),
+          ),
+  );
+}
+
+/// What a device's own page in Settings adds on a sideways phone, a group for
+/// what stood under each divider.
+List<Widget> _sideGroups(Iterable<Widget> lines) {
+  final groups = <List<Widget>>[[]];
+  for (final line in lines) {
+    if (line is _WindowTop) continue;
+    line is Divider ? groups.add([]) : groups.last.add(line);
+  }
+  return [
+    for (final g in groups)
+      if (g.isNotEmpty) PhoneGroup(rows: sideLines(g)),
+  ];
+}
+
+/// The cooling fan on a sideways phone: the one chosen, and the choice in place
+/// under it. Not in from the rig, or changed there: what the picker says.
+class _FanRow extends ConsumerWidget {
+  const _FanRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final section = ref.watch(coolingFanProvider);
+    final fan = section.value;
+    const picker = PhoneCell(
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: ProfileCoolingFanPicker(style: kSimpleText, named: false),
+    );
+    if (fan == null || section.conflict) {
+      return const PhoneCell(
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: ProfileCoolingFanPicker(style: kSimpleText),
+      );
+    }
+    final port = [
+      for (final d
+          in ref.watch(switchListProvider).value ?? const <SwitchDevice>[])
+        if (d.isConnected && d.deviceId == fan.deviceId)
+          for (final p in d.ports)
+            if (p.id == fan.portId) p.label,
+    ].firstOrNull;
+    return SideFold(
+      key: const Key('simple-camera-fan'),
+      label: l10n.coolingFan,
+      value: fan.isNone ? l10n.coolingFanNone : port ?? l10n.deviceNotConnected,
+      children: const [picker],
+    );
+  }
+}
+
 /// The Camera window's Dew heater (#1663): the heater switch the rig paired
 /// with the main camera, as On / Off for an on/off port, else a slider with
 /// its level. Shown while that switch is connected and the port writable;
@@ -435,6 +628,37 @@ class _DewHeaterRowState extends ConsumerState<_DewHeaterRow> {
         ),
       );
     } else {
+      final slider = Slider(
+        key: const Key('simple-camera-dewheater'),
+        min: p.min,
+        max: p.max,
+        divisions: usableSwitchStep(p) == null
+            ? null
+            : switchSliderDivisions(p),
+        value: shown,
+        semanticFormatterCallback: (x) =>
+            _switchPercent(p, simpleSwitchRound(p, x)),
+        onChanged: (x) => setState(() => _drag = x),
+        onChangeEnd: (x) {
+          setState(() => _drag = null);
+          _write(p, x);
+        },
+      );
+      if (PhoneLook.sidewaysOf(context)) {
+        return Opacity(
+          opacity: busy ? AraOpacity.locked : 1,
+          child: IgnorePointer(
+            ignoring: busy,
+            child: SideSlide(
+              label: l10n.deviceDewHeater,
+              value: level,
+              widest: '100 %',
+              valueKey: const Key('simple-camera-dewheater-level'),
+              slider: slider,
+            ),
+          ),
+        );
+      }
       control = SizedBox(
         width: kSimpleWindowControlWidth,
         child: Row(
@@ -448,22 +672,7 @@ class _DewHeaterRowState extends ConsumerState<_DewHeaterRow> {
                   child: MergeSemantics(
                     child: Semantics(
                       label: l10n.deviceDewHeater,
-                      child: Slider(
-                        key: const Key('simple-camera-dewheater'),
-                        min: p.min,
-                        max: p.max,
-                        divisions: usableSwitchStep(p) == null
-                            ? null
-                            : switchSliderDivisions(p),
-                        value: shown,
-                        semanticFormatterCallback: (x) =>
-                            _switchPercent(p, simpleSwitchRound(p, x)),
-                        onChanged: (x) => setState(() => _drag = x),
-                        onChangeEnd: (x) {
-                          setState(() => _drag = null);
-                          _write(p, x);
-                        },
-                      ),
+                      child: slider,
                     ),
                   ),
                 ),
@@ -557,6 +766,8 @@ Widget simpleWindowStepper({
   required VoidCallback? onMore,
   String? lessLabel,
   String? moreLabel,
+  // Sideways a line has half the panel: narrower between the buttons.
+  double width = kSimpleWindowControlWidth,
 }) {
   Widget button(
     String dir,
@@ -587,12 +798,19 @@ Widget simpleWindowStepper({
         // Gives way in a narrow window, keeping the buttons whole.
         Flexible(
           child: SizedBox(
-            width: kSimpleWindowControlWidth - 96, // less the two 48 pt buttons
-            child: Text(
-              text,
-              key: Key('$id-value'),
-              textAlign: TextAlign.center,
-              style: kSimpleText,
+            width: width - 96, // less the two 48 pt buttons
+            child: Builder(
+              builder: (context) {
+                final value = Text(
+                  text,
+                  key: Key('$id-value'),
+                  textAlign: TextAlign.center,
+                  style: kSimpleText,
+                );
+                return PhoneLook.sidewaysOf(context)
+                    ? WholeWords(child: value)
+                    : value;
+              },
             ),
           ),
         ),
@@ -604,40 +822,35 @@ Widget simpleWindowStepper({
 
 /// One height for every row of a device window (the 44 pt of its controls),
 /// so a text-only row keeps the rhythm. [id] (English) names its Key. Too
-/// narrow for label and control side by side (a one-third Split View), the
-/// label goes over the control. [labelInControl]: the control says the name
+/// narrow for label and control side by side, the control goes under the label.
+/// [labelInControl]: the control says the name
 /// to a screen reader, so the label isn't read a second time.
 Widget simpleWindowRow(
   String label,
   Widget value, {
   required String id,
   bool labelInControl = false,
-}) => LayoutBuilder(
+}) => Builder(
   key: Key('simple-window-row-$id'),
-  builder: (context, box) => box.maxWidth < kSimpleWindowControlWidth + 96
-      ? Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: AraSpace.s4,
-          children: [
-            ExcludeSemantics(
-              excluding: labelInControl,
-              child: Text(label, style: kSimpleText),
-            ),
-            value,
-          ],
-        )
+  builder: (context) => PhoneLook.sidewaysOf(context)
+      ? SideRow(label: label, control: value, spoken: !labelInControl)
+      // Side by side as long as the words and the control have the room.
       : ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              Expanded(
-                child: ExcludeSemantics(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            heightFactor: 1,
+            child: OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              spacing: AraSpace.s12,
+              children: [
+                ExcludeSemantics(
                   excluding: labelInControl,
-                  child: Text(label, style: kSimpleText),
+                  child: Text(label, style: kPhoneText),
                 ),
-              ),
-              value,
-            ],
+                value,
+              ],
+            ),
           ),
         ),
 );
@@ -670,7 +883,9 @@ Widget simpleSliderLevel(BuildContext context, String level, {Key? key}) {
 
 /// A window's ask before a move that would disturb a running plan: the
 /// question with Cancel and [confirm]. Too narrow for the question beside
-/// its buttons (as [simpleWindowRow]), the buttons go under it.
+/// its buttons (as [simpleWindowRow]), the buttons go under it; always so on a
+/// sideways phone, where a window has half the width or larger words, and it
+/// scrolls into view there.
 Widget simpleWindowConfirm({
   required String question,
   required String confirm,
@@ -686,14 +901,16 @@ Widget simpleWindowConfirm({
       TextButton(onPressed: onCancel, child: Text(context.l10n.deviceCancel)),
       TextButton(onPressed: onConfirm, child: Text(confirm)),
     ];
+    final under = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        text,
+        Wrap(alignment: WrapAlignment.end, children: buttons),
+      ],
+    );
+    if (PhoneLook.sidewaysOf(context)) return SideRevealed(child: under);
     return box.maxWidth < kSimpleWindowControlWidth + 96
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              text,
-              Wrap(alignment: WrapAlignment.end, children: buttons),
-            ],
-          )
+        ? under
         : Row(
             spacing: AraSpace.s8,
             children: [
@@ -740,7 +957,36 @@ class _OnOff extends StatelessWidget {
   final bool fill;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
+  Widget build(BuildContext context) {
+    // Sideways every pair is a switch, for its height; never where neither
+    // side is known to be on.
+    final sideways = PhoneLook.sidewaysOf(context) && known;
+    // A choice between two things ("Open" / "Closed") stays a pair.
+    if (!sideways && !(known && !fill && ids.$2 == 'off')) {
+      return _pair(context);
+    }
+    final toggle = PhoneSwitch(
+      id: id,
+      on: on,
+      words: (
+        labels?.$1 ?? context.l10n.deviceOn,
+        labels?.$2 ?? context.l10n.deviceOff,
+      ),
+      onId: ids.$1,
+      group: group,
+      onChanged: enabled ? onChanged : null,
+    );
+    // Material pads a switch, to 48 high and on its right: the line is 44, and
+    // the switch itself stands at the card's margin.
+    return sideways
+        ? Transform.translate(
+            offset: const Offset(6, 0),
+            child: SizedBox(height: 44, child: toggle),
+          )
+        : toggle;
+  }
+
+  Widget _pair(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: AraColors.tileFill,
       borderRadius: BorderRadius.circular(AraRadius.container),
@@ -780,9 +1026,13 @@ class SimpleChipsRow<T> extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onPick,
+    this.named = true,
   });
 
   final String label;
+
+  /// False: the line it opened from says [label]; a screen reader hears it.
+  final bool named;
   final String keyPrefix;
   final List<(T, String, String)> options;
   final T? selected;
@@ -793,34 +1043,54 @@ class SimpleChipsRow<T> extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: AraSpace.s4,
     children: [
-      Text(label, style: kSimpleText),
-      Wrap(
-        spacing: AraSpace.s4,
-        runSpacing: AraSpace.s4,
-        children: [
-          for (final (value, name, id) in options)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: AraColors.tileFill,
-                borderRadius: BorderRadius.circular(AraRadius.container),
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 52),
-                child: SimpleSegment(
-                  key: Key('$keyPrefix-$id'),
-                  label: name,
-                  group: label,
-                  selected: value == selected,
-                  radius: AraRadius.container,
-                  onTap: value == selected ? null : () => onPick(value),
+      if (named) Text(label, style: kSimpleText),
+      // Few enough to share an upright phone's line.
+      if (options.length <= 3 &&
+          MediaQuery.textScalerOf(context).scale(1) <= 1.3)
+        SimpleSegments<T?>(
+          keyPrefix: keyPrefix,
+          group: label,
+          options: options,
+          // Half a panel wide sideways: shrunk a hair, never cut.
+          shrinkToFit: PhoneLook.sidewaysOf(context),
+          selected: selected,
+          onPick: (v) => onPick(v as T),
+        )
+      else
+        Wrap(
+          spacing: AraSpace.s4,
+          runSpacing: AraSpace.s4,
+          children: [
+            for (final (value, name, id) in options)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AraColors.tileFill,
+                  borderRadius: BorderRadius.circular(AraRadius.container),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 52),
+                  child: _hug(
+                    context,
+                    SimpleSegment(
+                      key: Key('$keyPrefix-$id'),
+                      label: name,
+                      group: label,
+                      selected: value == selected,
+                      radius: AraRadius.container,
+                      onTap: value == selected ? null : () => onPick(value),
+                    ),
+                  ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        ),
     ],
   );
 }
+
+/// A chip as wide as its word sideways, where a line each would fill the panel.
+Widget _hug(BuildContext context, Widget chip) =>
+    PhoneLook.sidewaysOf(context) ? IntrinsicWidth(child: chip) : chip;
 
 /// A titled two-column list of versions, each beside its name (Settings ›
 /// Rig, a device's page in Settings and the OpenAstro Ara sheet).
@@ -829,7 +1099,6 @@ class SimpleVersions extends StatelessWidget {
     super.key,
     required this.rows,
     this.title,
-    this.titleAction,
   });
 
   final List<(String, String)> rows;
@@ -837,13 +1106,10 @@ class SimpleVersions extends StatelessWidget {
   /// "Versions" unless given.
   final String? title;
 
-  /// A tall button at the title line's end; its height replaces the gap.
-  final Widget? titleAction;
-
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: titleAction == null ? AraSpace.s8 : 0,
+    spacing: AraSpace.s8,
     children: [
       Row(
         children: [
@@ -853,7 +1119,6 @@ class SimpleVersions extends StatelessWidget {
               style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          ?titleAction,
         ],
       ),
       Table(
@@ -989,9 +1254,8 @@ final simpleMountMotionProvider =
 
 /// The mount's window: tracking (On / Off) and its speed, Parked / Unparked
 /// / Home, the automatic meridian flip (the profile's, so plans flip by it
-/// too), and beside them the direction pad, its bottom level with the
-/// Pointing row's Check (#1649, #1650); on a narrow window the pad sits under
-/// the rows.
+/// too), and the direction pad (#1649, #1650): under the rows upright, beside
+/// them sideways.
 class SimpleMountWindow extends ConsumerStatefulWidget {
   const SimpleMountWindow({super.key, this.inSettings = false});
 
@@ -1001,9 +1265,6 @@ class SimpleMountWindow extends ConsumerStatefulWidget {
   @override
   ConsumerState<SimpleMountWindow> createState() => _SimpleMountWindowState();
 }
-
-/// Wide enough for the rows and the pad side by side.
-const double kSimpleMountWideWidth = 560;
 
 class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   /// Parked (false: Home) tapped while a plan runs: the window asks first.
@@ -1036,21 +1297,17 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   Widget build(BuildContext context) {
     final m = ref.watch(mountProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: context.l10n.deviceMount, status: m),
+      const _WindowTop(),
     ];
     if (m == null || !m.isConnected) {
       children.add(
-        Text(
-          m?.isConnecting ?? false
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.mount, m?.connectionState),
       );
     } else {
       final caps = m.capabilities;
       final notifier = ref.read(mountProvider.notifier);
       if (m.positionUnverified) _addPositionUnverified(context, children, m);
+      if (PhoneLook.sidewaysOf(context)) return _sideways(context, m);
       // A park is done once the mount says so; until then it reads Parking….
       final parking = ref.watch(simpleMountMotionProvider);
       final moving = parking != null || m.runtimeState == 'unparking';
@@ -1209,195 +1466,468 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       // says so, with Retry, and nothing can be sent.
       final policies = ref.watch(safetyPoliciesProvider);
       if (policies.value case final p?) {
-        children.add(
-          simpleWindowRow(
-            context.l10n.deviceMeridianFlip,
-            id: 'Meridian flip',
-            _OnOff(
-              id: 'simple-mount-flip',
-              ids: const ('auto', 'off'),
-              labels: (context.l10n.deviceAuto, context.l10n.deviceOff),
-              on: p.meridianFlipAuto,
-              onChanged: (on) => _setFlip(context, on),
-            ),
-          ),
-        );
-        // #1589 — the rig's clearance limit, read-only here: it is measured
-        // per rig and set on its page in All settings.
-        children.add(
-          simpleWindowRow(
-            context.l10n.deviceClearanceLimit,
-            id: 'Clearance limit',
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Tooltip(
-                  message: context.l10n.deviceClearanceLimitHint,
-                  child: Text(
-                    p.clearanceLimitEnabled
-                        ? context.l10n.deviceClearanceLimitAt(
-                            _clearanceDegText(p.clearanceMaxAltitudeDeg),
-                          )
-                        : context.l10n.deviceOff,
-                    key: const Key('simple-mount-clearance'),
-                    style: kSimpleText,
-                  ),
-                ),
-                TextButton(
-                  key: const Key('simple-mount-clearance-change'),
-                  onPressed: () {
-                    ref
-                        .read(highlightedSettingProvider.notifier)
-                        .highlight('safety.policies.clearance_limit_enabled');
-                    openSettingsPanel(ref, 'safety.policies');
-                  },
-                  child: Text(
-                    context.l10n.shellChange,
-                    semanticsLabel: context.l10n.deviceClearanceLimitChange,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
+        children.add(_flipRow(context, p));
+        children.add(_clearanceRow(context, p));
       } else {
-        children.add(
-          SectionNotLoaded(
-            section: policies,
-            padding: EdgeInsets.zero,
-            onRetry: () {
-              final api = ref.read(profileApiProvider);
-              if (api != null) {
-                ref.read(safetyPoliciesProvider.notifier).load(api);
-              }
-            },
-          ),
-        );
+        children.add(_policiesNotLoaded(policies));
       }
       _addPadAndPointing(context, children, m, planRunning: planRunning);
       // #2044 — what the mount must not do, across the full width under the
       // rows and the pad, so the pad and Check stay at the top of the window.
-      children.add(const SimpleMountLimits());
+      children.add(const PhoneLoose(child: SimpleMountLimits()));
     }
     if (widget.inSettings) {
       children.addAll(
         _versions(context, ref.watch(deviceDriverProvider('telescope')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-mount'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
-  /// Lays the rows built so far (after the header) out with the pad and the
-  /// Pointing row: side by side when wide, the pad's bottom level with Check;
-  /// the pad under the rows when narrow. Check's answer goes under both.
+  /// As the pad's Stop: never locked by what else is under way.
+  Future<void> _stopMount(BuildContext context) async {
+    final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
+    final l10n = context.l10n;
+    try {
+      await ref.read(mountProvider.notifier).abortSlew();
+    } catch (e) {
+      notify(l10n.estopFailStopMount, detail: failureReason(l10n, e), error: true);
+    }
+  }
+
+  /// The rate line of [_sideways] is open.
+  bool _rateOpen = false;
+
+  /// The window on a sideways phone: what the mount does and its limits on the
+  /// left, the pad with its speeds on the right.
+  Widget _sideways(BuildContext context, MountStatus m) {
+    final l10n = context.l10n;
+    final caps = m.capabilities;
+    final notifier = ref.read(mountProvider.notifier);
+    final parking = ref.watch(simpleMountMotionProvider);
+    final moving = parking != null || m.runtimeState == 'unparking';
+    final homing = ref.watch(mountHomeProvider);
+    final planRunning = ref.watch(planOnRigProvider) ?? false;
+    final policies = ref.watch(safetyPoliciesProvider);
+    final guiding =
+        ref.watch(guiderStatusProvider).value?.stopEndsPhase ?? false;
+    final checkBusy = _checkBusy(context);
+    final rates = [
+      for (final r in kTrackingRateOrder)
+        if (caps?.trackingRates.contains(r) ?? false) r,
+    ];
+    final rate = m.trackingRate;
+    final offSidereal =
+        rates.length > 1 &&
+        rate != null &&
+        rate != 'Sidereal' &&
+        rates.contains(rate);
+    final unverified = <Widget>[];
+    if (m.positionUnverified) _addPositionUnverified(context, unverified, m);
+    final (question, anyway) =
+        (_asking ?? true ? GearMove.parkMount : GearMove.homeMount).words(l10n);
+    return _SideBody(
+      key: const Key('simple-device-mount'),
+      groups: [
+        PhoneSplit(
+          leftFlex: 27,
+          rightFlex: 20,
+          left: [
+            // Beside the pad, whose Home is the way out of it.
+            if (unverified.isNotEmpty)
+              PhoneGroup(
+                rows: [
+                  for (final w in unverified)
+                    PhoneCell(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: w,
+                    ),
+                ],
+              ),
+            PhoneGroup(
+              rows: [
+                if (caps?.canSetTracking ?? false)
+                  PhoneCell(
+                    key: const Key('simple-window-row-Tracking'),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: SideRow(
+                      label: l10n.deviceTracking,
+                      sub: rates.length > 1 ? _rateLine(context, rate) : null,
+                      onLabel: rates.length > 1
+                          ? () => setState(() => _rateOpen = !_rateOpen)
+                          : null,
+                      control: _OnOff(
+                        id: 'simple-mount-tracking',
+                        on: m.tracking && !m.parked,
+                        // A parked mount unparks first, then tracks; none
+                        // while moving.
+                        enabled:
+                            !moving &&
+                            (!m.parked || (caps?.canUnpark ?? false)),
+                        onChanged: (on) => on && m.parked
+                            ? _park(context, false, thenTrack: true)
+                            : _run(context, () => notifier.setTracking(on)),
+                      ),
+                    ),
+                  )
+                else if (rates.length > 1)
+                  PhoneRow(
+                    label: l10n.deviceTrackingSpeed,
+                    value: rate == null ? '—' : trackingRateWord(l10n, rate),
+                    onTap: () => setState(() => _rateOpen = !_rateOpen),
+                  ),
+                if (_rateOpen && rates.length > 1)
+                  PhoneCell.choice(
+                    child: SimpleSegments<String>(
+                      keyPrefix: 'simple-mount-rate',
+                      group: l10n.deviceTrackingSpeed,
+                      shrinkToFit: true,
+                      options: [
+                        for (final r in rates)
+                          (r, trackingRateWord(l10n, r), r.toLowerCase()),
+                      ],
+                      selected: rate,
+                      onPick: m.parked || moving
+                          ? null
+                          : (r) => _run(
+                              context,
+                              () => notifier.setTrackingRate(r),
+                              failure: l10n.deviceCouldntSetTrackingSpeed,
+                            ),
+                    ),
+                  ),
+                if (offSidereal)
+                  PhoneCell(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+                    child: Text(
+                      l10n.deviceTrackingOffSidereal(
+                        rate == 'King'
+                            ? trackingRateWord(l10n, rate)
+                            : trackingRateWord(l10n, rate).toLowerCase(),
+                      ),
+                      key: const Key('simple-mount-rate-caption'),
+                      style: kSimpleCaption,
+                    ),
+                  ),
+                PhoneCell(
+                  key: const Key('simple-window-row-Position'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: SideRow(
+                    label: l10n.deviceParked,
+                    // An unverified Home is no Home (#2070).
+                    sub:
+                        m.atHome &&
+                            (caps?.canFindHome ?? false) &&
+                            !homing &&
+                            !m.positionUnverified
+                        ? Text(l10n.deviceAtHome, style: kSimpleUnit)
+                        : null,
+                    control: moving || homing
+                        ? StatusBlink(
+                            on: true,
+                            child: Text(
+                              homing
+                                  ? l10n.deviceFindingHome
+                                  : (parking ?? !m.parked)
+                                  ? l10n.deviceParking
+                                  : l10n.deviceUnparking,
+                              style: kPhoneText.copyWith(
+                                color: AraColors.accentConnected,
+                              ),
+                            ),
+                          )
+                        : _OnOff(
+                            id: 'simple-mount-park',
+                            ids: const ('parked', 'off'),
+                            labels: (l10n.wizardReviewYes, l10n.wizardReviewNo),
+                            group: l10n.deviceParked,
+                            on: m.parked,
+                            enabled: m.parked
+                                ? caps?.canUnpark ?? false
+                                // #2070 — a park from an unverified position
+                                // is refused.
+                                : (caps?.canPark ?? false) &&
+                                      !m.positionUnverified,
+                            onChanged: (park) => !park
+                                ? _park(context, false)
+                                : _mustAsk
+                                ? setState(() => _asking = true)
+                                : _park(context, true),
+                          ),
+                  ),
+                ),
+                _StopBelow(
+                  key: const Key('simple-mount-stop-below'),
+                  onStop:
+                      moving ||
+                          homing ||
+                          (m.isBusy && !ref.watch(mountPadMovingProvider))
+                      ? () => _stopMount(context)
+                      : null,
+                ),
+                if (_asking case final park?)
+                  PhoneCell(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 6, 0),
+                    child: simpleWindowConfirm(
+                      question: question,
+                      confirm: anyway,
+                      onCancel: () => setState(() => _asking = null),
+                      onConfirm: () {
+                        setState(() => _asking = null);
+                        park ? _park(context, true) : _home(context);
+                      },
+                    ),
+                  ),
+                if (policies.value case final p?) ...[
+                  ...sideLines([_flipRow(context, p)]),
+                  SideFold(
+                    key: const Key('simple-mount-limits-open'),
+                    label: l10n.limitsTitle,
+                    value: simpleLimitsWord(ref, l10n, p),
+                    children: [
+                      ...sideLines([_clearanceRow(context, p)]),
+                      const SimpleMountLimits(),
+                    ],
+                  ),
+                ] else
+                  ...sideLines([_policiesNotLoaded(policies)]),
+                SimpleMountPointingRow(mount: m, busy: checkBusy),
+                PhoneCell(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: SimpleMountPointingResult(
+                    busy: checkBusy,
+                    idle: !planRunning && !guiding && !m.isBusy && !m.parked,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          right: [
+            PhoneGroup(
+              rows: [
+                PhoneCell(
+                  padding: EdgeInsets.zero,
+                  child: _pad(context, m, guiding: guiding),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (widget.inSettings)
+          ..._sideGroups(
+            _versions(
+              context,
+              ref.watch(deviceDriverProvider('telescope')).value,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// What rate it tracks at, under Tracking: opens the choice.
+  Widget _rateLine(BuildContext context, String? rate) {
+    final l10n = context.l10n;
+    final word = rate == null ? '—' : trackingRateWord(l10n, rate);
+    return Semantics(
+      key: const Key('simple-mount-rate-open'),
+      button: true,
+      expanded: _rateOpen,
+      label: '${l10n.deviceTrackingSpeed}, $word',
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(word, style: kSimpleUnit),
+          Icon(
+            _rateOpen ? Icons.expand_less : Icons.expand_more,
+            size: 16,
+            color: AraColors.textSecondary,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Why Check (and so Center) is off, or null.
+  String? _checkBusy(BuildContext context) {
+    final l10n = context.l10n;
+    final cameraOn =
+        ref.watch(cameraStatusProvider).asData?.value?.isConnected ?? false;
+    return !cameraOn
+        ? l10n.pointingNoCamera
+        : ref.watch(polarAlignLiveProvider).isActive
+        ? l10n.padPolarRunning
+        : ref.watch(mainCameraBusyProvider)
+        ? l10n.shellMainCameraBusy
+        : null;
+  }
+
+  Widget _flipRow(BuildContext context, SafetyPolicies p) => simpleWindowRow(
+    context.l10n.deviceMeridianFlip,
+    id: 'Meridian flip',
+    _OnOff(
+      id: 'simple-mount-flip',
+      ids: const ('auto', 'off'),
+      labels: (context.l10n.deviceAuto, context.l10n.deviceOff),
+      on: p.meridianFlipAuto,
+      onChanged: (on) => _setFlip(context, on),
+    ),
+  );
+
+  /// #1589 — the rig's clearance limit, read-only here: it is measured per rig
+  /// and set on its page in All settings.
+  Widget _clearanceRow(BuildContext context, SafetyPolicies p) =>
+      simpleWindowRow(
+        context.l10n.deviceClearanceLimit,
+        id: 'Clearance limit',
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Tooltip(
+              message: context.l10n.deviceClearanceLimitHint,
+              child: Text(
+                p.clearanceLimitEnabled
+                    ? context.l10n.deviceClearanceLimitAt(
+                        _clearanceDegText(p.clearanceMaxAltitudeDeg),
+                      )
+                    : context.l10n.deviceOff,
+                key: const Key('simple-mount-clearance'),
+                style: kSimpleText,
+              ),
+            ),
+            TextButton(
+              key: const Key('simple-mount-clearance-change'),
+              onPressed: () {
+                ref
+                    .read(highlightedSettingProvider.notifier)
+                    .highlight('safety.policies.clearance_limit_enabled');
+                openSettingsPanel(ref, 'safety.policies');
+              },
+              child: Text(
+                context.l10n.shellChange,
+                semanticsLabel: context.l10n.deviceClearanceLimitChange,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _policiesNotLoaded(LoadedSection<SafetyPolicies> section) =>
+      SectionNotLoaded(
+        section: section,
+        padding: EdgeInsets.zero,
+        onRetry: () {
+          final api = ref.read(profileApiProvider);
+          if (api != null) {
+            ref.read(safetyPoliciesProvider.notifier).load(api);
+          }
+        },
+      );
+
+  /// The direction pad, or why there is none. [guiding] sideways: the arrows'
+  /// note in its short form. Home works then too, as upright.
+  Widget _pad(BuildContext context, MountStatus m, {bool guiding = false}) {
+    final l10n = context.l10n;
+    final caps = m.capabilities;
+    final speeds = (caps?.canMoveAxis ?? false)
+        ? simplePadSpeeds(caps?.padRateBands ?? const [])
+        : const <(String, double)>[];
+    if (speeds.isEmpty) {
+      return PhoneLook.sidewaysOf(context)
+          ? PhoneNote(l10n.padNoRates, key: const Key('simple-mount-pad-none'))
+          : SizedBox(
+              width:
+                  kSimplePadCell * simpleRailScale(context) * 3 +
+                  AraSpace.s8 * 2,
+              child: Text(
+                l10n.padNoRates,
+                key: const Key('simple-mount-pad-none'),
+                textAlign: TextAlign.center,
+                style: kSimpleCaption,
+              ),
+            );
+    }
+    final blocker = watchMountHoldBlocker(ref, l10n, m);
+    return SimpleMountPad(
+      speeds: speeds,
+      // The centre: Home, and Stop while the mount moves on its own
+      // (a Home, a GoTo, a park); a pad move stops on letting go.
+      moving:
+          ref.watch(mountHomeProvider) ||
+          (m.isBusy && !ref.watch(mountPadMovingProvider)),
+      canHome: caps?.canFindHome ?? false,
+      // #2173 — Home stays on while the position is unverified (NINA allows
+      // Find Home at any time): it is the way out of an unverified position.
+      onHome: m.parked || m.isBusy
+          ? null
+          : () => _mustAsk ? setState(() => _asking = false) : _home(context),
+      blocker: guiding && blocker == l10n.padStopGuiding
+          ? l10n.padStopGuidingShort
+          : blocker,
+    );
+  }
+
+  /// The pad and the Pointing row under the rows built so far, with Check's
+  /// answer under both.
   void _addPadAndPointing(
     BuildContext context,
     List<Widget> children,
     MountStatus m, {
     required bool planRunning,
   }) {
-    final l10n = context.l10n;
-    final caps = m.capabilities;
-    final scale = simpleRailScale(context);
     final guiding =
         ref.watch(guiderStatusProvider).value?.stopEndsPhase ?? false;
-    final polar = ref.watch(polarAlignLiveProvider).isActive;
-    final cameraOn =
-        ref.watch(cameraStatusProvider).asData?.value?.isConnected ?? false;
-    final speeds = (caps?.canMoveAxis ?? false)
-        ? simplePadSpeeds(caps?.padRateBands ?? const [])
-        : const <(String, double)>[];
-    final pad = speeds.isEmpty
-        ? SizedBox(
-            width: kSimplePadCell * scale * 3 + AraSpace.s8 * 2,
-            child: Text(
-              l10n.padNoRates,
-              key: const Key('simple-mount-pad-none'),
-              textAlign: TextAlign.center,
-              style: kSimpleCaption,
-            ),
-          )
-        : SimpleMountPad(
-            speeds: speeds,
-            // The centre: Home, and Stop while the mount moves on its own
-            // (a Home, a GoTo, a park); a pad move stops on letting go.
-            moving:
-                ref.watch(mountHomeProvider) ||
-                (m.isBusy && !ref.watch(mountPadMovingProvider)),
-            canHome: caps?.canFindHome ?? false,
-            // #2173 — Home stays on while the position is unverified (NINA allows
-            // Find Home at any time): it is the way out of an unverified position.
-            onHome: m.parked || m.isBusy
-                ? null
-                : () => _mustAsk
-                      ? setState(() => _asking = false)
-                      : _home(context),
-            blocker: watchMountHoldBlocker(ref, l10n, m),
-          );
-    final checkBusy = !cameraOn
-        ? l10n.pointingNoCamera
-        : polar
-        ? l10n.padPolarRunning
-        : ref.watch(mainCameraBusyProvider)
-        ? l10n.shellMainCameraBusy
-        : null;
+    final pad = _pad(context, m);
+    final checkBusy = _checkBusy(context);
     final pointing = SimpleMountPointingRow(mount: m, busy: checkBusy);
     const divider = Divider(height: AraSpace.s12, color: AraColors.border);
-    final rows = children.sublist(1);
-    children.removeRange(1, children.length);
-    children
-      ..add(
-        LayoutBuilder(
-          builder: (context, box) => box.maxWidth >= kSimpleMountWideWidth * scale
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: AraSpace.s16,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: AraSpace.s4,
-                        children: [...rows, divider, pointing],
-                      ),
-                    ),
-                    pad,
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: AraSpace.s4,
-                  children: [
-                    ...rows,
-                    divider,
-                    Center(child: pad),
-                    divider,
-                    pointing,
-                  ],
-                ),
-        ),
-      )
-      ..add(
-        SimpleMountPointingResult(
-          busy: checkBusy,
-          idle: !planRunning && !guiding && !m.isBusy && !m.parked,
-        ),
-      );
+    final result = SimpleMountPointingResult(
+      busy: checkBusy,
+      idle: !planRunning && !guiding && !m.isBusy && !m.parked,
+    );
+    children.addAll([
+      divider,
+      PhoneCell(
+        padding: const EdgeInsets.all(AraSpace.s12),
+        child: Center(child: pad),
+      ),
+      divider,
+      pointing,
+      result,
+      divider,
+    ]);
   }
 
+  // Item L — a park or Home refused for an unverified mount asks "Is the
+  // mount at Home?" here, then goes again after a yes.
   void _park(BuildContext context, bool park, {bool thenTrack = false}) => _run(
     context,
-    () => ref
-        .read(simpleMountMotionProvider.notifier)
-        .park(park, thenTrack: thenTrack),
+    () => retryAfterHomeQuestion(
+      context,
+      MountHomeAction.park,
+      () => ref
+          .read(simpleMountMotionProvider.notifier)
+          .park(park, thenTrack: thenTrack),
+    ),
   );
 
-  void _home(BuildContext context) =>
-      _run(context, () => ref.read(mountHomeProvider.notifier).home());
+  void _home(BuildContext context) => _run(
+    context,
+    () => retryAfterHomeQuestion(
+      context,
+      MountHomeAction.home,
+      () => ref.read(mountHomeProvider.notifier).home(),
+    ),
+  );
 
   /// Set once: the profile keeps it. Applied to the rig's copy (loaded once
   /// more first when it isn't in) and saved whole; not loaded, refused or
@@ -1446,6 +1976,13 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                 ? l10n.mountPositionStopUnconfirmedBody
                 : l10n.mountPositionUnverifiedBody,
             style: kSimpleCaption,
+          ),
+          // Item L — where the mount says it points, as the Home question
+          // shows it.
+          MountPointingReadout(
+            compact:
+                MediaQuery.sizeOf(context).width < 600 ||
+                PhoneLook.sidewaysOf(context),
           ),
           if (!m.atHome)
             Text(
@@ -1554,6 +2091,27 @@ class _SimpleGainSliderState extends ConsumerState<SimpleGainSlider> {
     // A numeric gain moves in steps of 10 (the range's ends stay reachable).
     double snap(double v) =>
         named.isNotEmpty ? v : ((v / 10).round() * 10).clamp(lo, hi).toDouble();
+    final slider = AdaptiveSlider(
+      key: Key(widget.id),
+      min: lo.toDouble(),
+      max: hi.toDouble(),
+      divisions: hi > lo ? hi - lo : null,
+      value: gain.clamp(lo, hi).toDouble(),
+      label: text(gain),
+      onChanged: (v) => setState(() => _drag = snap(v)),
+      onChangeEnd: (v) {
+        setState(() => _drag = null);
+        widget.onSet(snap(v).round());
+      },
+    );
+    if (PhoneLook.sidewaysOf(context)) {
+      return SideSlide(
+        label: context.l10n.deviceGain,
+        value: text(gain),
+        widest: named.isEmpty ? '$hi' : null,
+        slider: slider,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1562,19 +2120,7 @@ class _SimpleGainSliderState extends ConsumerState<SimpleGainSlider> {
           id: 'Gain',
           Text(text(gain), style: kSimpleText),
         ),
-        AdaptiveSlider(
-          key: Key(widget.id),
-          min: lo.toDouble(),
-          max: hi.toDouble(),
-          divisions: hi > lo ? hi - lo : null,
-          value: gain.clamp(lo, hi).toDouble(),
-          label: text(gain),
-          onChanged: (v) => setState(() => _drag = snap(v)),
-          onChangeEnd: (v) {
-            setState(() => _drag = null);
-            widget.onSet(snap(v).round());
-          },
-        ),
+        slider,
       ],
     );
   }
@@ -1594,6 +2140,9 @@ String _clearanceDegText(double v) {
 String simpleSteps(int n) =>
     (n < 0 ? '−' : '') +
     n.abs().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ' ');
+
+/// [number] with spaces that no line breaks at, for a narrow column.
+String _oneLine(String number) => number.replaceAll(' ', '\u00A0');
 
 /// The focuser's window: where it is and its temperature on the left, and a
 /// coarse and a fine knob on the right, upright like a focuser's knobs seen
@@ -1830,49 +2379,127 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         style: kSimpleCaption,
       ),
       if (on) ...[
-        SimpleChipsRow<KeepFocusSharp>(
-          label: l10n.deviceKeepFocusSharp,
-          keyPrefix: 'simple-focuser-sharp',
-          options: [
-            (KeepFocusSharp.relaxed, l10n.deviceKeepSharpRelaxed, 'relaxed'),
-            (KeepFocusSharp.normal, l10n.deviceKeepSharpNormal, 'normal'),
-            (KeepFocusSharp.tight, l10n.deviceKeepSharpTight, 'tight'),
-            // What the triggers read when they match no preset: shown picked,
-            // takes no tap, and a preset over it overwrites them.
-            if (sharp == KeepFocusSharp.custom)
-              (KeepFocusSharp.custom, l10n.deviceKeepSharpCustom, 'custom'),
-          ],
-          selected: sharp,
-          onPick: (p) => _saveAutofocus((s) => withKeepFocusSharp(s, p)),
-        ),
+        _sharpChips(sharp),
         Text(
-          sharp == KeepFocusSharp.custom
-              ? l10n.deviceKeepSharpCustomHint
-              : l10n.deviceKeepSharpHint(
-                  simpleCelsius(sharp!.tempC),
-                  sharp.hfrPct.round().toString(),
-                  sharp.hours.toString(),
-                ),
+          _sharpHint(sharp),
           key: const Key('simple-focuser-sharp-hint'),
           style: kSimpleCaption,
         ),
         // Without a wheel there is no filter to pick.
         if (slots.isNotEmpty) ...[
-          SimpleChipsRow<String>(
-            label: l10n.deviceAfFilter,
-            keyPrefix: 'simple-focuser-af-filter',
-            options: [
-              for (final f in slots)
-                if (f.name.isNotEmpty) (f.name, f.name, f.name),
-            ],
-            selected: af.afFilter,
-            onPick: (f) => _saveAutofocus((s) => s.copyWith(afFilter: f)),
-          ),
+          _filterChips(af.afFilter, [
+            for (final f in slots)
+              if (f.name.isNotEmpty) (f.name, f.name, f.name),
+          ]),
           Text(l10n.deviceAfFilterHint, style: kSimpleCaption),
         ],
       ],
     ];
   }
+
+  /// [_autofocusSettings] on a sideways phone: what is set, a line each; the
+  /// choice and what it does open under it.
+  List<Widget> _sideAutofocus() {
+    final l10n = context.l10n;
+    final af = ref.watch(autofocusSettingsProvider).value;
+    if (af == null) return _autofocusSettings();
+    final on = autofocusDuringPlans(af);
+    final sharp = keepFocusSharpOf(af);
+    final filters = [
+      for (final f
+          in ref.watch(filterWheelProvider).value?.slots ??
+              const <FilterSlot>[])
+        if (f.name.isNotEmpty) (f.name, f.name, f.name),
+    ];
+    Widget choice(Widget chips) =>
+        PhoneCell(padding: const EdgeInsets.fromLTRB(3, 3, 3, 0), child: chips);
+    return [
+      simpleWindowRow(
+        l10n.deviceRefocusInPlans,
+        id: 'Autofocus during plans',
+        _OnOff(
+          id: 'simple-focuser-plans',
+          on: on,
+          group: l10n.deviceAutofocusDuringPlans,
+          onChanged: (v) =>
+              _saveAutofocus((s) => withAutofocusDuringPlans(s, v)),
+        ),
+      ),
+      if (!on)
+        Text(
+          l10n.deviceAutofocusOffHint,
+          key: const Key('simple-focuser-plans-hint'),
+          style: kSimpleCaption,
+        )
+      else ...[
+        SideFold(
+          key: const Key('simple-focuser-sharp'),
+          label: l10n.deviceKeepSharp,
+          value: switch (sharp) {
+            KeepFocusSharp.relaxed => l10n.deviceKeepSharpRelaxed,
+            KeepFocusSharp.normal => l10n.deviceKeepSharpNormal,
+            KeepFocusSharp.tight => l10n.deviceKeepSharpTight,
+            _ => l10n.deviceKeepSharpCustom,
+          },
+          children: [
+            choice(_sharpChips(sharp, named: false)),
+            PhoneNote(_sharpHint(sharp)),
+          ],
+        ),
+        if (filters.isNotEmpty)
+          SideFold(
+            key: const Key('simple-focuser-af-filter'),
+            label: l10n.deviceAutofocusFilter,
+            value: af.afFilter.isEmpty ? '—' : af.afFilter,
+            children: [
+              choice(_filterChips(af.afFilter, filters, named: false)),
+              PhoneNote(l10n.deviceAfFilterHint),
+            ],
+          ),
+      ],
+    ];
+  }
+
+  Widget _sharpChips(KeepFocusSharp? sharp, {bool named = true}) {
+    final l10n = context.l10n;
+    return SimpleChipsRow<KeepFocusSharp>(
+      label: l10n.deviceKeepFocusSharp,
+      named: named,
+      keyPrefix: 'simple-focuser-sharp',
+      options: [
+        (KeepFocusSharp.relaxed, l10n.deviceKeepSharpRelaxed, 'relaxed'),
+        (KeepFocusSharp.normal, l10n.deviceKeepSharpNormal, 'normal'),
+        (KeepFocusSharp.tight, l10n.deviceKeepSharpTight, 'tight'),
+        // What the triggers read when they match no preset: shown picked,
+        // takes no tap, and a preset over it overwrites them.
+        if (sharp == KeepFocusSharp.custom)
+          (KeepFocusSharp.custom, l10n.deviceKeepSharpCustom, 'custom'),
+      ],
+      selected: sharp,
+      onPick: (p) => _saveAutofocus((s) => withKeepFocusSharp(s, p)),
+    );
+  }
+
+  String _sharpHint(KeepFocusSharp? sharp) => sharp == KeepFocusSharp.custom
+      ? context.l10n.deviceKeepSharpCustomHint
+      : context.l10n.deviceKeepSharpHint(
+          simpleCelsius(context.l10n, sharp!.tempC),
+          sharp.hfrPct.round().toString(),
+          sharp.hours.toString(),
+        );
+
+  Widget _filterChips(
+    String picked,
+    List<(String, String, String)> filters, {
+    bool named = true,
+  }) => SimpleChipsRow<String>(
+    label: context.l10n.deviceAfFilter,
+    named: named,
+    keyPrefix: 'simple-focuser-af-filter',
+    options: filters,
+    selected: picked,
+    onPick: (f) => _saveAutofocus((s) => s.copyWith(afFilter: f)),
+  );
 
   /// Applies [change] to the autofocus settings and keeps it in the profile.
   /// Not loaded from the rig: refused with nothing sent, and says why; a
@@ -1954,6 +2581,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                 child: _FocusThumbwheel(
                   key: Key('simple-focuser-$id'),
                   size: size,
+                  line: PhoneLook.sidewaysOf(context),
                   focused: _highlighted == focus,
                   enabled: enabled,
                   onClicks: (n) {
@@ -1979,26 +2607,207 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
     );
   }
 
+  /// The position and the two knobs on a sideways phone, on a card as high as
+  /// the panel: a longer knob is a finer one.
+  Widget _knobs(FocuserStatus s, int pos, int coarse, int fine) {
+    final l10n = context.l10n;
+    final scale = simpleRailScale(context);
+    // Less the words over and under a knob.
+    final high = (simpleSideRoom(context) - 60 * scale).clamp(120.0, 200.0);
+    Widget knob(
+      String id,
+      String name,
+      String label,
+      int step,
+      FocusNode focus,
+      double wide,
+    ) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.arrow_drop_up,
+              size: 18,
+              color: AraColors.textSecondary,
+            ),
+            Text(l10n.deviceIn, style: AraText.caption),
+          ],
+        ),
+        const SizedBox(height: 2),
+        _knob(s, id, name, label, step, focus, Size(wide * scale, high), high),
+      ],
+    );
+    return PhoneGroup(
+      rows: [
+        PhoneCell(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final reading = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  WholeWords(
+                    child: Text(l10n.devicePosition, style: AraText.caption),
+                  ),
+                  // Never over two lines: "31 250" is one number.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      simpleSteps(pos),
+                      maxLines: 1,
+                      style: kSimpleReadingLarge,
+                    ),
+                  ),
+                  StatusBlink(
+                    on: _target == null && s.isMoving,
+                    child: WholeWords(
+                      child: Text(
+                        _target != null
+                            ? l10n.deviceLetGoToMoveTo(
+                                _oneLine(simpleSteps(_target!)),
+                              )
+                            : s.isMoving
+                            ? (_sent != null
+                                  ? l10n.deviceMovingTo(
+                                      _oneLine(simpleSteps(_sent!)),
+                                    )
+                                  : l10n.deviceMoving)
+                            : '',
+                        style: AraText.caption.copyWith(
+                          color: AraColors.accentConnected,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (s.temperature != null) ...[
+                    const SizedBox(height: AraSpace.s4),
+                    WholeWords(
+                      child: Text(
+                        l10n.deviceTemperature,
+                        style: AraText.caption,
+                      ),
+                    ),
+                    WholeWords(
+                      child: Text(
+                        _oneLine(simpleCelsius(l10n, s.temperature!)),
+                        style: kPhoneText.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+              final wheels = [
+                knob(
+                  'coarse',
+                  l10n.deviceCoarse,
+                  l10n.deviceCoarseFocus,
+                  coarse,
+                  _coarseFocus,
+                  60,
+                ),
+                knob(
+                  'fine',
+                  l10n.deviceFine,
+                  l10n.deviceFineFocus,
+                  fine,
+                  _fineFocus,
+                  44,
+                ),
+              ];
+              // Too thin a column beside them for the numbers: over the knobs.
+              // A knob is as wide as the words over it.
+              final painter = TextPainter(
+                text: TextSpan(
+                  text: l10n.deviceIn,
+                  style: DefaultTextStyle.of(
+                    context,
+                  ).style.merge(AraText.caption),
+                ),
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              )..layout();
+              final words = painter.width + 18;
+              painter.dispose();
+              final beside =
+                  box.maxWidth -
+                      math.max(60 * scale, words) -
+                      math.max(44 * scale, words) -
+                      2 * AraSpace.s16 >=
+                  MediaQuery.textScalerOf(context).scale(76);
+              return beside
+                  ? Row(
+                      spacing: AraSpace.s16,
+                      children: [Expanded(child: reading), ...wheels],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: AraSpace.s8,
+                      children: [
+                        reading,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: wheels,
+                        ),
+                      ],
+                    );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(focuserProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: context.l10n.deviceFocuser, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.focuser, s?.connectionState),
       );
     } else {
       final pos = s.position ?? 0;
       final (coarse, fine) = _clicks(s);
       final l10n = context.l10n;
       final scale = simpleRailScale(context);
+      if (PhoneLook.sidewaysOf(context)) {
+        return _SideBody(
+          key: const Key('simple-device-focuser'),
+          groups: [
+            PhoneSplit(
+              leftFlex: 23,
+              rightFlex: 20,
+              left: [_knobs(s, pos, coarse, fine)],
+              right: [
+                PhoneGroup(rows: sideLines(_sideAutofocus())),
+                const PhoneGroup(
+                  rows: [
+                    PhoneCell(
+                      padding: EdgeInsets.all(AraSpace.s8),
+                      child: _AutofocusButton(),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (widget.inSettings)
+              ..._sideGroups([
+                ..._position(s),
+                ..._versions(
+                  context,
+                  ref.watch(deviceDriverProvider('focuser')).value,
+                ),
+              ]),
+          ],
+        );
+      }
       children.addAll([
         Row(
           spacing: AraSpace.s12,
@@ -2033,7 +2842,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                   if (s.temperature != null) ...[
                     const SizedBox(height: AraSpace.s8),
                     Text(l10n.deviceTemperature, style: AraText.caption),
-                    Text(simpleCelsius(s.temperature!), style: kSimpleText),
+                    Text(simpleCelsius(l10n, s.temperature!), style: kSimpleText),
                   ],
                 ],
               ),
@@ -2106,11 +2915,9 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         ..._versions(context, ref.watch(deviceDriverProvider('focuser')).value),
       ]);
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-focuser'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }
@@ -2347,9 +3154,14 @@ class _FocusThumbwheel extends StatefulWidget {
     required this.onCancel,
     this.focused = false,
     this.enabled = true,
+    this.line = false,
   });
 
   final Size size;
+
+  /// The fixed mark is a line across it, not a tip either side: the knob then
+  /// fills its width.
+  final bool line;
   final ValueChanged<int> onClicks;
   final VoidCallback onRelease;
 
@@ -2473,7 +3285,11 @@ class _FocusThumbwheelState extends State<_FocusThumbwheel> {
         opacity: widget.enabled ? 1 : 0.4,
         child: CustomPaint(
           size: widget.size,
-          painter: _ThumbwheelPainter(_rolled, focused: widget.focused),
+          painter: _ThumbwheelPainter(
+            _rolled,
+            focused: widget.focused,
+            line: widget.line,
+          ),
         ),
       ),
     ),
@@ -2483,16 +3299,22 @@ class _FocusThumbwheelState extends State<_FocusThumbwheel> {
 /// The knob's side: a shaded cylinder with ridges round it at a fixed pitch,
 /// drawn where they face the viewer, and the fixed marks it rolls past.
 class _ThumbwheelPainter extends CustomPainter {
-  const _ThumbwheelPainter(this.rolled, {this.focused = false});
+  const _ThumbwheelPainter(
+    this.rolled, {
+    this.focused = false,
+    this.line = false,
+  });
 
   /// How far the surface has rolled, in logical pixels (down positive).
   final double rolled;
   final bool focused;
+  final bool line;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final side = line ? 0.0 : 6.0;
     final body = RRect.fromRectAndRadius(
-      Rect.fromLTWH(6, 0, size.width - 12, size.height),
+      Rect.fromLTWH(side, 0, size.width - side * 2, size.height),
       const Radius.circular(AraRadius.pill),
     );
     canvas.drawRRect(
@@ -2527,8 +3349,8 @@ class _ThumbwheelPainter extends CustomPainter {
       if (facing <= 0.05) continue;
       final y = cy - math.sin(a) * r;
       canvas.drawLine(
-        Offset(14, y),
-        Offset(size.width - 14, y),
+        Offset(side + 8, y),
+        Offset(size.width - side - 8, y),
         Paint()
           ..color = AraColors.textPrimary.withValues(
             alpha: 0.08 + 0.32 * facing,
@@ -2538,6 +3360,10 @@ class _ThumbwheelPainter extends CustomPainter {
     }
     // The fixed marks either side that the ridges roll past.
     final mark = Paint()..color = AraColors.accentInfo;
+    if (line) {
+      canvas.drawRect(Rect.fromLTRB(4, cy - 2, size.width - 4, cy + 2), mark);
+      return;
+    }
     canvas.drawPath(
       Path()
         ..moveTo(0, cy - 6)
@@ -2556,7 +3382,7 @@ class _ThumbwheelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ThumbwheelPainter old) =>
-      old.rolled != rolled || old.focused != focused;
+      old.rolled != rolled || old.focused != focused || old.line != line;
 }
 
 /// One keyboard step of a knob or dial (+1 or −1).
@@ -2656,9 +3482,17 @@ class _AutofocusButton extends ConsumerWidget {
     final label = running
         ? context.l10n.deviceCancelAutofocus
         : context.l10n.deviceAutofocus;
-    final fg = running ? AraColors.selectionFg : AraColors.bgPrimary;
+    final sideways = PhoneLook.sidewaysOf(context);
+    // Sideways blue, as a phone panel's main action.
+    final fg = running || sideways
+        ? AraColors.selectionFg
+        : AraColors.bgPrimary;
     return Material(
-      color: running ? AraColors.emergencyStop : AraColors.accentConnected,
+      color: running
+          ? AraColors.emergencyStop
+          : sideways
+          ? AraColors.selectionBg
+          : AraColors.accentConnected,
       borderRadius: BorderRadius.circular(AraRadius.simplePanel),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -2670,13 +3504,13 @@ class _AutofocusButton extends ConsumerWidget {
           label: label,
           excludeSemantics: true,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: BoxConstraints(minHeight: sideways ? 44 : 48),
             padding: const EdgeInsets.symmetric(horizontal: AraSpace.s12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               spacing: AraSpace.s8,
               children: [
-                if (!running)
+                if (!running && !sideways)
                   Icon(Icons.center_focus_strong, size: 22, color: fg),
                 Flexible(
                   child: Text(
@@ -2713,70 +3547,59 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
   Widget build(BuildContext context) {
     final g = ref.watch(guiderStatusProvider).value;
     final camera = ref.watch(deviceDriverProvider('guidecamera')).value;
-    final colour = switch (g?.connectionState) {
-      GuiderConnectionState.connected => AraColors.accentConnected,
-      GuiderConnectionState.connecting => AraColors.accentInfo,
-      GuiderConnectionState.error => AraColors.accentError,
-      _ => AraColors.textDisabled,
-    };
     final children = <Widget>[
-      Row(
-        spacing: AraSpace.s8,
-        children: [
-          StatusDot(
-            color: colour,
-            ring: g?.connectionState == GuiderConnectionState.connecting,
-          ),
-          Expanded(
-            child: Text(
-              camera?.name == null
-                  ? context.l10n.deviceGuiderCamera
-                  : '${context.l10n.deviceGuiderCamera} · ${camera!.name}',
-              style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
+      const _WindowTop(),
     ];
     if (g == null || !g.isConnected) {
       children.add(
-        Text(
-          g?.connectionState == GuiderConnectionState.connecting
-              ? context.l10n.deviceConnecting
-              : context.l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.guider, switch (g?.connectionState) {
+          GuiderConnectionState.connecting =>
+            EquipmentConnectionState.connecting,
+          GuiderConnectionState.waiting => EquipmentConnectionState.waiting,
+          _ => null,
+        }),
       );
     }
     // The guide camera's gain, the same slider and value as Guide mode's.
     children.add(const SimpleGuideGainSlider());
     // Rare and for experts: the full UI's own list, not a panel here.
-    children.add(
-      TextButton(
-        key: const Key('simple-guider-advanced'),
-        style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-        onPressed: () => unawaited(
-          Navigator.of(context).push(
-            AraPageRoute<void>(
-              builder: (_) => const Scaffold(
-                body: SafeArea(
-                  child: Center(
-                    child: SizedBox(width: 760, child: GuiderAdvancedPanel()),
-                  ),
-                ),
+    void advanced() => unawaited(
+      Navigator.of(context).push(
+        AraPageRoute<void>(
+          builder: (_) => const Scaffold(
+            body: SafeArea(
+              child: Center(
+                child: SizedBox(width: 760, child: GuiderAdvancedPanel()),
               ),
             ),
           ),
         ),
-        child: Text(context.l10n.guideAdvancedSettings),
       ),
     );
+    children.add(
+      PhoneLook.sidewaysOf(context)
+          ? PhoneRow(
+              key: const Key('simple-guider-advanced'),
+              label: context.l10n.guideAdvancedSettings,
+              onTap: advanced,
+            )
+          : TextButton(
+              key: const Key('simple-guider-advanced'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: advanced,
+              child: Text(context.l10n.guideAdvancedSettings),
+            ),
+    );
     if (widget.inSettings) children.addAll(_versions(context, camera));
-    return Column(
+    if (PhoneLook.sidewaysOf(context)) {
+      return _SideBody(
+        key: const Key('simple-device-guider'),
+        groups: _sideGroups(children),
+      );
+    }
+    return PanelLines(
       key: const Key('simple-device-guider'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }
@@ -2835,12 +3658,15 @@ Widget simpleSliderRow(
   String value,
 ) {
   final scale = MediaQuery.textScalerOf(context).scale;
+  // As the rows around it.
+  final sideways = PhoneLook.sidewaysOf(context);
+  final style = sideways ? kPhoneText : kSimpleText;
   return Row(
     children: [
       ExcludeSemantics(
         child: SizedBox(
-          width: scale(44),
-          child: Text(label, style: kSimpleText, maxLines: 1),
+          width: scale(sideways ? 48 : 44),
+          child: Text(label, style: style, maxLines: 1),
         ),
       ),
       Expanded(child: SizedBox(height: 44, child: slider)),
@@ -2849,7 +3675,9 @@ Widget simpleSliderRow(
           width: scale(48),
           child: Text(
             value,
-            style: kSimpleText,
+            style: sideways
+                ? style.copyWith(color: AraColors.textSecondary)
+                : style,
             textAlign: TextAlign.end,
             maxLines: 1,
           ),
@@ -2915,6 +3743,14 @@ class _SimpleGuideGainSliderState extends ConsumerState<SimpleGuideGainSlider> {
         ),
       ),
     );
+    if (PhoneLook.sidewaysOf(context)) {
+      return SideSlide(
+        label: context.l10n.deviceGain,
+        value: '${gain.round()} %',
+        widest: '100 %',
+        slider: slider,
+      );
+    }
     final value = Text('${gain.round()} %', style: kSimpleText);
     if (widget.oneLine) {
       return simpleSliderRow(
@@ -2944,7 +3780,8 @@ String simpleDegrees(double a) => '${a.round() % 360}°';
 /// where it will go: each click is a degree, and the target waits for the
 /// dial's middle, Start (move there), which turns into Stop while the rotator
 /// turns, or for Sync under the dial (tell the rotator it is there, without
-/// moving; user, 2026-11-07). Reverse stays in the full UI.
+/// moving; user, 2026-11-07). Reverse stays on the full UI's page, which a
+/// sideways phone links to.
 class SimpleRotatorWindow extends ConsumerStatefulWidget {
   const SimpleRotatorWindow({super.key, this.inSettings = false});
 
@@ -3085,16 +3922,11 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
     final l10n = context.l10n;
     final s = ref.watch(rotatorProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellRotator, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.rotator, s?.connectionState),
       );
     } else {
       final sentTo =
@@ -3107,12 +3939,19 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
       final enabled = sky != null && !s.isMoving;
       final shown = _target ?? sky ?? 0;
       final scale = simpleRailScale(context);
+      final sideways = PhoneLook.sidewaysOf(context);
       children.add(
         LayoutBuilder(
           // 180 pt, more with large text; never more than about half a narrow
           // window, so the reading keeps its room.
           builder: (context, box) {
-            final dial = math.min(180 * scale, box.maxWidth * 0.55);
+            final dial = sideways
+                // As high as the panel, beside a reading that is short.
+                ? math.min(
+                    simpleSideRoom(context) - AraSpace.s16,
+                    math.min(210.0, box.maxWidth - 74 * scale),
+                  )
+                : math.min(180 * scale, box.maxWidth * 0.55);
             return Row(
               spacing: AraSpace.s12,
               children: [
@@ -3219,19 +4058,24 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
                       onRelease: () {},
                       // The system took the finger: the target drops.
                       onCancel: () => setState(() => _target = null),
-                      centre: _RotatorHub(
-                        moving: s.isMoving,
-                        label: s.isMoving
-                            ? l10n.deviceStopRotator
-                            : _target == null
-                            ? l10n.deviceRotate
-                            : l10n.deviceRotateTo(simpleDegrees(_target!)),
-                        onTap: s.isMoving
-                            ? _halt
-                            : enabled && _target != null
-                            ? _rotate
-                            : null,
-                      ),
+                      // Sideways Turn and Stop are a button beside the dial.
+                      centre: sideways
+                          ? const _DialHub()
+                          : _RotatorHub(
+                              moving: s.isMoving,
+                              label: s.isMoving
+                                  ? l10n.deviceStopRotator
+                                  : _target == null
+                                  ? l10n.deviceRotate
+                                  : l10n.deviceRotateTo(
+                                      simpleDegrees(_target!),
+                                    ),
+                              onTap: s.isMoving
+                                  ? _halt
+                                  : enabled && _target != null
+                                  ? _rotate
+                                  : null,
+                            ),
                     ),
                   ),
                 ),
@@ -3240,23 +4084,133 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
           },
         ),
       );
+      Widget? ask;
       if (command.phase == DeviceCommandPhase.asking &&
           command.by == this &&
           command.target != null) {
         final sync = command.target!.isSync;
         final cmd = ref.read(rotatorCommandProvider.notifier);
-        children.add(
-          simpleWindowConfirm(
-            question: sync
-                ? l10n.devicePlanRunningSync
-                : l10n.devicePlanRunningRotate,
-            confirm: sync ? l10n.deviceSyncAnyway : l10n.deviceRotateAnyway,
-            onCancel: cmd.cancel,
-            onConfirm: cmd.confirm,
-          ),
+        ask = simpleWindowConfirm(
+          question: sync
+              ? l10n.devicePlanRunningSync
+              : l10n.devicePlanRunningRotate,
+          confirm: sync ? l10n.deviceSyncAnyway : l10n.deviceRotateAnyway,
+          onCancel: cmd.cancel,
+          onConfirm: cmd.confirm,
         );
       }
       final target = _target == null ? null : simpleDegrees(_target!);
+      if (sideways) {
+        return _SideBody(
+          key: const Key('simple-device-rotator'),
+          groups: [
+            PhoneSplit(
+              leftFlex: 6,
+              rightFlex: 5,
+              left: [
+                if (ask != null) _askCard(ask),
+                PhoneGroup(
+                  rows: [
+                    PhoneCell(
+                      padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                      child: children.last,
+                    ),
+                  ],
+                ),
+              ],
+              right: [
+                PhoneGroup(
+                  rows: [
+                    ...sideLines([
+                      SideSlide(
+                        label: l10n.deviceTurnToLabel,
+                        value: sky == null ? '—' : simpleDegrees(shown),
+                        widest: '359°',
+                        slider: AdaptiveSlider(
+                          key: const Key('simple-rotator-target'),
+                          max: 359,
+                          divisions: 359,
+                          value: (shown.roundToDouble() % 360).clamp(0, 359),
+                          semanticFormatterCallback: simpleDegrees,
+                          // Only the target: Turn moves it.
+                          onChanged: enabled
+                              ? (v) => setState(
+                                  () => _target =
+                                      _same(v, sky) ||
+                                          _same(v, sky.roundToDouble())
+                                      ? null
+                                      : v.roundToDouble(),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ]),
+                    PhoneCell(
+                      padding: const EdgeInsets.all(AraSpace.s8),
+                      child: Row(
+                        spacing: AraSpace.s8,
+                        children: [
+                          Expanded(
+                            child: SimpleWindowButton(
+                              key: const Key('simple-rotator-sync'),
+                              label: l10n.deviceSync,
+                              spoken: target == null
+                                  ? null
+                                  : l10n.deviceSyncTo(target),
+                              onTap: enabled && _target != null ? _sync : null,
+                            ),
+                          ),
+                          Expanded(
+                            child: s.isMoving
+                                ? SimpleWindowButton(
+                                    key: const Key('simple-rotator-hub'),
+                                    label: l10n.deviceStop,
+                                    spoken: l10n.deviceStopRotator,
+                                    fill: AraColors.emergencyStop,
+                                    onTap: _halt,
+                                  )
+                                : SimpleWindowButton(
+                                    key: const Key('simple-rotator-hub'),
+                                    label: l10n.deviceTurn,
+                                    spoken: target == null
+                                        ? l10n.deviceRotate
+                                        : l10n.deviceRotateTo(target),
+                                    fill: AraColors.selectionBg,
+                                    onTap: enabled && _target != null
+                                        ? _rotate
+                                        : null,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (s.capabilities?.canReverse ?? false)
+                  PhoneGroup(
+                    rows: [
+                      PhoneRow(
+                        key: const Key('simple-rotator-reverse'),
+                        label: l10n.deviceReverse,
+                        value: s.reverse ? l10n.deviceOn : l10n.deviceOff,
+                        onTap: () =>
+                            openSimpleSettingsPage(context, 'eq.rotator'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            if (widget.inSettings)
+              ..._sideGroups(
+                _versions(
+                  context,
+                  ref.watch(deviceDriverProvider('rotator')).value,
+                ),
+              ),
+          ],
+        );
+      }
+      if (ask != null) children.add(ask);
       children.addAll([
         const SizedBox(height: AraSpace.s12),
         SimpleWindowButton(
@@ -3271,11 +4225,9 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
         _versions(context, ref.watch(deviceDriverProvider('rotator')).value),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-rotator'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }
@@ -3290,10 +4242,18 @@ class SimpleWindowButton extends StatelessWidget {
     required this.onTap,
     this.outlined = false,
     this.accent,
+    this.fill,
+    this.spoken,
   });
 
   final String label;
   final VoidCallback? onTap;
+
+  /// The panel's main action (blue), or a stop (red); quiet without.
+  final Color? fill;
+
+  /// What a screen reader hears, where [label] is cut down to its verb.
+  final String? spoken;
 
   /// The second of a pair (Delete beside Rebuild): a Hairline outline, no fill.
   final bool outlined;
@@ -3306,14 +4266,18 @@ class SimpleWindowButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     enabled: onTap != null,
-    label: label,
+    label: spoken ?? label,
     excludeSemantics: true,
     child: Opacity(
       opacity: onTap == null ? 0.4 : 1,
       child: Material(
         color: outlined || accent != null
             ? Colors.transparent
-            : AraColors.tileFill,
+            : fill ??
+                  // On a sideways panel's card the tile's own grey is lost.
+                  (PhoneLook.sidewaysOf(context)
+                      ? AraColors.bgInput
+                      : AraColors.tileFill),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
           side: switch (accent) {
@@ -3326,7 +4290,9 @@ class SimpleWindowButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: BoxConstraints(
+              minHeight: PhoneLook.sidewaysOf(context) ? 44 : 48,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
             alignment: Alignment.center,
             child: Text(
@@ -3340,6 +4306,29 @@ class SimpleWindowButton extends StatelessWidget {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// A question a sideways panel must have answered, on a card of its own.
+Widget _askCard(Widget question) => PhoneGroup(
+  rows: [
+    PhoneCell(padding: const EdgeInsets.fromLTRB(14, 8, 6, 0), child: question),
+  ],
+);
+
+/// A dial's middle where its buttons stand beside it: nothing to press.
+class _DialHub extends StatelessWidget {
+  const _DialHub();
+
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: AraColors.bgPrimary,
+        shape: BoxShape.circle,
+      ),
+      child: SizedBox.expand(),
     ),
   );
 }
@@ -3391,11 +4380,13 @@ class _RotatorHub extends StatelessWidget {
   );
 }
 
+/// The most slots that the small wheel holds; with more it is the big one.
+const int kSmallFilterWheelSlots = 8;
+
 /// The filter wheel's window: the filter in place, with its saved focus
 /// offset once any slot has one (#1675), and a tap on a filter moves to it. A
 /// manual wheel asks the user to swap it by hand and confirm. Names and labels
 /// stay in the full UI.
-
 class SimpleFilterWheelWindow extends ConsumerStatefulWidget {
   const SimpleFilterWheelWindow({super.key, this.inSettings = false});
 
@@ -3455,17 +4446,15 @@ class _SimpleFilterWheelWindowState
     final command = ref.watch(filterWheelCommandProvider);
     final l10n = context.l10n;
     final w = ref.watch(filterWheelProvider).value;
+    final sideways = PhoneLook.sidewaysOf(context);
+    // Sideways a question stands over the wheel, which fills the panel.
+    final questions = <Widget>[];
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellFilterWheel, status: w),
+      const _WindowTop(),
     ];
     if (w == null || !w.isConnected) {
       children.add(
-        Text(
-          w?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.filterWheel, w?.connectionState),
       );
     } else {
       final sentSlot = command.phase == DeviceCommandPhase.moving
@@ -3489,7 +4478,7 @@ class _SimpleFilterWheelWindowState
           : pending != null
           ? l10n.deviceSwapIn(_name(pending))
           : '';
-      final statusLine = StatusBlink(
+      Widget statusLine() => StatusBlink(
         on: moving,
         child: Text(
           status,
@@ -3506,7 +4495,7 @@ class _SimpleFilterWheelWindowState
       if (w.slots.isEmpty) {
         children.add(Text(l10n.deviceNoFilters, style: AraText.caption));
       } else {
-        final large = w.slots.length > 8;
+        final large = w.slots.length > kSmallFilterWheelSlots;
         final scale = simpleRailScale(context);
         // The saved offset of the filter in place, once any slot has one
         // (#1675): a caption under the slot line.
@@ -3535,7 +4524,22 @@ class _SimpleFilterWheelWindowState
               // 180 pt (260 with more than 8 slots), more with large text;
               // the small wheel never more than about half a narrow window,
               // so the reading keeps its room.
-              final size = large
+              // Sideways as high as the panel, less its mark and the card.
+              final room = simpleSideRoom(context) - AraSpace.s16;
+              // The big wheel: also less the header's growth at the largest
+              // text. Its status line stands beside it.
+              final whole = simpleSideRoom(context) - AraSpace.s4 - 3;
+              final size = sideways && large
+                  ? math.min(
+                      whole / kLargeFilterWheelHeight,
+                      math.min(300 * scale, box.maxWidth * 0.7),
+                    )
+                  : sideways
+                  ? math.min(
+                      room * 0.94,
+                      math.min(210 * scale, box.maxWidth - 84 * scale),
+                    )
+                  : large
                   ? math.min(260 * scale, box.maxWidth)
                   : math.min(180 * scale, box.maxWidth * 0.55);
               final wheel = SimpleFilterWheel(
@@ -3571,12 +4575,21 @@ class _SimpleFilterWheelWindowState
                         ),
                       ),
               );
+              if (large && sideways) {
+                return Row(
+                  spacing: AraSpace.s12,
+                  children: [
+                    Expanded(child: statusLine()),
+                    wheel,
+                  ],
+                );
+              }
               if (large) {
                 return Column(
                   spacing: AraSpace.s8,
                   children: [
                     wheel,
-                    Center(child: statusLine),
+                    Center(child: statusLine()),
                   ],
                 );
               }
@@ -3606,7 +4619,7 @@ class _SimpleFilterWheelWindowState
                             style: AraText.caption,
                           ),
                         ?offset,
-                        statusLine,
+                        statusLine(),
                       ],
                     ),
                   ),
@@ -3618,7 +4631,7 @@ class _SimpleFilterWheelWindowState
         );
       }
       if (asked) {
-        children.add(
+        (sideways ? questions : children).add(
           simpleWindowConfirm(
             question: l10n.devicePlanRunningChangeFilter,
             confirm: l10n.deviceChangeAnyway,
@@ -3628,7 +4641,7 @@ class _SimpleFilterWheelWindowState
         );
       }
       if (pending != null) {
-        children.add(
+        (sideways ? questions : children).add(
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             spacing: AraSpace.s8,
@@ -3655,11 +4668,30 @@ class _SimpleFilterWheelWindowState
         ),
       );
     }
-    return Column(
+    if (sideways) {
+      return _SideBody(
+        key: const Key('simple-device-filterwheel'),
+        groups: [
+          for (final q in questions) _askCard(q),
+          PhoneGroup(
+            rows: [
+              for (final line
+                  in children.skip(1).takeWhile((l) => l is! Divider))
+                PhoneCell(
+                  padding: w != null && w.isConnected && w.slots.length > kSmallFilterWheelSlots
+                      ? const EdgeInsets.fromLTRB(14, AraSpace.s4, 10, 0)
+                      : const EdgeInsets.fromLTRB(14, 6, 10, 10),
+                  child: line,
+                ),
+            ],
+          ),
+          ..._sideGroups(children.skip(1).skipWhile((l) => l is! Divider)),
+        ],
+      );
+    }
+    return PanelLines(
       key: const Key('simple-device-filterwheel'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -3845,20 +4877,18 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
         ),
     ].where((e) => widget.inSettings || e.ports.isNotEmpty).toList();
     final children = <Widget>[
-      Row(
-        spacing: AraSpace.s8,
-        children: [
-          StatusDot.of(switchChipLevel(async, acting: acting)),
-          Expanded(
-            child: Text(
-              l10n.shellSwitches,
-              style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
+      const _WindowTop(),
     ];
-    if (devices.isEmpty) {
+    final waiting = async.value?.any((d) => d.isWaiting) ?? false;
+    if (waiting) {
+      children.add(
+        const SimpleNotConnected(
+          EquipmentDeviceType.switchDevice,
+          EquipmentConnectionState.waiting,
+        ),
+      );
+    }
+    if (devices.isEmpty && !(waiting && connected.isEmpty)) {
       children.add(
         Text(
           connected.isEmpty
@@ -3873,6 +4903,23 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final locked = acting || _asked != null;
     for (final (i, (:device, :ports, :readings)) in devices.indexed) {
       final name = device.name.isEmpty ? l10n.shellSwitches : device.name;
+      if (!widget.inSettings) {
+        children.add(
+          PhoneGroup(
+            key: Key('simple-switch-device-${device.deviceId}'),
+            head: ports.isEmpty
+                ? name
+                : l10n.deviceSwitchPorts(name, ports.length),
+            rows: PhoneLook.sidewaysOf(context)
+                ? sideLines([for (final p in ports) _port(device, p, locked)])
+                : [
+                    for (final p in ports)
+                      PhoneCell(child: _port(device, p, locked)),
+                  ],
+          ),
+        );
+        continue;
+      }
       children.add(
         Column(
           key: Key('simple-switch-device-${device.deviceId}'),
@@ -3922,11 +4969,9 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
         ),
       );
     }
-    return Column(
+    return PanelLines(
       key: const Key('simple-device-switches'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -3990,6 +5035,43 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
       );
       // The level after the slider, as the Flat panel window's brightness:
       // after the name it wrapped "Light Box · 60 %" onto two lines.
+      final slider = AdaptiveSlider(
+        key: Key('simple-switch-$id'),
+        min: p.min,
+        max: p.max,
+        divisions: usableSwitchStep(p) == null
+            ? null
+            : switchSliderDivisions(p),
+        value: v,
+        semanticFormatterCallback: (x) =>
+            _switchPercent(p, simpleSwitchRound(p, x)),
+        // Locked: it takes nothing; once dimmed it fades as the segments do
+        // and takes no touch or screen-reader action, so a fast answer doesn't
+        // flash it.
+        onChanged: (x) {
+          if (!locked) setState(() => _drag = (port: id, value: x));
+        },
+        onChangeEnd: (x) {
+          if (locked) return;
+          setState(() => _drag = null);
+          _write(d, p, x);
+        },
+      );
+      if (PhoneLook.sidewaysOf(context)) {
+        return Opacity(
+          opacity: dimmed ? AraOpacity.locked : 1,
+          child: IgnorePointer(
+            ignoring: dimmed,
+            child: SideSlide(
+              label: p.label,
+              value: _switchPercent(p, simpleSwitchRound(p, v)),
+              widest: '100 %',
+              valueKey: Key('simple-switch-$id-level'),
+              slider: slider,
+            ),
+          ),
+        );
+      }
       control = SizedBox(
         width: kSimpleWindowControlWidth,
         child: Row(
@@ -3999,33 +5081,7 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
                 opacity: dimmed ? AraOpacity.locked : 1,
                 child: IgnorePointer(
                   ignoring: dimmed,
-                  child: Semantics(
-                    label: p.label,
-                    child: AdaptiveSlider(
-                      key: Key('simple-switch-$id'),
-                      min: p.min,
-                      max: p.max,
-                      divisions: usableSwitchStep(p) == null
-                          ? null
-                          : switchSliderDivisions(p),
-                      value: v,
-                      semanticFormatterCallback: (x) =>
-                          _switchPercent(p, simpleSwitchRound(p, x)),
-                      // Locked: it takes nothing; once dimmed it fades as
-                      // the segments do and takes no touch or screen-reader
-                      // action, so a fast answer doesn't flash it.
-                      onChanged: (x) {
-                        if (!locked) {
-                          setState(() => _drag = (port: id, value: x));
-                        }
-                      },
-                      onChangeEnd: (x) {
-                        if (locked) return;
-                        setState(() => _drag = null);
-                        _write(d, p, x);
-                      },
-                    ),
-                  ),
+                  child: Semantics(label: p.label, child: slider),
                 ),
               ),
             ),
@@ -4113,19 +5169,9 @@ class SimpleFlatPanelWindow extends ConsumerStatefulWidget {
 }
 
 class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
-  /// The light asked for, while its command is on its way, so the segment
-  /// moves under the finger (the light has no moving state to poll).
-  bool? _pendingLight;
-
-  /// The brightness under the finger, then sent, until the command lands.
+  /// The brightness under the finger; once let go, the shared command holds it
+  /// until the panel shows it.
   int? _level;
-
-  /// A command is on its way: a second ask says busy and leaves
-  /// [_pendingLight] and [_level] to the first.
-  bool _applying = false;
-
-  /// A change asked for while a plan runs: the window asks first.
-  ({bool? openCover, bool? lightOn, int? brightness})? _asking;
 
   /// The panel face's size beside the rows, at most.
   static const double _face = 140;
@@ -4138,42 +5184,33 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
     final l10n = context.l10n;
     final s = ref.watch(flatPanelProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellFlatPanel, status: s),
+      const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.flatPanel, s?.connectionState),
       );
     } else {
-      // Listened to, so it's known by the time a control is used.
-      ref.listen(planOnRigProvider, (_, _) {});
-      final asking = _asking != null;
-      void send({bool? openCover, bool? lightOn, int? brightness}) =>
-          ref.read(planOnRigProvider) ?? true
-          ? setState(
-              () => _asking = (
-                openCover: openCover,
-                lightOn: lightOn,
-                brightness: brightness,
-              ),
-            )
-          : _apply(
-              openCover: openCover,
-              lightOn: lightOn,
-              brightness: brightness,
-            );
-      final lightOn = _pendingLight ?? s.lightOn;
+      final cover = ref.watch(flatCoverCommandProvider);
+      final light = ref.watch(flatLightCommandProvider);
+      final asking = cover.asks(this) || light.asks(this);
+      final coverMoving = s.isMoving || cover.inFlight != null;
+      // On its way: the segment moves under the finger (the light has no
+      // moving state to poll).
+      final lightTo = light.inFlight;
+      final lightOn = lightTo == null
+          ? s.lightOn
+          : FlatLightCommandNotifier.turnsOn(lightTo);
       final max = s.maxBrightness;
-      final level = (_level ?? s.brightness).clamp(0, max);
+      final asked = light.asks(this) ? light.target : lightTo;
+      final level = (_level ?? asked?.brightness ?? s.brightness).clamp(0, max);
+      final sideways = PhoneLook.sidewaysOf(context);
       // Each row's label over its segments, a state beside the label (blinking
       // green Moving…, blue Warming up…) while the segments stay, locked, so
       // the window keeps its size.
-      Widget row(String label, Widget? state, Widget control) => Column(
+      Widget row(String label, Widget? state, Widget control) => sideways
+          ? SideRow(label: label, sub: state, control: control)
+          : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: AraSpace.s4,
         children: [
@@ -4193,7 +5230,7 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
             l10n.deviceCover,
             // Moving is working: blinking green (DESIGN.md status rule). The
             // cover is one motor, so neither segment takes a tap meanwhile.
-            s.isMoving
+            coverMoving
                 ? StatusBlink(
                     on: true,
                     child: Text(
@@ -4210,9 +5247,11 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
               ids: ('open', 'closed'),
               labels: (l10n.deviceOpen, l10n.deviceClosed),
               on: s.coverOpen,
-              enabled: !asking && !s.isMoving,
+              enabled: !asking && !coverMoving,
               fill: true,
-              onChanged: (open) => send(openCover: open),
+              onChanged: (open) => ref
+                  .read(flatCoverCommandProvider.notifier)
+                  .request(open, by: this, onRefused: _refused()),
             ),
           ),
         if (s.hasCalibrator)
@@ -4229,105 +5268,135 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
             _OnOff(
               id: 'simple-flat-light',
               on: lightOn,
-              enabled: !asking && !_applying && !s.lightWarming,
+              enabled: !asking && lightTo == null && !s.lightWarming,
               fill: true,
-              onChanged: (on) => send(lightOn: on),
+              onChanged: (on) => _light((on: on, brightness: null)),
             ),
           ),
       ];
-      children.add(
-        LayoutBuilder(
-          builder: (context, box) {
-            // As big as the rows leave room for, up to 140 pt; under 96 pt
-            // (a narrow window, large text) it gives way.
-            final face = math.min(
-              _face,
-              box.maxWidth -
-                  AraSpace.s12 -
-                  MediaQuery.textScalerOf(context).scale(_rowsMin),
-            );
-            final column = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: AraSpace.s8,
-              children: rows,
-            );
-            return face < 96
-                ? column
-                : Row(
-                    spacing: AraSpace.s12,
-                    children: [
-                      Expanded(child: column),
-                      // Says nothing the rows don't, so screen readers skip it.
-                      ExcludeSemantics(
-                        child: _FlatPanelFace(
-                          key: const Key('simple-flat-face'),
-                          size: face,
-                          hasCover: s.hasCover,
-                          cover: s.isMoving ? 0.5 : (s.coverOpen ? 1 : 0),
-                          glow: !s.hasCalibrator || !lightOn
-                              ? 0
-                              : s.lightWarming
-                              ? 0.25
-                              : max == 0
-                              ? 1
-                              : 0.15 + 0.85 * level / max,
-                        ),
-                      ),
-                    ],
-                  );
-          },
+      // Says nothing the rows don't, so screen readers skip it.
+      Widget drawn(double face) => ExcludeSemantics(
+        child: _FlatPanelFace(
+          key: const Key('simple-flat-face'),
+          size: face,
+          hasCover: s.hasCover,
+          cover: s.isMoving ? 0.5 : (s.coverOpen ? 1 : 0),
+          glow: !s.hasCalibrator || !lightOn
+              ? 0
+              : s.lightWarming
+              ? 0.25
+              : max == 0
+              ? 1
+              : 0.15 + 0.85 * level / max,
         ),
       );
-      if (_asking != null) {
-        final ask = _asking!;
-        final (question, anyway) = GearMove.changeFlatPanel.words(l10n);
+      if (sideways) {
         children.add(
-          simpleWindowConfirm(
-            question: question,
-            confirm: anyway,
-            onCancel: () => setState(() {
-              _asking = null;
-              _level = null;
-            }),
-            onConfirm: () {
-              setState(() => _asking = null);
-              _apply(
-                openCover: ask.openCover,
-                lightOn: ask.lightOn,
-                brightness: ask.brightness,
+          LayoutBuilder(
+            builder: (context, box) {
+              final lines = PhoneLines(line: true, children: rows);
+              // Beside the rows, as high as they are; gone at large text.
+              return MediaQuery.textScalerOf(context).scale(1) > 1.3
+                  ? lines
+                  : Row(
+                      spacing: AraSpace.s16,
+                      children: [
+                        Expanded(child: lines),
+                        drawn(rows.length > 1 ? 76 : 40),
+                      ],
+                    );
+            },
+          ),
+        );
+      } else {
+        children.add(
+          LayoutBuilder(
+            builder: (context, box) {
+              // As big as the rows leave room for, up to 140 pt; under 96 pt
+              // (a narrow window, large text) it gives way.
+              final face = math.min(
+                _face,
+                box.maxWidth -
+                    AraSpace.s12 -
+                    MediaQuery.textScalerOf(context).scale(_rowsMin),
               );
+              final column = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: AraSpace.s8,
+                children: rows,
+              );
+              return face < 96
+                  ? column
+                  : Row(
+                      spacing: AraSpace.s12,
+                      children: [
+                        Expanded(child: column),
+                        drawn(face),
+                      ],
+                    );
             },
           ),
         );
       }
-      if (s.hasCalibrator) {
-        children.addAll([
-          Text(l10n.deviceBrightness, style: kSimpleText),
-          Row(
-            children: [
-              Expanded(
-                child: AdaptiveSlider(
-                  key: const Key('simple-flat-brightness'),
-                  value: level.toDouble(),
-                  // Slider needs max > min: held at 1 and disabled until the
-                  // panel reports its range.
-                  max: (max > 0 ? max : 1).toDouble(),
-                  semanticFormatterCallback: (v) =>
-                      max == 0 ? '—' : _percent(v.round(), max),
-                  onChanged: max == 0 || asking || _applying
-                      ? null
-                      : (v) => setState(() => _level = v.round()),
-                  // Sent on release only: each change is a blocking round
-                  // trip to the panel.
-                  onChangeEnd: max == 0 || asking || _applying
-                      ? null
-                      : (v) => send(brightness: v.round()),
-                ),
-              ),
-              simpleSliderLevel(context, max == 0 ? '—' : _percent(level, max)),
-            ],
+      if (asking) {
+        final (question, anyway) = GearMove.changeFlatPanel.words(l10n);
+        final DeviceCommandNotifier<Object, Object?> command = ref.read(
+          cover.asks(this)
+              ? flatCoverCommandProvider.notifier
+              : flatLightCommandProvider.notifier,
+        );
+        children.insert(
+          sideways ? 1 : children.length,
+          simpleWindowConfirm(
+            question: question,
+            confirm: anyway,
+            onCancel: command.cancel,
+            onConfirm: command.confirm,
           ),
-        ]);
+        );
+      }
+      if (s.hasCalibrator) {
+        final slider = AdaptiveSlider(
+          key: const Key('simple-flat-brightness'),
+          value: level.toDouble(),
+          // Slider needs max > min: held at 1 and disabled until the panel
+          // reports its range.
+          max: (max > 0 ? max : 1).toDouble(),
+          semanticFormatterCallback: (v) =>
+              max == 0 ? '—' : _percent(v.round(), max),
+          onChanged: max == 0 || asking || lightTo != null
+              ? null
+              : (v) => setState(() => _level = v.round()),
+          // Sent on release only: each change is a blocking round trip to the
+          // panel.
+          onChangeEnd: max == 0 || asking || lightTo != null
+              ? null
+              : (v) {
+                  setState(() => _level = null);
+                  _light((on: null, brightness: v.round()));
+                },
+        );
+        final word = max == 0 ? '—' : _percent(level, max);
+        children.addAll(
+          sideways
+              ? [
+                  SideSlide(
+                    label: l10n.deviceBrightness,
+                    value: word,
+                    widest: '100 %',
+                    slider: slider,
+                  ),
+                ]
+              : [
+                  Text(l10n.deviceBrightness, style: kSimpleText),
+                  Row(
+                    children: [
+                      Expanded(child: slider),
+                      simpleSliderLevel(context, word),
+                    ],
+                  ),
+                ],
+        );
       }
     }
     if (widget.inSettings) {
@@ -4335,11 +5404,15 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
         _versions(context, ref.watch(deviceDriverProvider('flatdevice')).value),
       );
     }
-    return Column(
+    if (PhoneLook.sidewaysOf(context)) {
+      return _SideBody(
+        key: const Key('simple-device-flat'),
+        groups: _sideGroups(children),
+      );
+    }
+    return PanelLines(
       key: const Key('simple-device-flat'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -4351,49 +5424,27 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
     return '${level == 0 ? 0 : math.max(1, (level * 100 / max).round())} %';
   }
 
-  Future<void> _apply({bool? openCover, bool? lightOn, int? brightness}) async {
+  void _light(FlatLight to) => ref
+      .read(flatLightCommandProvider.notifier)
+      .request(to, by: this, onRefused: _refused());
+
+  /// Says why a change came to nothing, also after the window closed.
+  void Function(DeviceCommandRefusal, Object?) _refused() {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.flatPanel);
     final l10n = context.l10n;
-    if (_applying) return _sayBusy(ref, l10n);
-    _applying = true;
-    // A level alone sets the light too: above 0 on, 0 off (as the daemon does).
-    final light = lightOn ?? (brightness == null ? null : brightness > 0);
-    setState(() {
-      _pendingLight = light;
-      if (brightness != null) _level = brightness;
-    });
-    try {
-      final notifier = ref.read(flatPanelProvider.notifier);
-      final performed = await notifier.apply(
-        openCover: openCover,
-        lightOn: lightOn,
-        brightness: brightness,
-      );
-      if (!performed) {
-        _sayBusy(ref, l10n);
-      } else if (!notifier.lastApplyConfirmed) {
-        notify(
-          l10n.deviceFlatPanelUnconfirmed,
-          detail: l10n.deviceFlatPanelUnconfirmedDetail,
-          error: true,
-        );
-      }
-    } catch (e) {
-      notify(
+    return (refusal, error) => switch (refusal) {
+      DeviceCommandRefusal.busy => mounted ? _sayBusy(ref, l10n) : null,
+      DeviceCommandRefusal.failed => notify(
         l10n.deviceCouldntChangeFlatPanel,
-        detail: failureReason(l10n, e),
+        detail: failureReason(l10n, error!),
         error: true,
-      );
-    } finally {
-      // The panel's own reading takes over again, landed or not.
-      _applying = false;
-      if (mounted) {
-        setState(() {
-          _pendingLight = null;
-          _level = null;
-        });
-      }
-    }
+      ),
+      DeviceCommandRefusal.didntMove => notify(
+        l10n.deviceFlatPanelUnconfirmed,
+        detail: l10n.deviceFlatPanelUnconfirmedDetail,
+        error: true,
+      ),
+    };
   }
 }
 
@@ -4542,7 +5593,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
     final l10n = context.l10n;
     final s = ref.watch(weatherProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellWeather, status: s),
+      const _WindowTop(),
     ];
     if (s?.connectionState == EquipmentConnectionState.error) {
       // A failed read shows no numbers, so old ones can't pass for live.
@@ -4554,12 +5605,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
       );
     } else if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.weather, s?.connectionState),
       );
     } else {
       children.add(_tiles(context, s));
@@ -4577,7 +5623,9 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
       if (at != null) {
         children.add(
           Padding(
-            padding: const EdgeInsets.only(top: AraSpace.s4),
+            padding: PhoneLook.sidewaysOf(context)
+                ? const EdgeInsets.symmetric(vertical: AraSpace.s8)
+                : const EdgeInsets.only(top: AraSpace.s4),
             child: _WeatherAge(at),
           ),
         );
@@ -4591,11 +5639,23 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         ),
       );
     }
-    return Column(
+    if (PhoneLook.sidewaysOf(context)) {
+      final now = s != null && s.isConnected;
+      return _SideBody(
+        key: const Key('simple-device-weather'),
+        groups: [
+          // The cells reach the card's edges.
+          if (now)
+            PhoneGroup(
+              rows: [PhoneCell(padding: EdgeInsets.zero, child: children[1])],
+            ),
+          ..._sideGroups(children.skip(now ? 2 : 1)),
+        ],
+      );
+    }
+    return PanelLines(
       key: const Key('simple-device-weather'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 
@@ -4749,6 +5809,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         ],
       ),
     );
+    if (PhoneLook.sidewaysOf(context)) return _sideTiles(context, tiles);
     final rows = <Widget>[
       for (var i = 0; i < tiles.length; i += 2)
         // An odd count's last tile spans the row, so no row has a hole.
@@ -4769,6 +5830,42 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
     );
   }
 }
+
+/// The readings on a sideways phone: cells on one card, three across, fewer
+/// where the words need the room.
+Widget _sideTiles(BuildContext context, List<_WeatherTile> tiles) =>
+    LayoutBuilder(
+      builder: (context, box) {
+        final least = MediaQuery.textScalerOf(context).scale(94);
+        final across = (box.maxWidth / least).floor().clamp(1, 3);
+        return Column(
+          children: [
+            for (var i = 0; i < tiles.length; i += across) ...[
+              if (i > 0) const Divider(height: 1, color: AraColors.border),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var j = i; j < i + across; j++) ...[
+                      if (j > i)
+                        const VerticalDivider(
+                          width: 1,
+                          color: AraColors.border,
+                        ),
+                      Expanded(
+                        child: j < tiles.length
+                            ? tiles[j]
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
 
 /// How old the readings are, redrawn once a second on its own so the tiles
 /// don't rebuild with it; amber past a minute.
@@ -4878,6 +5975,16 @@ class _WeatherTile extends StatelessWidget {
       for (final (shown, _, over) in shownDetails)
         TextSpan(text: shown, style: over ? amber : null),
     ];
+    final name = TextSpan(
+      children: [
+        for (final (i, part) in parts.indexed) ...[
+          if (i > 0) const TextSpan(text: ' · '),
+          part,
+        ],
+        // On its own line: after the name it broke at its slash.
+        if (!unitBeside && unit.isNotEmpty) TextSpan(text: '\n$unit'),
+      ],
+    );
     return Semantics(
       key: Key('simple-weather-$id'),
       container: true,
@@ -4888,7 +5995,9 @@ class _WeatherTile extends StatelessWidget {
         if (warn) '${context.l10n.devicePastLimit} ($past)',
       ].join(', '),
       excludeSemantics: true,
-      child: Container(
+      child: PhoneLook.sidewaysOf(context)
+          ? _cell(parts, amber)
+          : Container(
         // One height for every tile: the number and two lines under it.
         height: MediaQuery.textScalerOf(context).scale(80),
         padding: const EdgeInsets.symmetric(
@@ -4932,21 +6041,20 @@ class _WeatherTile extends StatelessWidget {
                 ),
               ],
             ),
-            Text.rich(
-              TextSpan(
-                children: [
-                  for (final (i, part) in parts.indexed) ...[
-                    if (i > 0) const TextSpan(text: ' · '),
-                    part,
-                  ],
-                  // On its own line: after the name it broke at its slash.
-                  if (!unitBeside && unit.isNotEmpty) TextSpan(text: '\n$unit'),
-                ],
+            // Under a warning it has one line, and shrinks to fit it: cut off,
+            // it would lose the gust that is past the limit.
+            if (warn)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(name, maxLines: 1, style: caption),
+              )
+            else
+              Text.rich(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: caption,
               ),
-              maxLines: warn ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
-              style: caption,
-            ),
             if (warn)
               Text(
                 past!,
@@ -4959,6 +6067,43 @@ class _WeatherTile extends StatelessWidget {
       ),
     );
   }
+
+  /// Three to a row sideways: the number over its name, as high as it needs.
+  Widget _cell(List<TextSpan> parts, TextStyle amber) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            unitBeside && unit.isNotEmpty ? '$value $unit' : value,
+            maxLines: 1,
+            style: kPhoneText.copyWith(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: numberPast ? AraColors.accentWarning : null,
+            ),
+          ),
+        ),
+        Text.rich(
+          TextSpan(
+            children: [
+              for (final (i, part) in parts.indexed) ...[
+                if (i > 0) const TextSpan(text: ' · '),
+                part,
+              ],
+              if (!unitBeside && unit.isNotEmpty)
+                TextSpan(text: '\n$unit'), // l10n-ok
+            ],
+          ),
+          style: kSimpleCaption,
+        ),
+        if (past != null) Text(past!, style: amber),
+      ],
+    ),
+  );
 }
 
 /// The weather readings past the rig's safety limits ([weatherBreaches]), in
@@ -4987,75 +6132,19 @@ String simpleWeatherBreachText(
 String simpleClockTime(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-/// A dome move that would disturb a running plan, so it asks first.
-enum _DomeMove { open, close, park, home, turn }
-
-/// A dome move Simple Mode asked for, and a turn's target.
-typedef SimpleDomeAsk = ({SimpleDomeAskKind kind, int? target});
-
-enum SimpleDomeAskKind { park, home, turn, open, close }
-
-/// A dome move Simple Mode asked for, until the dome is done: the Dome
-/// window's moving line and the status pill say what was asked ("Parking…",
-/// "Turning to 245°…") from the tap, as Mount's Park does. A fast dome, or
-/// one already there, moves between two reads and would show nothing
-/// otherwise. Null when none is under way.
-class SimpleDomeAskNotifier extends Notifier<SimpleDomeAsk?> {
-  /// The dome was seen moving since the ask: still again means done.
-  bool _moved = false;
-
-  /// Nothing moved this long after the ask: it was already there.
-  Timer? _still;
-
-  @override
-  SimpleDomeAsk? build() {
-    ref.onDispose(() => _still?.cancel());
-    ref.listen(domeProvider.select((s) => s.value), (_, d) {
-      if (state == null) return;
-      if (d == null || !d.isConnected || d.runtimeState == 'error') {
-        return clear();
-      }
-      if (d.isBusy) {
-        _moved = true;
-        _still?.cancel();
-        _still = null;
-      } else if (_moved) {
-        clear();
-      }
-    });
-    return null;
-  }
-
-  void ask(SimpleDomeAsk a) {
-    state = a;
-    _moved = false;
-    _still?.cancel();
-    _still = Timer(const Duration(seconds: 3), () {
-      if (!_moved) clear();
-    });
-  }
-
-  void clear() {
-    _still?.cancel();
-    _still = null;
-    state = null;
-  }
-}
-
-final simpleDomeAskProvider =
-    NotifierProvider<SimpleDomeAskNotifier, SimpleDomeAsk?>(
-      SimpleDomeAskNotifier.new,
-    );
-
-/// What a dome ask reads while under way, and whether it is a change between
-/// two states (the shutter: blue) rather than working (a move: green).
-(String, bool) simpleDomeAskLabel(AppLocalizations l10n, SimpleDomeAsk a) =>
-    switch (a.kind) {
-      SimpleDomeAskKind.park => (l10n.deviceParking, false),
-      SimpleDomeAskKind.home => (l10n.deviceFindingHome, false),
-      SimpleDomeAskKind.turn => (l10n.deviceTurningTo('${a.target}°'), false),
-      SimpleDomeAskKind.open => (l10n.deviceOpening, true),
-      SimpleDomeAskKind.close => (l10n.deviceClosing, true),
+/// What a dome move asked for reads while under way ("Parking…", from the tap),
+/// and whether it is a change between two states (the shutter: blue) rather
+/// than working (a move: green).
+(String, bool) simpleDomeMoveLabel(AppLocalizations l10n, DomeTarget to) =>
+    switch (to.move) {
+      DomeMove.park => (l10n.deviceParking, false),
+      DomeMove.home => (l10n.deviceFindingHome, false),
+      DomeMove.turn => (
+        l10n.deviceTurningTo(simpleDegrees(to.azimuthDeg!)),
+        false,
+      ),
+      DomeMove.open => (l10n.deviceOpening, true),
+      DomeMove.close => (l10n.deviceClosing, true),
     };
 
 /// The dome's window: the azimuth with its compass point (and a turn's
@@ -5079,14 +6168,11 @@ class SimpleDomeWindow extends ConsumerStatefulWidget {
 }
 
 class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
-  /// A move asked for while a plan runs: the window asks first.
-  _DomeMove? _asking;
-
   /// The dial's target, waiting for its play; whole degrees.
   int? _target;
 
-  /// The target a Turn asked about while a plan runs.
-  int? _askingTarget;
+  /// A move said, since the last Stop, that following is off.
+  bool _saidUnfollowed = false;
 
   /// The drawing and the dial, each at most.
   static const double _art = 150;
@@ -5095,8 +6181,13 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final s = ref.watch(domeProvider).value;
+    ref.listen(domeCommandProvider, (_, next) {
+      if (next.by == this && next.inFlight?.move == DomeMove.turn) {
+        setState(() => _target = null); // spent, as the rotator's Start
+      }
+    });
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellDome, status: s),
+      const _WindowTop(),
     ];
     if (s?.connectionState == EquipmentConnectionState.error) {
       children.add(
@@ -5107,38 +6198,26 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
       );
     } else if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.dome, s?.connectionState),
       );
     } else {
-      // Listened to, so it's known by the time a control is used.
-      ref.listen(planOnRigProvider, (_, _) {});
-      bool planRunning() => ref.read(planOnRigProvider) ?? true;
+      final command = ref.watch(domeCommandProvider);
       final shutter = ref.watch(domeShutterProvider);
       final caps = s.capabilities;
-      final locked = _asking != null || s.isBusy;
-      void send(_DomeMove move) =>
-          planRunning() ? setState(() => _asking = move) : _run(move);
+      // From the tap, before the dome reads as moving.
+      final moves = s.isBusy || command.inFlight != null;
+      final locked = command.asks(this) || moves;
       final turning = s.runtimeState == 'slewing';
       // Turning is working: blinking green; the shutter on its way between
       // open and closed is a change: blue (DESIGN.md status rule). Which way
       // it goes is Ara's, from the shutter's state before it moved.
       // The line keeps its room while still, so the window keeps its size
       // as the dome starts and stops (user, 2026-11-08).
-      final ask = ref.watch(simpleDomeAskProvider);
-      final asked = ask == null ? null : simpleDomeAskLabel(l10n, ask);
-      final Widget moving = s.runtimeState == 'error'
-          // The daemon reads the shutter as faulted: in the moving line's
-          // place, so the window keeps its size.
-          ? Text(
-              l10n.deviceShutterFault,
-              style: kSimpleText.copyWith(color: AraColors.errorText),
-            )
-          : asked != null
+      final asked = switch (command.inFlight) {
+        final to? => simpleDomeMoveLabel(l10n, to),
+        null => null,
+      };
+      final Widget moving = asked != null
           ? (asked.$2
                 ? Text(
                     asked.$1,
@@ -5153,6 +6232,13 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
                       ),
                     ),
                   ))
+          : s.runtimeState == 'error'
+          // The daemon reads the shutter as faulted: in the moving line's
+          // place, so the window keeps its size.
+          ? Text(
+              l10n.deviceShutterFault,
+              style: kSimpleText.copyWith(color: AraColors.errorText),
+            )
           : !s.isBusy
           ? Visibility(
               visible: false,
@@ -5175,6 +6261,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
               false => l10n.deviceClosing,
               null => l10n.deviceShutterMoving,
             }, style: kSimpleText.copyWith(color: AraColors.accentInfo));
+      final sideways = PhoneLook.sidewaysOf(context);
       final where = s.parked
           ? l10n.deviceParked
           : s.atHome
@@ -5183,8 +6270,41 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
       final az = s.azimuthDeg;
       // A dome that turns and reports where; a roll-off roof has no azimuth.
       final rotates = (caps?.canSetAzimuth ?? false) && az != null;
+      Widget dialOf(double size) => _DomeDial(
+        key: const Key('simple-dome-dial'),
+        size: size,
+        azimuth: az!,
+        target: _target,
+        enabled: !locked,
+        onTarget: (t) => setState(() => _target = t),
+        hub: _RotatorHub(
+          inkKey: const Key('simple-dome-hub'),
+          moving: moves,
+          label: moves
+              ? l10n.deviceStopDome
+              : _target == null
+              ? l10n.deviceTurn
+              : l10n.deviceTurnTo('${_target!}°'),
+          // Stop never locks and never asks.
+          onTap: moves
+              ? _stop
+              : !locked && _target != null
+              ? () => _send(DomeTarget.turn(_target!.toDouble()))
+              : null,
+        ),
+      );
+      if (sideways) {
+        return _sideways(
+          context,
+          s,
+          moving: moving,
+          where: where,
+          dialOf: rotates ? dialOf : null,
+          moves: moves,
+          locked: locked,
+        );
+      }
       if (rotates) {
-        const points = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
         children.add(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -5205,7 +6325,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
-                      l10n.deviceCompass(points[(az / 45).round() % 8]),
+                      _compass(l10n, az),
                       style: kSimpleText.copyWith(
                         color: AraColors.textSecondary,
                       ),
@@ -5236,13 +6356,10 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
         );
       } else {
         if (where != null) children.add(Text(where, style: AraText.caption));
-        children.add(moving);
+        // A line of its own whatever it says, so the window keeps its size.
+        children.add(PhoneCell(child: moving));
       }
-      final face = _DomeFront(
-        key: const Key('simple-dome-front'),
-        open: s.shutterOpen,
-        move: s.runtimeState == 'shutter_moving' ? shutter : null,
-      );
+      final face = _face(s);
       children.add(
         LayoutBuilder(
           builder: (context, box) {
@@ -5258,33 +6375,8 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
             // Side by side, each up to 150 pt; too narrow for both (under
             // 96 pt each), the dial alone: it is the control.
             final each = math.min(_art, (box.maxWidth - AraSpace.s12) / 2);
-            final dial = _DomeDial(
-              key: const Key('simple-dome-dial'),
-              size: each < 96 ? math.min(_art, box.maxWidth) : each,
-              azimuth: az,
-              target: _target,
-              enabled: !locked,
-              onTarget: (t) => setState(() => _target = t),
-              hub: _RotatorHub(
-                inkKey: const Key('simple-dome-hub'),
-                moving: s.isBusy,
-                label: s.isBusy
-                    ? l10n.deviceStopDome
-                    : _target == null
-                    ? l10n.deviceTurn
-                    : l10n.deviceTurnTo('${_target!}°'),
-                // Stop never locks and never asks.
-                onTap: s.isBusy
-                    ? _stop
-                    : !locked && _target != null
-                    ? () => planRunning()
-                          ? setState(() {
-                              _asking = _DomeMove.turn;
-                              _askingTarget = _target;
-                            })
-                          : _turn(_target!)
-                    : null,
-              ),
+            final dial = dialOf(
+              each < 96 ? math.min(_art, box.maxWidth) : each,
             );
             if (each < 96) return Center(child: dial);
             return Row(
@@ -5333,7 +6425,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
               known: s.runtimeState != 'error',
               enabled: !locked,
               onChanged: (open) =>
-                  send(open ? _DomeMove.open : _DomeMove.close),
+                  _send(open ? DomeTarget.open : DomeTarget.close),
             ),
             id: 'dome-shutter',
           ),
@@ -5345,7 +6437,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
             child: SimpleWindowButton(
               key: const Key('simple-dome-park'),
               label: l10n.devicePark,
-              onTap: locked ? null : () => send(_DomeMove.park),
+              onTap: locked ? null : () => _send(DomeTarget.park),
             ),
           ),
         if (caps?.canFindHome ?? false)
@@ -5353,7 +6445,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
             child: SimpleWindowButton(
               key: const Key('simple-dome-home'),
               label: l10n.deviceHome,
-              onTap: locked ? null : () => send(_DomeMove.home),
+              onTap: locked ? null : () => _send(DomeTarget.home),
             ),
           ),
       ];
@@ -5372,118 +6464,288 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
-            onTap: s.isBusy ? _stop : null,
+            onTap: moves ? _stop : null,
           ),
         );
       }
-      if (_asking != null) {
-        final move = _asking!;
-        final target = _askingTarget;
-        final (question, anyway) = GearMove.changeDome.words(l10n);
-        children.add(
-          simpleWindowConfirm(
-            question: question,
-            confirm: anyway,
-            onCancel: () => setState(() {
-              _asking = null;
-              _askingTarget = null;
-            }),
-            onConfirm: () {
-              setState(() {
-                _asking = null;
-                _askingTarget = null;
-              });
-              move == _DomeMove.turn ? _turn(target!) : _run(move);
-            },
-          ),
-        );
-      }
+      if (_ask(context) case final question?) children.add(question);
     }
     if (widget.inSettings) {
       children.addAll(
         _versions(context, ref.watch(deviceDriverProvider('dome')).value),
       );
     }
-    return Column(
+    return PanelLines(key: const Key('simple-device-dome'), lines: children);
+  }
+
+  static String _compass(AppLocalizations l10n, double az) {
+    const points = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+    return l10n.deviceCompass(points[(az / 45).round() % 8]);
+  }
+
+  Widget _face(DomeStatus s) => _DomeFront(
+    key: const Key('simple-dome-front'),
+    open: s.shutterOpen,
+    move: s.runtimeState == 'shutter_moving'
+        ? ref.watch(domeShutterProvider)
+        : null,
+  );
+
+  /// The window on a sideways phone: the azimuth, the dial and its target on
+  /// the left; the shutter, following and the buttons on the right. [dialOf]
+  /// is null for a roof that does not turn.
+  Widget _sideways(
+    BuildContext context,
+    DomeStatus s, {
+    required Widget moving,
+    required String? where,
+    required Widget Function(double size)? dialOf,
+    required bool moves,
+    required bool locked,
+  }) {
+    final l10n = context.l10n;
+    final caps = s.capabilities;
+    final scale = simpleRailScale(context);
+    final room = simpleSideRoom(context);
+    final az = s.azimuthDeg;
+    final shown = _target ?? (az ?? 0).round() % 360;
+    final buttons = [
+      if (caps?.canPark ?? false)
+        Expanded(
+          child: SimpleWindowButton(
+            key: const Key('simple-dome-park'),
+            label: l10n.devicePark,
+            onTap: locked ? null : () => _send(DomeTarget.park),
+          ),
+        ),
+      if (caps?.canFindHome ?? false)
+        Expanded(
+          child: SimpleWindowButton(
+            key: const Key('simple-dome-home'),
+            label: l10n.deviceHome,
+            onTap: locked ? null : () => _send(DomeTarget.home),
+          ),
+        ),
+      // Without the dial's middle, Stop stands with them, dimmed while still.
+      if (dialOf == null)
+        Expanded(
+          child: SimpleWindowButton(
+            key: const Key('simple-dome-stop'),
+            label: l10n.deviceStop,
+            onTap: moves ? _stop : null,
+          ),
+        ),
+    ];
+    final lines = [
+      if (caps?.canSetShutter ?? false)
+        simpleWindowRow(
+          l10n.deviceShutter,
+          _OnOff(
+            id: 'simple-dome-shutter',
+            ids: ('open', 'closed'),
+            labels: (l10n.deviceOpen, l10n.deviceClosed),
+            on: s.shutterOpen,
+            group: l10n.deviceShutter,
+            // Faulted: neither reads as selected, so either clears it.
+            known: s.runtimeState != 'error',
+            enabled: !locked,
+            onChanged: (open) =>
+                _send(open ? DomeTarget.open : DomeTarget.close),
+          ),
+          id: 'dome-shutter',
+        ),
+      // Only a dome that can turn to an azimuth can follow the mount (#1689).
+      if (caps?.canSetAzimuth ?? false)
+        simpleWindowRow(
+          l10n.deviceFollowMount,
+          _OnOff(
+            id: 'simple-dome-follow',
+            on: s.following,
+            group: l10n.deviceFollowsMount,
+            onChanged: _follow,
+          ),
+          id: 'dome-follow',
+          labelInControl: true,
+        ),
+    ];
+    // What the rows and the buttons leave of the panel's height.
+    final rows = lines.length + (s.runtimeState == 'error' ? 1 : 0);
+    final art = (room - 44 * rows - 62 - AraSpace.s8 - AraSpace.s16).clamp(
+      44.0,
+      96.0,
+    );
+    final reading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (dialOf != null && az != null) ...[
+          Text(
+            '${l10n.deviceAzimuth} · ${_compass(l10n, az)}',
+            style: AraText.caption,
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              simpleDegrees(az),
+              maxLines: 1,
+              style: kSimpleReadingLarge,
+            ),
+          ),
+        ],
+        if (_target != null)
+          Text(
+            '→ ${_target!}°',
+            key: const Key('simple-dome-target'),
+            style: kPhoneText.copyWith(color: AraColors.accentConnected),
+          ),
+        if (where != null)
+          WholeWords(child: Text(where, style: AraText.caption)),
+        if (moves || s.runtimeState == 'error') WholeWords(child: moving),
+      ],
+    );
+    return _SideBody(
       key: const Key('simple-device-dome'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      groups: [
+        PhoneSplit(
+          leftFlex: 11,
+          rightFlex: 10,
+          left: [
+            if (_ask(context) case final ask?) _askCard(ask),
+            PhoneGroup(
+              rows: [
+                PhoneCell(
+                  padding: const EdgeInsets.all(AraSpace.s8),
+                  child: LayoutBuilder(
+                    builder: (context, box) => Row(
+                      spacing: AraSpace.s8,
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: reading,
+                          ),
+                        ),
+                        if (dialOf == null)
+                          SizedBox.square(
+                            dimension: math.min(150, box.maxWidth / 2),
+                            child: _face(s),
+                          )
+                        else
+                          dialOf(
+                            math.min(
+                              (room - 45 - AraSpace.s16).clamp(120.0, 190.0),
+                              box.maxWidth - 84 * scale,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Only the target, as a drag round the dial: its middle turns
+                // the dome.
+                if (dialOf != null)
+                  ...sideLines([
+                    SideSlide(
+                      label: l10n.deviceTurnToLabel,
+                      value: '$shown°',
+                      widest: '359°',
+                      slider: AdaptiveSlider(
+                        key: const Key('simple-dome-target-slider'),
+                        max: 359,
+                        divisions: 359,
+                        value: shown.toDouble(),
+                        semanticFormatterCallback: (v) => '${v.round()}°',
+                        onChanged: locked
+                            ? null
+                            : (v) => setState(() => _target = v.round()),
+                      ),
+                    ),
+                  ]),
+              ],
+            ),
+          ],
+          right: [
+            PhoneGroup(
+              rows: [
+                ...sideLines(lines),
+                if (dialOf != null)
+                  PhoneCell(
+                    padding: const EdgeInsets.all(AraSpace.s8),
+                    child: Center(
+                      heightFactor: 1,
+                      child: SizedBox.square(dimension: art, child: _face(s)),
+                    ),
+                  ),
+              ],
+            ),
+            if (buttons.isNotEmpty)
+              PhoneGroup(
+                rows: [
+                  PhoneCell(
+                    padding: const EdgeInsets.all(AraSpace.s8),
+                    child: Row(spacing: AraSpace.s8, children: buttons),
+                  ),
+                  if (dialOf != null)
+                    _StopBelow(
+                      key: const Key('simple-dome-stop-below'),
+                      onStop: moves ? _stop : null,
+                    ),
+                ],
+              ),
+          ],
+        ),
+        if (widget.inSettings)
+          ..._sideGroups(
+            _versions(context, ref.watch(deviceDriverProvider('dome')).value),
+          ),
+      ],
     );
   }
 
-  Future<void> _turn(int target) async {
-    setState(() => _target = null); // spent, as the rotator's Start
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.dome);
-    final l10n = context.l10n;
-    final asks = ref.read(simpleDomeAskProvider.notifier)
-      ..ask((kind: SimpleDomeAskKind.turn, target: target));
-    final wasFollowing = ref.read(domeProvider).value?.following ?? false;
-    try {
-      final performed = await ref
-          .read(domeProvider.notifier)
-          .slew(target.toDouble());
-      if (!performed) {
-        asks.clear();
-        _sayBusy(ref, l10n);
-      } else if (wasFollowing) {
-        // The daemon turned following off with the move: say so once.
-        notify(l10n.deviceStoppedFollowingMount);
-      }
-    } catch (e) {
-      asks.clear();
-      notify(
-        l10n.deviceCouldntMoveDome,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
-    }
+  /// The question a move asks while a plan runs; null without one.
+  Widget? _ask(BuildContext context) {
+    if (!ref.watch(domeCommandProvider).asks(this)) return null;
+    final (question, anyway) = GearMove.changeDome.words(context.l10n);
+    final command = ref.read(domeCommandProvider.notifier);
+    return simpleWindowConfirm(
+      question: question,
+      confirm: anyway,
+      onCancel: command.cancel,
+      onConfirm: command.confirm,
+    );
   }
 
-  Future<void> _run(_DomeMove move) async {
+  /// Every move goes through the shared command (ADR 0013): it asks first while
+  /// a plan runs, and says so when the dome does not move, also after the
+  /// window closed.
+  void _send(DomeTarget target) {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.dome);
     final l10n = context.l10n;
-    final n = ref.read(domeProvider.notifier);
     final wasFollowing = ref.read(domeProvider).value?.following ?? false;
-    if (move == _DomeMove.open || move == _DomeMove.close) {
-      ref.read(domeShutterProvider.notifier).asked();
-    }
-    final asks = ref.read(simpleDomeAskProvider.notifier)
-      ..ask((
-        kind: switch (move) {
-          _DomeMove.open => SimpleDomeAskKind.open,
-          _DomeMove.close => SimpleDomeAskKind.close,
-          _DomeMove.park => SimpleDomeAskKind.park,
-          _ => SimpleDomeAskKind.home,
-        },
-        target: null,
-      ));
-    try {
-      final performed = await switch (move) {
-        _DomeMove.open => n.openShutter(),
-        _DomeMove.close => n.closeShutter(),
-        _DomeMove.park => n.park(),
-        _DomeMove.home => n.findHome(),
-        _DomeMove.turn => throw StateError('a turn goes through _turn'),
-      };
-      if (!performed) {
-        asks.clear();
-        ref.read(domeShutterProvider.notifier).cancelAsk();
-        _sayBusy(ref, l10n);
-      } else if (wasFollowing &&
-          (move == _DomeMove.park || move == _DomeMove.home)) {
-        // The daemon turned following off with the move: say so once.
-        notify(l10n.deviceStoppedFollowingMount);
-      }
-    } catch (e) {
-      asks.clear();
-      ref.read(domeShutterProvider.notifier).cancelAsk();
-      notify(
-        l10n.deviceCouldntMoveDome,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
-    }
+    ref
+        .read(domeCommandProvider.notifier)
+        .request(
+          target,
+          by: this,
+          onSent: () {
+            // The daemon turned following off with the move: say so once.
+            if (wasFollowing && !target.isShutter) {
+              _saidUnfollowed = true;
+              notify(l10n.deviceStoppedFollowingMount);
+            }
+          },
+          onRefused: (refusal, error) {
+            if (refusal == DeviceCommandRefusal.busy) {
+              if (mounted) _sayBusy(ref, l10n);
+              return;
+            }
+            notify(
+              l10n.deviceCouldntMoveDome,
+              detail: error == null ? null : failureReason(l10n, error),
+              error: true,
+            );
+          },
+        );
   }
 
   /// The Follows the mount segments: the daemon says why when it can't.
@@ -5505,14 +6767,15 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
   Future<void> _stop() async {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.dome);
     final l10n = context.l10n;
-    ref.read(simpleDomeAskProvider.notifier).clear();
+    final command = ref.read(domeCommandProvider.notifier);
     final wasFollowing = ref.read(domeProvider).value?.following ?? false;
+    _saidUnfollowed = false;
     try {
-      final performed = await ref.read(domeProvider.notifier).abortSlew();
-      if (!performed) {
-        _sayBusy(ref, l10n);
-      } else if (wasFollowing) {
-        // The daemon turned following off with the stop: say so once.
+      await ref.read(domeProvider.notifier).abortSlew();
+      command.stopped();
+      // The daemon turned following off with the stop: say so once. The move it
+      // stops can have said so while the stop was on its way.
+      if (wasFollowing && !_saidUnfollowed) {
         notify(l10n.deviceStoppedFollowingMount);
       }
     } catch (e) {
@@ -6057,7 +7320,7 @@ class _SimpleSafetyMonitorWindowState
     final l10n = context.l10n;
     final s = ref.watch(safetyMonitorProvider).value;
     final children = <Widget>[
-      SimpleDeviceHeader(type: l10n.shellSafetyMonitor, status: s),
+      const _WindowTop(),
     ];
     if (s?.connectionState == EquipmentConnectionState.error) {
       // A failed read shows no state, so an old Safe can't pass for live.
@@ -6069,12 +7332,7 @@ class _SimpleSafetyMonitorWindowState
       );
     } else if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          s?.isConnecting ?? false
-              ? l10n.deviceConnecting
-              : l10n.deviceNotConnected,
-          style: AraText.caption,
-        ),
+        SimpleNotConnected(EquipmentDeviceType.safetyMonitor, s?.connectionState),
       );
     } else {
       // Only the rig's copy: the defaults could say the wrong thing, so until
@@ -6088,6 +7346,12 @@ class _SimpleSafetyMonitorWindowState
           ? simpleWeatherBreaches(l10n, w, p)
           : const <String>[];
       final name = s.name.isEmpty ? l10n.shellSafetyMonitor : s.name;
+      String policy(SafetyPolicies p) => switch (p.onUnsafe) {
+        UnsafeAction.pauseAndPark => l10n.deviceOnUnsafePause,
+        UnsafeAction.parkOnly => l10n.deviceOnUnsafePark,
+        UnsafeAction.abortAndPark => l10n.deviceOnUnsafeAbort,
+        UnsafeAction.ignore => l10n.deviceOnUnsafeIgnore,
+      };
       final monitorSafe = s.safe;
       // The card says what the rig is: the monitor's word, or the weather
       // past its limits while the monitor reads Safe (#1690 audit: a big
@@ -6106,6 +7370,7 @@ class _SimpleSafetyMonitorWindowState
               simpleClockTime(at.toLocal()),
               _for(clock.now().difference(at)),
             );
+      final sideways = PhoneLook.sidewaysOf(context);
       children.add(
         Semantics(
           container: true,
@@ -6113,16 +7378,19 @@ class _SimpleSafetyMonitorWindowState
           excludeSemantics: true,
           child: Container(
             key: const Key('simple-safety-state'),
-            constraints: const BoxConstraints(minHeight: 80),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AraSpace.s12,
+            constraints: BoxConstraints(minHeight: sideways ? 60 : 80),
+            padding: EdgeInsets.symmetric(
+              horizontal: sideways ? 0 : AraSpace.s12,
               vertical: AraSpace.s8,
             ),
-            decoration: BoxDecoration(
-              color: AraColors.tileFill,
-              borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-              border: safe ? null : Border.all(color: colour, width: 1.5),
-            ),
+            // Sideways it is the first line of the card, not a card on it.
+            decoration: sideways
+                ? null
+                : BoxDecoration(
+                    color: AraColors.tileFill,
+                    borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+                    border: safe ? null : Border.all(color: colour, width: 1.5),
+                  ),
             child: Row(
               spacing: AraSpace.s12,
               children: [
@@ -6160,6 +7428,10 @@ class _SimpleSafetyMonitorWindowState
           ),
         ),
       );
+      // Sideways there is room to say beforehand what an unsafe sky does.
+      if (safe && sideways && p != null) {
+        children.add(Text(policy(p), style: kSimpleUnit));
+      }
       if (!safe || breaches.isNotEmpty) {
         Widget heading(String text) => Padding(
           padding: const EdgeInsets.only(top: AraSpace.s8),
@@ -6201,12 +7473,7 @@ class _SimpleSafetyMonitorWindowState
         if (p != null) {
           children.addAll([
             heading(l10n.deviceWhatAraDoes),
-            row(Icons.shield_outlined, switch (p.onUnsafe) {
-              UnsafeAction.pauseAndPark => l10n.deviceOnUnsafePause,
-              UnsafeAction.parkOnly => l10n.deviceOnUnsafePark,
-              UnsafeAction.abortAndPark => l10n.deviceOnUnsafeAbort,
-              UnsafeAction.ignore => l10n.deviceOnUnsafeIgnore,
-            }),
+            row(Icons.shield_outlined, policy(p)),
             // Only a paused plan resumes (the daemon tracks paused runs).
             if (p.onUnsafe == UnsafeAction.pauseAndPark)
               Padding(
@@ -6230,11 +7497,33 @@ class _SimpleSafetyMonitorWindowState
         ),
       );
     }
-    return Column(
+    if (PhoneLook.sidewaysOf(context)) {
+      // The state, then why and what Ara does as one text, no line between.
+      final body = children.skip(1).takeWhile((w) => w is! Divider).toList();
+      return _SideBody(
+        key: const Key('simple-device-safety'),
+        groups: [
+          PhoneGroup(
+            rows: [
+              ...sideLines(body.take(1)),
+              if (body.length > 1)
+                PhoneCell(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: AraSpace.s4,
+                    children: body.sublist(1),
+                  ),
+                ),
+            ],
+          ),
+          ..._sideGroups(children.skip(1).skipWhile((w) => w is! Divider)),
+        ],
+      );
+    }
+    return PanelLines(
       key: const Key('simple-device-safety'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s4,
-      children: children,
+      lines: children,
     );
   }
 }

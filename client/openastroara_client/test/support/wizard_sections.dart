@@ -6,6 +6,7 @@ import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/state/settings/plate_solve_settings_state.dart';
+import 'package:openastroara/state/settings/rig_setup_state.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'settings_values.dart';
@@ -61,6 +62,14 @@ mixin WizardSectionsInMemory on ProfileApi {
     return _put(v, ifMatch);
   }
 
+  @override
+  Future<({RigSetup value, String? etag})> getRigSetupSection() =>
+      _get(const RigSetup());
+  @override
+  Future<({RigSetup value, String? etag})> putRigSetupSection(
+    RigSetup v, {
+    String? ifMatch,
+  }) => _put(v, ifMatch);
   @override
   Future<({PlateSolveSettings value, String? etag})> getPlateSolveSection() =>
       _get(const TestPlateSolveSettings());

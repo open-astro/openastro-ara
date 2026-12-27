@@ -37,24 +37,24 @@ namespace OpenAstroAra.Server.Services;
 ///
 /// §32.4 cache: the lifecycle's refresh reads the (blocking HTTP) <c>IsSafe</c> every
 /// refresh interval while Connected and this class caches it, so <see cref="GetAsync"/> and the
-/// mediator's <c>GetInfo</c> serve the value synchronously without a per-poll HTTP read (no
+/// Sequencer's <c>GetReading</c> serve the value synchronously without a per-poll HTTP read (no
 /// thread-per-poll accumulation under aggressive polling).
 ///
 /// ADR 0011 rule 3 — the failed-read threshold is one: the first failed <c>IsSafe</c> read or connection
 /// probe trips the monitor to Error and reports it as not safe, and no safe verdict stands after either.
 ///
-/// This class also serves the Sequencer's <c>ISafetyMonitorMediator</c> (so <c>WaitUntilSafe</c>
-/// reads the live device) — that surface lives in the <c>SafetyMonitorService.Mediator.cs</c>
-/// partial; one singleton is registered for both interfaces per playbook §8.1.
+/// This class also serves the Sequencer's <c>ISafetyMonitorRole</c> (so <c>WaitUntilSafe</c>
+/// reads the live device): that surface lives in the <c>SafetyMonitorService.Sequencer.cs</c>
+/// partial, and one singleton is registered for both interfaces.
 /// </summary>
-public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private readonly ILogger<SafetyMonitorService> _logger;
     // ADR 0011 — connect, disconnect, forget, refresh, probe, read health and the desired state.
     private readonly DeviceLifecycle<ISafetyMonitorDevice> _lifecycle;
     private Func<DiscoveredDeviceDto, ISafetyMonitorDevice> _createDevice = AlpacaSafetyMonitorDevice.Create;
     // Last IsSafe read from the device; refreshed by the lifecycle's tick while Connected and served
-    // (synchronously) by GetAsync/GetInfo. Only meaningful while Connected; guarded by the lifecycle's gate.
+    // (synchronously) by GetAsync/GetReading. Only meaningful while Connected; guarded by the lifecycle's gate.
     private bool _cachedSafe;
 
     public SafetyMonitorService(ILogger<SafetyMonitorService>? logger = null, EquipmentEventPublisher? events = null,
@@ -87,6 +87,8 @@ public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetai
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     // ct is unused by design: the value is served from the cache the lifecycle maintains
     // (§32.4), so there is no per-call HTTP read to cancel. Kept to match the IEquipmentServices
     // contract. Returns a Task to satisfy the async interface without an await.
@@ -105,7 +107,8 @@ public sealed partial class SafetyMonitorService : ISafetyMonitorService, IRetai
             var safe = state == EquipmentConnectionState.Connected && _cachedSafe;
             var dto = new SafetyMonitorDto(
                 device.UniqueId, device.Name, state, safe,
-                _lifecycle.LastTransition.ToString("O", CultureInfo.InvariantCulture));
+                _lifecycle.LastTransition.ToString("O", CultureInfo.InvariantCulture),
+                WaitingForDevice: _lifecycle.IsWaitingForDevice);
             return Task.FromResult<SafetyMonitorDto?>(dto);
         }
     }

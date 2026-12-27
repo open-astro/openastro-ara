@@ -120,6 +120,8 @@ void main() {
       'filter',
       'binning',
     };
+    // The counts of the last run: an import starts from zero.
+    const counters = {'completedIterations', 'exposureCount'};
     for (final k in listKinds) {
       test(k.kind, () {
         final spec =
@@ -141,7 +143,7 @@ void main() {
             _ => (<String, dynamic>{'Foo': 1}, <String, dynamic>{'foo': 1}),
           };
           input[_ninaName(field)] = nina;
-          expected[field] = v2;
+          expected[field] = counters.contains(field) ? 0 : v2;
         }
         // The two nested values with their own key rule (spec "Renamed fields"):
         // only the spec keys stay, `_name` and `Name` alike.

@@ -89,6 +89,30 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_stopped_cooler_parks_the_light_and_resume_takes_the_frame() {
+            var imaging = new Mock<IImagingMediator>();
+            var calls = 0;
+            imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
+                .Returns(() => ++calls == 1
+                    ? throw new CoolerStoppedException(CameraService.CoolerStoppedText)
+                    : Task.FromResult(new Mock<IExposureData>().Object));
+            var item = new TakeExposure(ConnectedCamera().Object, imaging.Object) { ExposureTime = 0.001 };
+            var gate = Attach(item);
+            var paused = new TaskCompletionSource();
+            gate.PauseEntered += (_, _) => paused.TrySetResult();
+            string? status = null;
+
+            var execute = item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
+            await paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(status, Is.EqualTo(CameraService.CoolerStoppedText));
+
+            gate.Resume();
+            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(calls, Is.EqualTo(2), "Resume took the frame again");
+        }
+
+        [Test]
         public async Task A_lost_camera_in_a_flat_set_pauses_and_resume_runs_the_set_again() {
             var executor = new Mock<IFlatCaptureExecutor>();
             var sets = 0;

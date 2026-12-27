@@ -144,7 +144,9 @@ public static class FaultPolicyMatrix {
                 }
                 // Op/state-channel faults (§42.4 stall_timeout/op_error/value_mismatch/
                 // cooling_drift): the device is still connected — nothing to reconnect;
-                // surface the fault and let sequence-level handling own the consequence.
+                // surface the fault and let sequence-level handling own the consequence. A camera's
+                // value_mismatch (a cooler that does not cool) also holds an active run for the
+                // user (FaultReactionService.HoldRunsForCoolerAsync).
                 return new FaultPlan(NoRetries, FaultTerminalAction.None,
                     NotificationSeverity.Warning, PauseWhileRecovering: false);
         }

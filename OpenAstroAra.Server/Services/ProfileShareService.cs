@@ -171,6 +171,7 @@ public sealed class ProfileShareService : IProfileShareService {
         "Guider calibration state (dark library / defect map stamps) — rebuild on your rig",
         "Cooling fan — choose your own in the camera settings",
         "Dome geometry and Follow the mount — set your own in the Dome settings",
+        "Rotator angle limits and AlpacaBridge address — set your own when you edit the profile",
         "Recent and saved targets — build your own list",
         "Observer name, guider camera and mount choices, first-flip confirmation and focuser backlash — set your own",
     };

@@ -14,6 +14,8 @@ import '../widgets/notifications/notification_center.dart';
 import '../widgets/backup_stream_chip.dart';
 import '../widgets/command_palette.dart';
 import '../widgets/page_with_stop.dart';
+import '../widgets/rig_link_cover.dart';
+import '../widgets/rig_setup_window.dart';
 import 'shell_listeners.dart';
 import '../widgets/equipment/equipment_status_chip.dart';
 
@@ -24,6 +26,7 @@ import '../widgets/equipment_chip.dart'
     show EquipmentChipCompact, kEquipmentChipCompactWidth, kEquipmentChipWidth;
 import '../widgets/help_dialog.dart';
 import '../widgets/settings_gear_button.dart';
+import '../widgets/shutdown_button.dart';
 import '../widgets/sky_atlas/sky_slot.dart';
 import '../widgets/switch_look.dart';
 import '../widgets/launchpad_button.dart';
@@ -270,6 +273,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                                   }),
                                   bodies: [for (final t in _tabs) t.body],
                                 ),
+                                // Gap 1 (ADR 0027): no rig, the card over the
+                                // page, which keeps its state under it.
+                                const RigLinkCover(),
+                                // Gap 2: what a new rig still needs opens by itself.
+                                const RigSetupAutoOpen(),
                               ],
                             ),
                           ),
@@ -330,6 +338,18 @@ class _TopEquipmentBar extends StatelessWidget {
     final shortcutLabel = Theme.of(context).platform == TargetPlatform.macOS
         ? '⌘K'
         : 'Ctrl+K';
+    // Under this width the buttons stand side by side, 44 px each, so an iPad
+    // in portrait still has room for every device.
+    final tight = MediaQuery.sizeOf(context).width < 830;
+    final style = tight
+        ? IconButton.styleFrom(
+            padding: EdgeInsets.zero,
+            fixedSize: const Size.square(44),
+            minimumSize: const Size.square(44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          )
+        : null;
+    final gap = EdgeInsets.symmetric(horizontal: tight ? 0 : 2);
     return Container(
       height: showChips ? 64 : 48,
       decoration: const BoxDecoration(
@@ -365,9 +385,10 @@ class _TopEquipmentBar extends StatelessWidget {
           // launches; tooltip surfaces the platform-correct shortcut so
           // keyboard-first users learn it.
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
+            padding: gap,
             child: IconButton(
               icon: const Icon(Icons.search, size: 22),
+              style: style,
               tooltip: context.l10n.appShellSearchSettings(shortcutLabel),
               onPressed: () => showCommandPalette(context),
             ),
@@ -375,7 +396,7 @@ class _TopEquipmentBar extends StatelessWidget {
           // Night mode toggle — one tap from any tab; the same as the
           // Ctrl+N / Cmd+N hotkey.
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
+            padding: gap,
             child: Consumer(
               builder: (context, ref, _) {
                 final night = switch (ref.watch(nightModeProvider)) {
@@ -389,6 +410,7 @@ class _TopEquipmentBar extends StatelessWidget {
                     size: 22,
                     color: night ? AraColors.accentInfo : null,
                   ),
+                  style: style,
                   tooltip: night
                       ? context.l10n.appShellNightModeOnTip(nightKey)
                       : context.l10n.appShellNightModeTip(nightKey),
@@ -398,14 +420,12 @@ class _TopEquipmentBar extends StatelessWidget {
               },
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2),
-            child: SwitchLookButton(),
-          ),
-          // Settings last, at the right edge.
-          const Padding(
-            padding: EdgeInsets.only(right: 6),
-            child: SettingsGearButton(),
+          Padding(padding: gap, child: SwitchLookButton(style: style)),
+          Padding(padding: gap, child: SettingsGearButton(style: style)),
+          // The rig's power last, at the right edge, as in Simple Mode.
+          Padding(
+            padding: tight ? gap : const EdgeInsets.only(left: 2, right: 6),
+            child: ShutdownButton(style: style),
           ),
         ],
       ),

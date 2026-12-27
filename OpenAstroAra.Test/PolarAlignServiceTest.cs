@@ -68,7 +68,7 @@ namespace OpenAstroAra.Test {
         private const double SiteLonDeg = -75.0;
         private static readonly PolarAlignSolveOutcome SolveA = new(true, 0.0, 85.0);
         private static readonly PolarAlignSolveOutcome SolveB = new(true, 30.0, 85.0);
-        // The third seed solve: one more 30° step around the pole (the bench store's SeedRotationDeg).
+        // The third seed solve: one more 30° step around the pole (half the bench store's TurnSpreadDeg).
         private static readonly PolarAlignSolveOutcome SolveC = new(true, 60.0, 85.0);
         private static readonly PolarAlignSolveOutcome Unsolved = new(false, 0, 0);
 
@@ -157,6 +157,9 @@ namespace OpenAstroAra.Test {
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PolarAlignService, WsRecorder> Recorders = new();
 
         private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(20);
+
+        /// <summary>The stop window of a test whose mount never confirms its stop: it waits for the whole of it.</summary>
+        private static readonly TimeSpan GivesUpSoon = TimeSpan.FromMilliseconds(500);
 
         /// <summary>The in-process Guider: an ASI120-class guide camera (§45.4) unless the test says otherwise;
         /// <paramref name="noFrameSize"/> = a daemon without get_camera_frame_size; <paramref name="answerCaptures"/>
@@ -260,10 +263,13 @@ namespace OpenAstroAra.Test {
             /// <summary>Completes when a superseded (zombie) run logs its failure: event 4514, an Error, so it is
             /// checked before the Information filter below.</summary>
             public TaskCompletionSource Superseded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            /// <summary>Runs with each entry's event id, where the run writes it: a test acts at that very moment.</summary>
+            public Action<int>? OnEntry { get; set; }
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
             public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
                     TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                OnEntry?.Invoke(eventId.Id);
                 if (eventId.Id == 4514 && formatter(state, exception).EndsWith(": superseded", StringComparison.Ordinal)) {
                     Superseded.TrySetResult();
                 }
@@ -298,7 +304,7 @@ namespace OpenAstroAra.Test {
             // Bench cadences: the real §45.12 defaults would make loop tests take minutes. One frame per point (#2082): a
             // scripted solver's answers map one to one onto the measurement's points.
             store.PutPolarAlignSettings(new PolarAlignSettingsDto(
-                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, SeedRotationDeg: 30.0, FramesPerPoint: 1));
+                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, TurnSpreadDeg: 60.0, FramesPerPoint: 1));
             return store;
         }
 
@@ -337,7 +343,8 @@ namespace OpenAstroAra.Test {
                 ITelescopeMediator mount, WsRecorder? ws = null, IProfileStore? store = null,
                 IPolarAlignmentLog? log = null, IPolarAlignFrameFetcher? fetcher = null,
                 Microsoft.Extensions.Logging.ILogger<PolarAlignService>? logger = null,
-                IPolarAlignMainCameraSolver? mainCamera = null, IPolarAlignerSource? aligner = null, IMountClockGate? mountClock = null) {
+                IPolarAlignMainCameraSolver? mainCamera = null, IPolarAlignerSource? aligner = null, IMountClockGate? mountClock = null,
+                Func<IPoseSolveCheckService?>? poseCheck = null) {
             ws ??= new WsRecorder();
             store ??= NewStore();
             TimeProvider clock = mount switch {
@@ -358,7 +365,7 @@ namespace OpenAstroAra.Test {
             }
             var svc = new PolarAlignService(guider, logger ?? NullLogger<PolarAlignService>.Instance, solver,
                 mount, MediatorMotionControl.For(mount, clock), store, ws, log,
-                fetcher ?? new FakeFrameFetcher(), mainCamera: mainCamera, aligner: aligner, mountClock: mountClock) {
+                fetcher ?? new FakeFrameFetcher(), mainCamera: mainCamera, aligner: aligner, mountClock: mountClock, poseCheck: poseCheck) {
                 PausedRetryDelay = TimeSpan.FromMilliseconds(20),
                 TrackingConfirmTimeout = TimeSpan.FromMilliseconds(200),
                 TrackingConfirmPoll = TimeSpan.FromMilliseconds(10),
@@ -369,7 +376,8 @@ namespace OpenAstroAra.Test {
                 StopVerifyNotBefore = TimeSpan.Zero,
                 StopResendAfter = TimeSpan.FromMilliseconds(20),
                 StopReachWindow = TimeSpan.FromMilliseconds(500),
-                StopVerifyWindow = TimeSpan.FromMilliseconds(500),
+                // A stop that is confirmed never waits for this: it is long, so that a busy machine does not end it early.
+                StopVerifyWindow = TimeSpan.FromSeconds(10),
                 ShutdownGrace = TimeSpan.FromSeconds(2),
                 Clock = clock,
             };
@@ -406,6 +414,24 @@ namespace OpenAstroAra.Test {
             await Recorders.GetValue(svc, _ => throw new InvalidOperationException("service not made by NewService"))
                 .WhenAsync(events => events.Skip(skip).Any(e => types.Contains(e.Type))).WaitAsync(SignalTimeout).ConfigureAwait(false);
             return await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>Starts a run and returns the status as progress event <paramref name="iteration"/> went out: read on the
+        /// publisher's own thread, so no later live reading is in it (each one changes the σ and the sample count). 0 is the
+        /// measurement itself, before the first live reading: its σ is the fit's alone. A run that fails returns its status
+        /// then.</summary>
+        private static async Task<PolarAlignStateDto> StartAndReadStatusAtProgressAsync(PolarAlignService svc, WsRecorder ws, int iteration = 0) {
+            PolarAlignStateDto? status = null;
+            var progressEvents = 0;
+            ws.OnPublish = type => {
+                if (type == WsEventCatalog.PolarAlignProgress ? progressEvents++ == iteration : type == WsEventCatalog.PolarAlignError) {
+                    status ??= svc.GetStatusAsync(CancellationToken.None).GetAwaiter().GetResult();
+                }
+            };
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await ws.WhenAsync(events => events.Any(e => e.Type == WsEventCatalog.PolarAlignError)
+                || events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress) > iteration).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            return status!;
         }
 
         // ── lifecycle ────────────────────────────────────────────────────────────────────────
@@ -584,9 +610,10 @@ namespace OpenAstroAra.Test {
             var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
 
             Assert.That(status.State, Is.EqualTo("adjusting"));
-            // Axis fitted at the true pole → alt error = −refraction at the pole altitude (~1.0′ at
+            // Solves on a circle about the true pole come from a tube turning about the REFRACTED pole (the tube points
+            // where the stars appear, a refraction higher) → alt error = +refraction at the pole altitude (~1.0′ at
             // lat 45°), az error ~0. The live loop re-solving the same pointing must not change it.
-            Assert.That(status.AltitudeAdjustmentArcmin, Is.Not.Null.And.EqualTo(-1.0).Within(0.2));
+            Assert.That(status.AltitudeAdjustmentArcmin, Is.Not.Null.And.EqualTo(1.0).Within(0.2));
             Assert.That(status.AzimuthAdjustmentArcmin, Is.Not.Null.And.EqualTo(0.0).Within(0.2));
             Assert.That(status.CurrentErrorArcmin, Is.Not.Null.And.EqualTo(1.0).Within(0.2));
             Assert.That(status.FramesCaptured, Is.GreaterThanOrEqualTo(3), "all three seed frames captured");
@@ -600,7 +627,7 @@ namespace OpenAstroAra.Test {
             // Progress events stream with the live payload shape the client renders.
             await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, 2).WaitAsync(SignalTimeout).ConfigureAwait(false);
             var progress = ws.Events.First(e => e.Type == WsEventCatalog.PolarAlignProgress).Payload;
-            Assert.That(progress.GetProperty("altitude_error_arcmin").GetDouble(), Is.EqualTo(-1.0).Within(0.2));
+            Assert.That(progress.GetProperty("altitude_error_arcmin").GetDouble(), Is.EqualTo(1.0).Within(0.2));
             Assert.That(progress.GetProperty("zone").GetString(), Is.EqualTo("green"));
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -1264,7 +1291,7 @@ namespace OpenAstroAra.Test {
             var camera = Turn(axis, Unit(AxisRaDeg + 90.0, 0.0), 5.0); // 5° off the axis, as after Home → Dec 85°
             var store = NewStore();
             store.PutSiteSettings(store.GetSiteSettings() with { LatitudeDeg = latitudeDeg });
-            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { SeedRotationDeg = 10.0 });
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { TurnSpreadDeg = 20.0 });
             var mount = NewMount();
             var position = new Coordinates(0.0, Math.CopySign(85.0, latitudeDeg), Epoch.JNOW, Coordinates.RAType.Degrees);
             var targets = new List<Coordinates>();
@@ -1286,7 +1313,10 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             Assert.That(status.State, Is.EqualTo("adjusting"));
-            var (alt, az) = PolarAlignGeometry.AxisError(AxisRaDeg, axisDecDeg, latitudeDeg, SiteLonDeg, DateTimeOffset.UtcNow);
+            // The solves' circle is about axisDecDeg; the tube turned about that direction raised by refraction.
+            var now = DateTimeOffset.UtcNow;
+            var mechanical = PolarAlignGeometry.Refracted(AxisRaDeg, axisDecDeg, latitudeDeg, SiteLonDeg, now);
+            var (alt, az) = PolarAlignGeometry.AxisError(mechanical.RaDeg, mechanical.DecDeg, latitudeDeg, SiteLonDeg, now);
             Assert.That(status.CurrentErrorArcmin, Is.EqualTo(Math.Sqrt(alt * alt + az * az)).Within(0.5));
             Assert.That(targets, Has.Count.EqualTo(2), "two RA turns, nothing else");
             Assert.That(gotos, Is.Zero, "the turns are motor moves, never a GoTo the firmware could route over the pier");
@@ -1749,6 +1779,7 @@ namespace OpenAstroAra.Test {
             var solver = new ScriptedSolver();
             solver.Enqueue(SolveA, SolveB, SolveC);
             using var svc = NewService(NewFake(), solver, mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
             svc.TrackingConfirmTimeout = TimeSpan.FromMinutes(5); // a wait for the confirm would time the test out
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -1770,6 +1801,7 @@ namespace OpenAstroAra.Test {
             solver.Enqueue(SolveA, SolveB, SolveC);
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), solver, mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             Assert.That((await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"));
@@ -1787,13 +1819,15 @@ namespace OpenAstroAra.Test {
             // #2072 — the readout reads the altitude bolt poorly near ψ = ±90°: a seed there cautions it, the next
             // seed facing the pole clears it (the wire is A_weak_seed_puts_the_caution_on_each_progress_event…).
             using var svc = NewService(NewFake(), new ScriptedSolver());
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 88.0), latitudeDeg: SiteLatDeg),
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 88.0), axisAzDeg: 0.0),
                 Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak));
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 101.0), latitudeDeg: SiteLatDeg),
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 101.0), axisAzDeg: 0.0),
                 Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak), "|cos ψ| 0.19, inside the 0.2 band");
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 40.0, AzDeg: 5.0), latitudeDeg: SiteLatDeg), Is.Null);
-            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), latitudeDeg: SiteLatDeg), Is.Null,
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 40.0, AzDeg: 5.0), axisAzDeg: 0.0), Is.Null);
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), axisAzDeg: 0.0), Is.Null,
                 "|cos ψ| 0.22, outside the band");
+            Assert.That(svc.NoteReadoutReference(gen: 0, (AltDeg: 30.0, AzDeg: 77.0), axisAzDeg: -4.0),
+                Is.EqualTo(PolarAlignReadoutCautions.AltitudeWeak), "|cos ψ| 0.16 from an axis 4° west of the pole");
         }
 
         [Test]
@@ -1989,10 +2023,13 @@ namespace OpenAstroAra.Test {
             await WaitForChainStateAsync(ws, "checking").ConfigureAwait(false); // Done's row is written before the verify stage is announced
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
-            var ids = logger.Entries.Select(e => e.EventId).ToList();
+            // Up to Done's final error: the check after Done logs solves of its own, as many as it gets in before the Stop.
+            var measured = logger.Entries.TakeWhile(e => e.EventId != 4530).ToList();
+            Assert.That(logger.Entries.Select(e => e.EventId), Does.Contain(4530));
+            var ids = measured.Select(e => e.EventId).ToList();
             Assert.That(ids.Count(i => i == 4527), Is.EqualTo(3), "all three seed solves");
-            Assert.That(ids, Does.Contain(4528).And.Contain(4529).And.Contain(4530));
-            Assert.That(logger.Entries.Single(e => e.EventId == 4528).Message, Does.Contain("axis RA").And.Contain("seed error"));
+            Assert.That(ids, Does.Contain(4528).And.Contain(4529));
+            Assert.That(measured.Single(e => e.EventId == 4528).Message, Does.Contain("axis RA").And.Contain("seed error"));
         }
 
         [Test]
@@ -2071,7 +2108,7 @@ namespace OpenAstroAra.Test {
             Assert.That(defaults.ExposureSeconds, Is.EqualTo(1.0));
             Assert.That(defaults.Binning, Is.EqualTo(PolarAlignBinning.Auto), "§45.12: binning is auto by default");
             Assert.That(defaults.TargetToleranceArcmin, Is.EqualTo(1.0));
-            Assert.That(defaults.SeedRotationDeg, Is.EqualTo(10.0));
+            Assert.That(defaults.TurnSpreadDeg, Is.EqualTo(60.0));
             Assert.That(defaults.CoarseExposureSeconds, Is.EqualTo(3.0));
             Assert.That(defaults.PolarAlignerAuto, Is.True, "#1971: a rig with a Polar Aligner uses it unless told not to");
             Assert.That(defaults.LoopCadenceMs, Is.EqualTo(1000));

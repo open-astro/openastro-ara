@@ -35,7 +35,8 @@ The two buckets are not symmetrical, on purpose:
           test or build. Root-level FILES are not covered by that argument:
           `.gitattributes` can rewrite the bytes of `client/**` at checkout,
           so an unrecognised root file sets both buckets.
-          `.github/workflows/ci.yml` is the one directory-path exception.
+          `.github/workflows/ci.yml` and SHARED_FIXTURES are the
+          directory-path exceptions.
 """
 
 from __future__ import annotations
@@ -81,6 +82,11 @@ INERT_DIRS = (
 INERT_DIR_BUILD_INPUTS = frozenset(
     {"docs/specs/sequence-v2.md", "docs/specs/sequence-v2.schema.json"}
 )
+
+# What the client uploads for its NINA sample files. The client's
+# nina_import_upload_test.dart and the daemon's NinaImportUploadTest are both
+# held to these files, so a change to one runs both sides.
+SHARED_FIXTURES = "OpenAstroAra.Test/fixtures/nina-import/"
 
 # Root-level files that are prose and nothing else. Deliberately short:
 # every other root file falls through to the open `dotnet` default. In
@@ -212,6 +218,8 @@ def buckets_for(path: str) -> frozenset:
 
     if path in INERT_DIR_BUILD_INPUTS:
         return frozenset({"dotnet"})
+    if path.startswith(SHARED_FIXTURES):
+        return ALL
 
     for prefix in INERT_DIRS:
         if path.startswith(prefix):

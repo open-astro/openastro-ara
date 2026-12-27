@@ -19,6 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -216,6 +217,10 @@ public sealed partial class FileProfileStore : IProfileStore {
     public void PutFilterFocusOffsets(FilterFocusOffsetsDto value) => UpdateAndPersist(s => s with { FilterFocusOffsets = value });
     public DomeSettingsDto GetDomeSettings() { lock (_lock) { return _snapshot.Dome ?? ProfileSections.Dome.Default!; } }
     public void PutDomeSettings(DomeSettingsDto value) => UpdateAndPersist(s => s with { Dome = value });
+    // Without the lock: a rotator move reads its limits at every poll, and must not wait for a profile that is being
+    // written to the disk. The snapshot is immutable and replaced as a whole.
+    public RigSetupDto GetRigSetup() => Volatile.Read(ref _snapshot).RigSetup ?? ProfileSections.RigSetup.Default!;
+    public void PutRigSetup(RigSetupDto value) => UpdateAndPersist(s => s with { RigSetup = value });
 
     public CustomHorizonDto GetCustomHorizon() { lock (_lock) { return _snapshot.CustomHorizon!; } }
     public void PutCustomHorizon(CustomHorizonDto value) => UpdateAndPersist(s => s with { CustomHorizon = value });

@@ -92,13 +92,14 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
 
-            coolerCalls = new List<(bool, double?)>();
+            // The lists are the test's own: a shutdown that its test left behind is abandoned, and still says so later.
+            var calls = coolerCalls = new List<(bool, double?)>();
             camera = new Mock<ICameraService>();
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Camera(coolerOn: true, temperature: -10));
             camera.Setup(c => c.SetCoolerAsync(It.IsAny<bool>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, double?, CancellationToken>((on, t, _) => {
-                    lock (coolerCalls) coolerCalls.Add((on, t));
+                    lock (calls) calls.Add((on, t));
                 })
                 .Returns(Task.CompletedTask);
             camera.Setup(c => c.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -121,15 +122,29 @@ namespace OpenAstroAra.Test {
             flatDevice.Setup(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new OperationAcceptedDto(Guid.NewGuid(), "flatpanel.disconnect", DateTimeOffset.UtcNow, null));
 
-            published = new List<NotificationDto>();
-            announced = new List<NotificationDto>();
+            var ended = published = new List<NotificationDto>();
+            var begun = announced = new List<NotificationDto>();
             notifications = new Mock<INotificationService>();
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
                 .Callback<NotificationDto, CancellationToken>((n, _) => {
                     var scheduled = n.Title == "Unattended shutdown scheduled";
-                    lock (published) (scheduled ? announced : published).Add(n);
+                    lock (ended) (scheduled ? begun : ended).Add(n);
                 })
                 .Returns(Task.CompletedTask);
+        }
+
+        // #1185 — sky flats that pause start this countdown. Its park, half an hour later, is not a move of the flats.
+        [Test]
+        public async Task The_park_of_a_countdown_that_the_sky_flats_started_is_not_noted_as_theirs() {
+            var noted = new TaskCompletionSource<LeftMoves?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Callback(() => noted.TrySetResult(LeftMoves.Current)).ReturnsAsync(true);
+            using var sut = CreateSUT();
+            LeftMoves.Enter(new LeftMoves());
+
+            sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
+
+            Assert.That(await noted.Task.WaitAsync(TimeSpan.FromSeconds(10)), Is.Null);
         }
 
         private UnattendedShutdownService CreateSUT() =>
@@ -574,6 +589,18 @@ namespace OpenAstroAra.Test {
             Assert.That(published[0].Message, Does.Contain("warm-up step").And.Contain("FAILED"));
             camera.Verify(c => c.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once,
                 "the camera still disconnects after the early cut-off");
+        }
+
+        [Test]
+        public async Task A_cooler_that_stopped_by_itself_is_switched_off_so_Ara_does_not_start_it_again() {
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Camera(coolerOn: false, temperature: 2));
+            camera.Setup(c => c.CoolerCommandedOn).Returns(true);
+            using var sut = CreateSUT();
+            sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
+            await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "ladder completes");
+
+            lock (coolerCalls) Assert.That(coolerCalls.Single(), Is.EqualTo((false, (double?)null)));
         }
 
         [Test]

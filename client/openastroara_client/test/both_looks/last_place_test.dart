@@ -199,7 +199,7 @@ void main() {
     (
       Look.simple,
       find.byKey(const Key('simple-search-field')),
-      find.byKey(const Key('simple-menu-veil')),
+      find.byKey(const Key('simple-menu-list')),
     ),
   ]) {
     testWidgets('${look.title}: the search key opens and closes search, the settings key opens Settings and leaves them open', (

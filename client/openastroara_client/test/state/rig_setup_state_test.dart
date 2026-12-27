@@ -146,6 +146,7 @@ RigSetupFacts _facts({
   bool connected = true,
   bool data = true,
   String verdict = 'good',
+  bool darksMissing = false,
 }) => RigSetupFacts(
   latitudeDeg: lat,
   longitudeDeg: lon,
@@ -156,10 +157,23 @@ RigSetupFacts _facts({
   guiderConnected: connected,
   calibrationHasData: data,
   calibrationVerdict: verdict,
+  guideDarksMissing: darksMissing,
 );
 
 void main() {
   group('rigSetupGaps', () {
+    test('guide darks are listed until they are built, with a Guider only', () {
+      expect(rigSetupGaps(_facts(guider: true, darksMissing: true)), [
+        RigSetupGap.guideDarks,
+      ]);
+      expect(rigSetupGaps(_facts(guider: true)), isEmpty);
+      expect(
+        rigSetupGaps(_facts(darksMissing: true)),
+        isEmpty,
+        reason: 'no Guider, no guide darks',
+      );
+    });
+
     test('a set-up rig has no gaps', () {
       expect(rigSetupGaps(_facts()), isEmpty);
       expect(rigSetupGaps(_facts(guider: true)), isEmpty);

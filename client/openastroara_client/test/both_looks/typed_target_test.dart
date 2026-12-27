@@ -59,7 +59,7 @@ void main() {
         expect(box.hitTestable(), findsOneWidget, reason: field);
         final at = tester.getRect(box);
         final sheet = tester.getRect(find.byType(SimpleRunSheet));
-        expect(at.top, greaterThanOrEqualTo(sheet.top), reason: field);
+        expect(at.top, greaterThanOrEqualTo(sheet.top), reason: '$field $at in $sheet');
         expect(at.bottom, lessThanOrEqualTo(sheet.bottom), reason: field);
         expect(sheet.bottom, lessThanOrEqualTo(size.height - keyboard), reason: field);
         expect(stopInReach(), isTrue);

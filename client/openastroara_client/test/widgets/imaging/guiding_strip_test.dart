@@ -18,6 +18,9 @@ import 'package:openastroara/services/guider_equipment_api.dart';
 import 'package:openastroara/services/guider_live_api.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
+import 'package:openastroara/services/sequence_api.dart' show SequenceClient;
+import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/guider/guider_equipment_state.dart';
 import 'package:openastroara/state/guider/guider_live_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
@@ -86,6 +89,26 @@ class _FakeGuiderApi implements GuiderClient {
   }
   @override
   Future<void> stopGuiding() async => calls.add('stopGuiding');
+}
+
+class _Run extends SequenceRunStateNotifier {
+  _Run(this.run);
+  final SequenceRunStateInfo? run;
+  @override
+  Future<SequenceRunStateInfo?> build() async => run;
+}
+
+/// The sequence routes: a resume is recorded.
+class _Sequences implements SequenceClient {
+  final calls = <String>[];
+  @override
+  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async {
+    calls.add('resume $id recenter=$recenter refocus=$refocus');
+    return 'op';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
 }
 
 const _server = AraServer(hostname: 'h', port: 5555);
@@ -199,6 +222,8 @@ Future<ProviderContainer> _pump(WidgetTester tester,
     GuiderEquipmentClient? equipment,
     _FakeGuiderApi? guider,
     GuiderAdvancedView advanced = GuiderAdvancedView.disconnected,
+    SequenceRunStateInfo? run,
+    SequenceClient? sequences,
     double graphHeight = GuidingStrip.defaultGraphHeight}) async {
   final api = (guider ?? _FakeGuiderApi())..status = status;
   final equipmentClient = equipment ?? _RecordingEquipmentClient();
@@ -218,6 +243,9 @@ Future<ProviderContainer> _pump(WidgetTester tester,
     guiderEquipmentApiFactoryProvider.overrideWithValue((_) => equipmentClient),
     // #1364 — the step buffer seeds from the guider's history on connect.
     guiderLiveApiFactoryProvider.overrideWithValue((_) => _NoHistoryLive()),
+    // The strip shows a paused run; the real one would dial the fake server.
+    sequenceRunStateProvider.overrideWith(() => _Run(run)),
+    sequenceApiProvider.overrideWithValue(sequences),
   ]);
   addTearDown(container.dispose);
   // Steps and markers are stamped on arrival. On Windows (~15 ms clock) three
@@ -351,22 +379,42 @@ void main() {
     await _teardownPanel(tester, container);
   });
 
-  testWidgets('a start that fails during calibration shows the same snackbar '
-      '(#1756)', (tester) async {
-    final container = await _pump(tester,
-        guider: _FakeGuiderApi(),
-        status: const GuiderStatus(
-          name: 'OpenAstro Guider',
-          connectionState: GuiderConnectionState.connected,
-          runtimeState: GuiderRuntimeState.calibrating,
-        ));
+  testWidgets('a start the rig refuses while the Guiding step runs says so',
+      (tester) async {
+    final request = RequestOptions(path: '/api/v1/equipment/guider/start');
+    final guider = _FakeGuiderApi()
+      ..startError = DioException(
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 409,
+          data: const {
+            'title': 'Another routine is running',
+            'reason': 'another-routine-running',
+            'routine': 'guiding_step',
+            'detail': 'THE DAEMON SENTENCE',
+          },
+        ),
+      );
+    final container = await _pump(
+      tester,
+      guider: guider,
+      status: const GuiderStatus(
+        name: 'OpenAstro Guider',
+        connectionState: GuiderConnectionState.connected,
+        runtimeState: GuiderRuntimeState.stopped,
+      ),
+    );
 
-    container.read(guideStartLateFailureProvider.notifier)
-        .report(const GuideStartFailed('Calibration failed'));
+    await tester.tap(find.byKey(const Key('guide-toggle-button')));
     await tester.pump();
     await tester.pump();
 
-    expect(find.text("Guiding didn't start: Calibration failed."), findsOneWidget);
+    expect(
+      find.text('Guide failed: The Guiding step is running. '
+          'Stop it, or let it finish, then try again.'),
+      findsOneWidget,
+    );
     await _teardownPanel(tester, container);
   });
 
@@ -456,6 +504,44 @@ void main() {
     expect(find.text('RMS RA'), findsOneWidget);
     expect(find.text('RA Osc'), findsOneWidget);
     await _teardownPanel(tester, container);
+  });
+
+  testWidgets('a paused run says so on the strip, collapsed too, and Resume asks as the toolbar does (#1589)',
+      (tester) async {
+    final sequences = _Sequences();
+    final container = await _pump(tester,
+        status: const GuiderStatus(
+          name: 'OpenAstro Guider',
+          connectionState: GuiderConnectionState.connected,
+          runtimeState: GuiderRuntimeState.guiding,
+        ),
+        run: const SequenceRunStateInfo(sequenceId: 's', runId: 'r', state: SequenceRunState.pausedAwaitingUser),
+        sequences: sequences);
+    container.read(selectedSequenceIdProvider.notifier).select('s');
+    expect(find.text('The run is paused. Press Resume to carry on.'), findsOneWidget);
+    container.read(guidingStripExpandedProvider.notifier).toggle();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('paused-run-resume')));
+    await tester.pumpAndSettle();
+    expect(sequences.calls, isEmpty);
+    await tester.tap(find.text('Resume & re-center'));
+    await tester.pumpAndSettle();
+    expect(sequences.calls, ['resume s recenter=true refocus=false']);
+    await _teardownPanel(tester, container);
+  });
+
+  testWidgets('a running run, and a paused one whose flip is under way, leave the strip alone (#1589)', (tester) async {
+    for (final run in const [
+      SequenceRunStateInfo(sequenceId: 's', state: SequenceRunState.running),
+      SequenceRunStateInfo(
+          sequenceId: 's', state: SequenceRunState.paused, meridianFlip: MeridianFlipInfo(state: 'flipping')),
+      SequenceRunStateInfo(
+          sequenceId: 's', state: SequenceRunState.pausedAwaitingUser, meridianFlipUnconfirmed: true),
+    ]) {
+      final container = await _pump(tester, run: run);
+      expect(find.byKey(const Key('paused-run-resume')), findsNothing, reason: '$run');
+      await _teardownPanel(tester, container);
+    }
   });
 
   testWidgets('a strip opened while the guider settles waits for frames, not "Not guiding" (#1364)',
@@ -743,15 +829,16 @@ void main() {
     expect(find.text('RA minimum move (px)'), findsOneWidget);
     expect(find.text('Dec minimum move (px)'), findsOneWidget, reason: '#1156 — Dec has its own dead band');
     expect(find.text('Dec guide mode'), findsOneWidget);
-    expect(find.text('Dither pixels'), findsOneWidget);
+    expect(find.text('Dither (main-camera pixels)'), findsOneWidget);
     // Guide exposure (set_exposure, runtime-safe) — unset by default.
     expect(find.text('Guide exposure'), findsOneWidget);
     expect(find.text('Unset'), findsOneWidget);
     expect(find.text('Guide camera'), findsNothing);
     expect(find.text('Applies live — guiding is not interrupted.'),
         findsOneWidget);
-    // Default aggressiveness 0.7 renders as a percent.
-    expect(find.text('70%'), findsNWidgets(2));
+    // Default aggressiveness renders as a percent: RA Hysteresis 0.7, Dec Resist Switch 1.0.
+    expect(find.text('70%'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
 
     await _teardownPanel(tester, container);
   });
@@ -839,6 +926,7 @@ void main() {
       wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
       profileApiProvider.overrideWith((ref) => ref.watch(_apiSwitchProvider)),
       guiderLiveApiFactoryProvider.overrideWithValue((_) => _NoHistoryLive()),
+      sequenceRunStateProvider.overrideWith(() => _Run(null)),
     ]);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -875,12 +963,13 @@ void main() {
     await tester.tap(find.byTooltip('Tune guiding…'));
     await tester.pumpAndSettle();
 
-    // Drag the RA slider: the DRAFT changes (dialog shows 100%), the shared
-    // provider does not — unapplied edits never sit in shared state, so no
-    // other surface's hydrate/save can leak or clobber them.
+    // Drag the RA slider: the DRAFT changes (dialog shows 100% for RA too, Dec
+    // is at its 100% default), the shared provider does not — unapplied edits
+    // never sit in shared state, so no other surface's hydrate/save can leak
+    // or clobber them.
     await tester.drag(find.byType(Slider).first, const Offset(400, 0));
     await tester.pump();
-    expect(find.text('100%'), findsOneWidget);
+    expect(find.text('100%'), findsNWidgets(2));
     expect(container.read(phd2SettingsProvider).value!.raAggressiveness, 0.7,
         reason: 'provider unchanged until Apply');
 
@@ -890,7 +979,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Tune guiding…'));
     await tester.pumpAndSettle();
-    expect(find.text('70%'), findsNWidgets(2),
+    expect(find.text('70%'), findsOneWidget,
         reason: 'the discarded draft must not survive a reopen');
 
     await _teardownPanel(tester, container);

@@ -130,9 +130,13 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
 
     /// <summary>Seeing FWHM assumed for the expected-HFR target; a typical backyard night.</summary>
     internal const double AssumedSeeingArcsec = 3.0;
-    /// <summary>What the §59 detector reads for a star smaller than a pixel: the HFR floor on an
-    /// undersampled guide camera (0.76 px measured on a 6.4"/px guide scope, 2026-10-03).</summary>
-    internal const double DetectorHfrFloorPx = 0.7;
+    /// <summary>What the §59 detector reads for a sharp star on an undersampled guide camera: the median HFR
+    /// of the <see cref="HfrStarCount"/> brightest stars. stellavita 6.45″/px guide scope, 2026-12-18: hand-focused
+    /// sharp 1.07–1.22 px (FWHM 1.7 px); 1.31 px (FWHM 2.1) was already soft — PHD2's assistant flagged its
+    /// focus — and 1.88 px was well out. Target = floor × <see cref="TargetTolerance"/> = 1.30 px: sharp passes,
+    /// soft does not. The 0.7 px floor measured on 2026-10-03 predates the brightest-twelve readout; its 0.91 px
+    /// target was never met, so the loop never ended.</summary>
+    internal const double DetectorHfrFloorPx = 1.0;
     /// <summary>Stars used for the per-frame HFR: the brightest few persist frame to frame, so the
     /// readout no longer jumps when faint stars flicker across the detection threshold.</summary>
     internal const int HfrStarCount = 12;

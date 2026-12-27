@@ -8,7 +8,8 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
-import 'simple_shell.dart';
+import 'phone_pick.dart';
+import 'phone_sheet.dart';
 
 /// "Live Stack · 3 lights", then "· 2 left out" for the lights the stack could
 /// not add (not registered, or the stacker was busy).
@@ -109,37 +110,40 @@ class SimpleLiveStackRow extends ConsumerWidget {
     }
 
     final title = Text(l10n.simpleLiveStackTitle, style: kSimpleText);
-    // On / Off as named segments, never a bare toggle, over the image
-    // (DESIGN.md "Switches and Segmented Controls").
-    final onOff = SimpleSegments<bool>(
-      key: const Key('simple-live-stack-switch'),
-      keyPrefix: 'simple-live-stack',
-      expand: simpleStackText(context),
-      group: l10n.simpleLiveStackTitle,
-      options: [(true, l10n.deviceOn, 'on'), (false, l10n.deviceOff, 'off')],
-      selected: s.on,
-      onPick: (on) => _sayIfFailed(
-        context,
-        stack.setOn(on),
-        on ? l10n.simpleLiveStackCouldntStart : l10n.simpleLiveStackCouldntStop,
-      ),
+    void turn(bool on) => _sayIfFailed(
+      context,
+      stack.setOn(on),
+      on ? l10n.simpleLiveStackCouldntStart : l10n.simpleLiveStackCouldntStop,
     );
+    final onOff = PhoneSwitch(
+      key: const Key('simple-live-stack-switch'),
+      id: 'simple-live-stack',
+      on: s.on,
+      words: (l10n.deviceOn, l10n.deviceOff),
+      group: l10n.simpleLiveStackTitle,
+      onChanged: turn,
+    );
+    final reset = TextButton(
+      key: const Key('simple-live-stack-reset'),
+      onPressed: s.on
+          ? () => _sayIfFailed(
+              context,
+              stack.reset(),
+              l10n.simpleLiveStackCouldntReset,
+            )
+          : null,
+      child: Text(l10n.simpleLiveStackReset),
+    );
+    final sideways = PhoneLook.sidewaysOf(context);
     // 8 px between neighbouring targets (DESIGN.md), so a gloved tap meant
     // for one never lands on Off or Reset, which both empty the stack.
     return Column(
       key: const Key('simple-live-stack-row'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
+      spacing: sideways ? AraSpace.s4 : AraSpace.s8,
       children: [
         if (!s.supported)
           title
-        // Large text: the segments go under the title, sharing its width.
-        else if (simpleStackText(context))
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AraSpace.s4,
-            children: [title, onOff],
-          )
         else
           Row(
             spacing: AraSpace.s8,
@@ -160,7 +164,39 @@ class SimpleLiveStackRow extends ConsumerWidget {
             key: const Key('simple-live-stack-outcome'),
             style: dim,
           ),
-        if (s.supported) ...[
+        if (s.supported && sideways) ...[
+          // On one line, and only while it runs: off, there is nothing to
+          // choose or to empty.
+          if (s.on)
+            Wrap(
+              key: const Key('simple-live-stack-view'),
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AraSpace.s8,
+              runSpacing: AraSpace.s8,
+              children: [
+                PhonePick(
+                  keyPrefix: 'simple-live-stack-view',
+                  group: l10n.simpleLiveStackTitle,
+                  options: [
+                    (
+                      SimpleLiveStackView.stack,
+                      l10n.simpleLiveStackViewStack,
+                      'stack',
+                    ),
+                    (
+                      SimpleLiveStackView.lastLight,
+                      l10n.simpleLiveStackViewLastLight,
+                      'last',
+                    ),
+                  ],
+                  selected: s.view,
+                  onPick: stack.setView,
+                ),
+                reset,
+              ],
+            ),
+        ] else if (s.supported) ...[
           if (s.on)
             Row(
               key: const Key('simple-live-stack-view'),
@@ -178,20 +214,7 @@ class SimpleLiveStackRow extends ConsumerWidget {
                 ),
               ],
             ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const Key('simple-live-stack-reset'),
-              onPressed: s.on
-                  ? () => _sayIfFailed(
-                      context,
-                      stack.reset(),
-                      l10n.simpleLiveStackCouldntReset,
-                    )
-                  : null,
-              child: Text(l10n.simpleLiveStackReset),
-            ),
-          ),
+          Align(alignment: Alignment.centerLeft, child: reset),
         ],
       ],
     );

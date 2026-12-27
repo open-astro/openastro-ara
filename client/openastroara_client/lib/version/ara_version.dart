@@ -15,13 +15,13 @@ const String kAraAppVersion = '0.0.1';
 
 /// How finished a release is, read from its version.
 enum ReleaseStage {
-  /// Before 1.0.0 (major 0) and not a beta.
+  /// 0.0.x: before the first release line, 0.9.
   alpha,
 
   /// A `-beta.N` prerelease.
   beta,
 
-  /// 1.0.0 or later, not a beta.
+  /// A release, not a beta.
   stable,
 }
 
@@ -62,13 +62,21 @@ class AraVersion {
 
   ReleaseStage get stage => beta != null
       ? ReleaseStage.beta
-      : major == 0
+      : major == 0 && minor == 0
       ? ReleaseStage.alpha
       : ReleaseStage.stable;
 
   /// The SemVer spelling people see: `1.0.0` or `1.0.0-beta.1`.
   String get display =>
       '$major.$minor.$patch${beta == null ? '' : '-beta.$beta'}';
+
+  /// A 0.0.x number: no release has one, only a build that somebody made to try
+  /// something. It says nothing about which of two builds is older.
+  bool get isTestBuild => major == 0 && minor == 0;
+
+  /// Whether this one comes from an older X.Y release line than [other].
+  bool olderLineThan(AraVersion other) =>
+      major != other.major ? major < other.major : minor < other.minor;
 
   /// Whether [other] comes from the same X.Y release line.
   bool sameLine(AraVersion other) =>

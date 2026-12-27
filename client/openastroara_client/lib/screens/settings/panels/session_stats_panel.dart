@@ -96,7 +96,7 @@ class _SessionStatsPanelState extends ConsumerState<SessionStatsPanel> {
       children: [
         const SettingsSectionHeader('Statistics'),
         Text(
-          'Every chart in the Stats tab — and the image library — is built '
+          'Everything on the Stats page — and in the image library — is built '
           'from the frame catalog on your rig. The catalog normally follows '
           'your imaging automatically; these tools are for when it and '
           'reality disagree.',

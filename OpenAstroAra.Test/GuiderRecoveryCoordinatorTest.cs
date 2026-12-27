@@ -19,6 +19,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -50,9 +51,12 @@ namespace OpenAstroAra.Test {
                 return Task.FromResult(_last);
             }
 
-            public void RequestRestart() => RestartCount++;
-            public void RequestStart() => StartCount++;
-            public int StartCount { get; private set; }
+            public GuiderUnitAnswer RestartAnswer { get; init; }
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) {
+                RestartCount++;
+                return Task.FromResult(RestartAnswer);
+            }
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) => throw new NotSupportedException("recovery only restarts");
         }
 
         private static readonly IReadOnlyList<TimeSpan> FastBackoff = new[] {
@@ -64,7 +68,8 @@ namespace OpenAstroAra.Test {
             out Mock<INotificationService> notifications,
             out Mock<IDiagnosticsService> diagnostics,
             TimeSpan? pollTimeout = null,
-            Func<TimeSpan, CancellationToken, Task>? delay = null) {
+            Func<TimeSpan, CancellationToken, Task>? delay = null,
+            HostGoingDown? goingDown = null) {
             // Explicit CreateAsync/CreateEventAsync setups (not implicit Moq defaults) so the emit
             // calls resolve to a real completed Task on every path, including the cancellation tests.
             notifications = new Mock<INotificationService>();
@@ -79,7 +84,8 @@ namespace OpenAstroAra.Test {
                 NullLogger<GuiderRecoveryCoordinator>.Instance,
                 FastBackoff,
                 delay ?? ((_, _) => Task.CompletedTask),
-                pollTimeout ?? TimeSpan.FromSeconds(30));
+                pollTimeout ?? TimeSpan.FromSeconds(30),
+                goingDown);
         }
 
         // Hangs the first poll (until the per-poll timeout cancels it), then reports active.
@@ -91,8 +97,8 @@ namespace OpenAstroAra.Test {
                 }
                 return GuiderProcessStatus.Active;
             }
-            public void RequestRestart() { }
-            public void RequestStart() { }
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
         }
 
         [Test]
@@ -154,6 +160,57 @@ namespace OpenAstroAra.Test {
                 Times.Once);
         }
 
+        [TestCase(GuiderUnitRefusal.NotAllowed, "Ara was not allowed to restart the guider.")]
+        [TestCase(GuiderUnitRefusal.Failed, "Ara could not restart the guider.")]
+        public async Task A_refused_restart_is_not_claimed_as_an_action(GuiderUnitRefusal refusal, string told) {
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Failed) {
+                RestartAnswer = new GuiderUnitAnswer(refusal, "systemctl's own words"),
+            };
+            var coordinator = NewCoordinator(supervisor, out var notifications, out var diagnostics);
+
+            Assert.That(await coordinator.RecoverAsync(CancellationToken.None), Is.EqualTo(GuiderRecoveryOutcome.Failed));
+
+            notifications.Verify(n => n.CreateAsync(
+                It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Critical && x.Title == "Guider failed to recover"
+                    && x.Message.Contains(told, StringComparison.Ordinal)),
+                It.IsAny<CancellationToken>()), Times.Once);
+            diagnostics.Verify(d => d.CreateEventAsync(
+                It.Is<DiagnosticEventDto>(x => x.EventType == "guider.process.failed"
+                    && !x.AutoActionTaken && x.AutoActionDescription == null
+                    && x.Description.Contains(told, StringComparison.Ordinal)
+                    && x.Description.Contains("systemctl's own words", StringComparison.Ordinal)),
+                It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_refused_restart_is_told_at_once_and_only_once() {
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Failed) {
+                RestartAnswer = new GuiderUnitAnswer(GuiderUnitRefusal.NotAllowed, "Access denied"),
+            };
+            Mock<INotificationService> notifications = null!;
+            var told = new List<int>(); // how often, at each wait
+            var coordinator = NewCoordinator(supervisor, out notifications, out _, delay: (_, _) => {
+                told.Add(notifications.Invocations.Count(i => i.Arguments[0] is NotificationDto { Title: "Guider failed to recover" }));
+                return Task.CompletedTask;
+            });
+
+            await coordinator.RecoverAsync(CancellationToken.None);
+
+            Assert.That(string.Join(' ', told), Is.EqualTo("0 1 1 1"), "the first look asks for the restart; the person hears of the refusal before the next wait");
+        }
+
+        [Test]
+        public async Task A_refused_restart_still_waits_for_a_guider_somebody_else_starts() {
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Failed, GuiderProcessStatus.Failed, GuiderProcessStatus.Active) {
+                RestartAnswer = new GuiderUnitAnswer(GuiderUnitRefusal.NotAllowed, "Access denied"),
+            };
+            var coordinator = NewCoordinator(supervisor, out _, out var diagnostics);
+
+            Assert.That(await coordinator.RecoverAsync(CancellationToken.None), Is.EqualTo(GuiderRecoveryOutcome.Recovered));
+            Assert.That(supervisor.RestartCount, Is.EqualTo(1));
+            diagnostics.VerifyNoOtherCalls();
+        }
+
         [Test]
         public async Task Persistent_activating_fails_without_claiming_a_restart_it_never_issued() {
             // systemd keeps trying on its own (always activating) but never finishes within the window.
@@ -191,6 +248,75 @@ namespace OpenAstroAra.Test {
             notifications.Verify(n => n.CreateAsync(
                 It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Info), It.IsAny<CancellationToken>()),
                 Times.Once);
+        }
+
+        private static async Task StandsStillAsync(HostGoingDown host) {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (host.Waiting == 0) {
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "the recovery went on while the host goes down");
+                await Task.Delay(5);
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_goes_down_with_the_host_is_neither_reported_nor_restarted() {
+            // #1901 — rig, 2026-12-17: the daemon asked for a restart 1 s after systemd stopped the guider for the power off.
+            using var host = new HostGoingDown();
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Inactive, GuiderProcessStatus.Active);
+            var coordinator = NewCoordinator(supervisor, out var notifications, out _, goingDown: host);
+            host.Commit();
+
+            var pass = coordinator.RecoverAsync(CancellationToken.None);
+            await StandsStillAsync(host);
+            Assert.That(supervisor.RestartCount, Is.Zero);
+            notifications.Verify(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            host.CallOff();
+            Assert.That(await pass.WaitAsync(TimeSpan.FromSeconds(10)), Is.EqualTo(GuiderRecoveryOutcome.Recovered));
+            Assert.That(supervisor.RestartCount, Is.EqualTo(1), "the host stays up: the guider is brought back");
+        }
+
+        [Test]
+        public async Task A_recovery_under_way_restarts_nothing_once_the_host_goes_down() {
+            using var host = new HostGoingDown();
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Inactive);
+            var coordinator = NewCoordinator(supervisor, out _, out _, goingDown: host,
+                delay: (_, _) => { host.Commit(); return Task.CompletedTask; });
+            using var stop = new CancellationTokenSource();
+
+            var pass = coordinator.RecoverAsync(stop.Token);
+            await StandsStillAsync(host);
+            Assert.That(supervisor.RestartCount, Is.Zero);
+
+            await stop.CancelAsync();
+            await Assert.ThatAsync(() => pass, Throws.InstanceOf<OperationCanceledException>());
+        }
+
+        private sealed class LastPollCommits(HostGoingDown host) : IGuiderProcessSupervisor {
+            private int _polls;
+            public Task<GuiderProcessStatus> QueryStatusAsync(CancellationToken ct) {
+                if (++_polls == FastBackoff.Count) {
+                    host.Commit();
+                }
+                return Task.FromResult(GuiderProcessStatus.Failed);
+            }
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
+        }
+
+        [Test]
+        public async Task A_recovery_that_failed_is_not_reported_while_the_host_goes_down() {
+            using var host = new HostGoingDown();
+            var coordinator = NewCoordinator(new LastPollCommits(host), out var notifications, out var diagnostics, goingDown: host);
+
+            var pass = coordinator.RecoverAsync(CancellationToken.None);
+            await StandsStillAsync(host);
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Critical), It.IsAny<CancellationToken>()), Times.Never);
+            diagnostics.VerifyNoOtherCalls();
+
+            host.CallOff();
+            Assert.That(await pass.WaitAsync(TimeSpan.FromSeconds(10)), Is.EqualTo(GuiderRecoveryOutcome.Failed));
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Critical), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]

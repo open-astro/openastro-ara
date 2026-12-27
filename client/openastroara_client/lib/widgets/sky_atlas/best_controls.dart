@@ -1,30 +1,89 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../screens/simple/phone_sheet.dart' show PhoneLook;
 import '../../screens/simple/simple_shell.dart' show SimpleSegments;
+import '../../util/sky_tonight.dart' show CompassPoint;
+import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../state/sky_atlas/tonights_best_list_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 
-String _minHhmm(int m) =>
+/// A minute of the day as a clock time.
+String bestMinute(int m) =>
     '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
 
-/// Sort, the filters and the count of Tonight's Best, the same in both looks:
-/// on Simple Mode's page and, folded, in the full UI's Planning panel.
-class BestControls extends ConsumerWidget {
-  const BestControls({super.key, this.showCount = true});
+/// The eight sides of the sky, clockwise from north, in both looks: letters on
+/// the chip, the whole word for a screen reader. As many across as keep their
+/// letters whole, of eight, four and two: a cut "NW" reads "N".
+class BestDirections extends StatelessWidget {
+  const BestDirections({super.key, required this.choices, required this.onTap});
 
-  /// False where the count stands beside the controls already.
-  final bool showCount;
+  final BestChoices choices;
+  final ValueChanged<CompassPoint> onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final l10n = context.l10n;
+      final least = math.max(
+        44,
+        2 * BestChip._side(context) +
+            26 * MediaQuery.textScalerOf(context).scale(1),
+      );
+      double wide(int across) =>
+          ((box.maxWidth - AraSpace.s8 * (across - 1)) / across).floorToDouble();
+      final width = wide(
+        [8, 4].firstWhere((n) => wide(n) >= least, orElse: () => 2),
+      );
+      return Wrap(
+        spacing: AraSpace.s8,
+        runSpacing: AraSpace.s8,
+        children: [
+          for (final d in CompassPoint.values)
+            SizedBox(
+              width: width,
+              child: BestChip(
+                key: Key('best-direction-${d.name}'),
+                group: l10n.bestDirection,
+                label: l10n.deviceCompass(d.name),
+                spoken: l10n.compassWord(d.name),
+                selected: choices.directions.contains(d),
+                onTap: () => onTap(d),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Under the directions: the hours that count for one ([standsIn]).
+String bestDirectionNote(AppLocalizations l10n, BestChoices c) =>
+    l10n.bestDirectionNote(switch ((
+      c.show == BestShow.upNow,
+      c.windowFromMin != null,
+    )) {
+      (true, true) => 'both',
+      (true, false) => 'now',
+      (false, true) => 'hours',
+      (false, false) => 'night',
+    });
+
+/// Sort and the filters of Tonight's Best, folded, in the full UI's Planning
+/// panel. Simple Mode's page sets the same choices from its own sheets.
+class BestControls extends ConsumerWidget {
+  const BestControls({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final choices = ref.watch(tonightsBestShownChoicesProvider);
     final ranked = ref.watch(tonightsBestProvider).value;
     final knowsField = fieldKnown(ranked ?? const []);
-    final count = showCount ? bestCount(context, ref) : null;
     final l10n = context.l10n;
     final n = ref.read(tonightsBestChoicesProvider.notifier);
     final types = [
@@ -36,7 +95,7 @@ class BestControls extends ConsumerWidget {
       (BestType.other, l10n.bestTypeOther, 'other'),
     ];
     // Each group only as wide as its segments need (the full width when they
-    // need more), so the Wrap can put groups side by side on a wide window.
+    // need more), so the Wrap can put groups side by side.
     Widget group(String label, Widget child) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -56,8 +115,8 @@ class BestControls extends ConsumerWidget {
           children: [
             group(
               l10n.bestSort,
-              // Four are too many for one row of segments on a phone or in the
-              // panel: chips go over to a second row and keep their letters.
+              // Four are too many for one row of segments in the panel: chips
+              // go over to a second row and keep their letters.
               Wrap(
                 spacing: AraSpace.s8,
                 runSpacing: AraSpace.s8,
@@ -68,7 +127,7 @@ class BestControls extends ConsumerWidget {
                     (BestSort.transit, l10n.bestSortTransit, 'transit'),
                     (BestSort.altitudeNow, l10n.bestSortAltitude, 'altitude'),
                   ])
-                    _Chip(
+                    BestChip(
                       key: Key('best-sort-$id'),
                       group: l10n.bestSort,
                       label: label,
@@ -141,22 +200,22 @@ class BestControls extends ConsumerWidget {
             child: Row(
               spacing: AraSpace.s8,
               children: [
-                _Chip(
+                BestChip(
                   key: const Key('best-window-any'),
                   label: l10n.bestHoursAny,
                   selected: choices.windowFromMin == null,
                   onTap: n.clearWindow,
                 ),
-                _Chip(
+                BestChip(
                   key: const Key('best-window-pick'),
                   label: choices.windowFromMin == null
                       ? l10n.bestHoursPick
                       : l10n.bestHoursRange(
-                          _minHhmm(choices.windowFromMin!),
-                          _minHhmm(choices.windowToMin!),
+                          bestMinute(choices.windowFromMin!),
+                          bestMinute(choices.windowToMin!),
                         ),
                   selected: choices.windowFromMin != null,
-                  onTap: () => _pickWindow(context, choices, n),
+                  onTap: () => pickBestWindow(context, choices, n),
                 ),
               ],
             ),
@@ -170,7 +229,7 @@ class BestControls extends ConsumerWidget {
               spacing: AraSpace.s8,
               children: [
                 for (final (t, label, id) in types)
-                  _Chip(
+                  BestChip(
                     key: Key('best-type-$id'),
                     label: label,
                     selected: t == null
@@ -182,28 +241,31 @@ class BestControls extends ConsumerWidget {
             ),
           ),
         ),
-        Text(
-          [
-            ?count,
-            l10n.bestKept,
-          ].join(' · '),
-          key: const Key('best-count'),
-          style: kSimpleCaption,
+        // No [group]: it asks its child for a width, and these take the room
+        // there is.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
+          children: [
+            Text(l10n.bestDirection, style: kSimpleCaption),
+            BestDirections(choices: choices, onTap: n.toggleDirection),
+          ],
         ),
+        Text(bestDirectionNote(l10n, choices), style: kSimpleCaption),
+        Text(l10n.bestKept, style: kSimpleCaption),
       ],
     );
   }
 }
 
 /// "12 of 30 Targets", counted after the cut of what never rises; null until
-/// the list is ranked.
+/// the list is ranked. With directions the 30 are the best of those.
 String? bestCount(BuildContext context, WidgetRef ref) {
   final shown = ref.watch(tonightsBestListProvider).value?.length;
-  final total = ref
-      .watch(tonightsBestProvider)
-      .value
-      ?.where((o) => o.maxAltitudeDeg > 0)
-      .length;
+  final ranked = ref.watch(tonightsBestRankedProvider).value;
+  final total = ranked == null
+      ? null
+      : oneRowPerTarget(ranked).where((o) => o.maxAltitudeDeg > 0).length;
   return shown == null || total == null
       ? null
       : context.l10n.bestCount(shown, total);
@@ -212,7 +274,7 @@ String? bestCount(BuildContext context, WidgetRef ref) {
 /// From, then To, in the system time picker; backing out of either keeps
 /// the range as it was. Hours are the device's local day, as the rows show,
 /// and read 24-hour like the chip and the rows.
-Future<void> _pickWindow(
+Future<void> pickBestWindow(
   BuildContext context,
   BestChoices choices,
   TonightsBestChoicesNotifier n,
@@ -241,11 +303,13 @@ Future<void> _pickWindow(
   n.setWindow(from.hour * 60 + from.minute, to.hour * 60 + to.minute);
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({
+/// One of a set of choices, solid blue when picked.
+class BestChip extends StatelessWidget {
+  const BestChip({
     super.key,
     required this.label,
     this.group,
+    this.spoken,
     required this.selected,
     required this.onTap,
   });
@@ -254,8 +318,14 @@ class _Chip extends StatelessWidget {
 
   /// Read with it: what the row chooses, where it chooses one.
   final String? group;
+
+  /// Read in place of [label], where that is only letters.
+  final String? spoken;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Beside the words.
+  static double _side(BuildContext context) => PhoneLook.of(context) ? 6 : 14;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -270,13 +340,15 @@ class _Chip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AraRadius.container),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: EdgeInsets.symmetric(horizontal: _side(context)),
           child: Center(
             widthFactor: 1,
             heightFactor: 1,
             child: Text(
               label,
-              maxLines: 1,
+              semanticsLabel: spoken,
+              textAlign: TextAlign.center,
+              maxLines: PhoneLook.of(context) ? 2 : 1,
               style: kSimpleText.copyWith(
                 color: selected
                     ? AraColors.selectionFg

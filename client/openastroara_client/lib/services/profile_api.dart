@@ -25,6 +25,7 @@ import '../state/settings/notifications_settings_state.dart';
 import '../state/settings/optics_settings_state.dart';
 import '../state/settings/phd2_settings_state.dart';
 import '../state/settings/plate_solve_settings_state.dart';
+import '../state/settings/rig_setup_state.dart';
 import '../state/settings/safety_policies_state.dart';
 import '../state/settings/site_settings_state.dart';
 import '../state/settings/storage_settings_state.dart';
@@ -387,6 +388,27 @@ class ProfileApi {
     );
   }
 
+  /// A section as the rig holds it, for a write that changes some of its keys
+  /// and sends the others back as they came: a number the typed readers round,
+  /// a null they fill in, a key they do not know. [check] is the section's own
+  /// reader, which throws on a copy that is not whole (ADR 0015 rule 3).
+  Future<({Map<String, dynamic> value, String? etag})> getSectionJson(
+    String route, {
+    required void Function(Map<String, dynamic>) check,
+  }) => _getTagged(route, (j) {
+    check(j);
+    return j;
+  });
+  Future<({Map<String, dynamic> value, String? etag})> putSectionJson(
+    String route,
+    Map<String, dynamic> body, {
+    required void Function(Map<String, dynamic>) check,
+    String? ifMatch,
+  }) => _putTagged(route, body, (j) {
+    check(j);
+    return j;
+  }, ifMatch);
+
   Future<({NotificationsSettings value, String? etag})>
   getNotificationsSection() =>
       _getTagged('notifications', _notificationsSettingsFromJson);
@@ -439,6 +461,13 @@ class ProfileApi {
     _cameraElectronicsFromRig,
     ifMatch,
   );
+
+  Future<({RigSetup value, String? etag})> getRigSetupSection() =>
+      _getTagged('rig-setup', rigSetupFromJson);
+  Future<({RigSetup value, String? etag})> putRigSetupSection(
+    RigSetup v, {
+    String? ifMatch,
+  }) => _putTagged('rig-setup', rigSetupToJson(v), rigSetupFromJson, ifMatch);
 
   Future<({List<CustomHorizonPoint> value, String? etag})>
   getCustomHorizonSection() =>
@@ -947,7 +976,7 @@ class ProfileApi {
       exposureSeconds: (j['exposure_seconds'] as num).toDouble(),
       binning: (j['binning'] as num).toInt(),
       targetToleranceArcmin: (j['target_tolerance_arcmin'] as num).toDouble(),
-      seedRotationDeg: (j['seed_rotation_deg'] as num).toDouble(),
+      turnSpreadDeg: (j['turn_spread_deg'] as num).toDouble(),
       loopCadenceMs: (j['loop_cadence_ms'] as num).toInt(),
       settleSeconds: (j['settle_seconds'] as num).toDouble(),
       loopMode: mode as String,
@@ -956,7 +985,17 @@ class ProfileApi {
       camera: camera as String,
       framesPerPoint: (j['frames_per_point'] as num).toInt(),
       eastDirection: _eastDirectionFromRig(j),
+      startMode: _startModeFromRig(j),
     );
+  }
+
+  // Strict like the rest: home or here, nothing else.
+  static String _startModeFromRig(Map<String, dynamic> j) {
+    final mode = j['start_mode'];
+    if (mode != PolarAlignStartModes.home && mode != PolarAlignStartModes.here) {
+      throw FormatException('unknown start_mode', mode);
+    }
+    return mode as String;
   }
 
   // #2081 strict too: the key must be there; null is "by the site's
@@ -1140,6 +1179,26 @@ class ProfileApi {
     'auto_captured': v.autoCaptured,
   };
 
+  // Null is a value of this section, so a missing key fails the read by name.
+  static RigSetup rigSetupFromJson(Map<String, dynamic> j) {
+    for (final key in rigSetupToJson(const RigSetup()).keys) {
+      if (!j.containsKey(key)) throw FormatException('rig-setup has no $key');
+    }
+    return RigSetup(
+      slewSettleSeconds: (j['slew_settle_seconds'] as num?)?.toInt(),
+      rotatorMinDeg: (j['rotator_min_angle_deg'] as num?)?.toDouble(),
+      rotatorMaxDeg: (j['rotator_max_angle_deg'] as num?)?.toDouble(),
+      bridgeAddress: j['alpaca_bridge_address'] as String?,
+    );
+  }
+
+  static Map<String, dynamic> rigSetupToJson(RigSetup v) => {
+    'slew_settle_seconds': v.slewSettleSeconds,
+    'rotator_min_angle_deg': v.rotatorMinDeg,
+    'rotator_max_angle_deg': v.rotatorMaxDeg,
+    'alpaca_bridge_address': v.bridgeAddress,
+  };
+
   // The one reader of the section (ADR 0015 rule 3): a missing key fails the
   // read, so no client default stands in for it.
   static FilterSetSettings filterSetFromJson(Map<String, dynamic> j) =>
@@ -1151,6 +1210,9 @@ class ProfileApi {
         {'name': f.name, 'kind': f.kind.wire, 'bandwidth_nm': f.bandwidthNm},
     ],
   };
+
+  static StorageSettings storageSettingsFromJson(Map<String, dynamic> j) =>
+      _storageSettingsFromJson(j);
 
   static StorageSettings _storageSettingsFromJson(
     Map<String, dynamic> j,
@@ -1206,6 +1268,9 @@ class ProfileApi {
   );
 
   // Both keys must be present: null is "no fan", an absent key is a bad reply.
+  static CoolingFan coolingFanFromJson(Map<String, dynamic> j) =>
+      _coolingFanFromRig(j);
+
   static CoolingFan _coolingFanFromRig(Map<String, dynamic> j) {
     if (!j.containsKey('device_id') || !j.containsKey('port_id')) {
       throw const FormatException('cooling fan keys missing');
@@ -1249,6 +1314,9 @@ class ProfileApi {
 
   // The one reader of the section (ADR 0015 rule 3): a missing key fails the
   // read, so no client default stands in for it.
+  static Phd2Settings phd2SettingsFromJson(Map<String, dynamic> j) =>
+      _phd2SettingsFromJson(j);
+
   static Phd2Settings _phd2SettingsFromJson(Map<String, dynamic> j) =>
       _phd2FromRig(j);
 
@@ -1268,11 +1336,10 @@ class ProfileApi {
       phd2Profile: j['phd2_profile'] as String,
       ditherEnabled: j['dither_enabled'] as bool,
       ditherEveryNFrames: (j['dither_every_n_frames'] as num).toInt(),
-      ditherPixels: (j['dither_pixels'] as num).toDouble(),
-      settlePixels: (j['settle_pixels'] as num).toDouble(),
+      ditherMainPx: (j['dither_main_px'] as num).toDouble(),
+      settleArcsec: (j['settle_arcsec'] as num).toDouble(),
       settleTimeSec: (j['settle_time_sec'] as num).toInt(),
       settleTimeoutSec: (j['settle_timeout_sec'] as num).toInt(),
-      forceCalibrationEachSession: j['force_calibration_each_session'] as bool,
       guiderSetupType: Phd2SettingsNotifier.normalizeGuiderSetupType(
         j['guider_setup_type'] as String,
       ),
@@ -1307,11 +1374,10 @@ class ProfileApi {
     'phd2_profile': v.phd2Profile,
     'dither_enabled': v.ditherEnabled,
     'dither_every_n_frames': v.ditherEveryNFrames,
-    'dither_pixels': v.ditherPixels,
-    'settle_pixels': v.settlePixels,
+    'dither_main_px': v.ditherMainPx,
+    'settle_arcsec': v.settleArcsec,
     'settle_time_sec': v.settleTimeSec,
     'settle_timeout_sec': v.settleTimeoutSec,
-    'force_calibration_each_session': v.forceCalibrationEachSession,
     'guider_setup_type': v.guiderSetupType,
     'guide_focal_length': v.guideFocalLength,
     'guide_pixel_size': v.guidePixelSize,
@@ -1361,6 +1427,10 @@ class ProfileApi {
 
   // The one reader of the section (ADR 0015 rule 3): a missing key fails the
   // read, so no client default stands in for it.
+  static PlateSolveSettings plateSolveSettingsFromJson(
+    Map<String, dynamic> j,
+  ) => _plateSolveSettingsFromRig(j);
+
   static PlateSolveSettings _plateSolveSettingsFromJson(
     Map<String, dynamic> j,
   ) => _plateSolveSettingsFromRig(j);
@@ -1434,7 +1504,6 @@ class ProfileApi {
   /// The safety-policies wire mapping, exposed for the round-trip test (#1138).
   // The one reader of the section (ADR 0015 rule 3): a missing key fails the
   // read, so no client default stands in for it.
-  @visibleForTesting
   static SafetyPolicies safetyPoliciesFromJson(Map<String, dynamic> j) =>
       _safetyFromRig(j);
 

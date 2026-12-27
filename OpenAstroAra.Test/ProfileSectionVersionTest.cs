@@ -110,6 +110,7 @@ namespace OpenAstroAra.Test {
             }),
             ["CoolingFan"] = o => { o["device_id"] = "switch-1"; o["port_id"] = 2; },
             ["Dome"] = o => Bump(o, "dome_radius_mm"),
+            ["RigSetup"] = o => o["slew_settle_seconds"] = 8,
         };
 
         /// <summary>Applies the section's one valid edit (shared with DaemonProfileWriteEventTest).</summary>

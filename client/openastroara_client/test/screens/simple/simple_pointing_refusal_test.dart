@@ -6,6 +6,8 @@ import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/plate_solve_result.dart';
 import 'package:openastroara/models/verify_position_result.dart';
 import 'package:openastroara/screens/simple/simple_mount_controls.dart';
+import 'package:openastroara/services/autofocus_api.dart' show AutofocusJob;
+import 'package:openastroara/services/center_api.dart';
 import 'package:openastroara/services/plate_solve_api.dart';
 import 'package:openastroara/services/refusal.dart';
 import 'package:openastroara/state/app_locale_state.dart';
@@ -34,6 +36,33 @@ class _Solver implements PlateSolveApi {
 }
 
 final _en = lookupAppLocalizations(const Locale('en'));
+
+/// Center refused once for an unverified mount, then taken (item L).
+class _Center implements CenterClient {
+  int starts = 0;
+  @override
+  Future<AutofocusJob> start(double raHoursJ2000, double decDegJ2000) async {
+    starts++;
+    if (starts == 1) {
+      throw const Refusal(
+        cause: RefusalCause.mountPositionUnverified,
+        reason: 'mount-position-unverified',
+        detail: 'Mount position unverified.',
+        parameters: {'position_unverified_reason': 'at_home_on_connect'},
+        status: 409,
+      );
+    }
+    return const AutofocusJob(jobId: 'j', state: 'running');
+  }
+
+  @override
+  Future<AutofocusJob?> job(String jobId) async =>
+      const AutofocusJob(jobId: 'j', state: 'running');
+  @override
+  Future<void> cancel(String jobId) async {}
+  @override
+  void close() {}
+}
 
 /// The app's sentence for [r]; never the generic one for a known cause.
 String _words(Refusal r) {
@@ -150,4 +179,30 @@ void main() {
       expect(s.fix, isNull, reason: 'no fix is guessed from the words');
     },
   );
+
+  // Item L — Center refused for an unverified mount asks "Is the mount at
+  // Home?" and, after a yes, centres once more.
+  test('Center refused for an unverified mount asks, and a yes centres again', () async {
+    final center = _Center();
+    final c = ProviderContainer(
+      overrides: [
+        mountProvider.overrideWith(_Mount.new),
+        centerApiProvider.overrideWithValue(center),
+      ],
+    );
+    addTearDown(c.dispose);
+    final asked = <Object>[];
+    await c.read(simplePointingProvider.notifier).centre(
+      10,
+      20,
+      askHome: (e) async {
+        asked.add(e);
+        return true;
+      },
+    );
+    expect(asked, hasLength(1));
+    expect(center.starts, 2);
+    expect(c.read(simplePointingProvider).phase, SimplePointingPhase.centring);
+    c.read(simplePointingProvider.notifier).cancelCentre();
+  });
 }

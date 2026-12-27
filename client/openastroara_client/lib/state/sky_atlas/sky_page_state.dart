@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,7 @@ import '../prefs_sync.dart';
 import '../profile_cache_state.dart';
 import '../saved_server_state.dart';
 import '../simple_mode_state.dart';
+import '../simple_run_state.dart' show SimpleMosaic, simpleRunProvider;
 import 'dso_catalog_state.dart';
 import 'plan_framing_state.dart';
 import 'planetarium_prefs_sync.dart';
@@ -37,6 +39,9 @@ class SkyPage {
   final GlobalKey slot;
   final WebViewController? view;
 }
+
+/// Where the page's own window stands in the app's, and how big the app's is.
+typedef _PageWindow = ({Rect at, Size app});
 
 /// The app's one planetarium page. It is loaded once, soon after the launch,
 /// and belongs to the app, not to a look: Switch look, the launch screens and
@@ -65,6 +70,12 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
 
   /// The last word on each thing the page can be told.
   final _now = <String, Map<String, Object?>>{};
+
+  /// Where Simple Mode's controls are, as it said it: from the app's edges.
+  Map<String, Object?>? _cover;
+
+  /// On Linux only.
+  _PageWindow? _window;
 
   StellariumServer? _server;
   StreamSubscription<Map<String, Object?>>? _events;
@@ -192,13 +203,52 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
 
   /// How a thing is now, named by its `type`. Said once, and again to a page
   /// that had to load again.
-  void tell(Map<String, Object?> now) {
+  void tell(Map<String, Object?> said) {
+    final cover = said['type'] == 'cover';
+    if (cover) _cover = said;
+    final now = cover ? _fromItsWindow(said) : said;
     final type = now['type']! as String;
     if (mapEquals(_now[type], now)) return;
     _now[type] = now;
     if (type == 'site') _sites++;
     _push(now);
     if (type == 'site') _pickStands();
+  }
+
+  /// On Linux the page's window stands at [bounds] in the app's, of the size
+  /// [app], clear of the app's controls. It hears of them again then.
+  void standsAt(Rect bounds, Size app) {
+    final window = (at: bounds, app: app);
+    if (window == _window) return;
+    _window = window;
+    if (_cover case final cover?) tell(cover);
+  }
+
+  /// The least room the page keeps to the edge of its own window.
+  static const _edge = 8.0;
+
+  /// [cover] as it is from the edges of the page's own window: that is cut to
+  /// what the controls leave free, so what is outside it takes no room inside.
+  Map<String, Object?> _fromItsWindow(Map<String, Object?> cover) {
+    final window = _window;
+    if (!ownWindow || window == null) return cover;
+    final (:at, :app) = window;
+    double said(String key) => (cover[key] as num? ?? 0).toDouble();
+    double inside(String key, double outside) =>
+        math.max(_edge, said(key) - outside);
+    return {
+      ...cover,
+      'left': inside('left', at.left),
+      'right': inside('right', app.width - at.right),
+      'foot': inside('foot', app.height - at.bottom),
+      'top': inside('top', at.top),
+      // The app's own cards are beside the window. The page's line of advice
+      // still leaves while one is open.
+      'pick': 0.0,
+      'pickHigh': 0.0,
+      'filled': 0.0,
+      'quiet': said('pick') > 0 || said('filled') > 0,
+    };
   }
 
   // Simple Mode's pick outlives a look, a rig and a site as the page does, and its
@@ -220,6 +270,10 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
       elevationM: site['elev']! as double,
     ),
   };
+
+  /// The last word on [type], for tests.
+  @visibleForTesting
+  Map<String, Object?>? told(String type) => _now[type];
 
   void _push(Map<String, Object?> now) => _server?.pushCommand(
     jsonEncode({...now, if (now['type'] == 'site') 'sites': _sites}),
@@ -292,6 +346,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     }
     _dead = true;
     _silent = 0;
+    ref.read(skyPageCardProvider.notifier).set(null);
     _server?.newPage(); // the dead one takes no more commands
     _forget();
     state = const AsyncLoading(); // and lets go of its web view
@@ -379,7 +434,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
     final url = Uri.parse('${server.baseUrl}/index.html')
         .replace(queryParameters: query);
     _up = false;
-    for (final type in ['visibility', 'scopeBox']) {
+    for (final type in ['visibility', 'scopeBox', 'cover']) {
       if (_now[type] case final now?) _push(now);
     }
     // Linux: Flutter's GTK embedder can't give an embedded web view a shared GL
@@ -454,6 +509,7 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
         if (kDebugMode && line != _lastDebugLine) debugPrint('SkyPage debug: $line');
         _lastDebugLine = line;
       case 'up':
+        ref.read(skyPageCardProvider.notifier).set(null);
         _applyNight(); // its document is there to tint now
         if (_up) unawaited(_tellAll());
         _up = true;
@@ -498,12 +554,32 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
         if (event['type'] == 'rotateCamera') {
           ref.read(skyAtlasModeProvider.notifier).set(SkyAtlasMode.rotateCamera);
         }
+      case 'card':
+        final open = event['open'];
+        ref
+            .read(skyPageCardProvider.notifier)
+            .set(open is String && open.isNotEmpty ? open : null);
+      case 'imageThis' when _changedSince(event) == null:
+        ref.read(skyImageThisProvider.notifier).press();
       case 'addToSequence':
         // For the look and the rig it was pressed in, as a mount move is.
         if (_changedSince(event) case final why?) {
           _unsent({...event, 'what': 'Create Run', 'why': why});
         } else {
           _toSequence.add(event);
+        }
+      // Simple Mode's Framing card: a mosaic's panels for its plan, also for
+      // the look and the rig it was pressed in only.
+      case 'addMosaic':
+        final mosaic = SimpleMosaic.fromEvent(event);
+        if (_changedSince(event) case final why?) {
+          _unsent({
+            ...event,
+            'what': l10nFor(ref.read(appLocaleProvider)).skyMosaicAddPanels,
+            'why': why,
+          });
+        } else if (mosaic != null) {
+          unawaited(ref.read(simpleRunProvider.notifier).addMosaic(mosaic));
         }
       case 'move':
         _waits(event);

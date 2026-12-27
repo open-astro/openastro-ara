@@ -35,11 +35,13 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A guide-camera solver that answers at the hint's RA on the Dec-85° circle, with
         /// <see cref="DecOffsetArcsec"/> added to the frames it names by id, and records each answer. Each answer carries
-        /// <see cref="PixelScaleArcsec"/> (null: unknown).</summary>
+        /// <see cref="PixelScaleArcsec"/> (null: unknown). With <see cref="ThroughTheAir"/> each answer is the star the
+        /// tube sees there, lowered by refraction, so a mount turning about the true pole reads no error.</summary>
         private sealed class ScatterSolver : IPolarAlignFrameSolver, IMountSky {
             public Func<(double RaDeg, double DecDeg)>? Sky { get; set; }
             public Dictionary<string, double> DecOffsetArcsec { get; } = new(StringComparer.Ordinal);
             public double? PixelScaleArcsec { get; init; }
+            public bool ThroughTheAir { get; init; }
             public List<(string Frame, double RaDeg)> Answers { get; } = new();
             public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) {
                 var frame = Path.GetFileNameWithoutExtension(fitsPath);
@@ -48,7 +50,14 @@ namespace OpenAstroAra.Test {
                     Answers.Add((frame, ra));
                 }
                 var offset = DecOffsetArcsec.TryGetValue(frame, out var arcsec) ? arcsec / 3600.0 : 0.0;
-                return Task.FromResult(new PolarAlignSolveOutcome(true, ra, PoleMountDecDeg + offset, PixelScaleArcsec: PixelScaleArcsec));
+                var dec = PoleMountDecDeg + offset;
+                if (ThroughTheAir) {
+                    var now = DateTimeOffset.UtcNow;
+                    var (alt, az) = PolarAlignGeometry.PointingAltAz(ra, dec, SiteLatDeg, SiteLonDeg, now);
+                    (ra, dec) = SiteAstrometry.EquatorialFromAltAz(alt - (PolarAlignGeometry.BennettRefractionArcmin(alt) / 60.0), az,
+                        SiteLatDeg, SiteAstrometry.LocalSiderealTimeDeg(now, SiteLonDeg));
+                }
+                return Task.FromResult(new PolarAlignSolveOutcome(true, ra, dec, PixelScaleArcsec: PixelScaleArcsec));
             }
             public double RaOf(string frame) {
                 lock (Answers) {
@@ -74,8 +83,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: StoreWith(s => s with { FramesPerPoint = 3 }));
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             var progress = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignProgress).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
@@ -97,10 +105,10 @@ namespace OpenAstroAra.Test {
             // point counts the 1″ fallback per axis, and the fit's log line says which floor it used.
             var solver = new ScatterSolver();
             var logger = new CapturingLogger();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: NewStore(), logger: logger);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: NewStore(), logger: logger);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var expected = ExpectedSigma(solver.RaOf("seed-a-1"), solver.RaOf("seed-b-1"), solver.RaOf("seed-c-1"), 1.0);
@@ -116,10 +124,10 @@ namespace OpenAstroAra.Test {
             // so the fit's σ is 1.2 times the 1″ fallback's, and the log line says how the floor was reached.
             var solver = new ScatterSolver { PixelScaleArcsec = 8.0 };
             var logger = new CapturingLogger();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: NewStore(), logger: logger);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: NewStore(), logger: logger);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var (ra, rb, rc) = (solver.RaOf("seed-a-1"), solver.RaOf("seed-b-1"), solver.RaOf("seed-c-1"));
@@ -156,10 +164,10 @@ namespace OpenAstroAra.Test {
         public async Task Done_inside_the_tolerance_completes_even_while_the_error_plus_two_sigma_is_over_it() {
             var log = new RecordingLog();
             var store = NewStore();
-            using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), store: store, log: log);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), ws, store: store, log: log);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             var total = status.CurrentErrorArcmin!.Value;
             var sigma = status.CurrentSigmaArcmin!.Value;
             Assert.That(sigma, Is.GreaterThan(0.01), "the single-frame floor gives the fit a σ");
@@ -170,8 +178,9 @@ namespace OpenAstroAra.Test {
             await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
             await log.FirstRow.WaitAsync(SignalTimeout).ConfigureAwait(false);
             Assert.That(log.Rows.TryPeek(out var row) && row.Outcome == "complete", Is.True);
-            // The status gives the σ at 0.01′ (#2072 review); the row keeps it unrounded.
-            Assert.That(row!.FinalSigmaArcmin, Is.EqualTo(sigma).Within(0.005), "the row keeps the readout's σ");
+            // The measurement's status gives the σ at 0.01′ (#2072 review); the row keeps it unrounded, without the noise the
+            // live readings add on the screen.
+            Assert.That(row!.FinalSigmaArcmin, Is.EqualTo(sigma).Within(0.005), "the row keeps the fit's σ");
         }
 
         [Test]
@@ -183,9 +192,10 @@ namespace OpenAstroAra.Test {
             var status = await RunThroughDoneAsync(svc).ConfigureAwait(false);
             var checkedEvent = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignChecked).ConfigureAwait(false);
 
-            var expected = ExpectedSigma(solver.RaOf("check-1-1"), solver.RaOf("check-2-1"), solver.RaOf("check-3-1"), 1.0);
+            var points = Enumerable.Range(1, 4).Select(i => (solver.RaOf($"check-{i}-1"), PoleMountDecDeg, 1.0)).ToArray();
+            var expected = PolarAlignGeometry.AxisErrorSigma(points, northernHemisphere: true, SiteLatDeg, SiteLonDeg, DateTimeOffset.UtcNow);
             Assert.That(status.State, Is.EqualTo("checked"));
-            Assert.That(status.CheckResult!.TotalSigmaArcmin, Is.EqualTo(Math.Round(expected.Total, 2)).Within(0.011));
+            Assert.That(status.CheckResult!.TotalSigmaArcmin, Is.EqualTo(Math.Round(expected.TotalSigmaArcmin, 2)).Within(0.011));
             Assert.That(checkedEvent.GetProperty("total_sigma_arcmin").GetDouble(), Is.EqualTo(status.CheckResult.TotalSigmaArcmin));
             Assert.That(status.CurrentSigmaArcmin, Is.EqualTo(status.CheckResult.TotalSigmaArcmin), "the status shows the verdict's σ");
         }
@@ -196,10 +206,10 @@ namespace OpenAstroAra.Test {
             // the point is no surer than the solver's own precision of a mean of three, 1″ / √3.
             var solver = new ScatterSolver();
             var logger = new CapturingLogger();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: StoreWith(s => s with { FramesPerPoint = 3 }), logger: logger);
+            var ws = new WsRecorder();
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), ws, store: StoreWith(s => s with { FramesPerPoint = 3 }), logger: logger);
 
-            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            var status = await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false);
+            var status = await StartAndReadStatusAtProgressAsync(svc, ws).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             var expected = ExpectedSigma(solver.RaOf("seed-a-1"), solver.RaOf("seed-b-1"), solver.RaOf("seed-c-1"), 1.0 / Math.Sqrt(3.0));
@@ -233,25 +243,24 @@ namespace OpenAstroAra.Test {
         private const double SiderealRate = 360.98564736629 / 86400.0;
 
         [Test]
-        public void The_default_settings_floor_keeps_two_sigma_over_the_default_tolerance_and_20_degree_turns_cut_it_four_times() {
-            // #2072 review: the trade-off at the defaults, pinned. 1′ tolerance, 10° turns, 3 frames per point whose solves
-            // agree, no pixel scale: the floor alone (1″ / √3 per point) keeps "aligned" from being confirmed however small
-            // the error.
+        public void NINAs_20_degree_spread_cannot_confirm_alignment_and_the_default_60_degree_spread_cuts_sigma_nine_times() {
+            // #2072 review, then the 2026-12-16 rig: 1′ tolerance, 3 frames per point whose solves agree, no pixel scale. At
+            // NINA's 20° spread the floor alone (1″ / √3 per point) keeps "aligned" from being confirmed however small the
+            // error; the default 60° spread cuts the σ about nine times, and a small error is then confirmed.
             var defaults = PolarAlignSettingsClamp.Apply(new PolarAlignSettingsDto());
             var at = new DateTimeOffset(2026, 11, 20, 4, 0, 0, TimeSpan.Zero);
             var floor = PolarAlignService.PointSigmaArcsec(new PolarAlignSolveOutcome(true, 0.0, PoleMountDecDeg, SigmaArcsec: 0.0, Solves: defaults.FramesPerPoint));
-            double SigmaAt(double stepDeg) => PolarAlignGeometry.AxisErrorSigma(
-                (30.0, PoleMountDecDeg, floor), (30.0 + stepDeg, PoleMountDecDeg, floor), (30.0 + 2 * stepDeg, PoleMountDecDeg, floor),
+            double SigmaAt(double spreadDeg) => PolarAlignGeometry.AxisErrorSigma(
+                (30.0, PoleMountDecDeg, floor), (30.0 + spreadDeg / 2, PoleMountDecDeg, floor), (30.0 + spreadDeg, PoleMountDecDeg, floor),
                 northernHemisphere: true, SiteLatDeg, SiteLonDeg, at).TotalSigmaArcmin;
 
-            var atDefault = SigmaAt(defaults.SeedRotationDeg);
-            Assert.That(defaults.SeedRotationDeg, Is.EqualTo(10.0));
-            Assert.That(PolarAlignService.RatedErrorArcmin(0.0, atDefault), Is.GreaterThan(defaults.TargetToleranceArcmin),
-                $"a zero error ± {atDefault:F2}′ cannot be confirmed inside {defaults.TargetToleranceArcmin}′");
-            // The cure the unconfirmed text names: 20° turns cut the σ about four times, and a small error is then confirmed.
-            var atTwenty = SigmaAt(20.0);
-            Assert.That(atDefault / atTwenty, Is.InRange(3.5, 4.5));
-            Assert.That(PolarAlignService.RatedErrorArcmin(0.3, atTwenty), Is.LessThanOrEqualTo(defaults.TargetToleranceArcmin));
+            Assert.That(defaults.TurnSpreadDeg, Is.EqualTo(60.0));
+            var atNina = SigmaAt(20.0);
+            Assert.That(PolarAlignService.RatedErrorArcmin(0.0, atNina), Is.GreaterThan(defaults.TargetToleranceArcmin),
+                $"a zero error ± {atNina:F2}′ cannot be confirmed inside {defaults.TargetToleranceArcmin}′");
+            var atDefault = SigmaAt(defaults.TurnSpreadDeg);
+            Assert.That(atNina / atDefault, Is.InRange(7.0, 11.0));
+            Assert.That(PolarAlignService.RatedErrorArcmin(0.3, atDefault), Is.LessThanOrEqualTo(defaults.TargetToleranceArcmin));
         }
 
         [Test]
@@ -261,9 +270,10 @@ namespace OpenAstroAra.Test {
             Assert.That(PolarAlignService.VerdictFor(PolarAlignService.RatedErrorArcmin(0.2, 0.4)), Is.EqualTo("excellent"));
             Assert.That(PolarAlignService.VerdictFor(PolarAlignService.RatedErrorArcmin(0.2, null)), Is.EqualTo("excellent"), "no σ: the error alone");
 
-            // End to end: a single-frame check (1″ floor) whose error alone is "excellent".
-            var solver = new ScatterSolver();
-            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: NewStore());
+            // End to end: a single-frame check (1″ floor) on a mount turning about the true pole, seen through the air, so its
+            // error alone is "excellent"; NINA's 20° spread leaves a σ that keeps it from being confirmed.
+            var solver = new ScatterSolver { ThroughTheAir = true };
+            using var svc = NewService(NewFake(), solver, NewPoleMount(), store: StoreWith(s => s with { TurnSpreadDeg = 20.0 }));
             var r = (await RunThroughDoneAsync(svc).ConfigureAwait(false)).CheckResult!;
 
             Assert.That(r.TotalErrorArcmin, Is.LessThanOrEqualTo(1.0), "the error alone is in the excellent band");

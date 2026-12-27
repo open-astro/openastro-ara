@@ -74,11 +74,16 @@ namespace OpenAstroAra.Test {
             return svc;
         }
 
-        /// <summary>A counterweight-down mount at (<paramref name="haHours"/>, Dec 85°), LST 20 h, that tracks, on a
+        /// <summary>The site's sidereal time (hours) now. The routine reads refraction at the wall clock's sky, so a fake
+        /// whose axis error a test asserts stands under that sky: with a fixed sidereal time the tube's altitude, and with it
+        /// the error read, would change with the hour the test runs.</summary>
+        private static double SiteLstHoursNow() => SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, SiteLonDeg) / 15.0;
+
+        /// <summary>A counterweight-down mount at (<paramref name="haHours"/>, Dec 85°) under the site's sky, that tracks, on a
         /// <see cref="ManualMountClock"/> that the routine's timed turns move: a turn takes no real time, and where it
         /// lands does not depend on the test machine's load.</summary>
         private static FakeGemMount PolledGemAt(double haHours) =>
-            GemAt(haHours, 85.0, lstHours: 20.0, clock: new ManualMountClock { AutoAdvance = true });
+            GemAt(haHours, 85.0, lstHours: SiteLstHoursNow(), clock: new ManualMountClock { AutoAdvance = true });
 
         /// <summary>The index of the last <paramref name="type"/> event: the run's end event for the common asserts.</summary>
         private static int LastEventIndex(WsRecorder ws, string type) {
@@ -141,7 +146,7 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
             Assert.That(RaTurns(mount), Has.Length.EqualTo(2), "at most two primary-axis moves. " + mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => Math.Abs(t.TrueDeltaHaDeg)), Has.All.EqualTo(10.0).Within(TrueTurnToleranceDeg), "each of SeedRotationDeg");
+            Assert.That(RaTurns(mount).Select(t => Math.Abs(t.TrueDeltaHaDeg)), Has.All.EqualTo(10.0).Within(TrueTurnToleranceDeg), "each half of TurnSpreadDeg");
             Assert.That(mount.Motions.Where(m => m.Kind == MotionKind.DecMotor), Is.Empty, "no secondary-axis move");
             Assert.That(ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignStage).Select(e => e.Payload.GetProperty("stage").GetString()),
                 Is.EqualTo(OnlyTheAlignStage), "one measurement until Done, never the verify stage");
@@ -180,6 +185,7 @@ namespace OpenAstroAra.Test {
             mount.MoveAxisStopIgnored = int.MaxValue;
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws, NewStore(), benchMotors: false);
+            svc.StopVerifyWindow = GivesUpSoon;
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await mount.FirstMove.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
 

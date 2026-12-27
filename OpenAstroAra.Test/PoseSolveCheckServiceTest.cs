@@ -21,6 +21,7 @@ using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -85,6 +86,14 @@ namespace OpenAstroAra.Test {
             public override DateTimeOffset GetUtcNow() => Now;
         }
 
+        /// <summary>The clock on the mount: the night of the tests is always the same one, and runs on from there.</summary>
+        private sealed class NightClock : TimeProvider {
+            /// <summary>The sidereal time at the bench is about 9 h, so the targets of the tests stand near 6 h and 12 h.</summary>
+            public static readonly DateTimeOffset Start = new(2026, 1, 1, 7, 37, 0, TimeSpan.Zero);
+            private readonly long _since = Stopwatch.GetTimestamp();
+            public override DateTimeOffset GetUtcNow() => Start + Stopwatch.GetElapsedTime(_since);
+        }
+
         private FakeTelescopeDevice _fake = null!;
         private ASCOM.Common.DeviceInterfaces.EquatorialCoordinateType _system;
         private ManualClock? _clock;
@@ -101,7 +110,7 @@ namespace OpenAstroAra.Test {
             _clock = null;
         }
 
-        private static double LstHours => SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, LongitudeDeg) / 15.0;
+        private static double LstHours => SiteAstrometry.LocalSiderealTimeDeg(NightClock.Start, LongitudeDeg) / 15.0;
 
         // East of the meridian by 3 h: the expected pier side is West (ASCOM ThroughThePole); west of it, East (Normal).
         private static double RaWestOfMeridian => Wrap24(LstHours - 3.0);
@@ -131,6 +140,7 @@ namespace OpenAstroAra.Test {
         private async Task<(TelescopeService Mount, PoseSolveCheckService Check)> UnverifiedAtAsync(double ra, double dec) {
             _fake = null!;
             var mount = new TelescopeService(poseStore: _store) {
+                PoseClock = new NightClock(),
                 RefreshPeriod = TimeSpan.FromMilliseconds(20),
                 StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(50),
                 DeviceFactory = _ => {
@@ -462,7 +472,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_J2000_mount_is_compared_with_the_sky_in_its_own_frame() {
-            // The sky solves in JNOW; the mount reads J2000. The two frames are ~0.36° apart today: the sky 0.3° from the
+            // The sky solves in JNOW; the mount reads J2000. The two frames are ~0.37° apart today at RA 6 h (0.22° at 18 h,
+            // too little here, so the night of the tests is always the same one): the sky 0.3° from the
             // mount in J2000 is ~0.66° from it read raw, past the 0.5° tolerance.
             _system = ASCOM.Common.DeviceInterfaces.EquatorialCoordinateType.J2000;
             var ra = RaWestOfMeridian;
@@ -472,7 +483,7 @@ namespace OpenAstroAra.Test {
             var k = 1.0 + 0.3 / precession;
             var skyRa = j2000.RA + k * (jnow.RA - j2000.RA);
             var skyDec = j2000.Dec + k * (jnow.Dec - j2000.Dec);
-            Assume.That(PoseSolveCheckService.SeparationDeg(j2000.RA, j2000.Dec, skyRa, skyDec), Is.GreaterThan(0.6), "precondition: raw, it mismatches");
+            Assert.That(PoseSolveCheckService.SeparationDeg(j2000.RA, j2000.Dec, skyRa, skyDec), Is.GreaterThan(0.6), "precondition: raw, it mismatches");
             var (mount, check) = await UnverifiedAtAsync(ra, 30.0);
             using var _ = mount;
             _camera.Sky = (skyRa, skyDec, null);
@@ -747,7 +758,7 @@ namespace OpenAstroAra.Test {
         private static Mock<IProfileStore> GuideStore(string cameraId = "guide-cam-7", int? profileId = 3, int binning = 0) {
             var store = new Mock<IProfileStore>();
             store.Setup(p => p.GetPhd2Settings()).Returns(new Phd2SettingsDto(
-                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, false, GuiderCameraId: cameraId, Phd2ProfileId: profileId));
+                "localhost", 4400, "Default", true, 3, 5.0, 1.5, 10, 60, GuiderCameraId: cameraId, Phd2ProfileId: profileId));
             store.Setup(p => p.GetPolarAlignSettings()).Returns(new PolarAlignSettingsDto(Binning: binning));
             return store;
         }

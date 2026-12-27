@@ -226,8 +226,88 @@ namespace OpenAstroAra.Test {
             executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(CenteringResult.Failed(CenteringStep.Centre));
             var t = Trigger(new ScriptedSolveFeed(), executor.Object);
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(
+            await Assert.ThrowsAsync<CenteringFailedException>(
                 () => t.Execute(new SequentialContainer(), new Progress<ApplicationStatus>(), CancellationToken.None));
+        }
+
+        [Test]
+        public async Task A_recentre_that_fails_twice_pauses_the_run_and_Resume_tries_again() {
+            var tries = 0;
+            var executor = new Mock<ICenteringExecutor>();
+            executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ++tries > 2 ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Centre));
+            var gate = new OpenAstroAra.Sequencer.Utility.PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var block = new SequentialContainer();
+            root.Add(block);
+            var t = Trigger(new ScriptedSolveFeed(), executor.Object);
+
+            var recentre = t.Execute(block, new Progress<ApplicationStatus>(), CancellationToken.None);
+            var sw = Stopwatch.StartNew();
+            while (!gate.IsPauseRequested && !recentre.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(10)) {
+                await Task.Delay(5);
+            }
+            Assert.That(gate.IsPauseRequested, Is.True, "the next light must wait");
+            Assert.That(tries, Is.EqualTo(2));
+            gate.Resume();
+            await recentre.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(tries, Is.EqualTo(3));
+        }
+
+        [Test]
+        public async Task A_recentre_that_failed_is_still_due_when_a_pause_ends_the_trigger() {
+            using var pause = new CancellationTokenSource();
+            var tries = 0;
+            var executor = new Mock<ICenteringExecutor>();
+            executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => {
+                    if (++tries == 1) {
+                        return CenteringResult.Failed(CenteringStep.Centre);
+                    }
+                    await pause.CancelAsync(); // the user pauses during the second try
+                    throw new OperationCanceledException(pause.Token);
+                });
+            var root = new SequenceRootContainer { PauseGate = new OpenAstroAra.Sequencer.Utility.PauseGate() };
+            var block = new SequentialContainer();
+            root.Add(block);
+            var feed = new ScriptedSolveFeed();
+            var t = Trigger(feed, executor.Object);
+            feed.Save(OffsetBy(15));
+            t.ShouldTrigger(Light(), Light());
+            await SettleAsync(t);
+
+            await Assert.ThatAsync(() => t.Execute(block, new Progress<ApplicationStatus>(), pause.Token), Throws.InstanceOf<OperationCanceledException>());
+
+            Assert.That(t.ShouldTrigger(null, Light()), Is.True, "the next light would be taken off the target");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_recentre_refused_under_the_horizon_ends_the_target_or_pauses_a_run_with_none(bool isTarget) {
+            var executor = new Mock<ICenteringExecutor>();
+            executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TargetBelowHorizonException("too low"));
+            var gate = new OpenAstroAra.Sequencer.Utility.PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var block = new Mock<SequentialContainer> { CallBase = true };
+            if (isTarget) {
+                block.As<IDeepSkyObjectContainer>();
+            }
+            root.Add(block.Object);
+            var t = Trigger(new ScriptedSolveFeed(), executor.Object);
+            using var stop = new CancellationTokenSource();
+
+            var recentre = t.Execute(block.Object, new Progress<ApplicationStatus>(), stop.Token);
+            var sw = Stopwatch.StartNew();
+            while (!gate.IsPauseRequested && !recentre.IsCompleted && sw.Elapsed < TimeSpan.FromSeconds(10)) {
+                await Task.Delay(5);
+            }
+
+            Assert.That(gate.IsPauseRequested, Is.EqualTo(!isTarget));
+            block.Verify(b => b.Interrupt(), Times.Exactly(isTarget ? 1 : 0));
+            await stop.CancelAsync();
+            await Assert.ThatAsync(() => recentre, isTarget ? Throws.TypeOf<TargetBelowHorizonException>() : Throws.InstanceOf<OperationCanceledException>());
         }
 
         [Test]
@@ -249,6 +329,47 @@ namespace OpenAstroAra.Test {
             // A late result for the torn-down block must not survive into the next one.
             SpinWait.SpinUntil(() => !t.SolveInFlight, TimeSpan.FromSeconds(10));
             Assert.That(t.LastDistanceArcMinutes, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void A_solve_that_lands_while_its_block_ends_never_leaves_its_drift_behind() {
+            // The solve and the end of the block race: over many rounds they meet at every step of each other.
+            for (var round = 0; round < 20_000; round++) {
+                var feed = new ScriptedSolveFeed();
+                var t = Trigger(feed);
+                feed.Save(OffsetBy(20));
+                t.ShouldTrigger(Light(), Light());
+                Thread.SpinWait(round % 500);
+                t.SequenceBlockTeardown();
+                SpinWait.SpinUntil(() => !t.SolveInFlight, TimeSpan.FromSeconds(10));
+                Assert.That(t.LastDistanceArcMinutes, Is.EqualTo(0), $"round {round}");
+            }
+        }
+
+        [Test]
+        public async Task A_solve_that_lands_while_the_next_block_starts_is_not_that_blocks_drift() {
+            var solve = new TaskCompletionSource<Coordinates?>();
+            var latest = new SavedLight(Guid.NewGuid(), 0, DateTimeOffset.UtcNow);
+            Action? onLatestRead = null;
+            var feed = new Mock<IFrameSolveFeed>();
+            feed.SetupGet(f => f.LatestLight).Returns(() => { onLatestRead?.Invoke(); return latest; });
+            feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(solve.Task);
+            var t = Trigger(feed.Object);
+            latest = new SavedLight(Guid.NewGuid(), 1, DateTimeOffset.UtcNow);
+            t.ShouldTrigger(Light(), Light());
+            Assert.That(t.SolveInFlight, Is.True);
+
+            // The next block's start reads the newest light: the old block's solve lands in the middle of it.
+            onLatestRead = () => {
+                solve.TrySetResult(OffsetBy(20));
+                SpinWait.SpinUntil(() => !t.SolveInFlight, TimeSpan.FromSeconds(10));
+            };
+            t.SequenceBlockInitialize();
+            onLatestRead = null;
+            await SettleAsync(t);
+
+            Assert.That(t.LastDistanceArcMinutes, Is.EqualTo(0));
+            Assert.That(t.ShouldTrigger(null, Light()), Is.False, "no re-centre for the block before");
         }
 
         [Test]

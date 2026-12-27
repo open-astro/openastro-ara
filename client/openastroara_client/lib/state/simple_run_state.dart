@@ -8,9 +8,12 @@ import '../models/sequence/nina_dom.dart' show childrenOf, withChildren;
 import '../models/sequence/queued_targets.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/server.dart';
+import '../services/mount_pose_reason.dart' show MountHomeAsk;
 import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
+import 'guider/guider_state.dart' show guiderStatusProvider;
+import 'planning/suggested_sub.dart';
 import 'saved_server_state.dart';
 import 'sequencer/create_imaging_run.dart';
 import 'sequencer/rig_capabilities_state.dart';
@@ -20,6 +23,7 @@ import 'settings/filter_set_state.dart';
 import 'simple_messages_state.dart';
 import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
+import 'settings/phd2_settings_state.dart' show phd2SettingsProvider;
 import 'settings/site_settings_state.dart';
 import '../services/dso_catalog_service.dart'
     show
@@ -36,6 +40,9 @@ import 'sky_atlas/dso_catalog_state.dart';
 import 'sky_atlas/plan_framing_state.dart';
 import 'sky_atlas/planetarium_selection_state.dart';
 import 'sky_atlas/tonight_sky_state.dart';
+import '../services/tonight_sky_api.dart' show TonightFilterAdvice;
+import '../util/mosaic_geometry.dart' show MosaicGridX;
+import '../util/session_planner.dart' show SessionOverheads, SessionPlanTarget;
 import '../l10n/l10n.dart';
 import 'app_locale_state.dart';
 import '../util/dedupe_catalog.dart' show separationArcmin;
@@ -51,52 +58,101 @@ import '../widgets/sequencer/target_plan_dialog.dart'
     show planFrameCount, planOptionsAvailable;
 import 'ws/ws_providers.dart';
 import '../models/ws_event_types.dart';
-import '../widgets/stop_mount_overlay.dart' show SlewWsEvents;
+import '../widgets/stop_mount_overlay.dart' show slewStopPausesPlan;
 
-/// The first plan for a filter set: LRGB when the set has any of it, else the
-/// narrowband filters, else every filter; one row with no filter name when
-/// there is no choice to make (OSC) or the rig cannot change filters
-/// ([canChangeFilters] false: every row would shoot through the same glass). The rows split [remainingDarkHours]
-/// (60 frames without a window) evenly. Pure — unit-tested.
-// Subs start at the profile's default exposure; the sheet offers the
-// suggested ones (simpleRunSuggestion).
+/// The filters of a first plan: LRGB when the set has any of it, else the
+/// narrowband filters, else every filter; one unnamed row when there is no
+/// choice to make (OSC) or the rig cannot change filters ([canChangeFilters]
+/// false: every row would shoot through the same glass).
+List<String> _planFilters(
+  List<PlanningFilter> filters, {
+  required bool canChangeFilters,
+}) {
+  if (!canChangeFilters || !planOptionsAvailable(filters)) return const [''];
+  final picked = switch (_ofKinds(filters, const [
+    FilterKind.l,
+    FilterKind.r,
+    FilterKind.g,
+    FilterKind.b,
+  ])) {
+    [] => _ofKinds(filters, _narrowband),
+    final broad => broad,
+  };
+  return picked.isNotEmpty ? picked : [for (final f in filters) f.name];
+}
+
+const _narrowband = [FilterKind.ha, FilterKind.oiii, FilterKind.sii];
+
+/// The set's first filter of each of [kinds], by name.
+List<String> _ofKinds(List<PlanningFilter> filters, List<FilterKind> kinds) => [
+  for (final k in kinds) ?filters.where((f) => f.kind == k).firstOrNull?.name,
+];
+
+/// The first plan for a filter set ([_planFilters]), each filter at its own
+/// sub ([subFor], #1532). The rows split [remainingDarkHours] (60 frames
+/// without a window) evenly. Pure — unit-tested.
 List<FilterPlanStep> simpleRunDefaultPlan(
   List<PlanningFilter> filters,
-  double exposureSeconds, {
+  double Function(String filterName) subFor, {
   double? remainingDarkHours,
   bool canChangeFilters = true,
 }) {
-  if (!canChangeFilters || !planOptionsAvailable(filters)) {
-    return [
+  final names = _planFilters(filters, canChangeFilters: canChangeFilters);
+  return [
+    for (final name in names)
       FilterPlanStep(
-        filterName: '',
-        exposureSeconds: exposureSeconds,
+        filterName: name,
+        exposureSeconds: subFor(name),
         frameCount: planFrameCount(
-          exposureSeconds,
+          subFor(name),
           remainingDarkHours: remainingDarkHours,
-          filterCount: 1,
+          filterCount: names.length,
         ),
       ),
-    ];
-  }
-  List<PlanningFilter> of(List<FilterKind> kinds) => [
-    for (final k in kinds) ...filters.where((f) => f.kind == k).take(1),
   ];
-  var picked = of([FilterKind.l, FilterKind.r, FilterKind.g, FilterKind.b]);
-  if (picked.isEmpty) {
-    picked = of([FilterKind.ha, FilterKind.oiii, FilterKind.sii]);
-  }
-  if (picked.isEmpty) picked = filters;
+}
+
+/// The rows a slot of the session planner ([planImagingSession]) becomes in
+/// Simple's plan (Plan my night): each filter at its own sub ([subFor]), with
+/// an equal share of the slot's time and at least one frame. A narrowband
+/// target takes Hα, OIII and SII, a dual-band one the duo or tri-band filter,
+/// when the set has them; anything else takes the first plan's filters
+/// ([simpleRunDefaultPlan]). Pure — unit-tested.
+List<FilterPlanStep> simpleNightPlanSteps(
+  SessionPlanTarget slot,
+  SessionOverheads overheads,
+  List<PlanningFilter> filters,
+  SuggestedSub Function(String filterName) subFor, {
+  bool canChangeFilters = true,
+}) {
+  final advised = !canChangeFilters || !planOptionsAvailable(filters)
+      ? const <String>[]
+      : switch (slot.object.filterAdvice) {
+          TonightFilterAdvice.narrowband => _ofKinds(filters, _narrowband),
+          TonightFilterAdvice.duoband => _ofKinds(filters, const [
+            FilterKind.duo,
+            FilterKind.tri,
+          ]),
+          _ => const <String>[],
+        };
+  final names = advised.isNotEmpty
+      ? advised
+      : _planFilters(filters, canChangeFilters: canChangeFilters);
+  final hours = slot.hours / slot.mosaic.panelCount;
+  int frames(SuggestedSub sub) => sub.recommended
+      ? math.max(1, overheads.subsIn(hours, sub.seconds) ~/ names.length)
+      // The default exposure can be a few seconds: a plan row's usual bounds.
+      : planFrameCount(
+          sub.seconds,
+          remainingDarkHours: hours,
+          filterCount: names.length,
+        );
   return [
-    for (final f in picked)
+    for (final name in names)
       FilterPlanStep(
-        filterName: f.name,
-        exposureSeconds: exposureSeconds,
-        frameCount: planFrameCount(
-          exposureSeconds,
-          remainingDarkHours: remainingDarkHours,
-          filterCount: picked.length,
-        ),
+        filterName: name,
+        exposureSeconds: subFor(name).seconds,
+        frameCount: frames(subFor(name)),
       ),
   ];
 }
@@ -209,25 +265,50 @@ final simpleDarkHoursProvider = Provider<double?>((ref) {
   return hours != null && hours > 0 ? hours : null;
 });
 
-/// The plan the sheet edits: one row per filter. A new target's window refits
-/// every row's frames; a new sub length refits its row's.
-class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
-  double? _darkHours;
+/// The sub a row of the plan starts at, by filter, on the picked target
+/// (#1532).
+final simpleSuggestedSubProvider =
+    Provider<SuggestedSub Function(String filterName)>((ref) {
+      final inputs = ref.watch(suggestedSubInputsProvider);
+      final at = ref.watch(
+        planetariumSelectionProvider.select(
+          (s) => s == null ? null : (s.raJ2000Hours * 15, s.decJ2000Deg),
+        ),
+      );
+      return (filterName) =>
+          inputs.of(filterName: filterName, raDeg: at?.$1, decDeg: at?.$2);
+    });
 
-  /// A queued target's rows ([load]): settings changes leave them alone.
+/// The plan the sheet edits: one row per filter, at the suggested sub and with
+/// an equal share of the target's dark window. A new target, a setting or the
+/// time refits the rows; a length the user set stays until they change it, a
+/// count until they pick another target.
+class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
+  /// A queued target's rows ([load]): nothing but the user changes them.
   bool _loaded = false;
+
+  /// The filters whose length, or count, the user set.
+  final _setSubs = <String>{}, _setFrames = <String>{};
 
   @override
   List<FilterPlanStep> build() {
     _loaded = false;
-    ref.listen(simpleDarkHoursProvider, (prev, next) {
-      if (prev == next) return;
-      _darkHours = next;
-      state = [for (final s in state) _fit(s, s.exposureSeconds)];
-    });
+    _setSubs.clear();
+    _setFrames.clear();
+    ref.listen(
+      planetariumSelectionProvider.select(
+        (s) => (s?.name, s?.raJ2000Hours, s?.decJ2000Deg),
+      ),
+      (_, _) {
+        _setFrames.clear();
+        _refit();
+      },
+    );
+    ref.listen(simpleDarkHoursProvider, (_, _) => _refit());
+    ref.listen(simpleSuggestedSubProvider, (_, _) => _refit());
     // A re-read of the settings assigns new objects (they have no ==), so
-    // only a real change of filters or default sub starts the rows afresh,
-    // and never under a queued target's own rows.
+    // only a real change of filters starts the rows afresh, and never under a
+    // queued target's own rows.
     _seededFrom = _seed;
     void reread() {
       final now = _seed;
@@ -239,48 +320,80 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
     ref.listen(filterSetProvider, (_, _) => reread());
     ref.listen(imagingDefaultsProvider, (_, _) => reread());
     ref.listen(filterWheelProvider.select((w) => w.value != null), (_, _) => _reseed());
-    _darkHours = ref.read(simpleDarkHoursProvider);
     return _defaults();
   }
 
-  // What the rows are made from: the rig's copies, not an unsaved edit.
-  late (String, Duration?) _seededFrom;
-  (String, Duration?) get _seed => (
+  // What the rows are made for: the rig's copies, not an unsaved edit.
+  late (String, bool) _seededFrom;
+  (String, bool) get _seed => (
     [for (final f in _filters) '${f.name}/${f.kind}'].join('|'),
-    _imaging?.defaultExposure,
+    _hasDefaults,
   );
   List<PlanningFilter> get _filters =>
       ref.read(filterSetProvider.notifier).saved?.filters ?? const [];
-  ImagingDefaults? get _imaging =>
-      ref.read(imagingDefaultsProvider.notifier).saved;
+  bool get _hasDefaults =>
+      ref.read(imagingDefaultsProvider.notifier).saved != null;
+  double? get _darkHours => ref.read(simpleDarkHoursProvider);
+  double _suggested(String filterName) =>
+      ref.read(simpleSuggestedSubProvider)(filterName).seconds;
 
   // No rows while the imaging defaults are not loaded (ADR 0015: no client
-  // default sub); the rig's copy seeds them when it lands.
-  List<FilterPlanStep> _defaults() {
-    final defaults = _imaging;
-    if (defaults == null) return const [];
-    return simpleRunDefaultPlan(
-      _filters,
-      defaults.defaultExposure.inMilliseconds / 1000,
-      remainingDarkHours: _darkHours,
-      // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
-      canChangeFilters: ref.read(filterWheelProvider).value != null,
-    );
-  }
+  // default gain or offset, nor a sub without a recommendation); the rig's
+  // copy brings them.
+  List<FilterPlanStep> _defaults() => !_hasDefaults
+      ? const []
+      : simpleRunDefaultPlan(
+          _filters,
+          _suggested,
+          remainingDarkHours: _darkHours,
+          // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
+          canChangeFilters: ref.read(filterWheelProvider).value != null,
+        );
 
   void _reseed() {
-    if (!_loaded) state = _defaults();
+    if (_loaded) return;
+    final was = {for (final s in state) s.filterName: s};
+    final rows = _defaults();
+    final names = {for (final s in rows) s.filterName};
+    _setSubs.retainAll(names);
+    _setFrames.retainAll(names);
+    state = [for (final s in rows) was[s.filterName] ?? s];
+    _refit();
+  }
+
+  /// Every row at its suggested sub and its share of the window, but for what
+  /// the user set.
+  void _refit() {
+    if (_loaded) return;
+    final rows = [
+      for (final s in state)
+        _fit(
+          s,
+          _setSubs.contains(s.filterName)
+              ? s.exposureSeconds
+              : _suggested(s.filterName),
+        ),
+    ];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].exposureSeconds != state[i].exposureSeconds ||
+          rows[i].frameCount != state[i].frameCount) {
+        state = rows;
+        return;
+      }
+    }
   }
 
   FilterPlanStep _fit(FilterPlanStep s, double exposureSeconds) =>
       FilterPlanStep(
         filterName: s.filterName,
         exposureSeconds: exposureSeconds,
-        frameCount: planFrameCount(
-          exposureSeconds,
-          remainingDarkHours: _darkHours,
-          filterCount: state.length,
-        ),
+        frameCount: _setFrames.contains(s.filterName)
+            ? s.frameCount
+            : planFrameCount(
+                exposureSeconds,
+                remainingDarkHours: _darkHours,
+                filterCount: state.length,
+              ),
       );
 
   void _set(int i, {double? exposureSeconds, int? frameCount}) => state = [
@@ -294,34 +407,66 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
           : state[j],
   ];
 
-  // Without a window the count the user set stays.
   /// Editing a queued target: its rows, to change and save back.
   void load(List<FilterPlanStep> steps) {
     _loaded = true;
     state = [...steps];
   }
 
-  void setExposure(int i, double seconds) => _darkHours == null
-      ? _set(i, exposureSeconds: seconds)
-      : state = [
-          for (var j = 0; j < state.length; j++)
-            j == i ? _fit(state[j], seconds) : state[j],
-        ];
-  void setFrames(int i, int count) => _set(i, frameCount: count);
+  // Without a window the count the user set stays.
+  void setExposure(int i, double seconds) {
+    final name = state[i].filterName;
+    _setSubs.add(name);
+    if (_darkHours == null) {
+      _set(i, exposureSeconds: seconds);
+      return;
+    }
+    _setFrames.remove(name);
+    state = [
+      for (var j = 0; j < state.length; j++)
+        j == i ? _fit(state[j], seconds) : state[j],
+    ];
+  }
+
+  void setFrames(int i, int count) {
+    _setFrames.add(state[i].filterName);
+    _set(i, frameCount: count);
+  }
+
+  /// Use all: every row at its suggestion ([seconds], null for a row without
+  /// one), and following it again.
+  void useSuggested(List<double?> seconds) {
+    for (final (i, s) in seconds.indexed) {
+      if (s == null) continue;
+      if (s != state[i].exposureSeconds) setExposure(i, s);
+      _setSubs.remove(state[i].filterName);
+    }
+  }
 
   // The last row stays: a run needs something to take.
   void remove(int i) {
-    if (state.length > 1) state = [...state]..removeAt(i);
+    if (state.length <= 1) return;
+    _setSubs.remove(state[i].filterName);
+    _setFrames.remove(state[i].filterName);
+    state = [...state]..removeAt(i);
+    _refit();
   }
 
-  void add(String filterName) => state = state.isEmpty ? state : [
-    ...state,
-    FilterPlanStep(
-      filterName: filterName,
-      exposureSeconds: state.last.exposureSeconds,
-      frameCount: state.last.frameCount,
-    ),
-  ];
+  /// A row more, at its own filter's suggested sub. In a queued target's rows
+  /// it takes the last one's count; the others stay.
+  void add(String filterName) {
+    if (state.isEmpty) return;
+    final sub = _suggested(filterName);
+    state = [
+      ...state,
+      FilterPlanStep(
+        filterName: filterName,
+        exposureSeconds: sub,
+        frameCount: state.last.frameCount,
+      ),
+    ];
+    _refit();
+  }
 }
 
 final simpleRunPlanProvider =
@@ -618,6 +763,61 @@ int simpleCurrentTarget(List<SimpleTarget> targets, int captured) {
   return math.max(0, targets.length - 1);
 }
 
+/// A mosaic from Simple Mode's Framing card, as the sky page sends it: its
+/// target, the box's centre and angle, and each panel's J2000 centre in the
+/// order they are shot (row by row), with the grid behind them.
+class SimpleMosaic {
+  const SimpleMosaic({
+    required this.name,
+    required this.raDeg,
+    required this.decDeg,
+    required this.rotationDeg,
+    required this.panels,
+    this.grid,
+  });
+
+  final String name;
+  final double raDeg;
+  final double decDeg;
+  final double rotationDeg;
+  final List<({double raDeg, double decDeg})> panels;
+  final ({int cols, int rows, double overlapPercent})? grid;
+
+  /// The page's `addMosaic` event, or null when it holds no mosaic. Pure.
+  static SimpleMosaic? fromEvent(Map<String, Object?> event) {
+    final ra = (event['raDeg'] as num?)?.toDouble();
+    final dec = (event['decDeg'] as num?)?.toDouble();
+    final panels = [
+      if (event['panels'] case final List<Object?> raw)
+        for (final p in raw)
+          if (p is Map && p['raDeg'] is num && p['decDeg'] is num)
+            (
+              raDeg: (p['raDeg'] as num).toDouble(),
+              decDeg: (p['decDeg'] as num).toDouble(),
+            ),
+    ];
+    if (ra == null || dec == null || panels.length < 2) return null;
+    final cols = (event['cols'] as num?)?.toInt();
+    final rows = (event['rows'] as num?)?.toInt();
+    final name = (event['name'] as String?)?.trim() ?? '';
+    return SimpleMosaic(
+      name: name.isEmpty ? 'Target' : name,
+      raDeg: ra,
+      decDeg: dec,
+      rotationDeg: (event['rotationDeg'] as num?)?.toDouble() ?? 0,
+      panels: panels,
+      grid: cols != null && rows != null && cols * rows == panels.length
+          ? (
+              cols: cols,
+              rows: rows,
+              overlapPercent: ((event['overlapPercent'] as num?) ?? 0)
+                  .toDouble(),
+            )
+          : null,
+    );
+  }
+}
+
 /// Simple Mode's queue on the rig: one sequence holding its targets in order,
 /// whether it has started, a call in flight, a pause asked for but not
 /// reached yet, and why the last call failed.
@@ -670,9 +870,6 @@ class SimpleRun {
 
   /// The first target, which the run starts on.
   String? get targetName => targets.firstOrNull?.name;
-
-  /// The first target is still below the horizon at [now]: no start yet.
-  bool waiting(DateTime now) => targets.firstOrNull?.waiting(now) ?? false;
 
   SimpleRun copyWith({
     List<SimpleTarget>? targets,
@@ -837,8 +1034,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// after a restart, on a second device, and when another device changed it.
   /// The rig's run wins, then the queue shown here, then tonight's newest. An
   /// ended one does not come back; nothing changes when the rig cannot be read
-  /// or this device changed the queue meanwhile.
-  Future<void> readFromRig() async {
+  /// or this device changed the queue meanwhile. [openWaiting]: with nothing
+  /// open, a list that does not run is opened too.
+  Future<void> readFromRig({bool openWaiting = true}) async {
     if (state.busy) return;
     // Held open for the reads, as [createImagingRun] does.
     final held = ref.container.listen(sequenceApiProvider, (_, _) {});
@@ -922,7 +1120,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       // Opened, so the run is followed and Full shows the same plan; not over
       // a sequence the user picked, nor while the rig runs something else.
       if (ref.read(selectedSequenceIdProvider) == null &&
-          (runs || !items.any(active))) {
+          (runs || openWaiting && !items.any(active))) {
         ref.read(selectedSequenceIdProvider.notifier).select(pick.id);
       }
       unawaited(_tagTargets());
@@ -1054,6 +1252,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     );
   }
 
+  /// The plan's rows. Nothing reads the settings behind them before Plan opens,
+  /// so a target queued from Tonight's Best or the Framing card first loads
+  /// them here: the defaults, the filters, and what the subs are worked out
+  /// from. Still none when the rig does not answer (ADR 0015).
+  Future<List<FilterPlanStep>> _loadRows() async {
+    await loadPlanSettings(ref.container);
+    return ref.read(simpleRunPlanProvider);
+  }
+
   /// Add to queue: the picked target joins the end of the queue (the one
   /// sequence; live when it is imaging), or makes it. [first] puts it at the
   /// front instead (Start now). A new queue stops at dawn when it starts in
@@ -1061,12 +1268,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// dark, else now). True once on the rig.
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
     final sel = ref.read(planetariumSelectionProvider);
-    final steps = ref.read(simpleRunPlanProvider);
     final gain = ref.read(simpleRunGainProvider);
     final flats = ref.read(simpleRunFlatsProvider);
     final guide = ref.read(simpleRunGuideProvider);
     final framing = ref.read(planFramingProvider);
     if (sel == null || state.busy) return false;
+    final steps = await _loadRows();
+    if (state.busy) return false;
     // No rows: the imaging defaults are not loaded, so there is no sub to
     // plan with (ADR 0015).
     if (steps.isEmpty) {
@@ -1117,6 +1325,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        onlyTo: queue,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1132,20 +1341,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       if (r == null || r.draft) {
         _fail(l10nFor(ref.read(appLocaleProvider)).planRigUnreachable);
-        return false;
-      }
-      if (queue != null && r.sequenceId != queue) {
-        // The daemon refused the append (the run is winding down) and a
-        // second sequence was made: don't leave it behind.
-        try {
-          await ref
-              .read(sequenceApiProvider)
-              ?.deleteSequence(r.sequenceId);
-        } catch (_) {}
-        state = state.copyWith(
-          busy: false,
-          error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
-        );
         return false;
       }
       final target = SimpleTarget(
@@ -1190,6 +1385,145 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       }
       if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
       return true;
+    } on RunEndingException {
+      state = state.copyWith(
+        busy: false,
+        error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
+      );
+      return false;
+    } catch (e) {
+      _fail(_why(e, (l) => l.planActionCreate));
+      return false;
+    }
+  }
+
+  /// The Framing card's "Add 4 panels to the plan" (ADR 0027, gap 9): the
+  /// mosaic's panels join the end of the queue as one target each, named as the
+  /// full UI's Create Run names them ("M 31 1/4" … "M 31 4/4") and shot in
+  /// turn, each with the plan's rows (filters, times), gain, flats and guiding,
+  /// centred and turned to the box's angle. The rig keeps them as a mosaic, as
+  /// it keeps the full UI's. True once on the rig.
+  Future<bool> addMosaic(SimpleMosaic mosaic) async {
+    final gain = ref.read(simpleRunGainProvider);
+    final flats = ref.read(simpleRunFlatsProvider);
+    final guide = ref.read(simpleRunGuideProvider);
+    final l = l10nFor(ref.read(appLocaleProvider));
+    final n = mosaic.panels.length;
+    if (state.busy || n < 2) return false;
+    final steps = await _loadRows();
+    if (state.busy) return false;
+    if (steps.isEmpty) {
+      state = state.copyWith(error: l.settingsSectionNotLoaded);
+      return false;
+    }
+    final names = [for (var i = 0; i < n; i++) '${mosaic.name} ${i + 1}/$n'];
+    // One block per name: a mosaic already queued is not added again.
+    if (state.targets.any((t) => names.contains(t.name))) {
+      state = state.copyWith(error: l.planAlreadyQueued(mosaic.name));
+      return false;
+    }
+    final queue = state.sequenceId;
+    final dawn = queue != null
+        ? state.dawnStop
+        : dawnStopFor(
+            ref.read(siteSettingsProvider).value,
+            ((ref.read(simpleScheduleAllowedProvider)
+                        ? ref.read(simpleDarkStartProvider)
+                        : null) ??
+                    ref.read(clockProvider)())
+                .toUtc(),
+          );
+    // Queued below the horizon, it waits for the rise, as a pick does.
+    final sel = ref.read(planetariumSelectionProvider);
+    final rise = sel != null && sel.belowHorizon && sel.name == mosaic.name
+        ? sel.rise
+        : null;
+    state = state.copyWith(busy: true);
+    try {
+      if (queue != null) {
+        ref.read(selectedSequenceIdProvider.notifier).select(queue);
+      }
+      final r = await createImagingRun(
+        null,
+        container: ref.container,
+        raDeg: mosaic.raDeg,
+        decDeg: mosaic.decDeg,
+        positionAngleDeg: mosaic.rotationDeg,
+        targetName: mosaic.name,
+        mosaicPanels: mosaic.panels,
+        mosaicGrid: mosaic.grid,
+        jumpToRun: false,
+        alwaysCenter: true,
+        appendToOpen: queue != null,
+        onlyTo: queue,
+        filterPlan: steps.first.filterName.isEmpty ? null : steps,
+        exposureSeconds: steps.first.exposureSeconds,
+        frameCount: steps.first.frameCount,
+        gain: gain,
+        stopAtDawn: dawn,
+        recalibrateGuider: true,
+        parkAtEnd: true,
+        pauseForFilterSwap: false,
+        flatsAfterTarget: flats == SimpleTargetFlats.afterTarget,
+        flatsAtNightEnd: flats == SimpleTargetFlats.endOfNight,
+        guiding: guide,
+        description: kSimpleQueueDescription,
+      );
+      if (r == null || r.draft) {
+        _fail(l.planRigUnreachable);
+        return false;
+      }
+      final panels = [
+        for (var i = 0; i < n; i++)
+          SimpleTarget(
+            name: names[i],
+            tag: simpleTargetTag(mosaic.name, const []),
+            steps: steps,
+            raDeg: mosaic.panels[i].raDeg,
+            decDeg: mosaic.panels[i].decDeg,
+            rise: rise,
+            gain: gain,
+            flats: flats,
+            guide: guide,
+            positionAngleDeg: mosaic.rotationDeg,
+            framingRaDeg: mosaic.panels[i].raDeg,
+            framingDecDeg: mosaic.panels[i].decDeg,
+          ),
+      ];
+      if (queue == null) {
+        state = SimpleRun(
+          sequenceId: r.sequenceId,
+          targets: panels,
+          dawnStop: dawn,
+        );
+      } else if (state.targets.indexWhere((t) => t.calibration)
+          case final trailing when trailing >= 0) {
+        // The blocks after the targets stay after the last panel.
+        for (final p in panels) {
+          await _moveBefore(queue, p.name, state.targets[trailing].name);
+        }
+        state = state.copyWith(
+          targets: [...state.targets]..insertAll(trailing, panels),
+          busy: false,
+        );
+      } else {
+        state = state.copyWith(
+          targets: [...state.targets, ...panels],
+          busy: false,
+        );
+      }
+      if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            SimpleMessageKind.result,
+            l.skyMosaicAdded(n, mosaic.name),
+            origin: SimpleStatusOrigin.plan,
+          );
+      return true;
+    } on RunEndingException {
+      state = state.copyWith(busy: false, error: l.planRunEnding);
+      return false;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
@@ -1211,7 +1545,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
     final children = childrenOf(body);
     children.insert(to, children.removeAt(from));
-    await api.updateSequence(id, body: withChildren(body, children));
+    await _save(api, id, withChildren(body, children));
   }
 
   /// Edit target [i]'s rows (one not started yet): its block is replaced on
@@ -1258,7 +1592,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        onlyTo: id,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1270,7 +1604,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null || r.draft || r.sequenceId != id) {
+      if (r == null) {
         throw StateError("the rig didn't take the edited plan");
       }
       if (next != null) await _moveBefore(id, t.name, next);
@@ -1332,16 +1666,26 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final at = indexOfTargetBlock(body, name);
       if (at >= 0) await api.removeRunItem(id, [at]);
     } else if (removeTargetFromRunBody(body, name) case final next?) {
-      await api.updateSequence(id, body: next);
+      await _save(api, id, next);
     }
   }
 
   /// Put a removed target back at [at] (Undo after a swipe): added to the
   /// rig again and moved into place. True once back. Through this notifier's
-  /// container, not a widget's ref: the pill outlives the queue panel.
+  /// container, not a widget's ref: the pill outlives the queue panel. False
+  /// for the Flats and the Calibration block: they have no place in the sky,
+  /// so what came back would be a target at 0h, 0°. False too, with the reason,
+  /// for a target that was added again meanwhile: one block per name. Once the
+  /// rig has it, it is back: it stays where the add put it when the run came to
+  /// its old place meanwhile, and flats that did not follow are said.
   Future<bool> restore(SimpleTarget t, int at) async {
+    final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    if (id == null || state.busy || t.steps.isEmpty) return false;
+    if (id == null || state.busy || t.calibration || t.steps.isEmpty) return false;
+    if (state.targets.any((q) => q.name == t.name)) {
+      _fail(l10nFor(ref.read(appLocaleProvider)).planAlreadyQueued(t.name));
+      return false;
+    }
     state = state.copyWith(busy: true);
     try {
       ref.read(selectedSequenceIdProvider.notifier).select(id);
@@ -1355,7 +1699,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        onlyTo: id,
         filterPlan: t.steps.first.filterName.isEmpty ? null : t.steps,
         exposureSeconds: t.steps.first.exposureSeconds,
         frameCount: t.steps.first.frameCount,
@@ -1366,17 +1710,36 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null || r.draft || r.sequenceId != id) {
+      if (r == null || api == null) {
         throw StateError("the rig didn't take it back");
       }
-      final at2 = at.clamp(0, state.targets.length);
-      if (at2 < state.targets.length) {
-        await _moveBefore(id, t.name, state.targets[at2].name);
+      // The add put it here: never after the blocks that follow the targets.
+      final others = state.targets;
+      final trailing = others.indexWhere((q) => q.calibration);
+      final end = trailing < 0 ? others.length : trailing;
+      final at2 = at.clamp(0, end);
+      try {
+        if (at2 < others.length) {
+          await _moveBefore(id, t.name, others[at2].name);
+        }
+        state = state.copyWith(targets: [...others]..insert(at2, t));
+      } catch (e) {
+        debugPrint('[simple] a target put back stays after the others: $e');
+        state = state.copyWith(targets: [...others]..insert(end, t));
+        state = state.copyWith(targets: await _asOnRig(api, id));
       }
-      state = state.copyWith(
-        targets: [...state.targets]..insert(at2, t),
-        busy: false,
-      );
+      state = state.copyWith(busy: false);
+      // The last End of night target took the Flats block with it.
+      if (t.flats == SimpleTargetFlats.endOfNight) {
+        try {
+          await _syncEndFlats();
+        } catch (e) {
+          _fail(
+            _why(e, (l) => l.planActionEndFlats),
+            undo: state.copyWith(targets: await _asOnRig(api, id)),
+          );
+        }
+      }
       return true;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionPutBack));
@@ -1459,7 +1822,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           item: block,
         );
       } else {
-        await api.updateSequence(id, body: appendTargetToRunBody(body, block));
+        await _save(api, id, appendTargetToRunBody(body, block));
       }
       final at = targets.indexWhere((t) => t.calibration);
       if (at >= 0) await _moveBefore(id, kEndFlatsBlockName, targets[at].name);
@@ -1522,6 +1885,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             SimpleMessageKind.question,
             l.calibrationStartQueue,
             origin: SimpleStatusOrigin.plan,
+            urgent: true,
             actions: [
               SimpleMessageAction(l.calibrationNotNow, () {}),
               SimpleMessageAction(l.calibrationStartQueueNow, () => startQueue()),
@@ -1572,7 +1936,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           item: block,
         );
       } else {
-        await api.updateSequence(id, body: appendTargetToRunBody(body, block));
+        await _save(api, id, appendTargetToRunBody(body, block));
       }
       state = state.copyWith(
         targets: [...state.targets, _calibrationTarget(calibrationBlockTime(block))],
@@ -1646,6 +2010,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final open = _clockAsk;
     if (open != null && !open.isCompleted) {
       if (ref.read(simpleMessagesProvider).any((m) => m.id == _clockAskId)) {
+        messages.raise(_clockAskId!);
         return false;
       }
       open.complete(false); // its pill went unanswered (the shell closed)
@@ -1657,6 +2022,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       SimpleMessageKind.question,
       clockWrongText(l, clockErr),
       origin: SimpleStatusOrigin.plan,
+      urgent: true,
       actions: [
         SimpleMessageAction(l.calibrationNotNow, () {
           messages.dismiss(qid!);
@@ -1688,6 +2054,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     return _start();
   }
 
+  /// Item L — set by the Simple shell while it shows: asks "Is the mount at
+  /// Home?" when a start is refused because the mount's position is
+  /// unverified. Null: the refusal is said in a pill, as before.
+  MountHomeAsk? askHome;
+
   /// The shutter's actions. Starting asks first on a wrong rig clock (#1945)
   /// and settles the dawn stop.
   Future<bool> start() => _askClock(_start);
@@ -1711,6 +2082,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// #1560 — every target stops at dawn only when the queue starts in the
   /// dark: the daemon would read a dawn stop started in daylight as already
   /// past and skip every target. The queue was made with a guess.
+  ///
+  /// A target queued before the rig had a guider has no Start Guiding step,
+  /// and Preflight starts none (user, 2026-12-22): with a guider there now it
+  /// gets one, in the same write, so a start that breaks off loses nothing.
   Future<bool> _settlePlan() async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
@@ -1737,8 +2112,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       final newDawn = dawn != state.dawnStop;
       if (newDawn) settled = withDawnStop(settled, dawn);
+      settled = await _withGuiding(settled);
       if (!identical(settled, body)) {
-        await api.updateSequence(id, body: settled);
+        await _save(api, id, settled);
       }
       if (newDawn) state = state.copyWith(dawnStop: dawn, settleDawn: true);
       return true;
@@ -1750,6 +2126,49 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         ),
       );
       return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _withGuiding(Map<String, dynamic> body) async {
+    final names = {
+      for (final t in state.targets)
+        if (t.guide && !t.calibration) t.name,
+    };
+    final phd2 = ref.read(phd2SettingsProvider.notifier);
+    if (!childrenOf(body).any(
+          (c) => names.contains(c['Name']) && madeWithoutGuider(c),
+        ) ||
+        !guiderConfigured(ref.read(guiderStatusProvider).value, phd2.saved)) {
+      return body;
+    }
+    // Its settings may not be in yet: the dither is never this app's guess.
+    if (phd2.saved == null) await hydratePlanningSettings(ref.container);
+    final guide = phd2.savedOrThrow;
+    return withGuiding(
+      body,
+      names,
+      ditherEveryNExposures: guide.ditherEnabled
+          ? math.max(1, guide.ditherEveryNFrames)
+          : null,
+    );
+  }
+
+  /// Saves the queue's [body] on the rig. Standard's Sequence tab gets it too
+  /// when it holds this queue: the next target is added to what it holds, and
+  /// an old copy there would bring back what was taken out. Settings changed
+  /// there and not saved yet stay; steps moved or added there and not saved do
+  /// not, since they have no place in the new queue.
+  Future<void> _save(
+    SequenceClient api,
+    String id,
+    Map<String, dynamic> body,
+  ) async {
+    final saved = await api.updateSequence(id, body: body);
+    if (ref.read(sequenceEditorProvider)?.id == id) {
+      final editor = ref.read(sequenceEditorProvider.notifier)..adopt(saved);
+      if (!identical(ref.read(sequenceEditorProvider)?.originalBody, saved.body)) {
+        editor.load(saved);
+      }
     }
   }
 
@@ -1820,16 +2239,23 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final undo = state;
     state = (before ?? state).copyWith(busy: true);
     try {
-      await op(api, id);
+      try {
+        await op(api, id);
+      } catch (e) {
+        // Item L — a plan that moves an unverified mount: the shell asks "Is
+        // the mount at Home?", and after a yes the start goes once more.
+        final ask = askHome;
+        if (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e)) {
+          rethrow;
+        }
+        await op(api, id);
+      }
       state = state.copyWith(busy: false);
     } catch (e) {
       _fail(
         _why(e, action),
         undo: undo,
-        noStorage:
-            e is DioException &&
-            e.response?.data is Map &&
-            e.response!.data['title'] == 'store_unavailable',
+        noStorage: Refusal.of(e)?.nowhereToSave ?? false,
       );
       await ref.read(sequenceRunStateProvider.notifier).refresh();
       return false;
@@ -1864,14 +2290,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // [action] is picked from the app's locale, so the whole line reads in it.
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
-    // ADR 0022 — a refusal the app knows (Start for a plan that moves a mount
-    // whose position is unverified) is worded by the app, in its language.
-    final refusal = e is DioException ? Refusal.fromDio(e) : null;
-    return friendlyError(
-      l,
-      refusal?.cause != null ? refusal! : e,
-      action: action(l),
-    );
+    if (e is RunEndingException) return l.planRunEnding;
+    return friendlyError(l, e, action: action(l));
   }
 }
 
@@ -1886,7 +2306,7 @@ class SimpleMountStoppedNotifier extends Notifier<bool> {
   @override
   bool build() {
     ref.listen(wsEventsProvider, (_, next) {
-      if (next.value?.type == SlewWsEvents.aborted &&
+      if (slewStopPausesPlan(next.value) &&
           (ref.read(sequenceRunStateProvider).value?.state?.isActive ??
               false)) {
         state = true;

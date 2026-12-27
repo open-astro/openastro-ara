@@ -13,6 +13,7 @@ import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/util/imaging_regions.dart';
 import 'package:openastroara/util/tonight_sky_local.dart';
 import '../support/settings_values.dart';
+import '../support/sub_length_rig.dart';
 
 void main() {
   // A mid-northern winter night: Atlanta-ish site, 03:00 UTC on Jan 15
@@ -1511,6 +1512,33 @@ void main() {
     );
   });
 
+  test('#1532 a ranked row carries the sub a plan takes beside the recommended one', () {
+    final row = computeTonightSkyLocal(
+      site: const TestSiteSettings(latitudeDeg: 34, longitudeDeg: -84, bortleClass: 6),
+      optics: subOptics,
+      electronics: subElectronics,
+      filterSet: const FilterSetSettings(
+        filters: [PlanningFilter(name: 'L', kind: FilterKind.l, bandwidthNm: 100)],
+      ),
+      catalog: const [
+        PlanningDso(
+          id: 'NGC 7000',
+          name: 'North America Nebula',
+          type: 'HII',
+          magnitude: 4.0,
+          raDeg: 314.75,
+          decDeg: 44.33,
+          sizeMajArcmin: 120,
+          sizeMinArcmin: 100,
+          surfaceBrightness: 22,
+        ),
+      ],
+      atUtc: DateTime.utc(2026, 8, 15, 3),
+    ).singleWhere((o) => o.id == 'NGC 7000');
+    expect(row.optimalSubS, 9, reason: 'what the sky asks for');
+    expect(row.plannedSubS, 30, reason: 'the shortest that Ara plans');
+  });
+
   test('a ranked row carries its catalog aliases (#1267 item 4)', () {
     const nam = PlanningDso(
       id: 'NGC7000',
@@ -1563,6 +1591,67 @@ void main() {
     expect(ids, contains('REGION-SH2-155'));
     expect(ids, contains('NGC7000'));
     expect(out.firstWhere((o) => o.id == 'NGC7000').aliases, ['Sh2-117']);
+  });
+
+  group('one row per target', () {
+    const field = TestOpticsSettings(
+      focalLengthMm: 530,
+      sensorWidthPx: 6248,
+      sensorHeightPx: 4176,
+      pixelSizeUm: 3.76,
+    );
+    PlanningDso row(
+      String id,
+      String name,
+      double raDeg, {
+      double size = 60,
+      List<String> aliases = const [],
+    }) => PlanningDso(
+      id: id,
+      name: name,
+      type: 'HII',
+      magnitude: 6,
+      raDeg: raDeg,
+      decDeg: 5,
+      sizeMajArcmin: size,
+      aliases: aliases,
+    );
+    List<TonightSkyObject> rank(List<PlanningDso> catalog) =>
+        computeTonightSkyLocal(
+          site: site,
+          optics: field,
+          atUtc: DateTime.utc(2026, 1, 15, 3),
+          catalog: catalog,
+        ).where((o) => !o.id.startsWith('REGION-')).toList();
+
+    final rosettes = [
+      row('NGC2238', 'Rosette Nebula', 97.67, size: 5, aliases: ['C 049']),
+      row('NGC2239', 'Rosette Nebula', 97.98, aliases: ['C 050']),
+    ];
+
+    test('two rows of one name and place list once, as the best scored', () {
+      expect(
+        [for (final o in oneRowPerTarget(rank(rosettes))) o.id],
+        ['NGC2239'],
+      );
+    });
+
+    test('the ranking itself keeps both, each with its own place and designations', () {
+      // A pick of NGC 2238 must not be aimed at NGC 2239, 19 arcminutes away.
+      final list = rank(rosettes);
+      expect({for (final o in list) o.id: o.aliases}, {
+        'NGC2239': ['C 050'],
+        'NGC2238': ['C 049'],
+      });
+      expect(list.firstWhere((o) => o.id == 'NGC2238').raDeg, 97.67);
+    });
+
+    test('one name far apart in the sky stays two targets', () {
+      final list = oneRowPerTarget(
+        rank([row('NGC1', 'Twin Nebula', 80), row('NGC2', 'Twin Nebula', 100)]),
+      );
+      expect({for (final o in list) o.id}, {'NGC1', 'NGC2'});
+    });
   });
 }
 

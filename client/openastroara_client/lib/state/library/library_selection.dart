@@ -23,6 +23,12 @@ class LibrarySelectionNotifier extends Notifier<Set<String>> {
     state = Set<String>.unmodifiable(next);
   }
 
+  /// Takes [frameIds] out: their frames are gone.
+  void removeAll(Iterable<String> frameIds) {
+    final next = state.difference(frameIds.toSet());
+    if (next.length != state.length) state = Set<String>.unmodifiable(next);
+  }
+
   void clear() {
     // const empty set is already unmodifiable; no need to wrap.
     if (state.isNotEmpty) state = const <String>{};

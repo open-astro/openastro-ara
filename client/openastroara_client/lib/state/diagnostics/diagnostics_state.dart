@@ -49,7 +49,7 @@ class DiagnosticsSnapshot {
       _ when n == 0 => l10n.diagnosticsNominal,
       StatusLevel.error => l10n.diagnosticsCritical(n),
       StatusLevel.busy => l10n.diagnosticsWarning(n),
-      StatusLevel.info || StatusLevel.changing => l10n.diagnosticsInfo(n),
+      StatusLevel.info || StatusLevel.changing || StatusLevel.waiting => l10n.diagnosticsInfo(n),
       StatusLevel.connected || StatusLevel.active => l10n.diagnosticsOpen(n),
     };
   }
@@ -266,6 +266,7 @@ class DiagnosticsAccumulator {
         return 3;
       case StatusLevel.info:
       case StatusLevel.changing:
+      case StatusLevel.waiting:
         return 2;
       case StatusLevel.connected:
       case StatusLevel.active:

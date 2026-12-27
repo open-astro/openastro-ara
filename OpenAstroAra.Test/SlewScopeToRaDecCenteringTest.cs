@@ -54,7 +54,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static Mock<IGuiderMediator> Guider(bool wasGuiding, List<string>? order = null) {
-            var guider = new Mock<IGuiderMediator>();
+            var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
             guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
                 order?.Add("stop_guiding");
                 return Task.FromResult(wasGuiding);
@@ -113,7 +113,7 @@ namespace OpenAstroAra.Test {
             var item = new SlewScopeToRaDec(Mount().Object, Guider(wasGuiding: false).Object, Profile(centerAfterSlew: true),
                 Centering(converges: false).Object) { Coordinates = Helix() };
 
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => item.Execute(NoProgress, CancellationToken.None));
+            await Assert.ThrowsAsync<CenteringFailedException>(() => item.Execute(NoProgress, CancellationToken.None));
         }
 
         [Test]

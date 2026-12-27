@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lat_lng_to_timezone/lat_lng_to_timezone.dart' as tz_map;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/screens/wizard/screens/screen_profile_basics.dart';
 import 'package:openastroara/services/time_sync_api.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
@@ -112,6 +113,87 @@ void main() {
     await pick('Bortle class');
     expect(site.bortleClass, 4);
     expect(site.sqmMagPerArcsec2, 0);
+  });
+
+  testWidgets('a place and an SQM reading take three decimals behind a comma', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    final draft = container.read(wizardControllerProvider).draft;
+    Future<void> type(Finder field, String text) async {
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.pump();
+    }
+
+    await type(find.widgetWithText(TextField, 'Latitude (°)'), '10,125');
+    await type(find.widgetWithText(TextField, 'Longitude (°)'), '-20,250');
+    expect((draft.latitudeDeg, draft.longitudeDeg), (10.125, -20.25));
+    expect(container.read(wizardStepValidProvider), isTrue);
+    // A height can be over a thousand metres.
+    await type(find.widgetWithText(TextField, 'Altitude (m)'), '1,500');
+    expect(draft.altitudeMeters, 1500);
+
+    final sqm = find.descendant(
+      of: find.byKey(const ValueKey('wiz-sky-mode')),
+      matching: find.text('SQM reading'),
+    );
+    await tester.ensureVisible(sqm);
+    await tester.tap(sqm);
+    await tester.pump();
+    await type(find.byKey(const ValueKey('wiz-sqm-sqm')), '21,350');
+    expect(draft.site.sqmMagPerArcsec2, 21.35);
+  });
+
+  testWidgets('an unreadable sky number holds the step until it is right or gone', (
+    tester,
+  ) async {
+    final container = await pump(
+      tester,
+      api: _FakeTimeSync(
+        const TimeSyncState(
+          synced: true,
+          source: 'gps-external',
+          location: TimeSyncLocation(lat: 1.0, lng: 2.0),
+        ),
+      ),
+    );
+    container.listen(wizardStepValidProvider, (_, _) {});
+    bool valid() => container.read(wizardStepValidProvider);
+    Future<void> type(Finder field, String text) async {
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    final bortle = find.byKey(const ValueKey('wiz-bortle-bortle'));
+    final sqm = find.byKey(const ValueKey('wiz-sqm-sqm'));
+    await type(find.widgetWithText(TextField, 'Latitude (°)'), '1,2,3');
+    await type(bortle, '4,5');
+    expect(valid(), isFalse);
+    // The page comes back with its good numbers, those of the sky too.
+    await press('Fill from GPS');
+    expect(find.textContaining('4,5'), findsNothing);
+    expect(valid(), isTrue);
+
+    await type(bortle, '4,5');
+    expect(valid(), isFalse);
+    await type(bortle, '4');
+    expect(valid(), isTrue);
+    await type(bortle, '4,5');
+    // The bad text goes away with its field.
+    await press('SQM reading');
+    expect(valid(), isTrue);
+    await type(sqm, '2,1,3');
+    expect(valid(), isFalse);
+    await type(sqm, '21,3');
+    expect(valid(), isTrue);
   });
 
   // A remount (Next then Back) shows the draft's mode; an entry that passes
@@ -224,7 +306,7 @@ void main() {
       // "this Mac". The expected label comes from the same helper the screen
       // uses, so a new platform arm cannot drift from this test.
       expect(
-        find.textContaining(thisDeviceLabel(clientPlatform)),
+        find.textContaining(thisDeviceLabel(lookupAppLocalizations(const Locale('en')), clientPlatform)),
         findsOneWidget,
       );
     },

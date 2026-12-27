@@ -24,7 +24,7 @@ class SessionPlanTarget {
   final DateTime endUtc;
   final double hours;
 
-  /// Glover-optimal sub length (from the ranker's advice stack) and how many
+  /// The sub length a run takes (from the ranker's advice stack) and how many
   /// fit in [hours]; null when no filter set is configured.
   final double? subSeconds;
   final int? subCount;
@@ -181,6 +181,10 @@ double? _tierHoursToGo(TonightSkyObject o, Map<String, double> banked) {
   return needed - have;
 }
 
+/// The sub a run of [o] takes: the recommended one inside Ara's limits, so the
+/// counts are those of the run and not of 8 s subs nobody will shoot.
+double? _subOf(TonightSkyObject o) => o.plannedSubS ?? o.optimalSubS;
+
 /// The shutter-open integration a slice of [hours] clock time yields for [o]
 /// under [overheads] (setup, dither settles, autofocus), spread over [panels]
 /// mosaic panels (each panel gets its own setup and 1/N of the time): the
@@ -189,7 +193,7 @@ double? _tierHoursToGo(TonightSkyObject o, Map<String, double> banked) {
 /// function and the tier note share.
 double integrationHoursOf(TonightSkyObject o, double hours, SessionOverheads overheads, {int panels = 1}) {
   final n = panels < 1 ? 1 : panels;
-  final subS = o.optimalSubS;
+  final subS = _subOf(o);
   if (subS == null || subS <= 0) return hours / n;
   return overheads.subsIn(hours / n, subS) * subS / 3600.0;
 }
@@ -262,7 +266,7 @@ double _hoursBetween(DateTime a, DateTime b) =>
 SessionPlanTarget _slice(TonightSkyObject o, DateTime s, DateTime e,
     SessionOverheads overheads) {
   final hours = _hoursBetween(s, e);
-  final subS = o.optimalSubS;
+  final subS = _subOf(o);
   return SessionPlanTarget(
     object: o,
     startUtc: s,

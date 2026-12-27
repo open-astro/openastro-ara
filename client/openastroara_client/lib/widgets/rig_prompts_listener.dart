@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
+import '../services/guider_api.dart' show GuideStartFailed;
 import '../state/rig_prompts_state.dart';
 import '../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType;
@@ -11,6 +12,7 @@ import '../state/settings/settings_nav.dart';
 import '../theme/ara_colors.dart';
 import '../util/friendly_error.dart';
 import 'emergency_stop_button.dart';
+import 'equipment/manual_filter_wheel_body.dart' show manualSwapDetail;
 import 'sequencer/sequencer_toolbar.dart' show askResume;
 
 /// The name of [device] in a sentence of the app's.
@@ -26,6 +28,41 @@ String rigPromptDeviceName(AppLocalizations l, EquipmentDeviceType device) =>
       EquipmentDeviceType.safetyMonitor => l.shellSafetyMonitor,
       _ => l.shellSectionCamera,
     };
+
+/// What a [RigPromptKind.filterSwap] asks, why, and the name of the filter.
+({String install, String detail, String filter}) rigPromptSwapWords(
+  AppLocalizations l,
+  RigPrompt p,
+) {
+  final filter = p.target ?? l.deviceSlot(p.slot!);
+  return (
+    install: l.filterSwapInstall(filter),
+    detail: manualSwapDetail(l, filter, p.current),
+    filter: filter,
+  );
+}
+
+/// Gives the rig the answer to a [RigPromptKind.filterSwap]: it is in, or
+/// ([done] false) cancel it. Why it did not reach the rig, or null.
+Future<String?> answerRigPromptSwap(
+  AppLocalizations l,
+  RigPromptsNotifier prompts,
+  RigPrompt p, {
+  required bool done,
+}) async {
+  final failed = done ? l.filterSwapCouldntConfirm : l.filterSwapCouldntCancel;
+  try {
+    final sent = await (done ? prompts.swapDone(p) : prompts.cancelSwap(p));
+    return sent ? null : '$failed: ${l.filterDropdownBusy}';
+  } catch (e) {
+    return '$failed: ${failureReason(l, e)}';
+  }
+}
+
+/// Whether [p] shows in the full UI's dialog: the mount's Home question after
+/// a connect has its own banner in both looks (item L).
+bool rigPromptInDialog(RigPrompt p) =>
+    p.kind != RigPromptKind.mountHomeOnConnect;
 
 /// The full UI's face of the rig's Prompts: one dialog over whatever tab shows, with every open [RigPrompt] and the
 /// buttons that help. It follows the rig while it is up and goes by itself
@@ -68,7 +105,7 @@ class _RigPromptsListenerState extends ConsumerState<RigPromptsListener> {
 
   void _soon() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _follow(ref.read(rigPromptsProvider).isNotEmpty);
+      if (mounted) _follow(ref.read(rigPromptsProvider).any(rigPromptInDialog));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -151,17 +188,25 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
     RigPrompt prompt,
     String? action,
     Future<void> Function(RigPromptsNotifier prompts) work,
+  ) => _try(prompt, (prompts) async {
+    try {
+      await work(prompts);
+      return null;
+    } catch (e) {
+      return mounted ? friendlyError(context.l10n, e, action: action) : null;
+    }
+  });
+
+  /// Runs a button of [prompt] and shows why it did nothing, if it did.
+  Future<void> _try(
+    RigPrompt prompt,
+    Future<String?> Function(RigPromptsNotifier prompts) work,
   ) async {
     setState(() {
       _busy = prompt;
       _refused.remove(prompt);
     });
-    String? why;
-    try {
-      await work(ref.read(rigPromptsProvider.notifier));
-    } catch (e) {
-      if (mounted) why = friendlyError(context.l10n, e, action: action);
-    }
+    final why = await work(ref.read(rigPromptsProvider.notifier));
     if (!mounted) return;
     setState(() {
       _busy = null;
@@ -204,6 +249,11 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
             : '${l.rigPromptRunWaits}\n${p.rigWords}',
         [button(l.planResume, () => _resume(p))],
       ),
+      RigPromptKind.filterSwap => _saySwap(p, button),
+      RigPromptKind.guideStartFailed => (
+        friendlyError(l, GuideStartFailed(p.rigWords)),
+        const [],
+      ),
       RigPromptKind.dew => (
         l.simpleDewWarning,
         [
@@ -222,6 +272,8 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
         l.planEditedTargetGone(p.target!),
         const [],
       ),
+      // Item L — its own banner says it (MountHomeConnectBanner).
+      RigPromptKind.mountHomeOnConnect => ('', const []),
       RigPromptKind.deviceFailed => (
         l.simpleDeviceDidNotConnect(rigPromptDeviceName(l, p.device!)),
         [
@@ -235,11 +287,37 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
     };
   }
 
+  (String, List<Widget>) _saySwap(
+    RigPrompt p,
+    Widget Function(String label, VoidCallback go) button,
+  ) {
+    final l = context.l10n;
+    final words = rigPromptSwapWords(l, p);
+    void answer({required bool done}) => _try(
+      p,
+      (prompts) => answerRigPromptSwap(l, prompts, p, done: done),
+    );
+    return (
+      '${words.install}\n${words.detail}',
+      [
+        button(l.filterSwapCancel, () => answer(done: false)),
+        button(
+          l.filterSwapLater,
+          () => ref.read(rigPromptsProvider.notifier).close(p),
+        ),
+        FilledButton(
+          onPressed: _busy == null ? () => answer(done: true) : null,
+          child: Text(l.filterSwapIsIn(words.filter)),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     // A run that stands still costs the night, so it comes first.
-    final open = [...ref.watch(rigPromptsProvider)]
+    final open = [...ref.watch(rigPromptsProvider).where(rigPromptInDialog)]
       ..sort((a, b) => _rank(a).compareTo(_rank(b)));
     return AlertDialog(
       backgroundColor: AraColors.bgPanel,
@@ -277,5 +355,8 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
     );
   }
 
-  static int _rank(RigPrompt p) => p.kind == RigPromptKind.runWaits ? 0 : 1;
+  static int _rank(RigPrompt p) => switch (p.kind) {
+    RigPromptKind.runWaits || RigPromptKind.filterSwap => 0,
+    _ => 1,
+  };
 }

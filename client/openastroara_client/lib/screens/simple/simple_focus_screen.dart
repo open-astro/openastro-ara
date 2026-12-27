@@ -12,6 +12,7 @@ import '../../state/focus/guide_focus_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../widgets/focus/focusing_pane.dart' show MainFocusCard;
 import '../../state/simple_preflight_state.dart';
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'simple_focus_frame.dart';
 import 'simple_focus_panel.dart';
 import 'simple_screen.dart';
@@ -29,8 +30,23 @@ class SimpleFocusScreen extends SimpleScreen {
   @override
   Widget panel(SimpleScreenHost host) => const SimpleFocusPanel();
 
+  /// Sideways the camera is picked in the title's row; upright, under it.
+  @override
+  Widget? phoneAbout(BuildContext context, WidgetRef ref) =>
+      simpleSideways(context, ref)
+      ? const SimpleFocusScopePicker(expand: false)
+      : null;
+
   @override
   Widget get shutter => const SimpleFocusShutter();
+
+  @override
+  String? hint(BuildContext context, WidgetRef ref) {
+    final action = simpleFocusAction(context, ref);
+    // Off without a reason: the rig is being asked.
+    final asked = action.onPressed == null && action.whyOff == null;
+    return action.running || asked ? null : action.hint;
+  }
 
   @override
   String caption(BuildContext context, WidgetRef ref) => simpleFocusSummary(ref);

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/center_api.dart';
 import 'package:openastroara/services/plate_solve_api.dart';
+import 'package:openastroara/services/mount_pose_reason.dart';
 import 'package:openastroara/services/refusal.dart';
 
 /// ADR 0022 — the app decodes a Refusal once, in its API layer: a 4xx problem
@@ -51,6 +52,19 @@ Matcher _refusal(
     .having((r) => r.parameters, 'parameters', parameters);
 
 void main() {
+  test("a refused plan edit's answer, whose sentence is under error, keeps that sentence", () {
+    final options = RequestOptions(path: '/run/fields');
+    final refusal = Refusal.fromDio(DioException(
+      requestOptions: options,
+      response: Response(
+        requestOptions: options,
+        statusCode: 422,
+        data: {'error': 'ExposureTime not changed: it must be above 0'},
+      ),
+    ));
+    expect(refusal?.detail, 'ExposureTime not changed: it must be above 0');
+  });
+
   test(
     'Check refused because the camera is busy decodes to the camera-busy cause',
     () async {
@@ -156,5 +170,49 @@ void main() {
       _solver(d).verifyPosition(),
       throwsA(_refusal(null, detail: 'Plate-solver executable not found.')),
     );
+  });
+
+  // Item L — a raw 409 from a mount command reads as the mount-position-
+  // unverified refusal with its reason; any other answer is not one.
+  test('a raw 409 decodes as the unverified-position refusal with its reason', () {
+    final request = RequestOptions(path: '/slew');
+    DioException answer(Map<String, Object?> body) => DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: body),
+    );
+    final r = Refusal.mountPoseOf(
+      answer({
+        'reason': 'mount-position-unverified',
+        'detail': 'x',
+        'position_unverified_reason': 'pose_jump_on_reconnect',
+        'home_is_sensor_search': true,
+      }),
+    );
+    expect(r?.mountPoseReason, MountPoseReason.poseJumpOnReconnect);
+    expect(r?.homeIsSensorSearch, isTrue);
+    expect(Refusal.mountPoseOf(answer({'reason': 'camera-busy'})), isNull);
+    expect(Refusal.mountPoseOf(StateError('no')), isNull);
+  });
+
+  test('nowhere to save frames is read from the reason, and from the old title of a rig from before it', () {
+    final request = RequestOptions(path: '/start');
+    bool of(Map<String, Object?> body, {int status = 409}) =>
+        Refusal.of(
+          DioException.badResponse(
+            statusCode: status,
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: status, data: body),
+          ),
+        )?.nowhereToSave ??
+        false;
+    expect(of({'title': 'The storage disk is missing', 'reason': 'storage-unavailable'}), isTrue);
+    expect(of({'title': 'The storage disk is full', 'reason': 'storage-full', 'free_gb': 0.4}), isTrue);
+    // An older rig has no reason.
+    expect(of({'title': 'store_unavailable', 'detail': 'No storage disk'}), isTrue);
+    expect(of({'title': 'bahtinov_focus_active', 'detail': 'The mask is on.'}), isFalse);
+    expect(of({'title': 'The Bahtinov focus readout is running', 'reason': 'bahtinov-focus-active'}), isFalse);
+    expect(of({'detail': 'The run is being stopped.'}), isFalse);
+    expect(of({'title': 'store_unavailable'}, status: 500), isFalse);
   });
 }

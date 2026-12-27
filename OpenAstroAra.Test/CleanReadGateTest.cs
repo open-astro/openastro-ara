@@ -58,6 +58,10 @@ namespace OpenAstroAra.Test {
             public required List<FakeDeviceAdapter> Fakes { get; init; }
             public required EquipmentReconnector Reconnector { get; init; }
             public Rig(IDisposable service) { _service = service; }
+            /// <summary>#1901 — what the app reads.</summary>
+            public bool SaysItWaits => _service is ISwitchService switches
+                ? switches.GetAllAsync(CancellationToken.None).Result.Single().WaitingForDevice
+                : ((dynamic)_service).GetAsync(CancellationToken.None).Result.WaitingForDevice;
             public FakeDeviceAdapter Current { get { lock (Fakes) { return Fakes[^1]; } } }
             public int Built { get { lock (Fakes) { return Fakes.Count; } } }
             public void Dispose() => _service.Dispose();
@@ -128,6 +132,25 @@ namespace OpenAstroAra.Test {
         private static void MakeReadable(FakeDeviceAdapter f) {
             f.ReadFails = false;
             f.ReadPermits!.Release(100); // the held read fails; the next tick reads cleanly
+        }
+
+        [TestCaseSource(nameof(OnTheModule))]
+        public async Task Every_device_is_waited_for_after_a_boot_and_says_so(string device) {
+            // #1901 — the wait is the lifecycle module's, so no device type is left out.
+            var there = false;
+            using var rig = Make(device, f => f.Trace = _ => { if (!there) throw new InvalidOperationException("not found"); });
+            var boot = rig.Reconnector.BootConnectFor(Record(rig.Type))!;
+
+            Assert.That(boot.TryBootConnect(Record(rig.Type)), Is.True);
+            await WaitForAsync(() => boot.BootWaitState == EquipmentConnectionState.Error, "the first try to fail");
+            Assert.That(rig.SaysItWaits, Is.True);
+
+            there = true;
+            Assert.That(boot.TryBootConnect(Record(rig.Type)), Is.True);
+            await WaitForAsync(() => rig.State() == EquipmentConnectionState.Connected, "the second try");
+            Assert.That(boot.BootWaitState, Is.Null);
+            Assert.That(rig.SaysItWaits, Is.False);
+            Assert.That(boot.TryBootConnect(Record(rig.Type)), Is.False, "a connected device is not the boot connect's any more");
         }
 
         [TestCaseSource(nameof(ReadableWhileFailing))]

@@ -19,6 +19,11 @@ class ProfileDraft {
   // Stage 2 — Equipment discovery
   String? alpacaBridgeAddress;
 
+  // Whether step 2's last probe saw a device on AlpacaBridge, so the review
+  // page only says so when it did. For this wizard session: a draft kept for
+  // later is applied to a bridge nobody has looked for yet, so it is not saved.
+  bool alpacaBridgeFound = false;
+
   // Per-device slots (Stage 2 + 3). Null = "— None" per §37.2.
   final EquipmentSlots equipment = EquipmentSlots();
 
@@ -83,17 +88,24 @@ class ProfileDraft {
   // successful create during Save. A retry after a mid-save failure re-uses it
   // (re-applying the sections) instead of orphaning a new profile each attempt.
   String? savedProfileId;
+
+  // The name that profile has on the server: a later Save under another name
+  // renames it.
+  String? savedProfileName;
 }
 
-/// Canonical [ProfileDraft.clearedFields] keys — the string fields where a
-/// stale cloned value is actively harmful (wrong solver paths on a new rig,
-/// frames landing in the old rig's directory). One key per clearable field so
+/// Canonical [ProfileDraft.clearedFields] keys — the fields where a stale
+/// cloned value is actively harmful (wrong solver paths on a new rig, frames
+/// landing in the old rig's directory, the old rotator's limits). One key per clearable field so
 /// the screens and the wizard_save mappers can't drift on spelling.
 abstract final class ClearableField {
   static const String astapBinaryPath = 'plateSolve.astapBinaryPath';
   static const String starDatabasePath = 'plateSolve.starDatabasePath';
   static const String saveDirectory = 'fileSaving.saveDirectory';
   static const String filenameTemplate = 'fileSaving.filenameTemplate';
+  static const String alpacaBridgeAddress = 'alpacaBridgeAddress';
+  static const String settleTimeAfterSlew = 'mount.settleTimeAfterSlew';
+  static const String rotatorLimits = 'rotator.limits';
 }
 
 class EquipmentSlots {
@@ -183,20 +195,22 @@ class FocuserSettings {
 class MountSettings {
   String? name;
   double? slewRateDegPerSec;
-  ParkPositionMode parkMode = ParkPositionMode.syncCurrent;
-  MeridianFlipBehavior meridianFlip = MeridianFlipBehavior.auto;
+  // Null = not touched: Save keeps what the rig has.
+  MeridianFlipBehavior? meridianFlip;
   Duration? settleTimeAfterSlew;
 }
 
-enum ParkPositionMode { syncCurrent, defineManually }
-
+/// What the mount does at the meridian. [prompt] stops it before, pauses the
+/// plan and alerts; [never] neither flips nor stops.
 enum MeridianFlipBehavior { auto, prompt, never }
 
 class RotatorSettings {
+  // The limits, both or neither.
   double? minAngleDeg;
   double? maxAngleDeg;
   double? stepDeg;
-  bool reverse = false;
+  // Null: the rotator has not said.
+  bool? reverse;
 }
 
 class GuiderSettings {
@@ -234,10 +248,9 @@ class GuiderSettings {
   String? setupType;
   int? guideFocalLengthMm;
   double? guidePixelSizeUm;
-  double ditherPixels = 5.0;
-  double settleThresholdPx = 1.5;
+  double ditherMainPx = 5.0;
+  double settleArcsec = 1.5;
   Duration settleDuration = const Duration(seconds: 10);
-  CalibrationCadence calibrationCadence = CalibrationCadence.eachSession;
 
   // §76.2 screen 4 — the user's guide exposure range (Joey: mount-dependent —
   // an iOptron guides best at 0.5–2 s, slower mounts want longer). ONE choice,
@@ -254,8 +267,6 @@ class GuiderSettings {
   /// Frames per exposure step for the darks build (advanced; guider default).
   int darkFrameCount = 5;
 }
-
-enum CalibrationCadence { eachSession, onceReuse, neverRecalibrate }
 
 class PlateSolveSettings {
   String? astapBinaryPath;

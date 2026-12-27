@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -215,7 +216,8 @@ namespace OpenAstroAra.Test {
             using var s = await ConnectedAsync(device, faults);
 
             s.Current.Answers = false;
-            await WaitForAsync(() => s.State() == EquipmentConnectionState.Error, "the §42.3 trip");
+            // The state says so first, the fault follows.
+            await WaitForAsync(() => s.State() == EquipmentConnectionState.Error && faults.Faults.Count > 0, "the §42.3 trip");
 
             Assert.That(s.Recoverable.DesiredConnection, Is.EqualTo(DesiredConnection.Faulted));
             var fault = faults.Faults.Single();
@@ -261,7 +263,7 @@ namespace OpenAstroAra.Test {
             };
             await svc.ConnectAsync(new ConnectRequestDto(Record(DeviceType.SafetyMonitor, "dev-1")), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result is { State: EquipmentConnectionState.Connected, Safe: true }, "a safe verdict");
-            Assert.That(svc.GetInfo().IsSafe, Is.True);
+            Assert.That(svc.GetReading(), Is.EqualTo(SafetyReading.Safe));
 
             dead!.ReadFails = true;
             permits.Release(1); // exactly ONE failed read
@@ -269,8 +271,7 @@ namespace OpenAstroAra.Test {
 
             var dto = await svc.GetAsync(CancellationToken.None);
             Assert.That(dto!.Safe, Is.False, "no safe verdict stands after a failed read");
-            Assert.That(svc.GetInfo().IsSafe, Is.False);
-            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(svc.GetReading(), Is.EqualTo(SafetyReading.NotConnected));
             Assert.That(dead.FailedReads, Is.EqualTo(1));
             Assert.That(svc.DesiredConnection, Is.EqualTo(DesiredConnection.Faulted));
             Assert.That(faults.Faults.Select(f => f.Kind), Does.Contain(EquipmentFaultKind.Disconnected));
@@ -292,7 +293,7 @@ namespace OpenAstroAra.Test {
             probes.Release(1); // exactly ONE failed probe; the IsSafe read itself never fails
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.Safe == false, "a not-safe verdict");
 
-            Assert.That(svc.GetInfo().IsSafe, Is.False);
+            Assert.That(svc.GetReading(), Is.EqualTo(SafetyReading.NotConnected));
             Assert.That(dead.FailedProbes, Is.EqualTo(1));
             Assert.That(dead.FailedReads, Is.Zero);
             Assert.That((await svc.GetAsync(CancellationToken.None))!.State, Is.EqualTo(EquipmentConnectionState.Error));

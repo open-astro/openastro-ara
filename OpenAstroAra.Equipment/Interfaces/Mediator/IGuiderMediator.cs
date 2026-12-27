@@ -36,6 +36,12 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// guiding and parks the run only when that fails; any other refusal parks the run.</summary>
         string? LastDitherError { get; }
 
+        /// <summary>True when the last <see cref="Dither"/> ended unsettled: the guider's settle timed out, Ara
+        /// waited one more settle timeout while it guided, and it was still outside the tolerance. The frame that
+        /// follows starts unsettled; the per-frame guiding record reads this to mark it. Reset by every Dither
+        /// (false after a settled dither, a refusal or a cancel).</summary>
+        bool LastDitherStartedUnsettled => false;
+
         /// <summary>When the guider last reported guiding stopped (its <c>guiding_stopped</c> marker),
         /// null while it is guiding or never has. A Dither that must restart guiding reads it: a long
         /// gap means the mount drifted on tracking alone and the target is re-centered first.</summary>
@@ -54,6 +60,14 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// for the pause reason (#1875).</summary>
         string? LastStartError { get; }
 
+        /// <summary>True when asking the guider again at once cannot help the last failed start: its calibration ran and
+        /// failed, or Ara stopped it. The callers that ask a second time before they pause the run then pause at once.</summary>
+        bool LastStartEndedForGood => false;
+
+        /// <summary>#1589: a start of guiding is running, whoever asked for it: picking the star, calibrating or settling.
+        /// The mount must not be moved meanwhile. It ends by itself; a calibration that stops moving on is given up.</summary>
+        bool IsStartingGuiding => false;
+
         /// <summary>#1716: guide on a new calibration. If that fails, put back the guider's saved
         /// calibration, guide on it and warn. False only when neither gives guiding.</summary>
         Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token);
@@ -70,6 +84,11 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// <summary>#1589: the calibration the guider holds now, or null when it cannot say. The meridian flip
         /// compares the ones from the two sides of the pier.</summary>
         Task<GuiderCalibrationData?> GetCalibration(CancellationToken token) => Task.FromResult<GuiderCalibrationData?>(null);
+
+        /// <summary>The latest calibration Ara saw the guider measure on this connection, or null: none yet, or a later one
+        /// was cleared, failed or put back. <see cref="GetCalibration"/> cannot say this: the guider turns a calibration
+        /// itself when it guides on the other side of the pier, and that looks just like a measured one.</summary>
+        Task<MeasuredGuiderCalibration?> GetMeasuredCalibration(CancellationToken token) => Task.FromResult<MeasuredGuiderCalibration?>(null);
 
         /// <summary>#1589: set the guider's "Meridian flip reverses Dec" now. False when it was not set.</summary>
         Task<bool> SetFlipReversesDec(bool reverses, CancellationToken token) => Task.FromResult(false);

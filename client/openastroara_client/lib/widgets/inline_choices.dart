@@ -14,6 +14,7 @@ class InlineChoices<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.detail,
+    this.enabled,
     this.style,
   });
 
@@ -27,6 +28,9 @@ class InlineChoices<T> extends StatelessWidget {
 
   /// A line under an option's label.
   final String? Function(T)? detail;
+
+  /// False greys one option out; [detail] then says why.
+  final bool Function(T)? enabled;
   final TextStyle? style;
 
   @override
@@ -45,7 +49,9 @@ class InlineChoices<T> extends StatelessWidget {
             RadioListTile<T>(
               key: Key('$id-$i'),
               value: o.$1,
-              enabled: onChanged != null,
+              enabled: onChanged != null && (enabled?.call(o.$1) ?? true),
+              // The theme's blue is nearly black in Night mode.
+              activeColor: AraColors.linkText,
               dense: true,
               contentPadding: EdgeInsets.zero,
               title: Text(o.$2, style: style),
@@ -129,6 +135,7 @@ class InlineConfirm extends StatelessWidget {
     required this.cancelLabel,
     required this.onConfirm,
     required this.onCancel,
+    this.deletes = false,
     this.style,
   });
 
@@ -139,6 +146,9 @@ class InlineConfirm extends StatelessWidget {
   final String cancelLabel;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
+
+  /// Confirm deletes something stored: in red.
+  final bool deletes;
   final TextStyle? style;
 
   @override
@@ -174,7 +184,11 @@ class InlineConfirm extends StatelessWidget {
               ),
               FilledButton(
                 key: Key('$id-confirm'),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  backgroundColor: deletes ? AraColors.emergencyStop : null,
+                  foregroundColor: deletes ? AraColors.onEmergencyStop : null,
+                ),
                 onPressed: onConfirm,
                 child: Text(confirmLabel),
               ),

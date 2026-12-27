@@ -241,6 +241,26 @@ class GuidingAssistantRecommendations {
         'Dec algorithm',
         decAlgorithm!,
       ),
+    // Ara's own row beside the guider's: with one-way Dec a dither the "wrong"
+    // way cannot be guided back, so PHD2 advises dithering in RA only.
+    if (suggestsOneWayDec)
+      const GuidingAssistantSuggestion(ditherRaOnlyKey, 'Dither', 'RA only'),
+  ];
+
+  /// The apply name of the RA-only dither row (the daemon sets it, not the guider).
+  static const ditherRaOnlyKey = 'dither_ra_only';
+
+  /// The guider suggests guiding Dec one way only (North or South).
+  bool get suggestsOneWayDec {
+    final m = decGuideMode?.trim().toLowerCase();
+    return m == 'north' || m == 'south';
+  }
+  /// The advice Ara cannot apply itself, as tips for the user, in the
+  /// guider's order. Read from the messages' ids (openastro-guider's
+  /// `BuildGARecommendations`); the rest (exposure, min-move, backlash, Dec
+  /// algorithm) are [suggestions]. Pure — tested.
+  List<GuidingAssistantTip> get tips => [
+    for (final m in messages) ?GuidingAssistantTip.fromMessageId(m.id),
   ];
 
   static String _s(double v) =>
@@ -251,4 +271,35 @@ class GuidingAssistantMessage {
   final String id;
   final String text;
   const GuidingAssistantMessage(this.id, this.text);
+}
+
+/// A Guiding Assistant recommendation that needs the user's hands: Ara shows
+/// it as a tip, never applies it, and never pauses for it.
+enum GuidingAssistantTip {
+  /// `StarHFD`: the guide star is wide (soft focus).
+  focusGuideCamera('StarHFD'),
+
+  /// `Star`: the star was too faint for a good measurement.
+  brighterStar('Star'),
+
+  /// `PA`: the polar alignment error is over 5 arc-minutes.
+  polarAlign('PA'),
+
+  /// `Cal`: the last calibration had a problem.
+  recalibrate('Cal'),
+
+  /// `Bin`: the guide camera's pixels are small for its focal length.
+  binGuideCamera('Bin');
+
+  const GuidingAssistantTip(this.messageId);
+
+  /// The guider's message id for this advice.
+  final String messageId;
+
+  static GuidingAssistantTip? fromMessageId(String id) {
+    for (final t in values) {
+      if (t.messageId == id) return t;
+    }
+    return null;
+  }
 }

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,7 +15,9 @@ import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/wizard_state.dart';
 import '../../../theme/ara_colors.dart';
+import '../../../state/settings/rig_setup_state.dart';
 import '../wizard_form_kit.dart';
+import '../wizard_rig_fields.dart';
 import '../../../widgets/adaptive_controls.dart';
 
 // The discovery factory moved to the state layer (the Switch card's fallback
@@ -49,45 +50,24 @@ class ScreenAlpacaConnect extends ConsumerStatefulWidget {
 /// The types the Connect probe counts (see [equipmentProbeTypes]).
 const _summaryTypes = equipmentProbeTypes;
 
-String _countNoun(EquipmentDeviceType t, int n) {
-  final (one, many) = switch (t) {
-    EquipmentDeviceType.camera => ('camera', 'cameras'),
-    EquipmentDeviceType.mount => ('mount', 'mounts'),
-    EquipmentDeviceType.focuser => ('focuser', 'focusers'),
-    EquipmentDeviceType.filterWheel => ('filter wheel', 'filter wheels'),
-    EquipmentDeviceType.rotator => ('rotator', 'rotators'),
-    EquipmentDeviceType.flatPanel => ('flat panel', 'flat panels'),
-    EquipmentDeviceType.dome => ('dome', 'domes'),
-    EquipmentDeviceType.weather => ('weather device', 'weather devices'),
-    EquipmentDeviceType.safetyMonitor => ('safety monitor', 'safety monitors'),
-    EquipmentDeviceType.switchDevice => ('switch', 'switches'),
-    EquipmentDeviceType.guider => ('guider', 'guiders'),
-  };
-  return '$n ${n == 1 ? one : many}';
-}
-
 /// "AlpacaBridge found — offering 2 cameras, 1 mount and 1 focuser." [found] lines
 /// up with [_summaryTypes]. The daemon's driverless manual filter wheel is
 /// not bridge gear, so it isn't counted.
-String _summary(List<List<DiscoveredDevice>> found) {
+String _summary(AppLocalizations l, List<List<DiscoveredDevice>> found) {
   final parts = <String>[
     for (var i = 0; i < _summaryTypes.length; i++)
       if (found[i].where((d) => !d.isManualFilterWheel).length case final n
           when n > 0)
-        _countNoun(_summaryTypes[i], n),
+        l.wizardDiscoveryGear(_summaryTypes[i].name, n),
   ];
-  if (parts.isEmpty) {
-    return 'AlpacaBridge found — no devices yet. Plug in your gear and '
-        'press Retry detection, or continue and add it later.';
-  }
+  if (parts.isEmpty) return l.wizardDiscoveryFoundNone;
   final list = parts.length == 1
       ? parts.single
-      : '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+      : l.wizardDiscoveryAnd(parts.sublist(0, parts.length - 1).join(', '), parts.last);
   // "Offering", not "connected": a vendor SDK slot can be advertised with no
   // hardware behind it (2026-08-10 phantom-slot fix), so each device is only
   // verified when the user connects it.
-  return 'AlpacaBridge found — offering $list. Each one is checked when you '
-      'connect it on the next steps.';
+  return l.wizardDiscoveryFound(list);
 }
 
 class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
@@ -101,11 +81,26 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
   // not the install-command panel (installing a bridge wouldn't help).
   bool _noServer = false;
 
+  /// A saved profile is being edited: this step only looks, and holds nobody.
+  late final bool _editing;
+
+  /// The probe or the skip lets the user go on; a bad address still holds.
+  bool _open = false;
+
+  /// What stands in the address field cannot be used; the draft keeps the last
+  /// good one.
+  bool _badAddress = false;
+
+  /// The address on the rig when the user first typed over it, so the field is
+  /// not built anew under their hands.
+  ({String? address})? _typedOver;
 
   @override
   void initState() {
     super.initState();
-    _draft = ref.read(wizardControllerProvider).draft;
+    final wizard = ref.read(wizardControllerProvider);
+    _draft = wizard.draft;
+    _editing = wizard.edit != null;
     // Gate Next until the handshake (or the skip) succeeds, and auto-run the
     // probe so the happy path unblocks with zero clicks. Both touch providers,
     // so they run post-frame — a provider can't be modified mid-build. Accepted
@@ -114,21 +109,60 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
     // within that frame, and the probe re-gates immediately after it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(wizardStepValidProvider.notifier).setValid(false);
+      _setValid(false);
       _test();
     });
   }
 
-  void _setValid(bool valid) =>
-      ref.read(wizardStepValidProvider.notifier).setValid(valid);
+  void _setValid(bool valid) {
+    _open = valid;
+    ref
+        .read(wizardStepValidProvider.notifier)
+        .setValid((valid || _editing) && !_badAddress);
+  }
+
+  static const _addressField = ClearableField.alpacaBridgeAddress;
+
+  /// The profile's address as this step leaves it: the typed one, or the one
+  /// on the rig when nobody touched it.
+  String? get _address =>
+      _draft.alpacaBridgeAddress ??
+      (_draft.clearedFields.contains(_addressField) ? null : _savedAddress);
+
+  String? get _savedAddress => switch (_typedOver) {
+    (:final address) => address,
+    _ when _editing => null, // in the draft from the start
+    null => ref.read(wizardRigValuesProvider).value?.setup?.bridgeAddress,
+  };
+
+  void _addressTyped(String text) => setState(() {
+    _typedOver ??= (address: _savedAddress);
+    _badAddress = !bridgeAddressAllowed(text);
+    if (!_badAddress) {
+      final typed = text.trim();
+      _draft.alpacaBridgeAddress = typed.isEmpty ? null : typed;
+      typed.isEmpty
+          ? _draft.clearedFields.add(_addressField)
+          : _draft.clearedFields.remove(_addressField);
+    }
+    // A granted skip is contingent on the address it skipped TO: without one
+    // it is revoked and Next is gated again (unless the handshake itself has
+    // succeeded, which stands on its own).
+    if (_skipped && !_hasAddressOverride) {
+      _skipped = false;
+      _open = _ok;
+    }
+    _setValid(_open);
+  });
 
   Future<void> _test() async {
+    _draft.alpacaBridgeFound = false;
     final server = ref.read(activeServerProvider);
     if (server == null) {
       setState(() {
         _ok = false;
         _noServer = true;
-        _result = 'Connect to your rig to look for equipment.';
+        _result = context.l10n.wizardDiscoveryNoRig;
       });
       // Same re-gate as the failure paths below (a retry can land here after
       // an earlier success if the active server was removed meanwhile).
@@ -161,30 +195,26 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
           }),
       ];
       final found = [await camera, ...await Future.wait(others)];
+      // An empty answer is also what the rig sends when no bridge answered it,
+      // and its own manual wheel needs none: only a real device proves one.
+      _draft.alpacaBridgeFound = found.any(
+        (devices) => devices.any((d) => !d.isManualFilterWheel),
+      );
       if (!mounted) return;
       setState(() {
         _ok = true;
-        _result = _summary(found);
+        _result = _summary(context.l10n, found);
       });
       _setValid(true); // §68.2 — handshake succeeded, Next unblocks
-    } on DioException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _ok = false;
-        _result =
-            '${e.message ?? 'network error'} '
-            '(${e.response?.statusCode ?? 'no response'})';
-      });
-      // Re-gate on EVERY failure, not just the initial one: a retry that fails
-      // after an earlier success (bridge power-cycled) must re-lock Next — a
-      // still-granted non-standard-bridge skip stands on its own.
-      _setValid(_skipped);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _ok = false;
         _result = friendlyError(context.l10n, e, action: context.l10n.actionLookForEquipment);
       });
+      // Re-gate on EVERY failure, not just the initial one: a retry that fails
+      // after an earlier success (bridge power-cycled) must re-lock Next — a
+      // still-granted non-standard-bridge skip stands on its own.
       _setValid(_skipped);
     } finally {
       api.close();
@@ -200,38 +230,40 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
     _setValid(true);
   }
 
-  bool get _hasAddressOverride =>
-      (_draft.alpacaBridgeAddress ?? '').trim().isNotEmpty;
+  bool get _hasAddressOverride => !_badAddress && _address != null;
 
   @override
   Widget build(BuildContext context) {
     final failed = _result != null && !_ok && !_testing && !_noServer;
     final noServer = _result != null && !_testing && _noServer;
     final busy = ref.watch(foundDevicesBusyProvider);
+    final rig = _editing ? null : ref.watch(wizardRigValuesProvider).value;
+    final setup = _editing
+        ? ref.watch(wizardControllerProvider).edit?.saved.rigSetup
+        : rig?.setup;
+    final tooOld = setup == null && (_editing || rig != null);
     return WizardScreenScaffold(
       step: 2,
       intro: context.l10n.wizardDiscoveryIntro,
       children: [
-        WizardTextField(
-          label: context.l10n.wizardDiscoveryAddressLabel,
-          initialValue: _draft.alpacaBridgeAddress,
-          hint: context.l10n.wizardDiscoveryAddressHint,
-          // setState so the skip button's enablement tracks the override text.
-          onChanged: (v) => setState(() {
-            _draft.alpacaBridgeAddress = v.trim().isEmpty ? null : v.trim();
-            // A granted skip is contingent on the override it skipped TO —
-            // clearing the address revokes it and re-gates Next (unless the
-            // handshake itself has succeeded, which stands on its own).
-            if (_skipped && !_hasAddressOverride) {
-              _skipped = false;
-              _setValid(_ok);
-            }
-          }),
-        ),
+        // A rig too old to keep an address: an edit has none to change. A new
+        // profile can still be set up past a bridge Ara did not find.
+        if (!_editing || !tooOld)
+          WizardTextField(
+            key: ValueKey(('bridge-address', _savedAddress)),
+            label: context.l10n.wizardDiscoveryAddressLabel,
+            initialValue: _address,
+            hint: context.l10n.wizardDiscoveryAddressHint,
+            helperText: tooOld ? context.l10n.rigSetupTooOld : null,
+            errorText: _badAddress ? context.l10n.rigBridgeBad : null,
+            onChanged: _addressTyped,
+          )
+        else
+          WizardNote(context.l10n.rigSetupTooOld),
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton.tonalIcon(
-            onPressed: _testing || busy
+            onPressed: _testing || busy || _badAddress
                 ? null
                 : () {
                     // The Found list reads the bridge again with the probe.
@@ -319,11 +351,13 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
                     const Icon(Icons.error_outline,
                         size: 18, color: AraColors.accentError),
                     const SizedBox(width: 8),
-                    Text(context.l10n.wizardDiscoveryNotDetected,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600)),
+                    Expanded(
+                      child: Text(context.l10n.wizardDiscoveryNotDetected,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w600)),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -355,7 +389,7 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
                 const SizedBox(height: 8),
                 // Non-standard install escape hatch: needs the address override
                 // filled in — there's nothing to skip TO otherwise.
-                Align(
+                if (!_editing) Align(
                   alignment: Alignment.centerLeft,
                   child: Tooltip(
                     message: _hasAddressOverride
@@ -414,7 +448,7 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
   Future<List<DiscoveredDevice>> _run() {
     final api = widget.api;
     if (api == null) {
-      return Future.error('Connect to your rig to look for equipment.');
+      return Future.error(const _NoRig());
     }
     return api.discover(widget.type, forceRefresh: true);
   }
@@ -445,9 +479,11 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
           children: [
             Row(
               children: [
-                Text(context.l10n.wizardDiscoveryChoose(widget.slotLabel),
-                    style: Theme.of(context).textTheme.titleMedium),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                      context.l10n.wizardDiscoveryChoose(widget.slotLabel),
+                      style: Theme.of(context).textTheme.titleMedium),
+                ),
                 IconButton(
                   tooltip: context.l10n.wizardDiscoveryRescan,
                   onPressed: _rescan,
@@ -476,7 +512,10 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
                       icon: Icons.error_outline,
                       color: AraColors.accentError,
                       title: context.l10n.wizardDiscoveryFailed,
-                      detail: _describe(snap.error),
+                      detail: switch (snap.error!) {
+                        _NoRig() => context.l10n.wizardDiscoveryNoRig,
+                        final e => failureReason(context.l10n, e),
+                      },
                       onRetry: _rescan,
                     );
                   }
@@ -523,13 +562,11 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
       ),
     );
   }
+}
 
-  String _describe(Object? error) => switch (error) {
-        DioException e =>
-          '${e.message ?? 'Network error'} (${e.response?.statusCode ?? 'no response'})',
-        Object e => e.toString(),
-        _ => 'Unknown error',
-      };
+/// The list was opened with no rig to ask.
+class _NoRig {
+  const _NoRig();
 }
 
 class _SheetMessage extends StatelessWidget {

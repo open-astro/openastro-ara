@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/polar_align.dart';
@@ -5,6 +7,7 @@ import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/polar_align_api.dart';
+import '../../services/ws_event_stream.dart' show WsConnectionState;
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -36,6 +39,10 @@ class PolarAlignLive {
   /// #2072 the 1σ of [totalErrorArcmin] (arcmin): the fit the readout rests
   /// on. Null with no readout and from an older daemon.
   final double? totalSigmaArcmin;
+
+  /// The 1σ of [altErrorArcmin] and [azErrorArcmin]; null when not said.
+  final double? altSigmaArcmin;
+  final double? azSigmaArcmin;
 
   /// `red` | `yellow` | `green` from the last progress event.
   final String? zone;
@@ -74,7 +81,7 @@ class PolarAlignLive {
   /// null when the rig has not said.
   final int? measuringPoint;
 
-  /// Verify stage: solves done so far (0–3).
+  /// Verify stage: solves done so far.
   final int checkSolvesDone;
 
   /// Verify stage: solves the daemon takes (`check_solves_total`); 3 unless it says otherwise.
@@ -104,8 +111,42 @@ class PolarAlignLive {
   final bool measurementNoisy;
 
   /// #2083 this stage's first readout (the seed's), for NINA's large- and
-  /// huge-error warnings; null before it and after a hydrate.
+  /// huge-error warnings; null before it and after a hydrate into another phase.
   final double? initialErrorArcmin;
+
+  /// P3 readings in the smoothed live readout (0 before the first); null when
+  /// the rig does not say (an older daemon).
+  final int? liveSamples;
+
+  /// P3 the smoothed live readout has settled: the knobs are still and the
+  /// readings agree.
+  final bool steady;
+
+  /// False only while the readout is one out-of-line reading that the next
+  /// photo has not confirmed yet.
+  final bool readingConfirmed;
+
+  /// In Single, whether the rig waited for a tap when the status was read.
+  /// Null when no status said so, and from the next event on: a photo this app
+  /// did not see begin ends with one.
+  final bool? waitingForCapture;
+
+  /// P1 the spread this run measures with, and the daemon's sentence when it
+  /// cut it below the setting.
+  final double? turnSpreadDeg;
+  final String? turnSpreadNote;
+
+  /// P4 this run is a repeat test (`started.mode` = `precision`).
+  final bool precisionRun;
+
+  /// P4 the repeat test's progress and result; null outside one.
+  final PolarAlignPrecision? precision;
+
+  /// P4 the newest stored repeat test (from the status).
+  final PolarAlignPrecisionSummary? lastPrecision;
+
+  /// P5 the last 10-minute Guiding Assistant drift result (from the status).
+  final PolarAlignDriftCheck? driftCheck;
 
   const PolarAlignLive({
     this.phase = PolarAlignStates.idle,
@@ -114,6 +155,8 @@ class PolarAlignLive {
     this.azErrorArcmin,
     this.totalErrorArcmin,
     this.totalSigmaArcmin,
+    this.altSigmaArcmin,
+    this.azSigmaArcmin,
     this.zone,
     this.consecutiveSolveFailures = 0,
     this.errorReason,
@@ -134,11 +177,28 @@ class PolarAlignLive {
     this.camera,
     this.measurementNoisy = false,
     this.initialErrorArcmin,
+    this.liveSamples,
+    this.steady = false,
+    this.readingConfirmed = true,
+    this.waitingForCapture,
+    this.turnSpreadDeg,
+    this.turnSpreadNote,
+    this.precisionRun = false,
+    this.precision,
+    this.lastPrecision,
+    this.driftCheck,
   });
 
   /// #2082 the run shoots the main camera (the profile's `polar_align.camera`):
   /// the guider has no picture of it to show.
   bool get usesMainCamera => camera == PolarAlignCameras.main;
+
+  /// More than the knobs moved: the run's numbers count no more, on any screen
+  /// and after the run's end too.
+  bool get spoiled => readoutCaution == PolarAlignReadoutCautions.mountShifted;
+
+  /// [spoiled] in a run that goes on: only Measure again brings good numbers.
+  bool get shifted => spoiled && (phase == PolarAlignStates.adjusting || phase == PolarAlignStates.paused);
 
   /// True between a frame's `frame_started` and its `frame_complete`.
   bool get frameInProgress => frameStartedAt != null;
@@ -154,7 +214,10 @@ class PolarAlignLive {
     double? totalErrorArcmin,
     double? totalSigmaArcmin,
     bool clearSigma = false,
+    double? altSigmaArcmin,
+    double? azSigmaArcmin,
     String? zone,
+    bool clearZone = false,
     int? consecutiveSolveFailures,
     String? errorReason,
     String? errorMessage,
@@ -178,6 +241,14 @@ class PolarAlignLive {
     bool clearReadoutCaution = false,
     bool? measurementNoisy,
     double? initialErrorArcmin,
+    int? liveSamples,
+    bool clearLiveSamples = false,
+    bool? steady,
+    bool? readingConfirmed,
+    bool clearWaitingForCapture = false,
+    double? turnSpreadDeg,
+    String? turnSpreadNote,
+    PolarAlignPrecision? precision,
   }) =>
       PolarAlignLive(
         phase: phase ?? this.phase,
@@ -186,7 +257,9 @@ class PolarAlignLive {
         azErrorArcmin: clearReadout ? null : azErrorArcmin ?? this.azErrorArcmin,
         totalErrorArcmin: clearReadout ? null : totalErrorArcmin ?? this.totalErrorArcmin,
         totalSigmaArcmin: clearReadout || clearSigma ? null : totalSigmaArcmin ?? this.totalSigmaArcmin,
-        zone: clearReadout ? null : zone ?? this.zone,
+        altSigmaArcmin: clearReadout || clearSigma ? null : altSigmaArcmin ?? this.altSigmaArcmin,
+        azSigmaArcmin: clearReadout || clearSigma ? null : azSigmaArcmin ?? this.azSigmaArcmin,
+        zone: clearReadout || clearZone ? null : zone ?? this.zone,
         consecutiveSolveFailures:
             consecutiveSolveFailures ?? this.consecutiveSolveFailures,
         errorReason: errorReason ?? this.errorReason,
@@ -203,7 +276,8 @@ class PolarAlignLive {
             : frameExposureSeconds ?? this.frameExposureSeconds,
         lastFrame: lastFrame ?? this.lastFrame,
         stage: stage ?? this.stage,
-        measuringPoint: measuringPoint ?? this.measuringPoint,
+        // Measure again turns the mount back before its first point.
+        measuringPoint: clearReadout ? null : measuringPoint ?? this.measuringPoint,
         checkSolvesDone: checkSolvesDone ?? this.checkSolvesDone,
         checkSolvesTotal: checkSolvesTotal ?? this.checkSolvesTotal,
         checkResult: checkResult ?? this.checkResult,
@@ -215,6 +289,36 @@ class PolarAlignLive {
         measurementNoisy: clearReadout ? false : measurementNoisy ?? this.measurementNoisy,
         // A new stage's readout starts afresh: so does its first readout.
         initialErrorArcmin: clearReadout ? null : initialErrorArcmin ?? this.initialErrorArcmin,
+        liveSamples: clearReadout || clearLiveSamples ? null : liveSamples ?? this.liveSamples,
+        steady: clearReadout ? false : steady ?? this.steady,
+        readingConfirmed: clearReadout || (readingConfirmed ?? this.readingConfirmed),
+        waitingForCapture: clearWaitingForCapture ? null : waitingForCapture,
+        turnSpreadDeg: turnSpreadDeg ?? this.turnSpreadDeg,
+        turnSpreadNote: turnSpreadNote ?? this.turnSpreadNote,
+        precisionRun: precisionRun,
+        precision: precision ?? this.precision,
+        lastPrecision: lastPrecision,
+        driftCheck: driftCheck,
+      );
+
+  /// This view, read from the status, with what the status does not carry
+  /// taken from [was], the same phase as the events told it.
+  PolarAlignLive keepingEventsOf(PolarAlignLive was) => copyWith(
+        iteration: was.iteration,
+        initialErrorArcmin: was.initialErrorArcmin,
+        readingConfirmed: was.readingConfirmed,
+        consecutiveSolveFailures: lastFrame?.solved == false ? was.consecutiveSolveFailures : null,
+        errorReason: was.errorReason,
+        errorMessage: was.errorMessage,
+        errorStoppedBy: was.errorStoppedBy,
+        errorStopUnconfirmed: was.errorStopUnconfirmed,
+      );
+
+  /// This view, read from the status, with the photo [was] is taking.
+  PolarAlignLive keepingPhotoOf(PolarAlignLive was) => copyWith(
+        frameStartedAt: was.frameStartedAt,
+        frameExposureSeconds: was.frameExposureSeconds,
+        measuringPoint: was.measuringPoint,
       );
 }
 
@@ -248,6 +352,12 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
             ? event.payload['stage'] as String
             : PolarAlignStages.align,
         camera: _str(event.payload, 'camera'),
+        turnSpreadDeg: _num(event.payload, 'turn_spread_deg'),
+        turnSpreadNote: _str(event.payload, 'turn_spread_note'),
+        precisionRun: event.payload['mode'] == 'precision',
+        // What the status said about earlier sessions still stands.
+        lastPrecision: current.lastPrecision,
+        driftCheck: current.driftCheck,
       );
     case PolarAlignWsEvents.stopped:
       // The run's end clears the correction without an event of its own.
@@ -279,12 +389,23 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azErrorArcmin: result?.azErrorArcmin,
         totalErrorArcmin: result?.totalErrorArcmin,
         totalSigmaArcmin: result?.totalSigmaArcmin,
+        altSigmaArcmin: result?.altSigmaArcmin,
+        azSigmaArcmin: result?.azSigmaArcmin,
         clearSigma: result != null && result.totalSigmaArcmin == null,
         zone: polarAlignZone(result?.totalErrorArcmin),
+        // The check measured afresh: a caution was the live readout's.
+        clearReadoutCaution: result != null,
         clearFrameInProgress: true,
         // A new stage measures afresh: the adjust loop's readout (and its
-        // green) must not stand for the verify stage before its verdict.
-        clearReadout: result == null && nextStage != current.stage,
+        // green) must not stand for the verify stage before its verdict. Nor
+        // must it stand while Measure again takes the first stage afresh.
+        clearReadout: result == null &&
+            (nextStage != current.stage ||
+                (nextStage == PolarAlignStages.align &&
+                    event.payload['state'] != PolarAlignStates.adjusting)),
+        precision: PolarAlignPrecision.tryParse(event.payload['precision']),
+        turnSpreadDeg: _num(event.payload, 'turn_spread_deg'),
+        turnSpreadNote: _str(event.payload, 'turn_spread_note'),
       );
     case PolarAlignWsEvents.checked:
       return current.copyWith(
@@ -295,11 +416,15 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azErrorArcmin: _num(event.payload, 'azimuth_error_arcmin'),
         totalErrorArcmin: _num(event.payload, 'total_error_arcmin'),
         totalSigmaArcmin: _num(event.payload, 'total_sigma_arcmin'),
+        altSigmaArcmin: _num(event.payload, 'altitude_sigma_arcmin'),
+        azSigmaArcmin: _num(event.payload, 'azimuth_sigma_arcmin'),
         // #2072 review — each readout says its σ afresh: one without (an older
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: polarAlignZone(_num(event.payload, 'total_error_arcmin')),
+        clearReadoutCaution: true,
         clearFrameInProgress: true,
+        precision: PolarAlignPrecision.tryParse(event.payload['precision']),
       );
     case PolarAlignWsEvents.progress:
       final iteration = (event.payload['iteration'] as num?)?.toInt();
@@ -315,15 +440,23 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azErrorArcmin: _num(event.payload, 'azimuth_error_arcmin'),
         totalErrorArcmin: _num(event.payload, 'total_error_arcmin'),
         totalSigmaArcmin: _num(event.payload, 'total_sigma_arcmin'),
+        altSigmaArcmin: _num(event.payload, 'altitude_sigma_arcmin'),
+        azSigmaArcmin: _num(event.payload, 'azimuth_sigma_arcmin'),
         // #2072 review — each readout says its σ afresh: one without (an older
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: event.payload['zone'] is String ? event.payload['zone'] as String : current.zone,
+        // A number that counts no more has no zone, so an earlier green does not stay.
+        clearZone: _str(event.payload, 'readout_caution') == PolarAlignReadoutCautions.mountShifted,
         consecutiveSolveFailures: 0,
         // Every progress event says the readout's caution afresh (absent = sound).
         readoutCaution: _str(event.payload, 'readout_caution'),
         clearReadoutCaution: _str(event.payload, 'readout_caution') == null,
         measurementNoisy: event.payload['measurement_noisy'] == true,
+        liveSamples: (event.payload['live_samples'] as num?)?.toInt(),
+        clearLiveSamples: event.payload['live_samples'] == null,
+        steady: event.payload['steady'] == true,
+        readingConfirmed: event.payload['reading_confirmed'] != false,
       );
     case PolarAlignWsEvents.frameStarted:
       return current.copyWith(
@@ -334,9 +467,13 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
     case PolarAlignWsEvents.frameComplete:
       final failures =
           (event.payload['consecutive_solve_failures'] as num?)?.toInt() ?? 0;
+      final frame = PolarAlignFrameInfo.fromJson(event.payload);
       return current.copyWith(
         consecutiveSolveFailures: failures,
-        lastFrame: PolarAlignFrameInfo.fromJson(event.payload),
+        lastFrame: frame,
+        // A photo that did not solve is often a knob being turned: the number
+        // on screen is the one from before it.
+        steady: frame.solved ? null : false,
         clearFrameInProgress: true,
       );
     case PolarAlignWsEvents.error:
@@ -381,6 +518,17 @@ final polarAlignApiProvider = Provider<PolarAlignClient?>((ref) {
 /// the user navigates back to the Imaging tab. A server switch resets it (the
 /// stream provider rebuilds).
 class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
+  /// Status reads before a busy event stream is taken to know better.
+  static const _maxReads = 3;
+
+  /// Counts changes to the phase or the numbers: a status asked for before one
+  /// is older than what is on screen. The events of a single photo do not
+  /// count, as they say neither.
+  int _changes = 0;
+
+  /// Counts the events of single photos.
+  int _photos = 0;
+
   @override
   PolarAlignLive build() {
     final stream = ref.watch(wsEventStreamProvider);
@@ -389,34 +537,73 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
       final event = next.asData?.value;
       if (event == null) return;
       final folded = foldPolarAlignEvent(state, event);
-      if (folded != null) state = folded;
+      if (folded == null) return;
+      final aboutOnePhoto = event.type == PolarAlignWsEvents.frameStarted ||
+          event.type == PolarAlignWsEvents.frameComplete;
+      if (aboutOnePhoto) _photos++;
+      if (!aboutOnePhoto || folded.steady != state.steady) _changes++;
+      state = folded.copyWith(clearWaitingForCapture: true);
+    });
+    // The rig may have restarted, or finished the run, while nobody told us.
+    ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (next.value == WsConnectionState.connected &&
+          prev?.value != null &&
+          prev?.value != WsConnectionState.connected) {
+        unawaited(hydrate());
+      }
     });
     return const PolarAlignLive();
   }
 
-  /// Seed the live view from REST when a panel opens: the WS stream may have
-  /// skipped past routine events fired before this client connected. Best
-  /// effort; the panel still follows the WS stream. Returns the snapshot.
+  /// Read the live view from REST: when a panel opens, when the event link
+  /// comes back and when a phone app returns to the front, as events may have
+  /// been missed. Best effort; the view still follows the events. An answer
+  /// that events overtook is asked for again rather than shown. Returns the
+  /// last snapshot.
   Future<PolarAlignStatus?> hydrate() async {
-    final api = ref.read(polarAlignApiProvider);
-    if (api == null) return null;
-    try {
-      final status = await api.getStatus();
-      if (status != null && ref.mounted) hydrateFromStatus(status);
-      return status;
-    } catch (_) {
-      return null;
+    PolarAlignStatus? status;
+    for (var read = 0; read < _maxReads; read++) {
+      final api = ref.read(polarAlignApiProvider);
+      if (api == null) return null;
+      final asked = _changes;
+      final photos = _photos;
+      try {
+        status = await api.getStatus();
+      } catch (_) {
+        return null;
+      }
+      if (!ref.mounted || status == null) return status;
+      // Another rig was picked meanwhile: this answer is not about it.
+      if (!identical(api, ref.read(polarAlignApiProvider))) continue;
+      if (_changes == asked) {
+        hydrateFromStatus(status, photoIsNewer: _photos != photos);
+        return status;
+      }
     }
+    return status;
   }
 
-  /// Hydrate [state] from a REST status snapshot (on panel open / reconnect,
-  /// where the WS resume may have skipped past routine events). A result the
-  /// user already left with Done stays left.
-  void hydrateFromStatus(PolarAlignStatus status) {
-    final next = liveFromStatus(status);
-    final same = state.resultDismissed &&
+  /// Hydrate [state] from a REST status snapshot. A result the user already
+  /// left with Done stays left, and in an unchanged phase what only the events
+  /// say stays too. So does a photo being taken, which the status does not
+  /// mention, until the status shows that it is over. With [photoIsNewer] one
+  /// began or ended after the status was asked for, which then cannot tell.
+  void hydrateFromStatus(PolarAlignStatus status, {bool photoIsNewer = false}) {
+    _changes++;
+    final was = state;
+    var next = liveFromStatus(status);
+    if (next.phase == was.phase) next = next.keepingEventsOf(was);
+    if (photoIsNewer) next = next.copyWith(clearWaitingForCapture: true);
+    final photoGoesOn = photoIsNewer
+        ? next.isActive
+        : next.phase == was.phase &&
+            // The rig forgets its last frame when a measurement begins.
+            (next.lastFrame == null || next.lastFrame?.frameId == was.lastFrame?.frameId) &&
+            status.waitingForCapture != true;
+    if (was.frameInProgress && photoGoesOn) next = next.keepingPhotoOf(was);
+    final same = was.resultDismissed &&
         next.phase == PolarAlignStates.checked &&
-        next.checkResult?.totalErrorArcmin == state.checkResult?.totalErrorArcmin;
+        next.checkResult?.totalErrorArcmin == was.checkResult?.totalErrorArcmin;
     state = same ? next.copyWith(resultDismissed: true) : next;
   }
 
@@ -433,6 +620,7 @@ class PolarAlignLiveNotifier extends Notifier<PolarAlignLive> {
 /// copyWith: the resync exists precisely because the WS stream missed events,
 /// so every field the snapshot doesn't carry (error reason, retry
 /// streak, iteration) must reset rather than survive from a previous run.
+/// [PolarAlignLive.keepingEventsOf] puts them back within one phase.
 /// Pure — unit-tested.
 PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       phase: status.state,
@@ -440,16 +628,28 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       azErrorArcmin: status.azimuthAdjustmentArcmin,
       totalErrorArcmin: status.currentErrorArcmin,
       totalSigmaArcmin: status.currentSigmaArcmin,
+      altSigmaArcmin: status.altitudeSigmaArcmin,
+      azSigmaArcmin: status.azimuthSigmaArcmin,
       zone: polarAlignZone(status.currentErrorArcmin),
       lastFrame: status.lastFrame,
       stage: status.stage,
       measuringPoint: status.state == PolarAlignStates.seeding ? polarMeasuringPoint(status.lastFrameId) : null,
       checkSolvesDone: status.checkSolvesDone,
+      checkSolvesTotal: status.checkSolvesTotal,
       checkResult: status.checkResult,
       correction: status.correction,
       readoutCaution: status.readoutCaution,
       camera: status.camera,
       measurementNoisy: status.measurementNoisy,
+      liveSamples: status.liveSamples,
+      steady: status.steady,
+      waitingForCapture: status.waitingForCapture,
+      turnSpreadDeg: status.turnSpreadDeg,
+      turnSpreadNote: status.turnSpreadNote,
+      precisionRun: status.precision != null,
+      precision: status.precision,
+      lastPrecision: status.lastPrecision,
+      driftCheck: status.driftCheck,
     );
 
 /// The zone for a total error, by the daemon's own rule (PolarAlignService

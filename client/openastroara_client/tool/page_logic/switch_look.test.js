@@ -245,3 +245,20 @@ test('a box opened again just after it was put away is told again, though it is 
   assert.equal(p.said('framing').length, said + 1);
   assert.equal(p.said('framing').at(-1).on, true);
 });
+
+test('a sky that was moved clear of a card in Simple Mode stands in the middle again in the full UI', async () => {
+  const p = await open(true);
+  const SIDE = { type: 'cover', px: 0, foot: 8, behind: false, left: 8, top: 64, right: 92, pick: 300, pickHigh: 200, held: false, filled: 0 };
+  Object.assign(p.w, { innerWidth: 1470, innerHeight: 890 });
+  await p.pick('M 31');
+  p.w._aimedUntil = p.now() + 1;            // a search put it in the middle
+  await p.cmd(SIDE);
+  const sky = p.el('stel-canvas').style;
+  assert.match(sky.left, /^-\d+px$/, 'precondition: moved');
+  await p.go(FULL);
+  assert.deepEqual([sky.left, sky.width, sky.top, sky.height], ['', '', '', '']);
+  await p.go(SIMPLE);
+  // The app does not say its cover again: the page still knows it.
+  assert.match(sky.left, /^-\d+px$/);
+  assert.ok(p.root.classList.contains('side'));
+});

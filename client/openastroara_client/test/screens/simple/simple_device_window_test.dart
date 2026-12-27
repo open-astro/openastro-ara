@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneLook, PhoneSwitch;
 import 'package:openastroara/models/switch_device.dart' show CoolingFan;
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/settings/cooling_fan_state.dart';
@@ -68,6 +70,7 @@ Future<(ProviderContainer, _Camera)> _pump(
   DeviceDriver? driver,
   bool inSettings = false,
   bool defaultsLoad = true,
+  bool sideways = false,
 }) async {
   // A test that pumps twice lets the first window's providers wind down.
   await tester.pumpWidget(const SizedBox());
@@ -92,7 +95,11 @@ Future<(ProviderContainer, _Camera)> _pump(
     UncontrolledProviderScope(
       container: c,
       child: MaterialApp(
-        home: Scaffold(body: SimpleCameraWindow(inSettings: inSettings)),
+        home: Scaffold(
+          body: sideways
+              ? PhoneLook(sideways: true, child: SimpleCameraWindow(inSettings: inSettings))
+              : SimpleCameraWindow(inSettings: inSettings),
+        ),
       ),
     ),
   );
@@ -103,6 +110,12 @@ Future<(ProviderContainer, _Camera)> _pump(
 }
 
 void main() {
+  test('a temperature has a comma in Brazilian Portuguese (#1751)', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR')), en = lookupAppLocalizations(const Locale('en'));
+    expect([for (final c in [-9.8, 8.4, -10.0]) simpleCelsius(pt, c)], ['−9,8 °C', '8,4 °C', '−10 °C']);
+    expect([for (final c in [-9.8, 8.4, -10.0]) simpleCelsius(en, c)], ['−9.8 °C', '8.4 °C', '−10 °C']);
+  });
+
   testWidgets('a cooler tap dropped while the last command runs says so in a pill (ALP-4982)', (tester) async {
     final (c, camera) = await _pump(tester, _wire());
     camera.busy = true;
@@ -113,28 +126,28 @@ void main() {
   });
 
   testWidgets(
-    'the camera window: its name and dot, the cooler, the target and what it reads now',
+    'the camera window: the cooler, the target and what it reads now',
     (tester) async {
       await _pump(tester, _wire());
-      expect(find.text('Camera (Main) · ASI2600MM'), findsOneWidget);
       expect(find.text('Cooler'), findsOneWidget);
       expect(find.text('Sensor temperature'), findsOneWidget, reason: 'what the sensor reads (user, 2026-11-04)');
       expect(find.text('Target temperature'), findsOneWidget);
       expect(find.text('Current temperature'), findsNothing);
       expect(find.text('−10 °C'), findsOneWidget, reason: 'the target');
       expect(find.text('−9.8 °C · 34 % power'), findsOneWidget, reason: 'now');
-      // Current temperature, Cooler and Target sit on an even rhythm: the rows are one height.
+      // Current temperature, Cooler and Target: a finger's height each, none higher than its control.
       double row(String label) =>
           tester.getSize(find.byKey(Key('simple-window-row-$label'))).height;
-      expect(row('Current temperature'), row('Cooler'));
+      for (final label in ['Current temperature', 'Cooler', 'Target']) {
+        expect(row(label), inInclusiveRange(44, 48), reason: label);
+      }
       expect(tester.getRect(find.byKey(const Key('simple-window-row-Current temperature'))).bottom,
           lessThanOrEqualTo(tester.getRect(find.byKey(const Key('simple-window-row-Cooler'))).top),
           reason: 'the reading first, above the cooler');
-      expect(row('Target'), row('Cooler'));
       // Compact: rows and their sliders sit close, not 12 pt apart.
       final cooler = tester.getRect(find.byKey(const Key('simple-window-row-Cooler')));
       final target = tester.getRect(find.byKey(const Key('simple-window-row-Target')));
-      expect(target.top - cooler.bottom, lessThanOrEqualTo(4));
+      expect(target.top - cooler.bottom, lessThanOrEqualTo(8));
       expect(
         find.text('Disconnect'),
         findsNothing,
@@ -152,6 +165,25 @@ void main() {
     await _pump(tester, wire);
     expect(caption, findsOneWidget);
     expect(find.text("Cooler not responding: is the camera's 12 V connected?"), findsOneWidget);
+  });
+
+  testWidgets('a cooler that Ara switched on and that reads off shows On, and Off switches it off, upright and sideways (#2076)', (tester) async {
+    // The run's pause says "switch the cooler off first".
+    addTearDown(tester.view.reset);
+    for (final sideways in [false, true]) {
+      tester.view
+        ..physicalSize = sideways ? const Size(844, 390) : const Size(390, 844)
+        ..devicePixelRatio = 1;
+      final wire = _wire(on: false);
+      (wire['runtime'] as Map<String, dynamic>)['cooler_not_responding'] = true;
+      final (_, camera) = await _pump(tester, wire, sideways: sideways);
+      final cooler = find.byKey(const Key('simple-camera-cooler-switch'));
+      expect(tester.widget<PhoneSwitch>(find.ancestor(of: cooler, matching: find.byType(PhoneSwitch))).on, isTrue);
+      expect(find.text('On'), findsOneWidget, reason: 'the state in a word');
+      await tester.tap(cooler);
+      await tester.pump();
+      expect(camera.calls, [(false, null)], reason: 'sideways: $sideways');
+    }
   });
 
   testWidgets('Off turns the cooler off; On cools to the target', (

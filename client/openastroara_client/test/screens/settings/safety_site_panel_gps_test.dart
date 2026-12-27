@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/settings/panels/safety_site_panel.dart';
 import 'package:openastroara/services/saved_server_service.dart';
@@ -15,6 +17,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/time_sync_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/util/gps_site_fill.dart';
+import 'package:openastroara/widgets/settings/editable_field.dart';
 
 import '../../support/site_section.dart';
 
@@ -87,7 +90,7 @@ class _MemoryPrefs extends ClientGpsPrefsService {
 
 void main() {
   Future<ProviderContainer> pumpPanel(WidgetTester tester,
-      {SerialGpsSource? dongle, ClientGpsPrefsService? donglePrefs, TimeSyncClient? server}) async {
+      {SerialGpsSource? dongle, ClientGpsPrefsService? donglePrefs, TimeSyncClient? server, Locale? locale}) async {
     // The settings pane is a wide desktop surface; the default 800x600 test
     // viewport overflows the pre-existing editable rows.
     tester.view.physicalSize = const Size(1600, 1000);
@@ -112,6 +115,9 @@ void main() {
           builder: (context, ref, _) {
             container = ProviderScope.containerOf(context);
             return MaterialApp(
+              locale: locale,
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(
                   context,
@@ -127,6 +133,26 @@ void main() {
     await tester.pump();
     return container;
   }
+
+  testWidgets('a place takes three decimals behind a comma', (tester) async {
+    final container = await pumpPanel(tester);
+    for (final (label, text) in [
+      ('Latitude (°)', '10,125'),
+      ('Longitude (°)', '-20,250'),
+      ('Elevation (m)', '1,500'),
+    ]) {
+      final field = find.descendant(
+        of: find.widgetWithText(EditableNumberRow, label),
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+    }
+    final s = container.read(siteSettingsProvider).value!;
+    expect((s.latitudeDeg, s.longitudeDeg, s.elevationM), (10.125, -20.25, 1500));
+  });
 
   testWidgets('Mac fallback fills the fields in place and reports the source',
       (tester) async {
@@ -266,5 +292,27 @@ void main() {
       findsOneWidget,
       reason: 'the guard reports that the manual edit won the race',
     );
+  });
+
+  // #1751: the message sends the user back to the button by its name.
+  testWidgets('the message about an edited site names the GPS button in Brazilian Portuguese',
+      (tester) async {
+    final gate = Completer<DeviceLocationResult?>();
+    debugMacLocationProvider = () => gate.future;
+    addTearDown(() => debugMacLocationProvider = null);
+
+    final container = await pumpPanel(tester, locale: const Locale('pt', 'BR'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Preencher pelo GPS'));
+    await tester.tap(find.text('Preencher pelo GPS'));
+    await tester.pump();
+    await tester.pump();
+    container.read(siteSettingsProvider.notifier).setLatitudeDeg(12.5);
+    gate.complete(const (lat: 30.5, lng: -97.75, alt: null));
+    await tester.pumpAndSettle();
+
+    expect(container.read(siteSettingsProvider).value!.latitudeDeg, 12.5);
+    expect(find.textContaining('Toque em Preencher pelo GPS de novo'), findsOneWidget);
+    expect(find.textContaining('Fill from GPS'), findsNothing);
   });
 }

@@ -20,6 +20,7 @@ import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/optics_settings_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/settings/plate_solve_settings_state.dart';
+import '../../state/settings/rig_setup_state.dart';
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../state/settings/storage_settings_state.dart';
@@ -32,33 +33,145 @@ import '../../state/settings/storage_settings_state.dart';
 /// the wizard actually collected, leaving the freshly-created profile's
 /// defaults for everything else (and for the screens 11–18 not built yet).
 
+/// The name Save gives the profile: a blank one still needs a name.
+String wizardProfileName(ProfileDraft d) =>
+    _typed(d.profileName) ?? 'Untitled profile';
+
+/// What the user typed, trimmed; null when blank (null keeps the base).
+String? _typed(String? v) {
+  final t = v?.trim() ?? '';
+  return t.isEmpty ? null : t;
+}
+
+/// The draft's choices in the sections' own terms, null when the user chose
+/// nothing (null keeps the base). Only the choices that need translating are
+/// here, for the mappers below and the review page alike; the rest pass through
+/// both as the draft holds them.
+extension WizardChoices on ProfileDraft {
+  String? get chosenSiteName => _typed(siteName);
+  String? get chosenTimeZone => _typed(timezone);
+  TwilightDefinition? get chosenTwilight => switch (site.twilight) {
+    TwilightOption.civil => TwilightDefinition.civil,
+    TwilightOption.nautical => TwilightDefinition.nautical,
+    TwilightOption.astronomical => TwilightDefinition.astronomical,
+    null => null,
+  };
+
+  double? get chosenReadNoiseE => _positive(camera.readNoiseE);
+
+  /// A fraction, as the section stores it (the draft holds the typed percent).
+  double? get chosenPeakQe {
+    final qe = _positive(camera.qePeakPct);
+    return qe != null && qe <= 100 ? qe / 100.0 : null;
+  }
+
+  double? get chosenFocalLengthMm => _positive(telescope.focalLengthMm);
+  double? get chosenApertureMm => _positive(telescope.apertureMm);
+  double? get chosenReducerFactor => _positive(telescope.reducerFactor);
+  double? get chosenPixelSizeUm => _positive(camera.pixelSizeMicrons);
+
+  // The draft models warmup as an enum; the section flag is a bool. Never
+  // null: Save always writes it.
+  bool get chosenWarmup => camera.warmupMode != CoolerWarmupMode.off;
+  FrameKind? get chosenFrameKind => switch (imagingDefaults.frameType) {
+    FrameType.light => FrameKind.light,
+    FrameType.dark => FrameKind.dark,
+    FrameType.bias => FrameKind.bias,
+    FrameType.flat => FrameKind.flat,
+    null => null,
+  };
+
+  /// Blank = reset to the daemon's own solver.
+  String? get chosenSolverPath =>
+      clearedFields.contains(ClearableField.astapBinaryPath)
+      ? ''
+      : plateSolve.astapBinaryPath;
+
+  /// Blank = reset to the daemon's own folder.
+  String? get chosenStarDatabasePath =>
+      clearedFields.contains(ClearableField.starDatabasePath)
+      ? ''
+      : plateSolve.starDatabasePath;
+
+  // Explicitly-reset Storage fields take the wizard's stock value (see
+  // applyDraftToPlateSolve); the section itself has no client default (ADR 0015).
+  String? get chosenSaveDirectory =>
+      clearedFields.contains(ClearableField.saveDirectory)
+      ? wizardStockSaveDirectory
+      : fileSaving.saveDirectory;
+  String? get chosenFilenameTemplate =>
+      clearedFields.contains(ClearableField.filenameTemplate)
+      ? wizardStockFilenameTemplate
+      : fileSaving.filenameTemplate;
+  StorageFileFormat? get chosenFileFormat => switch (fileSaving.format) {
+    ImageFormat.fits => StorageFileFormat.fits,
+    ImageFormat.xisf => StorageFileFormat.xisf,
+    null => null,
+  };
+  StorageCompression? get chosenCompression => switch (fileSaving.compress) {
+    true => StorageCompression.zstd,
+    false => StorageCompression.off,
+    null => null,
+  };
+
+  UnsafeAction? get chosenUnsafeAction => switch (safety.onUnsafe) {
+    UnsafeConditionAction.pauseAndPark => UnsafeAction.pauseAndPark,
+    UnsafeConditionAction.parkOnly => UnsafeAction.parkOnly,
+    UnsafeConditionAction.abortAndPark => UnsafeAction.abortAndPark,
+    UnsafeConditionAction.ignore => UnsafeAction.ignore,
+    null => null,
+  };
+
+  /// Null: nothing typed, or nothing a rig could use.
+  String? get chosenBridgeAddress {
+    final typed = _typed(alpacaBridgeAddress);
+    return bridgeAddressAllowed(typed) ? typed : null;
+  }
+
+  int? get chosenSettleSeconds {
+    final s = mount.settleTimeAfterSlew?.inSeconds;
+    return s != null && settleSecondsAllowed(s) ? s : null;
+  }
+
+  /// Both limits, or null for none or a pair the rig refuses.
+  ({double min, double max})? get chosenRotatorLimits =>
+      switch ((rotator.minAngleDeg, rotator.maxAngleDeg)) {
+        (final min?, final max?) when rotatorLimitsProblem(min, max) == null =>
+          (min: min, max: max),
+        _ => null,
+      };
+}
+
+/// The wizard's word for what the safety section holds.
+MeridianFlipBehavior meridianFlipOf(SafetyPolicies s) => s.meridianFlipAuto
+    ? MeridianFlipBehavior.auto
+    : s.stopBeforeMeridianMin > 0
+    ? MeridianFlipBehavior.prompt
+    : MeridianFlipBehavior.never;
+
+/// How long before the meridian the mount stops when the profile has no time
+/// of its own: as long as before an automatic flip.
+const _stopBeforeMeridianMin = 5;
+
+/// 0 and below mean "not known" in the sections; null keeps the base.
+double? _positive(double? v) => v != null && v > 0 ? v : null;
+
 SiteSettings applyDraftToSite(SiteSettings base, ProfileDraft d) {
   // copyWith uses `?? base.field`, so a null override (an unset draft field, or a
-  // blanked string) preserves the base value. The string fields get an explicit
-  // trim/empty→null guard; the numeric fields are already nullable so a null is
-  // passed straight through to the same preserve-on-null behavior.
+  // blanked string) preserves the base value.
   return base.copyWith(
-    siteName: (d.siteName?.trim().isNotEmpty ?? false)
-        ? d.siteName!.trim()
-        : null,
+    siteName: d.chosenSiteName,
     latitudeDeg: d.latitudeDeg,
     longitudeDeg: d.longitudeDeg,
     elevationM: d.altitudeMeters,
-    timeZone: (d.timezone?.trim().isNotEmpty ?? false)
-        ? d.timezone!.trim()
-        : null,
+    timeZone: d.chosenTimeZone,
     // Screen 16 — horizon floor + twilight + runtime cap (null keeps the base).
     defaultHorizonAltitudeDeg: d.site.hardMinAltitudeDeg,
     maxSequenceRuntimeMin: d.site.maxSequenceRuntimeMin,
     softWarningAltitudeDeg: d.site.softWarningAltitudeDeg,
     bortleClass: d.site.bortleClass,
     sqmMagPerArcsec2: d.site.sqmMagPerArcsec2,
-    twilightDefinition: switch (d.site.twilight) {
-      TwilightOption.civil => TwilightDefinition.civil,
-      TwilightOption.nautical => TwilightDefinition.nautical,
-      TwilightOption.astronomical => TwilightDefinition.astronomical,
-      null => null,
-    },
+    twilightDefinition: d.chosenTwilight,
   );
 }
 
@@ -70,13 +183,9 @@ CameraElectronics applyDraftToCameraElectronics(
   CameraElectronics base,
   ProfileDraft d,
 ) {
-  final rn = d.camera.readNoiseE;
-  final qe = d.camera.qePeakPct;
   return base.copyWith(
-    readNoiseE: (rn != null && rn > 0) ? rn : null,
-    quantumEfficiencyPeak: (qe != null && qe > 0 && qe <= 100)
-        ? qe / 100.0
-        : null,
+    readNoiseE: d.chosenReadNoiseE,
+    quantumEfficiencyPeak: d.chosenPeakQe,
   );
 }
 
@@ -124,22 +233,18 @@ FilterSetSettings applyDraftToFilterSet(
 }
 
 OpticsSettings applyDraftToOptics(OpticsSettings base, ProfileDraft d) {
-  final fl = d.telescope.focalLengthMm;
-  final ap = d.telescope.apertureMm;
-  final px = d.camera.pixelSizeMicrons;
-  final reducer = d.telescope.reducerFactor;
   final sw = d.camera.sensorWidthPx;
   final sh = d.camera.sensorHeightPx;
   return base.copyWith(
-    focalLengthMm: (fl != null && fl > 0) ? fl : null,
+    focalLengthMm: d.chosenFocalLengthMm,
     // NEXTGEN §4: the telescope screen has always asked for the aperture; the
     // optics section can now store it (it feeds the Optimal-Sub sky-flux term).
-    apertureMm: (ap != null && ap > 0) ? ap : null,
-    pixelSizeUm: (px != null && px > 0) ? px : null,
+    apertureMm: d.chosenApertureMm,
+    pixelSizeUm: d.chosenPixelSizeUm,
     // §36.10 — the reducer the telescope step collected and the sensor size the
     // camera reported; null keeps the base value (the daemon also fills the
     // sensor on first connect).
-    reducerFactor: (reducer != null && reducer > 0) ? reducer : null,
+    reducerFactor: d.chosenReducerFactor,
     sensorWidthPx: (sw != null && sw > 0) ? sw : null,
     sensorHeightPx: (sh != null && sh > 0) ? sh : null,
   );
@@ -151,20 +256,13 @@ ImagingDefaults applyDraftToImaging(ImagingDefaults base, ProfileDraft d) {
   return base.copyWith(
     coolerTargetC: c.coolingTargetC,
     coolerRampRatePerMin: c.coolerRampRateCPerMin,
-    // The draft models warmup as an enum; the section flag is a bool.
-    warmupAtSessionEnd: c.warmupMode != CoolerWarmupMode.off,
+    warmupAtSessionEnd: d.chosenWarmup,
     defaultGain: c.defaultGain,
     defaultOffset: c.defaultOffset,
     defaultBin: c.defaultBin,
     // Screen 14 — default exposure + frame kind (null keeps the base).
     defaultExposure: i.exposure,
-    defaultFrameKind: switch (i.frameType) {
-      FrameType.light => FrameKind.light,
-      FrameType.dark => FrameKind.dark,
-      FrameType.bias => FrameKind.bias,
-      FrameType.flat => FrameKind.flat,
-      null => null,
-    },
+    defaultFrameKind: d.chosenFrameKind,
   );
 }
 
@@ -243,11 +341,9 @@ Phd2Settings applyDraftToPhd2(
   return base.copyWith(
     host: host,
     port: port,
-    ditherPixels: g.ditherPixels,
-    settlePixels: g.settleThresholdPx,
+    ditherMainPx: g.ditherMainPx,
+    settleArcsec: g.settleArcsec,
     settleTimeSec: g.settleDuration.inSeconds,
-    forceCalibrationEachSession:
-        g.calibrationCadence == CalibrationCadence.eachSession,
     // §63.17 — null (untouched picker) keeps the base profile's selection.
     guiderCamera: g.guiderPick?.camera,
     // #1308 — a picked camera brings its own UniqueID (or none): the base
@@ -285,12 +381,8 @@ PlateSolveSettings applyDraftToPlateSolve(
 ) {
   final ps = d.plateSolve;
   return base.copyWith(
-    pathOrEndpoint: d.clearedFields.contains(ClearableField.astapBinaryPath)
-        ? ''
-        : ps.astapBinaryPath,
-    indexDownloadPath: d.clearedFields.contains(ClearableField.starDatabasePath)
-        ? ''
-        : ps.starDatabasePath,
+    pathOrEndpoint: d.chosenSolverPath,
+    indexDownloadPath: d.chosenStarDatabasePath,
     // Search radius is deliberately NOT derived (§76.1): it reflects mount
     // pointing uncertainty, not optics — image scale says nothing about how
     // far off a goto lands, so the §37.8 default stands.
@@ -367,6 +459,12 @@ int? derivedAutofocusStepSize({
   return steps.clamp(5, 500).toInt();
 }
 
+/// The solver the daemon ships and the star-database folder it makes: what a
+/// blank path means there (`SolverPathMigration`). Only to recognise them on
+/// the review page, never written; wizard_save_test.dart pins them.
+const bundledSolverPath = '/opt/openastroara/astap_cli';
+const bundledStarDatabasePath = '/var/lib/astap';
+
 /// The wizard's reset-to-stock values for the two clearable Storage fields. The PUT body has no way to
 /// say "leave it to the daemon", so these repeat the daemon's own defaults
 /// (`ProfileSnapshotNormalizer.BuildDefaults`); wizard_save_test.dart pins the two together.
@@ -379,26 +477,11 @@ const wizardStockFilenameTemplate =
 /// the format/compression enums translate from the draft's wizard model
 /// (compress true → Zstandard, false → Off; it only affects XISF, #1148).
 StorageSettings applyDraftToStorage(StorageSettings base, ProfileDraft d) {
-  final f = d.fileSaving;
-  // Explicitly-reset fields take the wizard's stock value (see applyDraftToPlateSolve);
-  // the Storage section itself has no client default (ADR 0015).
   return base.copyWith(
-    saveDirectory: d.clearedFields.contains(ClearableField.saveDirectory)
-        ? wizardStockSaveDirectory
-        : f.saveDirectory,
-    filenameTemplate: d.clearedFields.contains(ClearableField.filenameTemplate)
-        ? wizardStockFilenameTemplate
-        : f.filenameTemplate,
-    fileFormat: switch (f.format) {
-      ImageFormat.fits => StorageFileFormat.fits,
-      ImageFormat.xisf => StorageFileFormat.xisf,
-      null => null,
-    },
-    compression: switch (f.compress) {
-      true => StorageCompression.zstd,
-      false => StorageCompression.off,
-      null => null,
-    },
+    saveDirectory: d.chosenSaveDirectory,
+    filenameTemplate: d.chosenFilenameTemplate,
+    fileFormat: d.chosenFileFormat,
+    compression: d.chosenCompression,
   );
 }
 
@@ -408,14 +491,17 @@ StorageSettings applyDraftToStorage(StorageSettings base, ProfileDraft d) {
 /// stay deferred (PORT_DECISIONS 2026-07-07) and alarm knobs are device-local.
 SafetyPolicies applyDraftToSafety(SafetyPolicies base, ProfileDraft d) {
   final s = d.safety;
+  final flip = d.mount.meridianFlip;
   return base.copyWith(
-    onUnsafe: switch (s.onUnsafe) {
-      UnsafeConditionAction.pauseAndPark => UnsafeAction.pauseAndPark,
-      UnsafeConditionAction.parkOnly => UnsafeAction.parkOnly,
-      UnsafeConditionAction.abortAndPark => UnsafeAction.abortAndPark,
-      UnsafeConditionAction.ignore => UnsafeAction.ignore,
-      null => null,
+    meridianFlipAuto: flip == null ? null : flip == MeridianFlipBehavior.auto,
+    // With the flip on, the rig leaves this time alone.
+    stopBeforeMeridianMin: switch (flip) {
+      MeridianFlipBehavior.prompt when base.stopBeforeMeridianMin <= 0 =>
+        _stopBeforeMeridianMin,
+      MeridianFlipBehavior.never => 0,
+      _ => null,
     },
+    onUnsafe: d.chosenUnsafeAction,
     autoResumeWhenSafe: s.autoResumeWhenSafe,
     resumeDelayMin: s.resumeDelayMin,
     weatherTriggersEnabled: s.weatherTriggersEnabled,
@@ -427,6 +513,52 @@ SafetyPolicies applyDraftToSafety(SafetyPolicies base, ProfileDraft d) {
   );
 }
 
+/// The settle time, the rotator limits and the AlpacaBridge address. Here null
+/// is a value (none), so an emptied field is told apart from an untouched one
+/// by [ProfileDraft.clearedFields]. What the rig would refuse is left out: the
+/// steps do not let it through, but a draft kept on this device may hold it.
+RigSetup applyDraftToRigSetup(RigSetup base, ProfileDraft d) {
+  bool cleared(String field) => d.clearedFields.contains(field);
+  var next = base;
+  if (d.chosenSettleSeconds case final seconds?) {
+    next = next.withSettle(seconds);
+  } else if (cleared(ClearableField.settleTimeAfterSlew)) {
+    next = next.withSettle(null);
+  }
+  if (d.chosenRotatorLimits case (:final min, :final max)) {
+    next = next.withRotator(min, max);
+  } else if (cleared(ClearableField.rotatorLimits)) {
+    next = next.withRotator(null, null);
+  }
+  if (d.chosenBridgeAddress case final address?) {
+    next = next.withBridge(address);
+  } else if (cleared(ClearableField.alpacaBridgeAddress)) {
+    next = next.withBridge(null);
+  }
+  return next;
+}
+
+/// Writes the rig setup when the user changed it. A rig too old to have the
+/// section keeps working as it did.
+Future<void> _saveRigSetup(ProfileApi api, ProfileDraft d) async {
+  const probe = RigSetup();
+  final touched =
+      applyDraftToRigSetup(probe, d) != probe ||
+      d.clearedFields.any(
+        const {
+          ClearableField.settleTimeAfterSlew,
+          ClearableField.rotatorLimits,
+          ClearableField.alpacaBridgeAddress,
+        }.contains,
+      );
+  if (!touched) return;
+  final loaded = await readRigSetup(api);
+  if (loaded == null) return;
+  final next = applyDraftToRigSetup(loaded.value, d);
+  if (next == loaded.value) return;
+  await api.putRigSetupSection(next, ifMatch: loaded.etag);
+}
+
 /// Create a new active profile from the wizard draft and layer the configured
 /// sections on top. Throws on transport failure — the caller surfaces it.
 ///
@@ -434,9 +566,7 @@ SafetyPolicies applyDraftToSafety(SafetyPolicies base, ProfileDraft d) {
 /// `d.savedProfileId`, which a retry after a mid-save failure reads to re-use the
 /// same profile instead of orphaning a new one.
 Future<void> saveWizardProfile(ProfileApi api, ProfileDraft d) async {
-  final name = (d.profileName?.trim().isNotEmpty ?? false)
-      ? d.profileName!.trim()
-      : 'Untitled profile';
+  final name = wizardProfileName(d);
   // Create the profile exactly once. If a prior Save got as far as creating it
   // but failed applying a section, the profile already exists (and is active);
   // a retry re-applies the sections onto it rather than orphaning a new profile
@@ -445,8 +575,17 @@ Future<void> saveWizardProfile(ProfileApi api, ProfileDraft d) async {
     // createProfile throws on an empty/garbled id, so savedProfileId is always a
     // real id here — a retry then re-uses it rather than orphaning a new profile.
     final meta = await api.createProfile(name);
-    d.savedProfileId = meta.id;
+    d
+      ..savedProfileId = meta.id
+      ..savedProfileName = name;
   }
+  // The user went back and gave the profile another name after that attempt.
+  final renameError = d.savedProfileName == null || d.savedProfileName == name
+      ? null
+      : await _trySave(() async {
+          await api.renameProfile(d.savedProfileId!, name);
+          d.savedProfileName = name;
+        });
 
   // Each section is a GET-overlay-PUT against the active profile; run them
   // concurrently rather than serially (safety alone waits for optics, below).
@@ -466,7 +605,7 @@ Future<void> saveWizardProfile(ProfileApi api, ProfileDraft d) async {
     () => _overlay(api.getOpticsSection, api.putOpticsSection,
         (base) => applyDraftToOptics(base, d)),
   );
-  final errors = (await Future.wait([
+  final errors = [renameError, ...await Future.wait([
     _trySave(
       () => _overlay(api.getSiteSection, api.putSiteSection,
           (base) => applyDraftToSite(base, d)),
@@ -513,13 +652,14 @@ Future<void> saveWizardProfile(ProfileApi api, ProfileDraft d) async {
             (base) => applyDraftToSafety(base, d)),
       ),
     ),
+    _trySave(() => _saveRigSetup(api, d)),
     // The fan replaces the section whole; the GET is for its tag.
     if (d.coolingFan case final fan?)
       _trySave(
         () => _overlay(api.getCoolingFanSection, api.putCoolingFanSection,
             (_) => fan),
       ),
-  ])).whereType<Object>().toList();
+  ])].whereType<Object>().toList();
   if (errors.isNotEmpty) {
     // #1137 — every FAILED section died in transit (no response at all): the
     // daemon stopped answering, it did not refuse anything. The shell keeps the

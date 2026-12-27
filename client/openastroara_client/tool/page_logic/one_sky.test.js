@@ -106,11 +106,11 @@ for (const chart of [true, false]) {
   });
 }
 
-test('only the full UI writes layer choices back', () => {
+test('both looks write layer choices back: Simple Mode has its Layers card', () => {
   for (const chart of [true, false]) {
     const { p, calls } = page(chart, ['dispState', 'postDisplayPrefs']);
     Object.assign(p, { DISPLAY_LAYERS: ['dss'], catOn: {}, catBootReverted: {} });
     p.postDisplayPrefs();
-    assert.equal(calls.posts.length, chart ? 0 : 1);
+    assert.equal(calls.posts.length, 1);
   }
 });

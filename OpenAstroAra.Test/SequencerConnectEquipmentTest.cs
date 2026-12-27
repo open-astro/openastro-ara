@@ -80,6 +80,8 @@ namespace OpenAstroAra.Test {
             public Task RememberAsync(DiscoveredDeviceDto device, CancellationToken ct) => Task.CompletedTask;
             public Task<IReadOnlyList<DiscoveredDeviceDto>> GetAllAsync(CancellationToken ct) =>
                 Task.FromResult<IReadOnlyList<DiscoveredDeviceDto>>(_devices);
+            public Task<RememberedEquipmentDto> ReadRememberedAsync(CancellationToken ct) =>
+                Task.FromResult(new RememberedEquipmentDto(null, _devices));
             public Task<int> ForgetAsync(DeviceType type, CancellationToken ct) => Task.FromResult(0);
             public Task<int> ForgetSwitchAsync(string uniqueId, CancellationToken ct) => Task.FromResult(0);
             public Task RelocateAsync(DiscoveredDeviceDto from, DiscoveredDeviceDto moved, CancellationToken ct) => Task.CompletedTask;
@@ -201,7 +203,7 @@ namespace OpenAstroAra.Test {
 
         private static async Task ConnectedAsync(SafetyMonitorService svc, string id) {
             await svc.ConnectAsync(new ConnectRequestDto(Dto(DeviceType.SafetyMonitor, id)), null, CancellationToken.None).ConfigureAwait(false);
-            await WaitForAsync(() => svc.GetInfo().Connected, "the safety monitor never connected").ConfigureAwait(false);
+            await WaitForAsync(() => svc.GetReading() != SafetyReading.NotConnected, "the safety monitor never connected").ConfigureAwait(false);
         }
 
         // ── Connect Equipment finds the device the rig remembers (B1: not a profile id nobody writes) ──
@@ -216,7 +218,7 @@ namespace OpenAstroAra.Test {
             Assert.That(item.Validate(), Is.True, string.Join("; ", item.Issues));
             await item.Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.SafetyMonitor.GetInfo().Connected, Is.True, "the instruction reported success but the monitor is not connected");
+            Assert.That(rig.SafetyMonitor.GetReading(), Is.Not.EqualTo(SafetyReading.NotConnected), "the instruction reported success but the monitor is not connected");
             Assert.That(fake.Connects, Is.EqualTo(1), "the connect must reach the device");
         }
 
@@ -274,7 +276,7 @@ namespace OpenAstroAra.Test {
 
             await ConnectAllItem(rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.SafetyMonitor.GetInfo().Connected, Is.True, "Connect All reported success but the monitor is not connected");
+            Assert.That(rig.SafetyMonitor.GetReading(), Is.Not.EqualTo(SafetyReading.NotConnected), "Connect All reported success but the monitor is not connected");
             Assert.That(rig.Rotator.GetInfo().Connected, Is.True, "Connect All reported success but the rotator is not connected");
         }
 
@@ -316,7 +318,7 @@ namespace OpenAstroAra.Test {
 
             await DisconnectItem("Safety Monitor", rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.SafetyMonitor.GetInfo().Connected, Is.False, "the instruction must disconnect the device it reports on");
+            Assert.That(rig.SafetyMonitor.GetReading(), Is.EqualTo(SafetyReading.NotConnected), "the instruction must disconnect the device it reports on");
             // The lifecycle reads Disconnected at once and tears the client down on a background task.
             await WaitForAsync(() => fake.Disconnects == 1, "the teardown never reached the device");
         }

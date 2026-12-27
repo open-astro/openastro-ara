@@ -4,6 +4,8 @@
 /// remain for the Stats dashboard until §50 live-wiring.
 library;
 
+import '../guiding/frame_guiding.dart';
+
 class LibrarySession {
   final String id;
   final String targetName;
@@ -43,6 +45,11 @@ class LibrarySession {
     );
   }
 }
+
+/// Every file of one session: what "Delete all files" asks about. [targets] are
+/// the targets of its light frames, more than one after a night on several or
+/// on a mosaic; an unnamed one is ''.
+typedef SessionFiles = ({List<String> ids, Set<String> targets});
 
 class LibraryFrameItem {
   final String id;
@@ -108,6 +115,10 @@ class LibraryFrameDetail {
   final int height;
   final List<String> tags;
 
+  /// A light's guiding while it was exposed and its stars' stretch; null for
+  /// other frames and lights with nothing measured.
+  final FrameGuiding? guiding;
+
   const LibraryFrameDetail({
     required this.id,
     required this.gain,
@@ -117,6 +128,7 @@ class LibraryFrameDetail {
     required this.width,
     required this.height,
     required this.tags,
+    this.guiding,
   });
 
   factory LibraryFrameDetail.fromJson(Map<String, dynamic> json) {
@@ -131,6 +143,7 @@ class LibraryFrameDetail {
       tags: ((json['tags'] as List?) ?? const [])
           .whereType<String>()
           .toList(growable: false),
+      guiding: FrameGuiding.fromJson(json['guiding']),
     );
   }
 }

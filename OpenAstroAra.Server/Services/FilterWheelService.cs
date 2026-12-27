@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -33,7 +34,7 @@ namespace OpenAstroAra.Server.Services;
 /// Mirrors the established control-device template. REST-only — the <c>IFilterWheelMediator</c>
 /// unification (SwitchFilter instruction) is the follow-up.
 /// </summary>
-public sealed partial class FilterWheelService : IFilterWheelService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class FilterWheelService : IFilterWheelService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     private static readonly FilterWheelStateDto IdleRuntime = new("idle", null);
 
@@ -58,6 +59,9 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private int? _focusBaseline;
     private IReadOnlyList<FilterSlotDto>? _slots; // configured names/offsets, read once on connect
     private FilterWheelStateDto _runtime = IdleRuntime;
+    // Goes up when a change was sent and when one that waits for the wheel read its position. A runtime read that began
+    // before the last of these may hold the old filter: it is dropped.
+    private int _positionChanges;
     // #1066 — devices already homed to the default slot this daemon session (by UniqueId). Only the
     // FIRST connect of a wheel homes it: an auto-reconnect after a link blip must never yank a
     // running sequence's filter back to L.
@@ -86,7 +90,8 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         EquipmentEventPublisher? events = null,
         IEquipmentFaultSink? faults = null,
         IProfileStore? profileStore = null,
-        FilterFocusOffset? focusOffset = null) {
+        FilterFocusOffset? focusOffset = null,
+        TimeProvider? clock = null) {
         _focusOffset = focusOffset;
         _logger = logger ?? NullLogger<FilterWheelService>.Instance;
         _profileStore = profileStore;
@@ -98,7 +103,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         }
         _lifecycle = new DeviceLifecycle<IFilterWheelDevice>(this, DeviceType.FilterWheel, "filter wheel",
             d => _createDevice(d), ReadRuntime, ResetSessionLocked,
-            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession);
+            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession, clock: clock);
     }
 
     private object _gate => _lifecycle.Gate;
@@ -122,6 +127,8 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     private void OnProfileChanged(object? sender, EventArgs e) => _savedOffsets = _profileStore?.GetFilterFocusOffsets()?.Offsets;
 
     public Task<FilterWheelDto?> GetAsync(CancellationToken ct) {
@@ -138,7 +145,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
             var connected = state == EquipmentConnectionState.Connected;
             var runtime = connected ? _runtime : IdleRuntime;
             var slots = (connected ? _slots : null) ?? Array.Empty<FilterSlotDto>();
-            dto = new FilterWheelDto(device.UniqueId, device.Name, state, runtime, slots);
+            dto = new FilterWheelDto(device.UniqueId, device.Name, state, runtime, slots, WaitingForDevice: _lifecycle.IsWaitingForDevice);
         }
         // #1675 — re-applied on every read so a Save shows at once.
         return Task.FromResult<FilterWheelDto?>(dto with { Slots = WithSavedOffsets(dto.Slots) });
@@ -217,7 +224,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
                 $"Position is out of range (0..{(slots!.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
         }
         if (client is null) {
-            throw new InvalidOperationException("filter wheel is not connected");
+            throw new RefusalException(RefusalCatalog.FilterWheelNotConnected, "filter wheel is not connected");
         }
         var position = request.Position;
         // #1066 — an explicitly requested slot is a deliberate position: it retires the pending
@@ -231,8 +238,8 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         Justification = "Background change boundary: setting the blocking ASCOM Position can throw arbitrary driver/HTTP exceptions, and a concurrent Disconnect/Dispose can dispose the captured client before/during the change; any escape must be contained and logged, never fault the fire-and-forget task or the daemon. CA1031's log-and-recover boundary applies.")]
     private async Task ChangeInBackgroundAsync(IFilterWheelDevice client, int position) {
         try {
-            client.Position = (short)position; // triggers the wheel to rotate; Position reads -1 while moving
-            _lifecycle.Refresh();
+            SendPosition(client, (short)position);
+            _lifecycle.RequestRefresh();
             if (_focusOffset is { Enabled: true }) {
                 if (await WaitForPositionAsync(client, (short)position, CancellationToken.None).ConfigureAwait(false)) {
                     await ApplyFocusOffsetAsync(position, CancellationToken.None).ConfigureAwait(false);
@@ -245,6 +252,14 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
             }
         } catch (Exception ex) {
             LogChangeFailed(ex, position);
+        }
+    }
+
+    // Triggers the wheel to rotate; Position reads -1 while moving.
+    private void SendPosition(IFilterWheelDevice client, short position) {
+        client.Position = position;
+        lock (_gate) {
+            _positionChanges++;
         }
     }
 
@@ -337,8 +352,8 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
                 LogHomeSuperseded();
                 return;
             }
-            client.Position = (short)DefaultSlot; // Position reads -1 while moving
-            _lifecycle.Refresh();
+            SendPosition(client, DefaultSlot);
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogChangeFailed(ex, DefaultSlot);
         }
@@ -364,8 +379,10 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     // the first time the position reads as known.
     private DeviceRead ReadRuntime(IFilterWheelDevice client) {
         bool needSlots;
+        int changes;
         lock (_gate) {
             needSlots = _slots is null;
+            changes = _positionChanges;
         }
         var runtime = ReadRuntime(client, out var readError);
         var slots = needSlots ? ReadSlots(client) : null;
@@ -376,11 +393,14 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         (string Device, int Ticks)? windowExpired = null;
         return new DeviceRead(readError,
             CommitLocked: () => {
-                _runtime = runtime;
                 if (slots is not null) {
                     _slots = slots;
                     adoptedSlots = true;
                 }
+                if (changes != _positionChanges) {
+                    return; // read before the last change
+                }
+                _runtime = runtime;
                 // #1066 — the first KNOWN position settles this session's home decision, whether
                 // or not a move is needed (already-at-0 counts as homed). Unknown (-1 / unreadable)
                 // leaves it pending for a few more ticks, then it is dropped.
@@ -427,9 +447,12 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         try { pos = c.Position; }
         catch (ASCOM.NotImplementedException ex) { LogPositionReadFailed(ex); return IdleRuntime; } // not a fault: the driver has no Position
         catch (Exception ex) { LogPositionReadFailed(ex); readError = ex.Message; return IdleRuntime; }
-        // ASCOM reports Position == -1 while the wheel is moving between slots.
-        return pos < 0 ? new FilterWheelStateDto("moving", null) : new FilterWheelStateDto("idle", pos);
+        return RuntimeAt(pos);
     }
+
+    // ASCOM reports Position == -1 while the wheel is moving between slots.
+    private static FilterWheelStateDto RuntimeAt(short position) =>
+        position < 0 ? new FilterWheelStateDto("moving", null) : new FilterWheelStateDto("idle", position);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Slots read boundary: if Names fails, return null so we DON'T cache an empty/partial slot list (the next tick retries). CA1031's log-and-recover boundary applies.")]

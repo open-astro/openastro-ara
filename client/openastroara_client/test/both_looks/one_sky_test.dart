@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunSheet;
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/profile_cache_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/app_locale_state.dart';
@@ -17,6 +19,7 @@ import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/state/profile_cache_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -29,6 +32,7 @@ import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/util/sky_tonight.dart' show localSiderealTimeDeg;
+import 'package:openastroara/widgets/adaptive_controls.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/sky_atlas/sky_slot.dart';
 import 'package:webview_all/webview_all.dart'
@@ -74,24 +78,90 @@ Future<void> _says(
 ]) async {
   _server.said({'type': type, ...more});
   await settle(tester);
-  if (type == 'lost') await _serverAnswers(tester);
+  if (type != 'lost') return;
+  await _answersUntil(tester, () => !_loading(tester));
+  expect(_loading(tester), isFalse, reason: 'the page is there again, or given up');
+  // And time for a load that must not be: of a page given up, or put away.
+  await _serverAnswers(tester);
 }
+
+/// Somebody asked for the sky and it is on its way.
+bool _loading(WidgetTester tester) =>
+    tester
+        .widgetList<SkySlot>(find.byType(SkySlot, skipOffstage: false))
+        .any((slot) => slot.wanted) &&
+    tester.any(
+      find.descendant(
+        of: find.byType(TheSky, skipOffstage: false),
+        matching: find.byType(AdaptiveProgressIndicator),
+        skipOffstage: false,
+      ),
+    );
 
 /// Before a page loads again the app asks its local server for a sign of life,
-/// over a real socket: real time for that.
+/// over a real socket: real time until it has its answer to all it asked.
 Future<void> _serverAnswers(WidgetTester tester) async {
-  await tester.runAsync(() async {
-    await _server.answers(); // as long as it takes here, and the app asked first
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-  });
-  await settle(tester);
+  await _answersUntil(tester, () => !_questions.open);
+  expect(_questions.open, isFalse, reason: 'the app has its answer');
 }
 
-/// The same until [done]: Windows does not refuse a dead port for 2 s.
-Future<void> _answersUntil(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 400 && !done(); i++) {
-    await _serverAnswers(tester);
+final _questions = _Questions();
+
+/// The app's own questions to its local server: each is a socket, which the app
+/// closes when it has the answer, or no more hope of one.
+final class _Questions extends IOOverrides {
+  int asked = 0;
+  int _connecting = 0;
+  final _sockets = <Socket>[];
+
+  bool get open => _connecting > 0 || _sockets.any(_isOpen);
+
+  static bool _isOpen(Socket socket) {
+    try {
+      return socket.port > 0;
+    } on SocketException {
+      return false; // closed
+    }
   }
+
+  @override
+  Future<Socket> socketConnect(
+    dynamic host,
+    int port, {
+    dynamic sourceAddress,
+    int sourcePort = 0,
+    Duration? timeout,
+  }) async {
+    asked++;
+    _connecting++;
+    try {
+      final socket = await super.socketConnect(
+        host,
+        port,
+        sourceAddress: sourceAddress,
+        sourcePort: sourcePort,
+        timeout: timeout,
+      );
+      _sockets.add(socket);
+      return socket;
+    } finally {
+      _connecting--;
+    }
+  }
+}
+
+/// Real time until [done], at most 30 s (Windows does not refuse a dead port for
+/// 2 s). None passes for the app meanwhile: the 2 s it gives its server would run
+/// out on a busy machine.
+Future<void> _answersUntil(WidgetTester tester, bool Function() done) async {
+  final waited = Stopwatch()..start();
+  while (!done() && waited.elapsed < const Duration(seconds: 30)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump(Duration.zero);
+  }
+  await settle(tester);
 }
 
 Map<String, Object?> _sel(String name) => {
@@ -143,6 +213,7 @@ Future<ProviderContainer> _start(
     tester, look, rig ?? FakeRig(),
     launch: true, tab: tab, frame: false, clock: clock?.call,
   );
+  addTearDown(c.dispose); // of a case that failed: its app would go on in the next ones
   await settle(tester);
   return c;
 }
@@ -150,8 +221,10 @@ Future<ProviderContainer> _start(
 void main() {
   setUpAll(() async {
     await prepareLooks();
+    IOOverrides.global = _questions;
     _server = await StellariumServer.start();
   });
+  tearDownAll(() => IOOverrides.global = null);
   setUp(() => SkyPageNotifier.ownWindow = false);
   tearDown(() => SkyPageNotifier.ownWindow = Platform.isLinux);
 
@@ -808,6 +881,82 @@ void main() {
     await closeLook(tester, c);
   });
 
+  testWidgets('a second Create Run of a target on its way to a run that starts adds nothing; another target is added too', (
+    tester,
+  ) async {
+    final queue = {
+      'id': 'queue',
+      'name': 'M 1',
+      'body': buildImagingRunBody(
+        raDeg: 83.6, decDeg: 22, targetName: 'M 1', exposureSeconds: 60, frameCount: 10,
+      ),
+    };
+    Map<String, Object?> run(String state) => {
+      'sequence_id': 'queue', 'run_id': 'x', 'state': state,
+    };
+    const state = '/api/v1/sequences/queue/state', items = '/api/v1/sequences/queue/run/items';
+    final rig = FakeRig({'/api/v1/sequences/queue': queue, state: run('starting')})
+      ..replies[items] = queue;
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex, rig: rig);
+    c.read(selectedSequenceIdProvider.notifier).select('queue');
+    await settle(tester);
+    rig.told.clear();
+    Future<void> create(String name, double decDeg) => _says(tester, 'addToSequence', {
+      'raDeg': 10.0, 'decDeg': decDeg, 'name': name, 'turn': 0, 'api': 'http://rig.test:5555',
+    });
+
+    await create('M 31', 41);
+    await create('M 31', 41);
+    await create('M 33', 30.7);
+    expect(rig.told, isEmpty, reason: 'precondition: the run is still starting');
+    rig.answers[state] = run('running');
+    await settle(tester);
+    await settle(tester);
+    expect(rig.told, [items, items]);
+    expect(jsonEncode(rig.sent[items]), contains('M 33'));
+    // It is on the rig now: pressed again, the target is added again.
+    await create('M 31', 41);
+    expect(rig.told, [items, items, items]);
+    await closeLook(tester, c);
+  });
+
+  testWidgets("on an upright phone the page's own card takes the place of the object's", (tester) async {
+    final c = await _start(tester, Look.phone);
+    await _says(tester, 'ready');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _says(tester, 'selection', _sel('M 31'));
+    final object = find.byKey(const Key('simple-sky-image-this'));
+    expect(object, findsOneWidget);
+    await _says(tester, 'card', {'open': 'frame'});
+    expect(object, findsNothing);
+    await _says(tester, 'card', {'open': ''});
+    expect(object, findsOneWidget, reason: 'the page closed its card');
+    await _says(tester, 'card', {'open': 'time'});
+    expect(object, findsNothing);
+    await _says(tester, 'up');
+    expect(object, findsOneWidget, reason: 'a page that loads has no card open');
+    await _says(tester, 'card', {'open': 'layers'});
+    await _says(tester, 'lost');
+    expect(c.read(skyPageCardProvider), isNull, reason: 'its card went with the page');
+    await closeLook(tester, c);
+  });
+
+  testWidgets("on an upright phone the Framing card's Image this opens Plan, in the look and for the rig it was pressed in only", (tester) async {
+    final c = await _start(tester, Look.phone);
+    await _says(tester, 'ready');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _says(tester, 'selection', _sel('M 31'));
+    await _says(tester, 'card', {'open': 'frame'});
+    final plan = find.byType(SimpleRunSheet);
+    for (final stale in [{'turn': 1}, {'turn': 0, 'api': 'http://other.test:5555'}]) {
+      await _says(tester, 'imageThis', stale);
+      expect(plan, findsNothing, reason: '$stale');
+    }
+    await _says(tester, 'imageThis', {'turn': 0});
+    expect(plan, findsOneWidget);
+    await closeLook(tester, c);
+  });
+
   testWidgets('Emergency Stop takes a move that waits in the page away', (tester) async {
     final c = await _start(tester, Look.simple);
     await _told(tester);
@@ -877,6 +1026,9 @@ void main() {
       // The last word on each thing. A look and a profile say theirs anew; another
       // rig takes optics and scopeBox away; a page that loads again hears it all.
       '_now': 'look, rig, profile: replaced; dead page: said again',
+      // On Linux _now's cover is _cover, as it is from the page's _window.
+      '_cover': 'as the cover in _now', '_window': 'said again when it moves',
+      '_edge': 'never written',
       '_turn': 'look: counted on; else kept, and in the new page\'s address',
       '_sites': 'another site: counted on; else kept, and in the new page\'s address',
       '_rig': 'rig: replaced; else kept',
@@ -927,6 +1079,18 @@ void main() {
       );
       await closeLook(tester, c);
     }
+  });
+
+  testWidgets("a page that takes a dead one's place hears how far the app's cards cover it", (tester) async {
+    final c = await _start(tester, Look.simple);
+    await _says(tester, 'ready');
+    await _press(tester, find.byKey(const Key('simple-sky')));
+    await _told(tester);
+    _web.fail(WebViewProcessRecovery.recreate);
+    await settle(tester);
+    await _answersUntil(tester, () => _web.loaded.length > 1);
+    expect([for (final t in await _told(tester)) t['type']], contains('cover'));
+    await closeLook(tester, c);
   });
 
   testWidgets('a page the system killed while it was put away loads again when it is asked for', (
@@ -1025,7 +1189,10 @@ void main() {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
     await _told(tester);
     final before = _web.loaded.single;
+    final asked = _questions.asked;
     await _awayAndBack(tester);
+    expect(_questions.asked, asked + 1, reason: 'is the local server still there?');
+    await _serverAnswers(tester);
     expect(_web.loaded, hasLength(1), reason: 'it answers: nothing to do');
     c.read(planetariumCommandProvider.notifier).send({'type': 'search', 'q': 'M 31'});
     await settle(tester);

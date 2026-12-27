@@ -187,7 +187,11 @@ public partial class Program {
         builder.Services.AddSingleton<AlpacaEquipmentDiscoveryService>();
         // #1298 — every filter-wheel listing also offers the driverless manual filter wheel.
         builder.Services.AddSingleton<IEquipmentDiscoveryService>(sp =>
-            new ManualDeviceDiscoveryService(sp.GetRequiredService<AlpacaEquipmentDiscoveryService>()));
+            new ManualDeviceDiscoveryService(
+                // The AlpacaBridge the profile names is asked by address too: a broadcast does not cross a router.
+                new BridgeAddressDiscoveryService(sp.GetRequiredService<AlpacaEquipmentDiscoveryService>(),
+                    sp.GetRequiredService<IAlpacaManagementClient>(),
+                    () => sp.GetRequiredService<IProfileStore>().GetRigSetup().AlpacaBridgeAddress)));
 
         // §28 SqliteFrameRepository — reads frames from the catalog with
         // sample data seeded on first init. Bulk ops still return placeholder
@@ -228,7 +232,7 @@ public partial class Program {
         // profile carries both of a channel's values; inert otherwise.
         builder.Services.AddSingleton<PushChannelService>();
         builder.Services.AddSingleton<INotificationService, SqliteNotificationService>();
-        // §66.7 / #1175 — the Stats "Pi performance" panel's source; sampled on read, no background work.
+        // §66.7 / #1175 — the source of the System panel in Simple's Preview; sampled on read, no background work.
         builder.Services.AddSingleton<ServerInternalStateService>();
         // Phase 13.5 — placeholder IDiagnosticsService. Static fixtures
         // (Yellow health + 1 open issue + 3-event history); SetMode stores
@@ -244,12 +248,14 @@ public partial class Program {
         builder.Services.AddSingleton<IDiagnosticsService, SqliteDiagnosticsService>();
         // §59.9 — autofocus triggers defer while diagnostics carries an open sky-condition
         // issue (clouds_passing / aperture_blocked / dew_formation); the user is notified
-        // once per episode. Fail-open: a broken diagnostics read never freezes focusing.
+        // once per episode. Fail-open: a broken diagnostics read never freezes focusing. They wait on a
+        // parked mount too.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Interfaces.IAutofocusConditionGate>(sp =>
             new DiagnosticsAutofocusGate(
                 sp.GetRequiredService<IDiagnosticsService>(),
                 sp.GetRequiredService<INotificationService>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DiagnosticsAutofocusGate>>()));
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DiagnosticsAutofocusGate>>(),
+                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()));
         // Phase 13.6 — placeholder IStatsService covering all 8 §50 chart
         // views with synthetic fixture data. Numbers are intentionally small
         // so the Stats tab renders something sensible without claiming the
@@ -262,12 +268,12 @@ public partial class Program {
         // Phase 13.7 — placeholder IServerStateService for the §60.4 state
         // snapshot + §33.2.1 versions + §54 release notes. Restart exits the
         // daemon with code 75 and systemd's Restart=on-failure brings it back
-        // (§34.7); restart-on-idle does the same at once when no run is active, else once no run is on.
+        // (§34.7); restart-on-idle does the same once nothing holds it (RigBusy.HoldsRestart).
         builder.Services.AddSingleton<IDaemonRestarter, ExitDaemonRestarter>();
         builder.Services.AddSingleton<IServerStateService>(sp => new PlaceholderServerStateService(
             sp.GetService<IWsBroadcaster>(), sp.GetService<IDiagnosticsService>(), sp.GetService<INotificationService>(),
             sp.GetService<IGuiderService>(), sp.GetService<IEquipmentSelectionStore>(), sp.GetService<IAlpacaManagementClient>(),
-            sp.GetService<IProfileStore>(), sp.GetService<IDaemonRestarter>(), sp.GetService<RigOccupancy>()));
+            sp.GetService<IProfileStore>(), sp.GetService<IDaemonRestarter>(), sp.GetService<RigBusy>()));
         // §27 single-client policy — owns the controlling session slot, the takeover
         // dance (connection.request/response over WS), and holder liveness.
         builder.Services.AddSingleton<ClientSessionService>();
@@ -275,6 +281,8 @@ public partial class Program {
         // PlateSolveService wraps the image-in → solution-out path. The §28 centering loop + §58.4 flip
         // recenter build on this.
         builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory, OpenAstroAra.PlateSolving.PlateSolverFactoryProxy>();
+        // The main camera's orientation on the sky from its last solve: a light's star stretch reads in RA/Dec terms.
+        builder.Services.AddSingleton<OpenAstroAra.Server.Services.SkyOrientationMemo>();
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPlateSolveService, OpenAstroAra.Server.Services.PlateSolveService>();
         // §28 centering — slew → solve → sync → re-slew loop over live equipment (the §58.4 flip recenter uses it).
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.ICenteringService, OpenAstroAra.Server.Services.CenteringService>();
@@ -376,11 +384,13 @@ public partial class Program {
             .RegisterPolarAlign(() => sp.GetService<IPolarAlignService>(), () => sp.GetService<TelescopeService>())
             .RegisterCenter(() => sp.GetService<ICenteringService>())
             .RegisterEndNight(() => sp.GetService<EndNightService>())
+            .RegisterGuidingStep(() => sp.GetService<GuidingTuneService>())
             .RegisterPoseSolveCheck(() => sp.GetService<IPoseSolveCheckService>())
             .RegisterFilterOffsetCalibration(() => sp.GetService<FilterOffsetCalibrationService>())
             .RegisterAutofocus(() => sp.GetService<AutofocusRunTracker>())
             .RegisterBahtinov(() => sp.GetService<IBahtinovFocusService>())
             .RegisterGuideFocus(() => sp.GetService<IGuideFocusService>())
+            .RegisterGuideDarks(() => sp.GetService<GuideDarksService>())
             .RegisterRotationAssist(() => sp.GetService<IRotationAssistService>())
             .RegisterLiveView(() => sp.GetService<ICameraService>())
             .RegisterStorageCopy(() => sp.GetService<IStorageCopyService>()));
@@ -392,12 +402,26 @@ public partial class Program {
         builder.Services.AddSingleton<IStorageCopyService, StorageCopyService>();
         // §33 client-pushed update (#1122): same root-helper escalation shape as storage.
         builder.Services.AddSingleton(new ServerListenPort(port));
+        builder.Services.AddSingleton(new PushedUpdateSetting(IsSwitchedOn(PushedUpdateSetting.EnvVar)));
         builder.Services.AddSingleton<IServerUpdateService, ServerUpdateService>();
+        // GET /server/busy: the register, then what no routine holds (one exposure, the guider and its dark builds, the mount,
+        // a package install, a storage helper). GuiderService answers its state from memory.
+        builder.Services.AddSingleton(sp => new RigBusy(
+            sp.GetRequiredService<RigOccupancy>(),
+            sp.GetRequiredService<ICameraService>(),
+            sp.GetRequiredService<GuiderService>(),
+            () => sp.GetRequiredService<GuiderService>().CalibrationBuildRunning,
+            sp.GetRequiredService<ITelescopeService>(),
+            sp.GetRequiredService<IServerUpdateService>(),
+            sp.GetRequiredService<IStorageDeviceService>()));
         // Registered (not just constructed at startup) so POST /storage/rescan
         // can run the same scan on demand — see the endpoint for why that
         // matters once a user can change disks without restarting.
         builder.Services.AddSingleton<CaptureScanService>();
         builder.Services.AddSingleton<IFaultLogService, SqliteFaultLogService>();
+        // #1901 — one answer to "is this computer (or the daemon) going down?", for everything that reacts to a lost device.
+        builder.Services.AddSingleton(sp => new HostGoingDown(
+            applicationStopping: sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         builder.Services.AddSingleton<EquipmentFaultHub>();
         builder.Services.AddSingleton<IEquipmentFaultSink>(sp => sp.GetRequiredService<EquipmentFaultHub>());
         // §14e — ninth real device service: live mount (RA/Dec + tracking/parked/home) + slew/sync,
@@ -460,9 +484,8 @@ public partial class Program {
         builder.Services.AddSingleton<DomeService>();
         builder.Services.AddSingleton<IDomeService>(sp => sp.GetRequiredService<DomeService>());
         // §14e — third real device service (first with a control action: SetValue). One singleton
-        // backs BOTH the REST ISwitchService and the Sequencer's ISwitchMediator (§8.1), so the
-        // SetSwitchValue instruction drives the live device (mediator wiring is below; this replaces
-        // the HeadlessSwitchMediator stub).
+        // backs BOTH the REST ISwitchService and the Sequencer's ISwitchRole (ADR 0023), so the
+        // SetSwitchValue instruction drives the live device (the role is registered below).
         // #1065 — explicit factory: the fan-off interlock probes the camera's cooler state through
         // a Func<> (breaks the CameraService ↔ SwitchService construction cycle), which constructor
         // activation would not inject.
@@ -485,20 +508,18 @@ public partial class Program {
         builder.Services.AddSingleton<IPolarAlignerService>(sp => sp.GetRequiredService<PolarAlignerService>());
         builder.Services.AddSingleton<IPolarAlignerSource>(sp => sp.GetRequiredService<PolarAlignerService>());
         // §14e — second real device service: live weather sensors over REST (read-only, §32.4
-        // cached). REST-only — no sequence instruction consumes the weather mediator's data, so
-        // IWeatherDataMediator stays the headless stub.
+        // cached). REST-only: no sequence instruction reads weather data.
         builder.Services.AddSingleton<IObservingConditionsService, ObservingConditionsService>();
         // §14e — first real Alpaca-backed device service (others remain placeholders
         // until each device's connect path lands). Connects to a discovered Alpaca
         // SafetyMonitor and reports live state + IsSafe; covered by the
         // alpaca-sim-integration CI job. One singleton backs BOTH the REST
-        // ISafetyMonitorService and the Sequencer's ISafetyMonitorMediator (§8.1), so
-        // WaitUntilSafe reads the live device (the mediator wiring is below; this
-        // replaces the HeadlessSafetyMonitorMediator stub).
+        // ISafetyMonitorService and the Sequencer's ISafetyMonitorRole (registered below), so
+        // WaitUntilSafe reads the live device.
         builder.Services.AddSingleton<SafetyMonitorService>();
         builder.Services.AddSingleton<ISafetyMonitorService>(sp => sp.GetRequiredService<SafetyMonitorService>());
         // §14e — seventh real device service: live flat device / CoverCalibrator (cover + light)
-        // + apply. REST-only; the mediator unification is a follow-up.
+        // + apply. The flat-panel instructions go through IFlatCaptureExecutor.
         builder.Services.AddSingleton<IFlatDeviceService, FlatDeviceService>();
         // §63.3 guider-d — crash detection + auto-restart of the sibling openastro-guider unit.
         builder.Services.AddSingleton<IGuiderProcessSupervisor, SystemctlGuiderProcessSupervisor>();
@@ -560,6 +581,7 @@ public partial class Program {
             // takes this guider to construct).
             guider.Recenter = sp.GetService<TargetRecenter>();
             guider.SafetyHoldsRig = () => sp.GetService<SafetyReactionService>()?.IsHoldingRig == true;
+            guider.Occupancy = () => sp.GetService<RigOccupancy>();
             guider.PaResidualLog = sp.GetService<IPaResidualLog>();
             guider.PolarAlignmentLog = sp.GetService<IPolarAlignmentLog>();
             guider.ActiveRunSession = () => sp.GetService<ActiveRunSessionRegistry>()?.Current;
@@ -570,6 +592,23 @@ public partial class Program {
                     OpenAstroAra.Core.Enums.PierSide.pierWest => "West",
                     _ => null,
                 }
+                : null;
+            // The Guiding step: an off-axis guider's rotator that turned since tonight's calibration calibrates again.
+            guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
+                ? r.MechanicalPosition
+                : null;
+            // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
+            guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
+            guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
+                is OpenAstroAra.Server.Services.MeridianFlipExecutor { InProgress: true };
+            // A guide exposure change waits for matching guide darks (GuideDarksService.BeforeSwitchAsync).
+            guider.GuideSwitchAllowed = async (binning, exposureMs, ct) =>
+                sp.GetService<GuideDarksService>() is not { } darks
+                || (await darks.BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed;
+            // A guiding start on a new target starts the live RMS window over.
+            guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
+                && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
+                ? (t.RightAscension, t.Declination)
                 : null;
             guider.MountPointing = () => {
                 var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
@@ -611,7 +650,10 @@ public partial class Program {
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 mainCamera: sp.GetRequiredService<IPolarAlignMainCameraSolver>(),
                 aligner: sp.GetRequiredService<IPolarAlignerSource>(),
-                mountClock: sp.GetRequiredService<IMountClockGate>()));
+                mountClock: sp.GetRequiredService<IMountClockGate>(),
+                // L.2 — a start from here checks an unverified position with its first solve (resolved late: the check
+                // service depends on the mount and camera services).
+                poseCheck: () => sp.GetService<OpenAstroAra.Server.Services.IPoseSolveCheckService>()));
         // Setup → Smart Focus: the guide-camera focus loop (frames through the guider, measured here).
         builder.Services.AddSingleton<IGuideFrameDecoder, CfitsioGuideFrameDecoder>();
         builder.Services.AddSingleton<IGuideFocusService>(sp =>
@@ -629,6 +671,30 @@ public partial class Program {
                 sp.GetRequiredService<GuiderService>(),
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 sp.GetRequiredService<ILogger<GuiderLiveService>>()));
+        // The Checklist's Guiding step: the daemon runs move → calibrate → Guiding Assistant, so a client that drops
+        // off does not break it.
+        // Guide darks: built per binning Ara may guide with, behind a cover or a cap, and the rule every guide binning
+        // or exposure switch asks first (GuideDarksService.BeforeSwitchAsync).
+        builder.Services.AddSingleton(sp => new GuideDarksService(
+            new GuideDarksRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IPolarAlignFrameFetcher>(),
+                sp.GetRequiredService<IGuideFrameDecoder>(),
+                sp.GetRequiredService<IFlatDeviceService>(),
+                sp.GetRequiredService<IProfileStore>()),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuideDarksService>>()));
+        builder.Services.AddSingleton(sp => new GuidingTuneService(
+            new GuidingTuneRig(
+                sp.GetRequiredService<GuiderService>(),
+                sp.GetRequiredService<IGuiderLiveService>(),
+                sp.GetRequiredService<ITelescopeService>(),
+                sp.GetRequiredService<IProfileStore>(),
+                allowGuideSwitch: async (binning, exposureMs, ct) =>
+                    (await sp.GetRequiredService<GuideDarksService>().BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed),
+            sp.GetRequiredService<IProfileStore>(),
+            logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
+            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control
@@ -721,6 +787,8 @@ public partial class Program {
         // ZIP under {profileDir}/bug-reports/ (replaces the former placeholder).
         builder.Services.AddSingleton<IBugReportService>(sp =>
             new BugReportService(profileDir, sp.GetRequiredService<ILogger<BugReportService>>(), BugReportSources.ForHost()));
+        // #1874 — the guider's guide logs for the app's Guide Stats page, from the folder the bug report reads.
+        builder.Services.AddSingleton(new GuiderLogService(BugReportSources.ForHost().GuiderLogDir));
 
         builder.Services.AddSingleton<IProfileStore>(sp =>
             new FileProfileStore(profileDir, sp.GetService<ILogger<FileProfileStore>>()));
@@ -852,7 +920,7 @@ public partial class Program {
         // profileDir-scoped IFrameRepository/IProfileStore. One singleton backs the REST
         // ICameraService AND the Sequencer's ICameraMediator + IImagingMediator (§14e PRb), so the
         // TakeExposure instruction captures through the same pipeline as the REST endpoint.
-        builder.Services.AddSingleton<CameraService>(sp =>
+        builder.Services.AddSingleton<CameraService>(sp => WithFrameGuiding(sp,
             new CameraService(
                 sp.GetRequiredService<ILogger<CameraService>>(),
                 sp.GetRequiredService<IFrameRepository>(),
@@ -895,7 +963,9 @@ public partial class Program {
                 // rotate back to it. Func<>: registered later in this file.
                 rotator: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 // #1689 — a light waits for the dome to reach the scope while it follows the mount.
-                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>()));
+                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
+                // #1545 — the plan's Dew Heater step drives the camera's heater switch (Func<>: as the fan).
+                dewHeater: () => sp.GetService<SwitchService>())));
         builder.Services.AddSingleton<ICameraService>(sp => sp.GetRequiredService<CameraService>());
         // §59 — the autofocus sweep's probe-capture seam rides the same singleton (same device
         // path + same in-flight capture gate as real captures; probes are never persisted).
@@ -1043,6 +1113,7 @@ public partial class Program {
             sp.GetService<RigOccupancy>(),
             RigOccupancy.EndNight));
         builder.Services.AddSingleton<IHostPoweroffStarter>(_ => new SystemctlHostPoweroffStarter(ServerUpdateService.RunAsync));
+        builder.Services.AddSingleton<IHostRestartStarter>(_ => new SystemctlHostRestartStarter(ServerUpdateService.RunAsync));
         builder.Services.AddSingleton(sp => new EndNightService(
             sp.GetRequiredService<ShutdownLadder>(),
             sp.GetRequiredService<IHostPoweroffStarter>(),
@@ -1050,7 +1121,12 @@ public partial class Program {
             sp.GetService<INotificationService>(),
             sp.GetService<IWsBroadcaster>(),
             sp.GetService<UnattendedShutdownService>(),
-            sp.GetService<ILogger<EndNightService>>()));
+            sp.GetService<ILogger<EndNightService>>(),
+            restart: sp.GetRequiredService<IHostRestartStarter>(),
+            emergencyStops: () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
+            hostBusy: () => sp.GetRequiredService<IServerUpdateService>().IsApplying
+                || sp.GetRequiredService<IStorageDeviceService>().IsHelperRunning,
+            goingDown: sp.GetRequiredService<HostGoingDown>()));
 
         // #1140 P2 — the sky-model calibration fit reads the catalog's frame rows and writes the profile.
         builder.Services.AddSingleton(sp => new SkyModelCalibrationService(
@@ -1070,7 +1146,12 @@ public partial class Program {
             sp.GetService<ISequencerService>(),
             sp.GetService<ClientSessionService>(),
             sp.GetService<INotificationService>(),
-            sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()));
+            sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()) {
+            // The Checklist's Guiding step: a line once the rig has a guide camera.
+            GuidingReadyTonight = () => string.IsNullOrWhiteSpace(sp.GetRequiredService<IProfileStore>().GetPhd2Settings().GuiderCamera)
+                ? null
+                : sp.GetRequiredService<GuidingTuneService>().ReadyTonight(),
+        });
 
         builder.Services.AddSingleton<SequencerService>(sp =>
             new SequencerService(
@@ -1104,11 +1185,13 @@ public partial class Program {
                 // monitor and safety reaction (weather limits too) it asks before it moves the mount. By
                 // hand, like the rest: left out, Resume moves nothing.
                 () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                () => sp.GetService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 () => sp.GetService<SafetyReactionService>(),
                 // 2026-12-03 — a user's Resume re-arms the mount's tracking watch, and turns tracking
                 // back on after a hold for a tracking stop.
-                () => sp.GetService<ITelescopeService>()));
+                () => sp.GetService<ITelescopeService>(),
+                // #1589 — a Resume waits for a calibration started from the guider panel.
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.
@@ -1143,7 +1226,8 @@ public partial class Program {
                 () => sp.GetService<DomeFollower>(),
                 // #2066, #2142 — the park stops every routine that holds the mount, and the Polar Aligner, first.
                 sp.GetService<RigOccupancy>(),
-                sp.GetService<IPolarAlignerService>()));
+                sp.GetService<IPolarAlignerService>(),
+                sp.GetRequiredService<HostGoingDown>()));
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());
@@ -1189,7 +1273,8 @@ public partial class Program {
                 () => sp.GetService<GuiderService>(),
                 // #2066, #2142 — the give-up park stops every routine that holds the mount, and the Polar Aligner, first.
                 sp.GetService<RigOccupancy>(),
-                sp.GetService<IPolarAlignerService>()));
+                sp.GetService<IPolarAlignerService>(),
+                sp.GetRequiredService<HostGoingDown>()));
         // Hosted so the hub subscription is armed with the daemon and a shutdown cancels
         // any in-flight reconnect ladder.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<FaultReactionService>());
@@ -1275,15 +1360,14 @@ public partial class Program {
         // The factory ships with structural container prototypes (§38k-3),
         // utility instructions (§38k-4), no-equipment conditions (§38k-7),
         // and the first equipment-bound instruction (§38k-9: WaitUntilSafe
-        // backed by HeadlessSafetyMonitorMediator). Real Alpaca-backed
+        // backed by the SafetyMonitorService). Real Alpaca-backed
         // mediators swap in at this DI registration point as Phase 14e
         // simulator pinning lands; SequenceBodyDeserializer is safe to
         // consume now — unknown $type values still gracefully degrade to
         // UnknownSequenceContainer for unregistered instruction types.
-        // §14e — SafetyMonitor's mediator is the REAL service (registered above), so
-        // WaitUntilSafe reads the live Alpaca device. The other devices remain headless
-        // stubs until their real services land.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(
+        // #1545 / ADR 0023 — the Sequencer's safety monitor is the real SafetyMonitorService
+        // (registered above), so WaitUntilSafe reads the live Alpaca device.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(
             sp => sp.GetRequiredService<SafetyMonitorService>());
         // §14e — the real TelescopeService backs ITelescopeMediator too (replaces
         // HeadlessTelescopeMediator), so SetTracking, Park/UnparkScope, FindHome and
@@ -1317,24 +1401,14 @@ public partial class Program {
         // so MoveRotatorMechanical drives the live Alpaca rotator.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(
             sp => sp.GetRequiredService<RotatorService>());
-        // §14e — the real SwitchService backs ISwitchMediator too (replaces HeadlessSwitchMediator),
-        // so SetSwitchValue drives the live Alpaca switch hub (writable ports surfaced as
-        // IWritableSwitch wrappers with real min/max/step for Validate).
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator>(
+        // #1545 / ADR 0023 — the Sequencer's switches are the real SwitchService, so SetSwitchValue
+        // drives the live Alpaca switches.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISwitchRole>(
             sp => sp.GetRequiredService<SwitchService>());
         // §14e — the real DomeService backs IDomeMediator too (replaces HeadlessDomeMediator), so the
         // Open/Close shutter, Park, FindHome and SlewAzimuth instructions drive the live Alpaca dome.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(
             sp => sp.GetRequiredService<DomeService>());
-        // §38k-19/20 — no sequence instruction takes these two stubs. The flat-panel
-        // instructions go through IFlatCaptureExecutor, nothing in the Sequencer reads
-        // weather data, and the Connect instructions reach devices through the
-        // connections port (#1545). DI-registered so consumers can resolve the full
-        // IDeviceMediator surface.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IFlatDeviceMediator,
-            OpenAstroAra.Server.Services.Equipment.HeadlessFlatDeviceMediator>();
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IWeatherDataMediator,
-            OpenAstroAra.Server.Services.Equipment.HeadlessWeatherDataMediator>();
         // #1689 — the real follower (replaces the headless stub): turns the dome to keep the slit in front of the
         // mount. Hosted so its poll starts with the daemon and attaches itself to the DomeService.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.IDomeSynchronization>(sp =>
@@ -1362,18 +1436,16 @@ public partial class Program {
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StoreBackedProfileService>>()));
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.ISequencerFactory>(sp =>
             HeadlessSequencerFactory.WithDefaults(
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
                 filterWheelMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),
-                flatDeviceMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFlatDeviceMediator>(),
-                weatherDataMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IWeatherDataMediator>(),
                 profileService: sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>(),
                 imagingMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(),
                 meridianFlipExecutor: sp.GetRequiredService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>(),
@@ -1425,7 +1497,7 @@ public partial class Program {
                     ? new SyntheticBahtinovFrameSource(sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(), sky)
                     : sp.GetRequiredService<IAnalysisFrameSource>(),
                 () => BahtinovOpticsFor(sp.GetRequiredService<IProfileStore>()),
-                () => sp.GetRequiredService<RigOccupancy>().Holder(RigHolding.MainCamera) is { } holder ? $"{holder} is running" : null,
+                () => sp.GetRequiredService<RigOccupancy>().Running(RigHolding.MainCamera),
                 sp.GetRequiredService<ILogger<BahtinovFocusService>>(),
                 // The AF exposure stands in when a start leaves its own out.
                 defaultExposure: () => sp.GetRequiredService<IProfileStore>().GetAutofocusSettings().ExposureSeconds));
@@ -1437,6 +1509,9 @@ public partial class Program {
         overrideServices?.Invoke(builder.Services);
 
         var app = builder.Build();
+
+        // Before the hosted services start (mDNS advertises the id) and before a request can ask for it.
+        ServerIdentity.Initialize(profileDir, app.Logger);
 
         // #1174 — the ported device layers' Notifier toasts land in the §46 inbox from here on.
         var inboxBridge = new NotifierInboxBridge(
@@ -1487,6 +1562,7 @@ public partial class Program {
 
         // Phase 6 equipment endpoints (501 stubs except discovery).
         app.MapEquipmentEndpoints();
+        app.MapGuiderLogEndpoints(); // #1874 — the guider's guide logs
 
         // §59.15 — Smart Focus calibration read + recalibrate (profile-state, not device ops).
         app.MapAutofocusEndpoints();
@@ -1544,6 +1620,7 @@ public partial class Program {
         // fallback that can't run under AOT and breaks Development mode.
         app.MapGet("/api/v1/server/info", () => Results.Ok(new OpenAstroAra.Server.Contracts.ServerInfoDto(
             ServerUuid: ServerIdentity.Uuid,
+            ServerUuidSaved: ServerIdentity.UuidSaved,
             Nickname: ServerIdentity.Nickname,
             Version: ServerIdentity.Version,
             Api: "v1",
@@ -1848,8 +1925,11 @@ public partial class Program {
     /// indistinguishable from the user's own data once written, and the Stats
     /// dashboard would credit them with a night they never had.
     /// </summary>
-    private static bool ShouldSeedSampleData() {
-        var raw = System.Environment.GetEnvironmentVariable("OPENASTROARA_SEED_SAMPLE_DATA");
+    private static bool ShouldSeedSampleData() => IsSwitchedOn("OPENASTROARA_SEED_SAMPLE_DATA");
+
+    /// <summary>An on/off environment setting: on for <c>1</c>, <c>true</c> or <c>yes</c>, off for anything else.</summary>
+    internal static bool IsSwitchedOn(string envVar) {
+        var raw = System.Environment.GetEnvironmentVariable(envVar);
         if (string.IsNullOrWhiteSpace(raw)) return false;
         raw = raw.Trim();
         return raw.Equals("1", StringComparison.Ordinal)
@@ -1896,6 +1976,15 @@ public partial class Program {
     }
 
     /// <summary>#1362 — the Ara device service that retains a selection for a type, for the identity reconciler.</summary>
+    // The Guiding step: each light records the guiding while it was exposed and where North-South ran in it.
+    private static CameraService WithFrameGuiding(IServiceProvider sp, CameraService camera) {
+        camera.FrameGuiding = new LazyFrameGuidingRecorder(() => sp.GetService<GuiderService>());
+        var orientation = sp.GetRequiredService<SkyOrientationMemo>();
+        camera.SkyNorthImageDeg = (ra, dec) => orientation.NorthAxisFor(ra, dec);
+        camera.GuidingObserver = new LazyFrameGuidingObserver(() => sp.GetService<GuiderService>()?.SelfTuner);
+        return camera;
+    }
+
     private static object? RetainedSourceFor(IServiceProvider sp, DeviceType type) => type.Canonical() switch {
         DeviceType.Camera => sp.GetService<ICameraService>(),
         DeviceType.Telescope => sp.GetService<ITelescopeService>(),

@@ -1,7 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
@@ -23,8 +26,8 @@ class _Wheel extends FilterWheelNotifier {
   /// Another command still in flight: asks are dropped (the notifier's re-entrancy guard).
   bool busy = false;
 
-  /// The wheel refuses the next change.
-  bool refuse = false;
+  /// The wheel refuses the next command with this.
+  Object? refuse;
 
   @override
   Future<FilterWheelStatus?> build() async => FilterWheelStatus.fromJson(json);
@@ -38,19 +41,21 @@ class _Wheel extends FilterWheelNotifier {
   @override
   Future<bool> changeFilter(int position) async {
     calls.add('change $position');
-    if (refuse) throw StateError('Filter wheel is moving');
+    if (refuse case final Object e) throw e;
     return !busy;
   }
 
   @override
   Future<bool> reportInstalled(int position) async {
     calls.add('installed $position');
+    if (refuse case final Object e) throw e;
     return true;
   }
 
   @override
   Future<bool> cancelManualSwap() async {
     calls.add('cancel');
+    if (refuse case final Object e) throw e;
     return true;
   }
 }
@@ -78,6 +83,19 @@ Map<String, dynamic> _wire({
       'runtime': {'state': runtime, 'current_slot': current, 'pending_slot': ?pending},
     };
 
+DioException _refused(String reason) {
+  final request = RequestOptions(path: '/filterwheel');
+  return DioException.badResponse(
+    statusCode: 409,
+    requestOptions: request,
+    response: Response(
+      requestOptions: request,
+      statusCode: 409,
+      data: {'reason': reason, 'title': 'A human title', 'detail': "The rig's English sentence."},
+    ),
+  );
+}
+
 class _Running extends SequenceRunStateNotifier {
   @override
   Future<SequenceRunStateInfo?> build() async =>
@@ -91,7 +109,8 @@ Future<(ProviderContainer, _Wheel)> _pump(WidgetTester tester, Map<String, dynam
     double? width,
     bool alsoPicker = false,
     bool reduceMotion = false,
-    double textScale = 1}) async {
+    double textScale = 1,
+    Locale? locale}) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump();
   final wheel = _Wheel(wire);
@@ -105,6 +124,9 @@ Future<(ProviderContainer, _Wheel)> _pump(WidgetTester tester, Map<String, dynam
   await tester.pumpWidget(UncontrolledProviderScope(
     container: c,
     child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)
             .copyWith(disableAnimations: reduceMotion, textScaler: TextScaler.linear(textScale)),
@@ -137,7 +159,6 @@ void main() {
   testWidgets('the filter in place big with its slot under it; a tap on a cell moves the wheel to it', (tester) async {
     final semantics = tester.ensureSemantics();
     final (_, wheel) = await _pump(tester, _wire());
-    expect(find.text('Filter wheel · EFW 7'), findsOneWidget);
     expect(find.text('Filter'), findsOneWidget, reason: 'the reading caption');
     expect(find.descendant(of: find.byKey(const Key('simple-filterwheel-reading')), matching: find.text('L')), findsOneWidget);
     expect(find.text('Slot 0'), findsOneWidget, reason: 'the position under the name');
@@ -262,12 +283,35 @@ void main() {
 
   testWidgets('a refused change says why in a pill', (tester) async {
     final (c, wheel) = await _pump(tester, _wire());
-    wheel.refuse = true;
+    wheel.refuse = StateError('Filter wheel is moving');
     await tester.tap(_slot(1));
     await tester.pump();
     final pill = c.read(simpleMessagesProvider).single;
     expect((pill.kind, pill.title), (SimpleMessageKind.error, "Couldn't change the filter"));
     expect(find.text('Moving to Ha…'), findsNothing);
+  });
+
+  // #1847 — the raw 409 as the wheel's API passes it on.
+  testWidgets("a change and a swap answer the rig refuses are worded in the app's language", (tester) async {
+    const locale = Locale('pt', 'BR');
+    final l = lookupAppLocalizations(locale);
+    final (c, wheel) = await _pump(tester, _wire(manual: true), locale: locale);
+    wheel.refuse = _refused('filter-wheel-not-connected');
+    await tester.tap(_slot(1));
+    await tester.pump();
+    expect(c.read(simpleMessagesProvider).single.detail, l.refusalFilterWheelNotConnected);
+
+    wheel
+      ..refuse = _refused('not-manual-filter-wheel')
+      ..set(_wire(manual: true, runtime: 'awaiting_user', pending: 1));
+    await tester.pump();
+    for (final answer in [l.deviceFilterIsIn('Ha'), l.deviceCancelSwap]) {
+      final shown = c.read(simpleMessagesProvider).single.id;
+      c.read(simpleMessagesProvider.notifier).dismiss(shown);
+      await tester.tap(find.text(answer));
+      await tester.pump();
+      expect(c.read(simpleMessagesProvider).single.detail, l.refusalNotManualFilterWheel);
+    }
   });
 
   testWidgets('a tap dropped while the last command runs says so in a pill, once', (tester) async {

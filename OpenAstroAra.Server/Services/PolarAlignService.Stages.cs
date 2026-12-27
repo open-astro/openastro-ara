@@ -29,8 +29,8 @@ namespace OpenAstroAra.Server.Services {
     /// <summary>
     /// The two measurements of a polar-align run (<see cref="PolarAlignStages"/>). Both start from the mount's Home
     /// position (tube at the pole, counterweights down) and make NINA's Three Point Polar Alignment: three points with two
-    /// timed RA-motor turns of <c>polar_align.seed_rotation_deg</c> between them (<see cref="TurnRaAsync"/>), each point
-    /// the average of <c>polar_align.frames_per_point</c> frames (<see cref="SolveSeedFrameAsync"/>), and the axis fitted
+    /// timed RA-motor turns of half of <c>polar_align.turn_spread_deg</c> between them (<see cref="TurnRaAsync"/>, the spread cut
+    /// by <see cref="SafeTurnSpread"/>), each point the average of <c>polar_align.frames_per_point</c> good solves (<see cref="SolveSeedFrameAsync"/>), and the axis fitted
     /// as the circle through the three solved pointings (<see cref="FitThreePointOrFail"/>). The turns go the profile's
     /// <c>polar_align.east_direction</c>; no measurement slews the mount or moves its Dec axis.
     /// <b>Align</b>: the measurement, then the live loop that reads the user's knob moves until Done or Stop.
@@ -39,8 +39,6 @@ namespace OpenAstroAra.Server.Services {
     /// solves a frame a second, or the main camera.
     /// </summary>
     public sealed partial class PolarAlignService {
-
-        private const int CheckSolves = 3;
 
         /// <summary>The fit is refused when a solved turn is smaller than this many times the turn the motor was told: the
         /// mount barely turned (a slipping clutch, a stalled motor).</summary>
@@ -59,20 +57,22 @@ namespace OpenAstroAra.Server.Services {
         /// which the tube points at in the Home position. Each later frame is looked for at the solve before it.</summary>
         private static (double RaDeg, double DecDeg) PoleHint(bool north) => (0.0, north ? 90.0 : -90.0);
 
-        /// <summary>The signed size of each of a measurement's two RA turns (<c>polar_align.seed_rotation_deg</c>): the way
-        /// the profile's <c>polar_align.east_direction</c> says (east by default in the north, west in the south).</summary>
+        /// <summary>The signed size of each of a measurement's two RA turns, half of the run's spread
+        /// (<c>polar_align.turn_spread_deg</c> as <see cref="SafeTurnSpread"/> left it): the way the profile's
+        /// <c>polar_align.east_direction</c> says (east by default in the north, west in the south).</summary>
         private static double SignedTurnDeg(PolarAlignSettingsDto settings, SiteSettingsDto site) =>
-            PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) * settings.SeedRotationDeg;
+            PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) * settings.TurnSpreadDeg / 2.0;
 
         /// <summary>The camera a measurement shoots: the main camera (<paramref name="mainCamera"/>, when the profile's
         /// <c>polar_align.camera</c> is <c>main</c>) or the guide camera through the guider.</summary>
         /// <param name="blindFailover">A main-camera frame may fall back to the blind solver: a measurement's points
-        /// (the mount can be degrees off the pole), never the live loop's frames, which take one fast look and shoot again.</param>
+        /// (the mount can be degrees off the pole), never the live loop's frames, which take one fast look and shoot again. A live frame that does not solve posts no
+        /// message, on either camera: a turning knob blurs it, and the loop counts and shows it.</param>
         private LiveCapture CaptureWith(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, bool blindFailover, int gen) =>
             mainCamera is not null
                 ? (frameId, hint, s, timing, token) => CaptureMainCameraAsync(mainCamera, frameId, hint, s, blindFailover, gen, timing, token)
-                : (frameId, hint, s, timing, token) => CaptureAndSolveAsync(guiderClient, workDir, frameId, hint, s, gen, timing, token);
+                : (frameId, hint, s, timing, token) => CaptureAndSolveAsync(guiderClient, workDir, frameId, hint, s, live: !blindFailover, gen, timing, token);
 
         /// <summary>One main-camera frame: the camera's snapshot, solved with the main optics. A busy
         /// camera or an unsolved frame is one failed iteration (the loop's pause/retry path); unset
@@ -86,8 +86,11 @@ namespace OpenAstroAra.Server.Services {
             timing.ExposureSeconds = exposure;
             var start = Stopwatch.GetTimestamp();
             await PublishFrameStartedAsync(gen, frameId, exposure).ConfigureAwait(false);
+            var asked = DateTimeOffset.UtcNow;
             try {
                 var s = await mainCamera.CaptureAndSolveAsync(exposure, hint, blindFailover, ct).ConfigureAwait(false);
+                // The camera's own start time when it has one: its settings go out first, up to seconds on a slow link.
+                timing.MidExposure = (s.ExposureStart ?? asked) + TimeSpan.FromSeconds(exposure / 2.0);
                 // A result, solved or not, means the frame reached the solver: whatever failed before was
                 // the capture layer's and is over — an unsolved pole field is a sky/focus answer, like the
                 // guider path's. (A stale "camera busy" here would relabel it capture_rejected.)
@@ -116,8 +119,9 @@ namespace OpenAstroAra.Server.Services {
 
         // ── align ────────────────────────────────────────────────────────────────────────────
 
-        /// <summary>The align measurement and its live adjust loop. Returns when Done ends the loop
-        /// (<see cref="RunEnd.Done"/>): the frame in flight is abandoned and the run goes on (PolarAlignService.Chain.cs).
+        /// <summary>The align measurement and its live adjust loop. Returns when Done (<see cref="RunEnd.Done"/>) or Measure
+        /// again (<see cref="RunEnd.MeasureAgain"/>) ends the loop: the frame in flight is abandoned and the run goes on
+        /// (PolarAlignService.Chain.cs, PolarAlignService.MeasureAgain.cs).
         /// A Stop cancels <paramref name="ct"/>, as everywhere.</summary>
         /// <param name="mainCamera">The main camera when the profile's <c>polar_align.camera</c> is <c>main</c>; null = the
         /// guide camera.</param>
@@ -129,32 +133,41 @@ namespace OpenAstroAra.Server.Services {
             await ReadGuideFrameAsync(guiderClient, mainCamera, settings, ct).ConfigureAwait(false);
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
 
-            // The seed: three points with two RA turns of SeedRotationDeg between them (NINA's 10° steps, 20° in all).
+            // The seed: three points with two RA turns of half the spread between them (60° in all by default; NINA's 20°).
             // The axis is the circle through the three solved pointings; the turns the motor was told only cross-check it.
             var turn = SignedTurnDeg(settings, site);
             var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
-            var (a, aTime) = await SolveSeedFrameAsync(capture, "seed-a", PoleHint(north), settings, gen, ct).ConfigureAwait(false);
+            // From here the first point is also the check of the mount's position, before any turn.
+            var (a, aTime) = IsFromHere(settings)
+                ? await SolveFirstPointFromHereAsync(capture, "seed-a", settings, site, gen, ct).ConfigureAwait(false)
+                : await SolveSeedFrameAsync(capture, "seed-a", PoleHint(north), settings, gen, ct).ConfigureAwait(false);
             LogSeedSolve("seed-a", a.RaDegJnow, a.DecDegJnow);
             await TurnRaAsync(turn, gen, ct).ConfigureAwait(false);
+            var began = Stopwatch.GetTimestamp();
             var (b, bTime) = await SolveSeedFrameAsync(capture, "seed-b", (a.RaDegJnow, a.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
+            var pointSeconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
             LogSeedSolve("seed-b", b.RaDegJnow, b.DecDegJnow);
             await TurnRaAsync(turn, gen, ct).ConfigureAwait(false);
+            began = Stopwatch.GetTimestamp();
             var (c, cTime) = await SolveSeedFrameAsync(capture, "seed-c", (b.RaDegJnow, b.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
+            // What a fourth point of the check would take, and how far apart its points would be.
+            end.PointSeconds = Math.Max(pointSeconds, Stopwatch.GetElapsedTime(began).TotalSeconds);
+            end.PointsApartArcsec = Math.Min(ApartArcsec(a, b), ApartArcsec(b, c));
             LogSeedSolve("seed-c", c.RaDegJnow, c.DecDegJnow);
 
-            var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turn, turn, north);
+            var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turn, turn, north, site);
             var sigma = FitUncertaintyFor((a, aTime), (b, bTime), (c, cTime), north, site);
-            // The loop runs on its own token, which Done cancels: the run's token stays for the chain that follows.
+            // The loop runs on its own token, which the tap cancels: the run's token stays for what follows.
             using var adjusting = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var loop = AdjustFromSeedAsync(axis, sigma, mismatch, c, cTime,
                 CaptureWith(guiderClient, mainCamera, workDir, blindFailover: false, gen), renewLeaseIfDue, site, gen, adjusting.Token);
-            if (await Task.WhenAny(loop, end.Done).ConfigureAwait(false) != loop) {
+            if (await Task.WhenAny(loop, end.Done, end.MeasureAgain).ConfigureAwait(false) != loop) {
                 await adjusting.CancelAsync().ConfigureAwait(false);
             }
             try {
                 await loop.ConfigureAwait(false);
-            } catch (OperationCanceledException) when (end.Done.IsCompleted && !ct.IsCancellationRequested) {
-                // Done ended the loop where it was.
+            } catch (OperationCanceledException) when ((end.Done.IsCompleted || end.MeasureAgain.IsCompleted) && !ct.IsCancellationRequested) {
+                // The tap ended the loop where it was.
             }
         }
 
@@ -182,76 +195,107 @@ namespace OpenAstroAra.Server.Services {
             var north = site.LatitudeDeg > 0;
             var (seedAltErr, seedAzErr) = PolarAlignGeometry.AxisError(
                 axis.RaDeg, axis.DecDeg, site.LatitudeDeg, site.LongitudeDeg, cTime);
-            var seedPointing = PolarAlignGeometry.PointingAltAz(
-                c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, cTime);
             LogSeedFit(axis.RaDeg, axis.DecDeg, axis.ConeDeg, mismatchDeg, seedAltErr, sigma.AltSigmaArcmin, seedAzErr, sigma.AzSigmaArcmin, sigma.TotalSigmaArcmin, sigma.Solves, sigma.Floor);
             SetFitSigma(gen, sigma);
 
             // ── live adjust: tracking OFF makes the camera direction stationary in alt/az, so
             // every subsequent solve's alt/az delta from the seed pointing is purely the user's
             // knob adjustment (§45.8) — and the loop needs no further turns. Confirmed off, and checked every frame.
-            await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
-            NoteReadoutReference(gen, seedPointing, site.LatitudeDeg);
+            // The mount followed the sky from the seed's last frame until then: the pointing the live frames are compared
+            // with is where it stopped, not where it stood at cTime.
+            var stoppedAt = await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
+            var seedPointing = PolarAlignGeometry.PointingAltAz(
+                c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, stoppedAt);
+            NoteReadoutReference(gen, seedPointing, PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg).AzDeg);
+            var shift = WatchForShift(c, stoppedAt, seedAltErr, seedAzErr, site);
+            ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id
             await PublishProgressAsync(gen, 0, seedAltErr, seedAzErr, solved: true).ConfigureAwait(false);
             ResetAlignerBaseline();
             await SolveLoopAsync(
                 liveCapture,
-                toError: (s, at) => {
-                    // §45.8 reverse-projection: the pointing's alt/az delta since the seed is the knob
-                    // adjustment seen from the camera (rigid mount, tracking stopped); far from the pole it
-                    // is mapped back to the axis's shift (AxisShiftFromPointingShift). The azimuth-knob
-                    // shift is an ANGLE about the vertical; it becomes an arc-distance at the AXIS altitude (≈ apparent pole altitude + current alt error),
-                    // with the same east-positive sign convention as PolarAlignGeometry.AxisError.
-                    var p = PolarAlignGeometry.PointingAltAz(
-                        s.RaDegJnow, s.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, at);
-                    var (altShiftDeg, azShiftDeg) = PolarAlignGeometry.AxisShiftFromPointingShift(
-                        seedPointing.AltDeg, seedPointing.AzDeg, p.AltDeg - seedPointing.AltDeg,
-                        Wrap180(p.AzDeg - seedPointing.AzDeg), site.LatitudeDeg);
-                    var altErr = seedAltErr + altShiftDeg * 60.0;
-                    var axisAltDeg = Math.Abs(site.LatitudeDeg)
-                        + PolarAlignGeometry.BennettRefractionArcmin(Math.Abs(site.LatitudeDeg)) / 60.0
-                        + altErr / 60.0;
-                    var azErr = seedAzErr + azShiftDeg
-                        * Math.Cos(axisAltDeg * Math.PI / 180.0) * 60.0 * (north ? 1.0 : -1.0);
-                    return (altErr, azErr);
-                },
+                toError: (s, at) => LiveReadout(seedAltErr, seedAzErr, seedPointing, s.RaDegJnow, s.DecDegJnow, at, site),
+                shifted: (frameId, s, at, readout) => ReadoutShifted(gen, shift, seedAltErr, seedAzErr, frameId, s, at, readout, site),
                 initialHint: (c.RaDegJnow, c.DecDegJnow), renewLeaseIfDue, gen, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// §45.8 reverse-projection, one live frame: with tracking stopped the camera is fixed to the mount, so where it
+        /// points now against the seed gives the two knob turns (<see cref="PolarAlignGeometry.KnobTurns"/>: exact for
+        /// turns of up to a degree on each knob with the camera up to 75° high, a start from here included, unless it is nearly
+        /// square to the mount axis's azimuth; higher up a big turn can be read as another one). The turned axis is then
+        /// compared with the pole as the measurement does it (<see cref="PolarAlignGeometry.AxisErrorAt"/>).
+        /// </summary>
+        internal static (double AltErrArcmin, double AzErrArcmin) LiveReadout(double seedAltErr, double seedAzErr,
+                (double AltDeg, double AzDeg) seedPointing, double raDegJnow, double decDegJnow, DateTimeOffset at, SiteSettingsDto site) {
+            ArgumentNullException.ThrowIfNull(site);
+            var axis = PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg);
+            var p = PolarAlignGeometry.PointingAltAz(raDegJnow, decDegJnow, site.LatitudeDeg, site.LongitudeDeg, at);
+            // Both pointings where the tube really points (refraction raises each solve), the fit's own frame.
+            var (altTurnDeg, azTurnDeg) = PolarAlignGeometry.KnobTurns(axis.AltDeg, axis.AzDeg,
+                (PolarAlignGeometry.ApparentAltitudeDeg(seedPointing.AltDeg), seedPointing.AzDeg),
+                (PolarAlignGeometry.ApparentAltitudeDeg(p.AltDeg), p.AzDeg));
+            return PolarAlignGeometry.AxisErrorAt(axis.AltDeg + altTurnDeg, axis.AzDeg + azTurnDeg, site.LatitudeDeg);
         }
 
         // ── verify ───────────────────────────────────────────────────────────────────────────
 
-        /// <summary>The verify measurement: the three-point measurement again, with a verdict beside the adjust loop's
+        /// <summary>The verify measurement: the axis afresh, from four points or three, with a verdict beside the adjust loop's
         /// last readout (<paramref name="adjustReadout"/>).</summary>
         /// <param name="mainCamera">The main camera when the profile's <c>polar_align.camera</c> is <c>main</c>; null = the
         /// guide camera.</param>
         /// <param name="turnDeg">Each of its two RA turns, signed: the align measurement's own from Home, or the opposite
         /// way on a mount that cannot find Home, which brings the tube back to where the run started.</param>
+        /// <param name="firstOfRun">The run's first measurement (a repeat test's first): from here its first point checks the
+        /// mount's position before any turn.</param>
+        /// <param name="points">3, or 4 over the same two turns, made in three (PolarAlignService.FourthPoint.cs); 4 falls back
+        /// to 3 when the first point is slow (<see cref="CheckPointsAfterTheFirst"/>).</param>
         /// <returns>The verdict, also on the status from here on (<see cref="NoteVerdict"/>).</returns>
         private async Task<PolarAlignCheckResultDto> RunVerifyStageAsync(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site,
-                PolarAlignSettingsDto settings, double turnDeg, (double AltArcmin, double AzArcmin)? adjustReadout, int gen, CancellationToken ct) {
+                PolarAlignSettingsDto settings, double turnDeg, (double AltArcmin, double AzArcmin)? adjustReadout, int gen, CancellationToken ct,
+                bool firstOfRun = false, int points = 3) {
             var north = site.LatitudeDeg > 0;
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
 
             var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
-            var (s1, t1) = await SolveSeedFrameAsync(capture, "check-1", PoleHint(north), settings, gen, ct).ConfigureAwait(false);
+            // From here the first frame is looked for where the mount points (the pole is far away); the run's first one
+            // also checks the mount's position before any turn.
+            var began = Stopwatch.GetTimestamp();
+            var (s1, t1) = !IsFromHere(settings)
+                ? await SolveSeedFrameAsync(capture, "check-1", PoleHint(north), settings, gen, ct).ConfigureAwait(false)
+                : firstOfRun
+                    ? await SolveFirstPointFromHereAsync(capture, "check-1", settings, site, gen, ct).ConfigureAwait(false)
+                    : await SolveSeedFrameAsync(capture, "check-1", await HintHereAsync(site, ct).ConfigureAwait(false), settings, gen, ct).ConfigureAwait(false);
             LogSeedSolve("check-1", s1.RaDegJnow, s1.DecDegJnow);
+            points = CheckPointsAfterTheFirst(gen, points, Stopwatch.GetElapsedTime(began).TotalSeconds);
             await NoteCheckSolveAsync(gen, 1).ConfigureAwait(false);
 
-            await TurnRaAsync(turnDeg, gen, ct).ConfigureAwait(false);
-            var (s2, t2) = await SolveSeedFrameAsync(capture, "check-2", (s1.RaDegJnow, s1.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
-            LogSeedSolve("check-2", s2.RaDegJnow, s2.DecDegJnow);
-            await NoteCheckSolveAsync(gen, 2).ConfigureAwait(false);
+            var solved = new List<(PolarAlignSolveOutcome S, DateTimeOffset At)> { (s1, t1) };
+            var step = 2.0 * turnDeg / (points - 1);
+            while (solved.Count < points) {
+                await TurnRaAsync(step, gen, ct).ConfigureAwait(false);
+                var before = solved[^1].S;
+                var frameId = "check-" + (solved.Count + 1).ToString(CultureInfo.InvariantCulture);
+                var point = await SolveSeedFrameAsync(capture, frameId, (before.RaDegJnow, before.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
+                LogSeedSolve(frameId, point.Point.RaDegJnow, point.Point.DecDegJnow);
+                solved.Add(point);
+                await NoteCheckSolveAsync(gen, solved.Count).ConfigureAwait(false);
+            }
 
-            await TurnRaAsync(turnDeg, gen, ct).ConfigureAwait(false);
-            // The point's mean time: the fit and the axis error are referred to it.
-            var (s3, at) = await SolveSeedFrameAsync(capture, "check-3", (s2.RaDegJnow, s2.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
-            LogSeedSolve("check-3", s3.RaDegJnow, s3.DecDegJnow);
-            await NoteCheckSolveAsync(gen, 3).ConfigureAwait(false);
-
-            var (axis, mismatch) = FitThreePointOrFail((s1, t1), (s2, t2), (s3, at), turnDeg, turnDeg, north);
-            var verdict = CheckResultFor(axis, FitUncertaintyFor((s1, t1), (s2, t2), (s3, at), north, site), mismatch, site, at, adjustReadout);
+            // The last point's mean time: the fit and the axis error are referred to it.
+            var at = solved[^1].At;
+            PolarAlignCheckResultDto verdict;
+            if (points == 3) {
+                var (axis, mismatch) = FitThreePointOrFail(solved[0], solved[1], solved[2], step, step, north, site);
+                verdict = CheckResultFor(axis, FitUncertaintyFor(solved, north, site), mismatch, site, at, adjustReadout);
+            } else {
+                var fit = FitCheckOfFour(solved, step, north, site);
+                LogTurnMisfit(fit.MisfitArcsec, !fit.NotClean);
+                verdict = CheckResultFor(fit.Axis, fit.Sigma, fit.MismatchDeg, site, at, adjustReadout) with {
+                    MisfitArcsec = Math.Round(fit.MisfitArcsec, 1), TurnNotClean = fit.NotClean,
+                };
+            }
             NoteVerdict(gen, verdict);
             return verdict;
         }
@@ -326,27 +370,52 @@ namespace OpenAstroAra.Server.Services {
         /// size is compared: which way a positive motor rate turns is the driver's own convention, and from Home either
         /// way is safe, so a mount that turns the other way still fits.</param>
         /// <param name="toldTurn2Deg">The same between the last two points.</param>
+        /// <param name="refractAt">The site: the fit is made in the directions the tube really pointed
+        /// (<see cref="PolarAlignGeometry.FitAxisThreePointRefracted"/>), refraction counted once, and the axis is the
+        /// mechanical one <see cref="PolarAlignGeometry.AxisError"/> compares with the true pole. Every run passes it, from
+        /// Home and from here. Null: the solves as they are, a sky without air (the fit's own geometry tests).</param>
         /// <returns>The axis, and the larger of the two differences between a solved turn and its told one.</returns>
         internal static ((double RaDeg, double DecDeg, double ConeDeg) Axis, double MismatchDeg) FitThreePointOrFail(
                 (PolarAlignSolveOutcome S, DateTimeOffset At) p1, (PolarAlignSolveOutcome S, DateTimeOffset At) p2,
-                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, double toldTurn1Deg, double toldTurn2Deg, bool north) {
-            // As solved, not moved in time: tracking holds a field that the mount did not turn away from.
-            static double ApartArcsec(PolarAlignSolveOutcome a, PolarAlignSolveOutcome b) =>
-                PolarAlignGeometry.SeparationDeg(a.RaDegJnow, a.DecDegJnow, b.RaDegJnow, b.DecDegJnow) * 3600.0;
-            var closest = Math.Min(ApartArcsec(p1.S, p2.S), Math.Min(ApartArcsec(p2.S, p3.S), ApartArcsec(p1.S, p3.S)));
+                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, double toldTurn1Deg, double toldTurn2Deg, bool north,
+                SiteSettingsDto? refractAt = null) {
+            var (axis, mismatch, _) = FitPointsOrFail([p1, p2, p3], [toldTurn1Deg, toldTurn2Deg], north, refractAt);
+            return (axis, mismatch);
+        }
+
+        // As solved, not moved in time: tracking holds a field that the mount did not turn away from.
+        private static double ApartArcsec(PolarAlignSolveOutcome a, PolarAlignSolveOutcome b) =>
+            PolarAlignGeometry.SeparationDeg(a.RaDegJnow, a.DecDegJnow, b.RaDegJnow, b.DecDegJnow) * 3600.0;
+
+        /// <summary><see cref="FitThreePointOrFail"/> for three points or more, with the same refusals:
+        /// <paramref name="toldTurnsDeg"/> are the turns between them, and <c>OffCircleArcsec</c> is each point's distance from
+        /// the fitted circle (zeros for three points, which always lie on one).</summary>
+        internal static ((double RaDeg, double DecDeg, double ConeDeg) Axis, double MismatchDeg, double[] OffCircleArcsec) FitPointsOrFail(
+                IReadOnlyList<(PolarAlignSolveOutcome S, DateTimeOffset At)> points, IReadOnlyList<double> toldTurnsDeg, bool north,
+                SiteSettingsDto? refractAt = null) {
+            ArgumentNullException.ThrowIfNull(points);
+            ArgumentNullException.ThrowIfNull(toldTurnsDeg);
+            var closest = double.PositiveInfinity;
+            for (var i = 0; i < points.Count; i++) {
+                for (var j = i + 1; j < points.Count; j++) {
+                    closest = Math.Min(closest, ApartArcsec(points[i].S, points[j].S));
+                }
+            }
             if (!(closest >= MinPointSeparationArcsec)) {
                 throw new RoutineFailedException("axis_fit_failed", string.Create(CultureInfo.InvariantCulture,
-                    $"the three frames show the same field (two of them are {closest:F0}″ apart): the mount did not turn, or the camera looks straight down the RA axis — check the mount turns in RA (clutch tight, nothing blocking it), then start again"));
+                    $"the {(points.Count == 3 ? "three" : "four")} frames show the same field (two of them are {closest:F0}″ apart): the mount did not turn, or the camera looks straight down the RA axis — check the mount turns in RA (clutch tight, nothing blocking it), then start again"));
             }
-            double ToRef((PolarAlignSolveOutcome S, DateTimeOffset At) p) =>
-                p.S.RaDegJnow + (p3.At - p.At).TotalSeconds * SiderealDegPerSecond;
-            var ra1 = ToRef(p1);
-            var ra2 = ToRef(p2);
-            var ra3 = p3.S.RaDegJnow;
+            var last = points[^1].At;
+            // The pointings the turns are checked on, in the same frame as the axis they are checked about.
+            var at = points.Select(p => (RaDeg: p.S.RaDegJnow + (last - p.At).TotalSeconds * SiderealDegPerSecond, DecDeg: p.S.DecDegJnow)).ToArray();
             (double RaDeg, double DecDeg, double ConeDeg) axis;
+            double[] offCircle;
             try {
-                axis = PolarAlignGeometry.FitAxisThreePoint(
-                    ra1, p1.S.DecDegJnow, ra2, p2.S.DecDegJnow, ra3, p3.S.DecDegJnow, north);
+                if (refractAt is not null) {
+                    (axis, at, offCircle) = PolarAlignGeometry.FitAxisRefracted(at, north, refractAt.LatitudeDeg, refractAt.LongitudeDeg, last);
+                } else {
+                    (axis, offCircle) = PolarAlignGeometry.FitAxis(at, north);
+                }
             } catch (ArgumentOutOfRangeException ex) {
                 throw new RoutineFailedException("axis_fit_failed", ex.Message);
             }
@@ -356,19 +425,18 @@ namespace OpenAstroAra.Server.Services {
             var raSense = north ? 1.0 : -1.0;
             double MotorTurnDeg(double groundTurnDeg, DateTimeOffset from, DateTimeOffset to) =>
                 (raSense * groundTurnDeg) + ((to - from).TotalSeconds * SiderealDegPerSecond);
-            var solved1 = MotorTurnDeg(
-                PolarAlignGeometry.TurnAboutAxisDeg(axis.RaDeg, axis.DecDeg, ra1, p1.S.DecDegJnow, ra2, p2.S.DecDegJnow), p1.At, p2.At);
-            var solved2 = MotorTurnDeg(
-                PolarAlignGeometry.TurnAboutAxisDeg(axis.RaDeg, axis.DecDeg, ra2, p2.S.DecDegJnow, ra3, p3.S.DecDegJnow), p2.At, p3.At);
+            var solved = toldTurnsDeg.Select((_, i) => MotorTurnDeg(PolarAlignGeometry.TurnAboutAxisDeg(
+                axis.RaDeg, axis.DecDeg, at[i].RaDeg, at[i].DecDeg, at[i + 1].RaDeg, at[i + 1].DecDeg), points[i].At, points[i + 1].At)).ToArray();
             static bool AsTold(double solvedDeg, double toldDeg) =>
                 Math.Abs(solvedDeg) >= MinSolvedTurnRatio * Math.Abs(toldDeg) && Math.Abs(solvedDeg) <= MaxSolvedTurnRatio * Math.Abs(toldDeg);
-            var mismatch = Math.Max(
-                Math.Abs(Math.Abs(solved1) - Math.Abs(toldTurn1Deg)), Math.Abs(Math.Abs(solved2) - Math.Abs(toldTurn2Deg)));
-            if (!AsTold(solved1, toldTurn1Deg) || !AsTold(solved2, toldTurn2Deg)) {
+            var mismatch = solved.Zip(toldTurnsDeg, (s, told) => Math.Abs(Math.Abs(s) - Math.Abs(told))).Max();
+            if (!solved.Zip(toldTurnsDeg, AsTold).All(ok => ok)) {
+                static string Turns(IEnumerable<double> turns) =>
+                    string.Join(" and ", turns.Select(t => string.Create(CultureInfo.InvariantCulture, $"{Math.Abs(t):F1}°")));
                 throw new RoutineFailedException("axis_fit_failed", string.Create(CultureInfo.InvariantCulture,
-                    $"the mount did not turn as told: the frames show turns of {Math.Abs(solved1):F1}° and {Math.Abs(solved2):F1}° where the motor was told {Math.Abs(toldTurn1Deg):F1}° and {Math.Abs(toldTurn2Deg):F1}° (a slipping clutch, a stalled motor, a stop that landed far too late) — check the mount and start again"));
+                    $"the mount did not turn as told: the frames show turns of {Turns(solved)} where the motor was told {Turns(toldTurnsDeg)} (a slipping clutch, a stalled motor, a stop that landed far too late) — check the mount and start again"));
             }
-            return (axis, mismatch);
+            return (axis, mismatch, offCircle);
         }
 
         /// <summary>The run's end: state <c>checked</c>, its event, the §45.13 row (outcome <c>checked</c>) and the lease
@@ -403,6 +471,8 @@ namespace OpenAstroAra.Server.Services {
             ["altitude_sigma_arcmin"] = result.AltitudeSigmaArcmin,
             ["azimuth_sigma_arcmin"] = result.AzimuthSigmaArcmin,
             ["total_sigma_arcmin"] = result.TotalSigmaArcmin,
+            ["misfit_arcsec"] = result.MisfitArcsec,
+            ["turn_not_clean"] = result.TurnNotClean,
             ["measured_at"] = result.MeasuredAt.ToString("O", CultureInfo.InvariantCulture),
         };
 
@@ -462,6 +532,9 @@ namespace OpenAstroAra.Server.Services {
             _azErrorArcmin = null;
             _lastFrame = null;
             _measurementNoisy = false;
+            _mountShifted = false;
+            _readoutCaution = null;
+            ClearLiveNoiseLocked();
         }
 
         /// <summary>The next state of the chain after Done (<c>homing</c>, <c>checking</c>), announced by its
@@ -491,10 +564,15 @@ namespace OpenAstroAra.Server.Services {
                     ["stage"] = _stage,
                     ["state"] = _state,
                     ["check_solves_done"] = _checkSolvesDone,
-                    ["check_solves_total"] = CheckSolves,
+                    ["check_solves_total"] = _checkSolvesTotal,
                 };
                 if (_checkResult is { } verdict) {
                     payload["check_result"] = CheckResultJson(verdict);
+                }
+                payload["turn_spread_deg"] = _turnSpreadDeg;
+                payload["turn_spread_note"] = _turnSpreadNote;
+                if (PrecisionDtoLocked() is { } precision) {
+                    payload["precision"] = PrecisionJson(precision);
                 }
             }
             return PublishAsync(WsEventCatalog.PolarAlignStage, payload);

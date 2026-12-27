@@ -53,7 +53,8 @@ namespace OpenAstroAra.Server.Services;
 ///   2. park the mount when it can park (90 s cap), else stop tracking
 ///   3. disconnect filter wheel / focuser / rotator / flat panel
 ///   4. warm the cooler by stepping the set-point toward ambient at the
-///      profile's <c>CoolerRampCPerMin</c> (hard 30-minute cap), then cooler off
+///      profile's <c>CoolerRampCPerMin</c> (hard 30-minute cap, sooner once the
+///      sensor is as warm as the night), then cooler off
 ///   5. disconnect the camera — only AFTER the warm-up, per §58.12 (a
 ///      disconnect mid-warm-up strands the TEC cold and the sensor warms
 ///      violently when power drops)
@@ -262,6 +263,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown/countdown.")]
     private async Task CountdownAsync(Guid sequenceId, Guid runId, TimeSpan wait, CancellationTokenSource ownCts) {
+        LeftMoves.Leave();
         try {
             await Task.Delay(wait, ownCts.Token).ConfigureAwait(false);
         } catch (OperationCanceledException) {
@@ -365,7 +367,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         if (!Abandoned()) {
             var warm = await _ladder.WarmCoolerAsync(abandon).ConfigureAwait(false);
             summary.Append(warm.Text);
-            if (warm.Outcome is (LadderOutcome.Done or LadderOutcome.Skipped) && !Abandoned()) {
+            if (warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled) && !Abandoned()) {
                 summary.Append((await _ladder.DisconnectCameraAsync().ConfigureAwait(false)).Text);
             }
         }

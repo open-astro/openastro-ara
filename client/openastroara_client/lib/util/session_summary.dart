@@ -1,3 +1,4 @@
+import '../l10n/l10n.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../services/notifications_api.dart';
 
@@ -8,6 +9,8 @@ import '../services/notifications_api.dart';
 class SessionSummary {
   final String sequenceId;
   final String runId;
+
+  /// As the user named it; may be empty.
   final String sequenceName;
   final SequenceRunState state;
   final String? targetName;
@@ -53,35 +56,36 @@ class SessionSummary {
 
   /// "Session finished overnight" / "Session ended with errors" /
   /// "Session ended overnight" / "Session needs you".
-  String get title => switch (state) {
-    SequenceRunState.completed when hadErrors => 'Session ended with errors',
-    SequenceRunState.completed => 'Session finished overnight',
-    SequenceRunState.pausedAwaitingUser => 'Session paused — the rig needs you',
-    _ => 'Session ended overnight',
+  String title(AppLocalizations l) => switch (state) {
+    SequenceRunState.completed when hadErrors => l.morningTitleErrors,
+    SequenceRunState.completed => l.morningTitleFinished,
+    SequenceRunState.pausedAwaitingUser => l.morningTitleNeedsYou,
+    _ => l.morningTitleEnded,
   };
 
   /// The one-paragraph account: what happened to which sequence and when.
-  String get headline {
-    final when = endedUtc == null ? '' : ' at ${_hhmm(endedUtc!)}';
+  String headline(AppLocalizations l) {
+    final at = endedUtc == null ? null : _hhmm(endedUtc!);
+    final name = sequenceName.trim().isEmpty ? l.morningUnnamed : sequenceName;
     final on = targetName == null || targetName!.trim().isEmpty
-        ? sequenceName
-        : '$sequenceName ($targetName)';
+        ? name
+        : '$name ($targetName)';
+    final what = switch (state) {
+      SequenceRunState.completed when hadErrors =>
+        at == null ? l.morningErrors(on) : l.morningErrorsAt(on, at),
+      SequenceRunState.completed =>
+        at == null ? l.morningCompleted(on) : l.morningCompletedAt(on, at),
+      SequenceRunState.failed =>
+        at == null ? l.morningFailed(on) : l.morningFailedAt(on, at),
+      SequenceRunState.stopped =>
+        at == null ? l.morningStopped(on) : l.morningStoppedAt(on, at),
+      SequenceRunState.pausedAwaitingUser =>
+        at == null ? l.morningPaused(on) : l.morningPausedAt(on, at),
+      _ => at == null ? l.morningEnded(on) : l.morningEndedAt(on, at),
+    };
     // The rig's own words for what went wrong, after the line.
     final why = reasonText?.trim() ?? '';
-    final because = hadErrors && why.isNotEmpty ? ' $why' : '';
-    return switch (state) {
-      SequenceRunState.completed when hadErrors =>
-        '$on ended with errors$when.$because',
-      SequenceRunState.completed => '$on ran to completion$when.',
-      SequenceRunState.failed => '$on failed$when.$because',
-      SequenceRunState.stopped => '$on was stopped$when.',
-      SequenceRunState.pausedAwaitingUser =>
-        endedUtc == null
-            ? '$on paused and is waiting for you — resume it or stop it.'
-            : '$on paused and is waiting for you; the rig was dealt with$when. '
-                  'Resume it or stop it.',
-      _ => '$on ended$when.',
-    };
+    return hadErrors && why.isNotEmpty ? '$what $why' : what;
   }
 
   /// What an acknowledgement is keyed on: the run AND the state it was seen
@@ -92,9 +96,7 @@ class SessionSummary {
   static String ackKeyFor(String runId, SequenceRunState state) =>
       '$runId:${state.name}';
 
-  String get framesLine => framesCaptured == 1
-      ? '1 frame captured'
-      : '$framesCaptured frames captured';
+  String framesLine(AppLocalizations l) => l.morningFrames(framesCaptured);
 
   static String _hhmm(DateTime utc) {
     final d = utc.toLocal();
@@ -184,9 +186,7 @@ SessionSummary? buildSessionSummary({
   return SessionSummary(
     sequenceId: run.sequenceId.isEmpty ? sequence.id : run.sequenceId,
     runId: run.runId,
-    sequenceName: sequence.name.trim().isEmpty
-        ? 'Your sequence'
-        : sequence.name,
+    sequenceName: sequence.name,
     state: state,
     targetName: run.currentTargetName,
     startedUtc: run.startedUtc,

@@ -155,6 +155,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void Resolve_finds_the_profile_the_guider_stored_under_question_marks() {
+            // Rig night 2026-12-21: "·" reached the guider as "?", so the exact name was never in its list and
+            // each connect tried to create the profile again ("profile name already exists").
+            var r = PHD2Guider.ResolveAraProfileSelection(
+                overrideProfileId: null, selectedProfileId: 1, activeAraProfileName: "Askar N160 \u00B7 AM5N", activeAraProfileId: RigId,
+                availableProfiles: Profiles((1, "My Equipment"), (2, "Askar N160 ? AM5N")));
+            Assert.That(r, Is.EqualTo(new AraProfileSelection(AraProfileActionKind.SelectByName, 2, "Askar N160 ? AM5N")));
+        }
+
+        [Test]
         public void Resolve_creates_ara_profile_when_absent() {
             var r = PHD2Guider.ResolveAraProfileSelection(
                 overrideProfileId: null, selectedProfileId: 1, activeAraProfileName: "RedCat on HEQ5",

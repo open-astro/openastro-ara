@@ -5,9 +5,9 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_live_stack_row.dart';
 import 'package:openastroara/screens/simple/simple_queue_screen.dart';
-import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/session_live_stack_api.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -47,7 +47,9 @@ Future<ProviderContainer> _pump(
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
-          body: Center(child: SizedBox(width: 248, child: child)),
+          body: Center(
+            child: SizedBox(width: 248, child: PhoneLook(child: child)),
+          ),
         ),
       ),
     ),
@@ -144,12 +146,7 @@ void main() {
       'disabled', (tester) async {
     await _pump(tester, FakeSessionLiveStackClient());
     expect(_row, findsOneWidget);
-    expect(
-      tester
-          .widget<SimpleSegment>(find.byKey(const Key('simple-live-stack-on')))
-          .selected,
-      isFalse,
-    );
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     expect(
       find.byKey(const Key('simple-live-stack-view')),
       findsNothing,
@@ -175,12 +172,7 @@ void main() {
     await tester.tap(find.byKey(const Key('simple-live-stack-reset')));
     await tester.pump();
     expect(daemon.count('reset'), 1);
-    expect(
-      tester
-          .widget<SimpleSegment>(find.byKey(const Key('simple-live-stack-on')))
-          .selected,
-      isTrue,
-    );
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
   });
 
   testWidgets('switching off posts stop', (tester) async {

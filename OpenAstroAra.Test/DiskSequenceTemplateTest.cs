@@ -116,6 +116,46 @@ namespace OpenAstroAra.Test {
             Assert.That(list, Has.Count.EqualTo(3));  // built-ins only
         }
 
+        // What macOS writes beside a file it copies to a disk of another system: not JSON, starts with zeros.
+        private static readonly byte[] MacCompanion = [0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00];
+
+        [Test]
+        public async Task ListAsync_skips_macOS_companion_files_and_still_logs_a_broken_template() {
+            var companion = Path.Combine(_templatesDir, "._comet.json");
+            await File.WriteAllBytesAsync(companion, MacCompanion);
+            await File.WriteAllTextAsync(Path.Combine(_templatesDir, "comet.json"), "{ not valid json");
+            var log = new CapturingLogger();
+            var svc = new PlaceholderSequenceTemplateService(Mock.Of<ISequenceService>(), _profileDir, log, seedStarterTemplates: false);
+
+            await svc.ListAsync(CancellationToken.None);
+
+            Assert.That(log.Warnings, Has.Count.EqualTo(1), "one line, for the real template");
+            Assert.That(log.Warnings[0], Does.Contain("comet.json").And.Not.Contain("._comet.json"));
+            Assert.That(File.Exists(companion), Is.True, "skipped, not deleted");
+        }
+
+        [Test]
+        public void Seeding_does_not_copy_macOS_companion_files() {
+            var shipped = Path.Combine(_profileDir, "shipped");
+            Directory.CreateDirectory(shipped);
+            File.WriteAllText(Path.Combine(shipped, "comet.json"), "{}");
+            File.WriteAllBytes(Path.Combine(shipped, "._comet.json"), MacCompanion);
+
+            _ = new PlaceholderSequenceTemplateService(Mock.Of<ISequenceService>(), _profileDir, shippedTemplatesDir: shipped);
+
+            Assert.That(Directory.GetFiles(_templatesDir).Select(Path.GetFileName).Single(), Is.EqualTo("comet.json"));
+        }
+
+        private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<PlaceholderSequenceTemplateService> {
+            public System.Collections.Generic.List<string> Warnings { get; } = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+            public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+                TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) Warnings.Add(formatter(state, exception));
+            }
+        }
+
         [Test]
         public void TemplateExists_includes_disk_templates() {
             var diskJson = """

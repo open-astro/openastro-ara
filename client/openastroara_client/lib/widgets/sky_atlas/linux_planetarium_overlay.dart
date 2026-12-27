@@ -7,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/planetarium_overlay.dart';
 import '../../state/alarm/safety_alarm_state.dart'
     show safetyAlarmShowingProvider;
+import '../../state/alarm/flip_alert_state.dart';
 import '../../state/app_shell_state.dart';
+import '../../state/shutdown_state.dart';
 import '../../state/simple_mode_state.dart';
+import '../../state/sky_atlas/sky_page_state.dart';
 import '../../theme/ara_colors.dart';
 import 'over_sky.dart';
 
@@ -34,7 +37,8 @@ final RouteObserver<ModalRoute<void>> planetariumRouteObserver =
 ///
 /// In Simple Mode the panels, Switch look, the messages and Emergency Stop lie
 /// over this widget's rect, so the overlay takes the largest part of it that
-/// none of them is on (see [OverSky]).
+/// none of them is on (see [OverSky]), and the page hears of them as they are
+/// from there ([SkyPageNotifier.standsAt]).
 class LinuxPlanetariumOverlay extends ConsumerStatefulWidget {
   const LinuxPlanetariumOverlay({super.key});
 
@@ -142,7 +146,13 @@ class _LinuxPlanetariumOverlayState
   void _pushBounds() {
     final rect = _place();
     if (_debug) debugPrint('planetarium_overlay: push $rect (last $_lastBounds)');
-    if (rect == null || rect == _lastBounds) return;
+    if (rect == null) return;
+    if (_inSimple) {
+      ref
+          .read(skyPageProvider.notifier)
+          .standsAt(rect, MediaQuery.sizeOf(context));
+    }
+    if (rect == _lastBounds) return;
     _lastBounds = rect;
     _overlay.setBounds(rect);
   }
@@ -198,8 +208,11 @@ class _LinuxPlanetariumOverlayState
         // Simple Mode keeps the sky loaded while it shows a frame, offstage
         // with its tickers off: the native overlay must hide then too.
         TickerMode.valuesOf(context).enabled &&
-        // The alarm lies over every route but is none itself.
-        !ref.watch(safetyAlarmShowingProvider);
+        // The alarm, the flip alert and the shutdown window lie over every
+        // route but are none.
+        !ref.watch(safetyAlarmShowingProvider) &&
+        ref.watch(flipAlertProvider.select((a) => a == null)) &&
+        !ref.watch(shutdownProvider.select((s) => s.open));
     // Geometry and visibility can only be read/applied after this frame lays
     // the slot out.
     _follow();

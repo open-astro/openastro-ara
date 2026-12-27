@@ -167,7 +167,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
             if (!identity.Devices.TryGetValue(key, out stored)) {
                 stored = previous;
             }
-            outcome = EquipmentIdentityReconcile.Decide(stored, live);
+            outcome = EquipmentIdentityReconcile.Decide(slot, stored, live);
             if (outcome == EquipmentIdentityOutcome.Unchanged) {
                 return outcome;
             }
@@ -187,6 +187,10 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
         var newId = GuiderCameraReconcile.ForLog(live.UniqueId);
         if (outcome == EquipmentIdentityOutcome.FirstSeen) {
             LogFirstSeen(key, newName, newId);
+            return outcome;
+        }
+        if (outcome == EquipmentIdentityOutcome.Named) {
+            LogNamed(key, oldName, newName);
             return outcome;
         }
         LogChanged(key, oldName, oldId, newName, newId);
@@ -213,6 +217,8 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
                 _store.PutTrackingCalibration(null);
                 // #1589 — it is the mount's answer: kept for another mount, Dec could run away after a flip.
                 _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = null });
+                // The Guiding step's calibration and assistant run were made through the old mount.
+                _store.PutCalibrationState(_store.GetCalibrationState() with { GuiderCalibration = null, GuidingAssistant = null });
                 break;
             case GearSlot.GuideCamera:
                 var state = _store.GetCalibrationState();
@@ -271,6 +277,9 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Gear slot {Slot} first seen: '{Name}' ({UniqueId}) recorded in the profile (#1362)")]
     private partial void LogFirstSeen(string slot, string name, string uniqueId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Gear slot {Slot}: '{OldName}' now reports its model, '{NewName}'; same device, nothing cleared (#1589)")]
+    private partial void LogNamed(string slot, string oldName, string newName);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Gear slot {Slot} changed: '{OldName}' ({OldUniqueId}) -> '{NewName}' ({NewUniqueId}); derived calibrations cleared, user told (#1362)")]

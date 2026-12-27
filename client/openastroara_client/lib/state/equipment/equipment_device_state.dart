@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
+import '../../models/ws_event.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/equipment_device_api.dart';
 import '../settings/equipment_connection_state.dart';
+import '../sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../ws/ws_providers.dart';
 
 /// Shared connect / disconnect / refresh / settle engine for the single-instance
@@ -83,6 +86,18 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   // guard can't catch that, both reads share the generation.
   int _readIssue = 0;
 
+  /// A push came while a read was on its way: the state can be older than what
+  /// the push told, and the next read follows at once.
+  bool get readsAgain => _pushPending;
+
+  // Done when the latest issued [refresh] is; null while none is out.
+  Future<void>? _readOut;
+
+  /// When the state was read from the rig, by this device's clock: a progress
+  /// in it is that old. Null before the first read.
+  DateTime? get readAt => _readAt;
+  DateTime? _readAt;
+
   /// The API client bound to the **active** server, read with `ref.watch` so a
   /// server change rebuilds the notifier. Returns `null` when no server is active.
   EquipmentDeviceClient<T>? watchClient();
@@ -95,6 +110,19 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   /// notifier to react (the events carry the lowercase `device_type` token).
   EquipmentDeviceType get deviceType;
 
+  /// Whether [event] says that this device has something new to read.
+  @protected
+  bool isPush(WsEvent event) =>
+      event.type == WsEventTypes.equipmentStateChanged &&
+      DiscoveredDevice.tryParseDeviceType(
+            event.payloadAs(EquipmentStateChangedPayload.fromJson)?.deviceType,
+          ) ==
+          deviceType;
+
+  /// The rig answered a read, maybe with the same as before: [state] is new.
+  @protected
+  void onRead() {}
+
   @override
   Future<T?> build() async {
     // Reset the in-flight guards on a server change: a stale guard from the old
@@ -102,6 +130,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     _refreshing = false;
     _acting = false;
     _pushPending = false;
+    _readOut = null;
     // Failures counted against the OLD server must not carry over: three
     // failures on server A plus one on server B would otherwise trip the
     // threshold on a device that has failed once on its current link.
@@ -138,11 +167,12 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     // moved — and both polls stay as fallback for daemons predating the events.
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'equipment.state_changed') return;
-      final eventType = DiscoveredDevice.tryParseDeviceType(
-        event.payload['device_type'],
-      );
-      if (eventType == deviceType) _onPush();
+      if (event != null && isPush(event)) _onPush();
+    });
+    // What changed while the link was lost was pushed to nobody (#1901: a restart
+    // of the rig's computer, after which it connects its devices by itself).
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) _onPush();
     });
     final api = watchClient();
     if (api == null) return null;
@@ -160,6 +190,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
         return value;
       }
     }
+    _readAt = ref.read(clockProvider)();
     _syncPolls(status);
     return status;
   }
@@ -256,6 +287,19 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     refresh();
   }
 
+  /// Read the device with a read that starts now, whatever else is out, and
+  /// come back once the state shows it: [refresh] may be dropped for a read that
+  /// was asked for before what the caller wants to see. An older read that ends
+  /// later is dropped by its issue number; a later one takes this one's place.
+  Future<void> refreshNow() async {
+    await refresh(readClient());
+    while (ref.mounted) {
+      final later = _readOut;
+      if (later == null) return;
+      await later;
+    }
+  }
+
   /// Re-read the device status. [client] pins the read to a specific client (used
   /// by the actions so a mid-action server switch can't redirect it); when omitted
   /// it reads the current active client and is serialized by [_refreshing].
@@ -273,6 +317,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     }
     final gen = _generation;
     final issue = ++_readIssue;
+    final done = Completer<void>();
+    _readOut = done.future;
     try {
       final api = client ?? readClient();
       // AsyncValue.guard captures the read into data/error rather than throwing;
@@ -285,7 +331,9 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
       if (ref.mounted && gen == _generation && issue == _readIssue) {
         if (next case AsyncData<T?>(:final value)) {
           _consecutiveReadFailures = 0;
+          _readAt = ref.read(clockProvider)();
           state = next;
+          onRead();
           _syncPolls(value);
         } else if (next case AsyncError<T?>(:final error, :final stackTrace)) {
           // A real outage must not hold stale "connected" green forever: after
@@ -317,6 +365,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
         }
       }
     } finally {
+      if (issue == _readIssue) _readOut = null;
+      done.complete();
       if (manual && gen == _generation) {
         _refreshing = false;
         _replayPendingPush();
@@ -325,7 +375,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   }
 
   // Pick the right poll for the current state: the fast settle-poll while
-  // connecting, the slow liveness-poll while connected, neither otherwise. On a
+  // connecting, the slow liveness-poll while connected or waited for, neither otherwise. On a
   // refresh that fails to read, this isn't called (see refresh()) so a transient
   // error leaves the running timer in place rather than stranding the device.
   void _syncPolls(T? status) {
@@ -335,7 +385,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     }
     // Fast-poll (settle cadence) while connecting OR while connected-but-busy (a
     // focuser moving, a dome slewing) so the panel tracks the device to rest; the
-    // slow liveness-poll otherwise; nothing when disconnected/errored.
+    // slow liveness-poll otherwise, also while the rig waits for it (the push that
+    // ends the wait can be lost); nothing when disconnected/errored.
     final busy = status.isConnected && status.isBusy;
     if (!busy) _busyCapSpent = false;
     if (busy && _busyCapSpent) {
@@ -344,7 +395,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     } else if (status.isConnecting || busy) {
       _cancelLive();
       _armSettle();
-    } else if (status.isConnected) {
+    } else if (status.isConnected || status.isWaiting) {
       _cancelSettle();
       _armLive();
     } else {

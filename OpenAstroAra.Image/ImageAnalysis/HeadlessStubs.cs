@@ -89,6 +89,11 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         /// star, → 0 an elongated one. The §59.4 asymmetry/tilt signal (guiding drift, tilt, coma).</summary>
         public double Roundness { get; set; }
 
+        /// <summary>Direction of the star's long axis in the picture, degrees in [0, 180): 0 along +x (columns),
+        /// 90 along +y (rows, downwards). An axis, not a vector: 10° and 190° are the same line. Meaningless for a
+        /// round star (<see cref="Roundness"/> near 1).</summary>
+        public double ElongationAngleDeg { get; set; }
+
         /// <summary>Background-corrected peak-to-background ratio, (peak − background) / max(1, background)
         /// — the scale-invariant central brightness that collapses as a refractor defocuses. The 1-ADU
         /// denominator floor keeps it bounded on an all-dark/bias-free frame.</summary>

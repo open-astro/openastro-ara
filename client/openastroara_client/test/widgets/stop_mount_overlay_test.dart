@@ -7,11 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:dio/dio.dart' show DioException, RequestOptions, Response;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/models/ws_event_types.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/sequence_api.dart';
@@ -26,6 +29,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/stop_mount_overlay.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
@@ -75,6 +79,9 @@ class _FakeSolveApi extends PlateSolveApi {
   _FakeSolveApi() : super(const AraServer(hostname: 'h', port: 5555));
   int calls = 0;
   Object? error;
+
+  /// When set, the photo takes until this completes.
+  Future<void>? gate;
   VerifyPositionResult answer = const VerifyPositionResult(
     success: true, solvedRaHours: 9.93, solvedDecDegrees: 69.07,
     mountRaHours: 9.93, mountDecDegrees: 69.57, intendedRaHours: 9.93, intendedDecDegrees: 69.07,
@@ -82,6 +89,7 @@ class _FakeSolveApi extends PlateSolveApi {
   @override
   Future<VerifyPositionResult> verifyPosition({double? exposureSeconds}) async {
     calls++;
+    if (gate case final g?) await g;
     if (error case final e?) throw e;
     return answer;
   }
@@ -215,7 +223,7 @@ void main() {
   late _FakeSolveApi solveApi;
   late ProviderContainer container;
 
-  Future<void> pump(WidgetTester tester, {Widget child = const Text('tab content'), bool quiet = false, List<Override> extra = const []}) async {
+  Future<void> pump(WidgetTester tester, {Widget child = const Text('tab content'), bool quiet = false, Locale? locale, List<Override> extra = const []}) async {
     ws = StreamController<WsEvent>.broadcast();
     addTearDown(ws.close);
     mountApi = _FakeMountApi();
@@ -234,6 +242,9 @@ void main() {
           ...extra,
         ],
         child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: StopMountListener(quiet: quiet, child: child),
           ),
@@ -263,7 +274,7 @@ void main() {
 
     await fire(
       tester,
-      _event(SlewWsEvents.started, {
+      _event(WsEventTypes.telescopeSlewStarted, {
         'target_ra_hours': 9.92,
         'target_dec_degrees': 69.1,
       }),
@@ -271,7 +282,7 @@ void main() {
     expect(find.byKey(const ValueKey('stop_mount_button')), findsOneWidget);
     expect(find.textContaining('RA 9.92h'), findsOneWidget);
 
-    await fire(tester, _event(SlewWsEvents.complete));
+    await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
     expect(
       find.byKey(const ValueKey('stop_mount_button')),
       findsNothing,
@@ -279,9 +290,48 @@ void main() {
     );
   });
 
+  // The Stop button of a moving mount goes by the event's name, never by what
+  // is in it.
+  for (final (what, started, aborted) in [
+    ('without its fields', <String, dynamic>{}, <String, dynamic>{}),
+    (
+      'with fields of a wrong type',
+      {'target_ra_hours': '9.92', 'target_dec_degrees': 69.1},
+      {'halted_ra_hours': 9.57, 'halted_dec_degrees': true, 'reason': 3},
+    ),
+  ]) {
+    for (final quiet in [false, true]) {
+      testWidgets('quiet $quiet: a slew event $what still opens and ends the panic stop', (tester) async {
+        final button = find.byKey(const ValueKey('stop_mount_button'));
+        await pump(tester, quiet: quiet, child: const Focus(autofocus: true, child: Text('tab content')));
+        Future<int> stops() async {
+          mountApi.commands.clear();
+          await tester.sendKeyEvent(LogicalKeyboardKey.space);
+          await tester.pumpAndSettle();
+          return mountApi.commands.where((c) => c == 'abort').length;
+        }
+
+        for (final (over, payload) in [
+          (WsEventTypes.telescopeSlewComplete, {...started, 'duration_seconds': 'long'}),
+          (WsEventTypes.telescopeSlewAborted, aborted),
+        ]) {
+          await fire(tester, _event(WsEventTypes.telescopeSlewStarted, started));
+          expect(button, quiet ? findsNothing : findsOneWidget);
+          expect(await stops(), 1, reason: 'Space stops a mount that moves');
+          await fire(tester, _event(over, payload));
+          expect(button, findsNothing);
+          expect(find.text('Mount stopped at user request'),
+              over == WsEventTypes.telescopeSlewAborted && !quiet ? findsOneWidget : findsNothing);
+          expect(await stops(), 0, reason: '$over: nothing turns any more');
+        }
+        if (!quiet) expect(find.text('Current position: unknown'), findsOneWidget);
+      });
+    }
+  }
+
   testWidgets('tapping the button issues the panic stop', (tester) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
 
     await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
     await tester.pumpAndSettle();
@@ -298,11 +348,11 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
 
     await fire(
       tester,
-      _event(SlewWsEvents.aborted, {
+      _event(WsEventTypes.telescopeSlewAborted, {
         'halted_ra_hours': 9.57,
         'halted_dec_degrees': 61.0,
         'reason': 'user_request',
@@ -316,8 +366,8 @@ void main() {
 
   testWidgets('on iOS the post-stop window is an iOS alert with Close as its default action', (tester) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted, {'reason': 'user_request'}));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted, {'reason': 'user_request'}));
     expect(find.byType(CupertinoAlertDialog), findsOneWidget);
     final close = tester.widget<CupertinoDialogAction>(find.byKey(const ValueKey('stop_modal_close')));
     expect(close.isDefaultAction, isTrue);
@@ -330,12 +380,25 @@ void main() {
 
   testWidgets('quiet (Simple Mode, no popups): no slewing banner and no stopped dialog', (tester) async {
     await pump(tester, quiet: true);
-    await fire(tester, _event(SlewWsEvents.started, {'target_ra_hours': 9.92, 'target_dec_degrees': 69.1}));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted, {'target_ra_hours': 9.92, 'target_dec_degrees': 69.1}));
     expect(find.byKey(const ValueKey('stop_mount_button')), findsNothing);
-    await fire(tester, _event(SlewWsEvents.aborted, {'reason': 'user_request'}));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted, {'reason': 'user_request'}));
     expect(find.text('Mount stopped at user request'), findsNothing);
     expect(find.byType(AlertDialog), findsNothing);
   });
+
+  for (final quiet in [false, true]) {
+    testWidgets('quiet $quiet: a slew that Ara itself stopped for a plan that starts is over, and no window asks about it (#1185)', (tester) async {
+      await pump(tester, quiet: quiet, child: const Focus(autofocus: true, child: Text('tab content')));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted, {'target_ra_hours': 9.92, 'target_dec_degrees': 69.1}));
+      await fire(tester, _event(WsEventTypes.telescopeSlewAborted, {'halted_ra_hours': 9.57, 'halted_dec_degrees': 61.0, 'reason': 'sky_flats'}));
+      expect(find.text('Mount stopped at user request'), findsNothing);
+      expect(find.byKey(const ValueKey('stop_mount_button')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(mountApi.commands, isEmpty, reason: 'nothing turns any more');
+    });
+  }
 
   testWidgets('quiet: Space during a slew with the server unreachable says so in a pill, no snackbar (#1556)', (tester) async {
     await pump(
@@ -344,7 +407,7 @@ void main() {
       child: const Focus(autofocus: true, child: Text('tab content')),
       extra: [simpleModeActiveProvider.overrideWithValue(true)],
     );
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
     mountApi.failCommands = true;
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
@@ -359,10 +422,10 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
     await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
     await tester.pumpAndSettle();
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     // The §57.4 pause lands after the modal opens (gate-arm semantics).
     await fire(
       tester,
@@ -379,10 +442,10 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
     await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
     await tester.pumpAndSettle();
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     await fire(
       tester,
       _event(SequenceWsEvents.paused, {'sequence_id': 'run-7'}),
@@ -397,10 +460,10 @@ void main() {
   testWidgets('skip target on a rig that has no such route says to update it, and the run stays paused', (tester) async {
     await pump(tester);
     seqApi.oldRig = true;
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
     await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
     await tester.pumpAndSettle();
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     await fire(tester, _event(SequenceWsEvents.paused, {'sequence_id': 'run-7'}));
 
     await tester.tap(find.byKey(const ValueKey('stop_modal_skip')));
@@ -420,8 +483,8 @@ void main() {
     editor.load(_pausedPlan());
     editor.setNodeField(const [0], 'ExposureTime', 180.0);
     expect(container.read(sequenceEditorProvider)!.isDirty, isTrue);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     await fire(tester, _event(SequenceWsEvents.paused, {'sequence_id': 'run-7'}));
   }
 
@@ -452,8 +515,8 @@ void main() {
     // #837 r3 — PauseActiveRunsAsync pauses every active run; the modal's
     // answer applies to all of them, not just the last-seen id.
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     await fire(
       tester,
       _event(SequenceWsEvents.paused, {'sequence_id': 'run-a'}),
@@ -475,7 +538,7 @@ void main() {
     // #837 r3 — abortSlew bypasses the per-device re-entrancy guard (the
     // moveAxis pattern): a mid-flight park must not swallow the STOP.
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
 
     // Hold a park in flight so performAction's _acting guard is latched.
     final parkGate = Completer<void>();
@@ -498,8 +561,8 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
 
     await tester.tap(find.byKey(const ValueKey('stop_modal_end')));
     await tester.pumpAndSettle();
@@ -510,7 +573,7 @@ void main() {
 
   testWidgets('a dropped server link clears a stale overlay', (tester) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
     expect(find.byKey(const ValueKey('stop_mount_button')), findsOneWidget);
 
     container.read(_linkUp.notifier).set(false);
@@ -558,7 +621,7 @@ void main() {
     );
 
     // The slew's END happens after reconnect, so the event stream clears it.
-    await fire(tester, _event(SlewWsEvents.complete));
+    await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
     expect(find.byKey(const ValueKey('stop_mount_button')), findsNothing);
   });
 
@@ -569,8 +632,8 @@ void main() {
     // no local button press, so the paused-run capture must arm on the
     // aborted event, not in the tap handler.
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted)); // no tap
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted)); // no tap
     await fire(
       tester,
       _event(SequenceWsEvents.paused, {'sequence_id': 'run-9'}),
@@ -588,8 +651,8 @@ void main() {
     // #837 r1 — the previous cycle's paused id must not leak: cycle 2's pause
     // hasn't landed yet, so the action explains rather than resuming run-7.
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     await fire(
       tester,
       _event(SequenceWsEvents.paused, {'sequence_id': 'run-7'}),
@@ -597,8 +660,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('stop_modal_close')));
     await tester.pumpAndSettle();
 
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted)); // cycle 2, pause not landed
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted)); // cycle 2, pause not landed
     await tester.tap(find.byKey(const ValueKey('stop_modal_resume')));
     await tester.pumpAndSettle();
 
@@ -615,22 +678,22 @@ void main() {
       expect(_Probe.initCount, 1);
       final state = tester.state(find.byType(_Probe));
 
-      await fire(tester, _event(SlewWsEvents.started));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
       expect(find.byKey(const ValueKey('stop_mount_button')), findsOneWidget);
       expect(tester.state(find.byType(_Probe)), same(state));
 
-      await fire(tester, _event(SlewWsEvents.complete));
+      await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
       expect(find.byKey(const ValueKey('stop_mount_button')), findsNothing);
       expect(tester.state(find.byType(_Probe)), same(state));
 
-      await fire(tester, _event(SlewWsEvents.started));
-      await fire(tester, _event(SlewWsEvents.aborted));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
       expect(tester.state(find.byType(_Probe)), same(state));
       // Dismiss the post-stop modal.
       await tester.tap(find.byKey(const ValueKey('stop_modal_close')));
       await tester.pumpAndSettle();
 
-      await fire(tester, _event(SlewWsEvents.started));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
       container.read(_linkUp.notifier).set(false);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('stop_mount_button')), findsNothing);
@@ -680,7 +743,7 @@ void main() {
       expect(mountApi.commands, isNot(contains('abort')),
           reason: 'idle: Space must not reach the mount');
 
-      await fire(tester, _event(SlewWsEvents.started));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
       expect(mountApi.commands, contains('abort'));
@@ -689,8 +752,8 @@ void main() {
 
   testWidgets('§57.4 Verify Position takes one image through the daemon and shows the three positions', (tester) async {
     await pump(tester);
-    await fire(tester, _event(SlewWsEvents.started, {'target_ra_hours': 9.93, 'target_dec_degrees': 69.07}));
-    await fire(tester, _event(SlewWsEvents.aborted, {'halted_ra_hours': 9.93, 'halted_dec_degrees': 69.57}));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted, {'target_ra_hours': 9.93, 'target_dec_degrees': 69.07}));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted, {'halted_ra_hours': 9.93, 'halted_dec_degrees': 69.57, 'reason': 'user_request'}));
     expect(find.byKey(const ValueKey('stop_modal_verify')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
@@ -707,13 +770,91 @@ void main() {
     await pump(tester);
     solveApi.error = const Refusal(
         cause: RefusalCause.noCamera, reason: 'no-camera', detail: 'The daemon\'s own English sentence.', status: 409);
-    await fire(tester, _event(SlewWsEvents.started));
-    await fire(tester, _event(SlewWsEvents.aborted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
     await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('stop_modal_verify_error')), findsOneWidget);
     expect(find.text('No camera is connected. Connect one in Camera settings, then try again.'), findsOneWidget,
         reason: 'the app words a known cause, not the daemon detail');
     expect(find.byKey(const ValueKey('stop_modal_verify')), findsOneWidget, reason: 'the user can try again');
+  });
+
+  group('in Brazilian Portuguese (#1751)', () {
+    const pt = Locale('pt', 'BR');
+
+    testWidgets('the slewing banner is in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt);
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      expect(find.text('A montagem está se movendo'), findsOneWidget);
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted, {'target_ra_hours': 9.92, 'target_dec_degrees': 69.1}));
+      expect(find.text('A montagem está indo para AR 9,92h, Dec +69,1°'), findsOneWidget);
+      expect(find.text('⛔ PARAR MONTAGEM'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('PARANDO…'), findsOneWidget);
+    });
+
+    testWidgets('the mount-stopped window is in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt);
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      await fire(tester, _event(WsEventTypes.telescopeSlewAborted, {'halted_ra_hours': 9.57, 'halted_dec_degrees': -61.0, 'reason': 'user_request'}));
+      expect([
+        for (final t in tester.widgetList<Text>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(Text))))
+          t.data,
+      ], [
+        'Montagem parada a pedido do usuário',
+        'Posição atual: AR 9,57h, Dec -61,0°',
+        'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. '
+            'A refrigeração, o guia e os outros dispositivos continuam ligados. '
+            'Confirme que a montagem está em uma posição segura antes de retomar.',
+        'Verificar posição — quero ver uma imagem',
+        'Retomar a sequência',
+        'Pular este alvo',
+        'Encerrar a sessão',
+        'Fechar',
+      ]);
+
+      await tester.tap(find.byKey(const ValueKey('stop_modal_end')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nenhuma execução pausada para controlar'), findsOneWidget);
+    });
+
+    testWidgets('a mount that stopped at an unknown position says so in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt);
+      await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
+      expect(find.text('Posição atual: desconhecida'), findsOneWidget);
+    });
+
+    testWidgets('the position check answers in Brazilian Portuguese, and a photo that did not solve stands out',
+        (tester) async {
+      Color? colorOf(String line) => tester.widget<Text>(find.text(line)).style?.color;
+      await pump(tester, locale: pt);
+      await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
+      final photo = Completer<void>();
+      solveApi.gate = photo.future;
+      await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
+      await tester.pump();
+      expect(find.text('Fazendo uma imagem de 2 s e resolvendo…'), findsOneWidget);
+      photo.complete();
+      await tester.pumpAndSettle();
+      expect(colorOf('Imagem resolvida: AR 9,93h, Dec +69,07°'), isNot(AraColors.accentBusy));
+
+      solveApi.answer = const VerifyPositionResult(
+          success: false, mountRaHours: 9.93, mountDecDegrees: 69.57, exposureSeconds: 2);
+      await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
+      await tester.pumpAndSettle();
+      expect(colorOf('A imagem não foi resolvida.'), AraColors.accentBusy);
+      expect(colorOf('A montagem indica: AR 9,93h, Dec +69,57°'), isNot(AraColors.accentBusy),
+          reason: 'only the line that says so');
+    });
+
+    testWidgets('no rig to take the check photo is said in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt, extra: [plateSolveApiProvider.overrideWithValue(null)]);
+      await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
+      await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sem conexão com o servidor — não é possível tirar a imagem de verificação.'), findsOneWidget);
+    });
   });
 }

@@ -182,6 +182,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         public async Task StopCaptureAsync(CancellationToken ct) {
             ct.ThrowIfCancellationRequested();
             RequireConnectedForLive();
+            _stoppedByAra = true;
             var response = await SendMessage<GenericPhdMethodResponse>(new Phd2StopCapture(), LiveRpcTimeoutMs).ConfigureAwait(false);
             ThrowOnError("stop_capture", response);
         }

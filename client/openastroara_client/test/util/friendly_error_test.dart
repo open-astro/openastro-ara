@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/services/guider_api.dart' show GuideStartFailed;
+import 'package:openastroara/services/guider_logs_api.dart' show GuideLogsUnreadable;
 import 'package:openastroara/util/friendly_error.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:openastroara/l10n/l10n.dart';
@@ -18,6 +19,11 @@ void main() {
         "Guiding didn't start: Stopped capturing.");
     expect(friendlyError(_en, const GuideStartFailed(null), action: 'start guiding'),
         "Guiding didn't start. See the Guider log for why.");
+  });
+
+  test('guide logs that the rig may not read say so (#1874)', () {
+    expect(friendlyError(_en, const GuideLogsUnreadable(), action: 'read the guide logs'),
+        "Ara on your rig is not allowed to read the guider's logs.");
   });
 
   test('connection timeout reads as an actionable sentence, not raw Dio text',

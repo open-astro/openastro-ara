@@ -101,6 +101,13 @@ class BoltNudgeTracker {
       nudge = null;
       return;
     }
+    // Numbers that count no more say nothing of a turn.
+    if (live.shifted) {
+      nudge = null;
+      return;
+    }
+    // One odd photo is no knob turn: wait for the next one to agree.
+    if (!live.readingConfirmed) return;
     if (live.iteration == _iteration) return;
     _iteration = live.iteration;
     final found = boltDirectionNudge(
@@ -202,10 +209,11 @@ String formatArcmin(double? v) {
 /// #2072 a 1σ the way the readout shows it: `1.1′`.
 String formatSigmaArcmin(double sigma) => '${sigma.toStringAsFixed(1)}′';
 
-/// #2072 [value] (already formatted) with its 1σ: `+0.2′ ± 1.1′`. A readout
-/// without one (an older daemon) is the value alone.
+/// #2072 [value] (already formatted) with its 1σ: `+0.2′ ± 1.1′`. P3: a
+/// readout without one (an older daemon) says its accuracy is unknown, never
+/// a bare number that reads as exact.
 String polarErrorWithSigmaText(AppLocalizations l10n, String value, double? sigma) =>
-    sigma == null ? value : l10n.polarErrorWithSigma(value, formatSigmaArcmin(sigma));
+    sigma == null ? l10n.paAccuracyUnknown(value) : l10n.polarErrorWithSigma(value, formatSigmaArcmin(sigma));
 
 /// #2072 "aligned": the total error plus twice its 1σ is inside the
 /// tolerance, so a noisy fit never shows a small error as aligned (Joey,

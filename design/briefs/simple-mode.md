@@ -1,6 +1,6 @@
 # Simple Mode: design brief
 
-Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Rendered reference: [`design/preview/ara-design-preview.html`](../preview/ara-design-preview.html), Simple Mode toggle. Visual rules live in `DESIGN.md` ("Simple Mode: Image First"), and product decisions live in `PRODUCT.md`. The two-rail layout and all five modes are prototyped on `feat/simple-mode` behind an experimental toggle (layout approved 2026-11-01).
+Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Rendered reference: [`design/preview/ara-design-preview.html`](../preview/ara-design-preview.html), Simple Mode toggle. Visual rules live in `DESIGN.md` ("Simple Mode: Image First"), and product decisions live in `PRODUCT.md`. The first layout, with a rail on each side (approved 2026-11-01, still what the rendered reference shows), was replaced on 2026-12-24 by the phone's layout on every device; the lines below say what holds now, and `DESIGN.md` "Simple Mode's layout: upright and sideways" has the details.
 
 ## Job and audience
 
@@ -17,19 +17,19 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 
 - **Image first:** the latest frame fills the screen.
 - **Simpler than ASIAir, not a copy of it.**
-- **Controls:** they float on translucent panels (the two-rail layout in `DESIGN.md`):
-  - **top:** a status strip (device dots, Night mode, Settings), with the attention banner centred under it when needed;
+- **Controls:** they float on translucent panels, in one layout with two arrangements (since 2026-12-24): **upright** on a phone, and on a tablet that is rotated; **sideways** on a phone or a tablet on its side, and always on a computer:
+  - **top:** a status strip upright, a banner sideways (devices, Night mode, Settings), with the attention banner centred under it when needed;
   - **top-left:** one status card: the status lines first (what the rig is doing, one per source), then the message pills (results, errors, questions) behind hairlines, as wide as its widest line up to 420 px; see `simple-mode-pills.md`;
-  - **right rail, 72 px wide and only as tall as its controls:** the mode name (tap for the five modes as a grid), the shutter, the settings chip (the current mode's options under the settings icon: "5 s · 100" in Preview, "Auto" or "Manual" in Focus) and, on a desktop or iPad, Stop as its last row (#1911);
-  - **Emergency Stop:** on a desktop or iPad, the rail's last row, an octagon and STOP with a 2 s hold; a phone keeps the compact 60 px STOP on its own at the bottom right; a 2 s hold on any shutter is Emergency Stop too (#1911);
-  - **left rail:** Sky Map, Library, Stats, Sky Album and Monitor (at every window width); Info, an On / Off row in Preview's and Focus's panels, shows the last frame's facts as fact tiles in the bottom-left corner;
-  - **bottom row, 56 px tall, 16 px from the left edge and from the right edge (from Stop on a phone held sideways):** the guiding graph and the histogram, each once it has data; a lone one fills the row, both split it equally with guiding on the left;
-  - **popovers** (the mode grid, settings, a mode's panel) open left of the right rail and never move it.
+  - **one bar**, along the bottom upright and down the right sideways: the menu button (names the mode or page that shows), Sky Map, the shutter, the settings chip (the current mode's options under the settings icon: "5 s · 100" in Preview, "Auto" or "Manual" in Focus) and STOP;
+  - **Emergency Stop:** the last control of the bar on every device, a 60 px red square with an octagon and STOP, with a 2 s hold; a 2 s hold on any shutter is Emergency Stop too (#1911);
+  - **the menu:** every mode, then the pages (Library, Stats, Sky Album, Monitor, Best) and Info, a switch that shows the last frame's facts in a card;
+  - **guiding and the histogram:** upright a row above the bar, each once it has data (a lone one fills it, both split it equally with guiding on the left); sideways in the line under the banner;
+  - **panels** (the menu, settings, a mode's panel, a device window) are sheets that stand on the bar upright and open beside it sideways; they never move it.
 - **Fixed slots:** nothing shifts when state changes; a panel with no data is not drawn.
-- **Immersive view:** clicking the image hides every panel, Emergency Stop included; the status pill and any alert stay. Clicking again brings them back.
+- **Immersive view:** clicking the image hides every panel, and upright Emergency Stop too (sideways the bar keeps it); the status pill and any alert stay. Clicking again brings them back.
 - **Status strip:** only connected devices show.
 - **Sky Map:** the full UI's sky, with the same default layers and the same saved layer and catalog choices (2026-12-16; before that a dark star chart of its own, #1647). Its cards, pick, search and framing stay Simple Mode's.
-- **Unchanged:** colours, status dots and Night-mode behaviour are as in the full UI. Emergency Stop does the same thing with the same 2 s hold, but Simple Mode's copy is its own: the rail's octagon and STOP on a desktop or iPad, and on a phone a compact STOP square with a ring, filled #D32F2F so its label reads at 4.5:1 (WCAG 2.2 AA), and keyboards press it twice instead of getting the confirm dialog.
+- **Unchanged:** colours, status dots and Night-mode behaviour are as in the full UI. Emergency Stop does the same thing with the same 2 s hold, but Simple Mode's copy is its own: a compact STOP square with an octagon and a ring, filled #D32F2F so its label reads at 4.5:1 (WCAG 2.2 AA), and keyboards press it twice instead of getting the confirm dialog.
 
 ## Scope
 
@@ -45,25 +45,25 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 
 | Where | What |
 |---|---|
-| Top | Status strip: device dots, Night mode, Settings (menu: System, rig and profile, All settings) |
-| Top-left, under the strip | Status card: status lines, then message pills (results, errors, questions) |
-| Bottom-right, above the bottom row | Plan squares (the running plan in the corner, queued plans to its left) |
-| Bottom-left, above the bottom row | Info and System fact tiles (when on) |
+| Top | Status strip (upright) or banner (sideways): device dots, Night mode, Settings (menu: System, rig and profile, All settings) |
+| Top-left, under the strip or banner | Status card: status lines, then message pills (results, errors, questions) |
+| Bottom-right, above the bottom row (upright only) | Plan squares (the running plan in the corner, queued plans to its left); sideways the settings button counts the frames |
+| Across the column upright, bottom-right beside the bar sideways | Info card (when on) |
 | Centre, under the strip | Attention banner, when something needs the person |
-| Left rail | Sky Map, Library, Stats, Sky Album, Monitor (from 900 pt wide) |
-| Right rail | Mode name, shutter, settings chip, Stop (desktop and iPad) |
-| Bottom right | Emergency Stop (phone) |
-| Bottom row | Guiding graph (RMS, RA/Dec trace) and histogram |
-| Centre, over the image | Plan's sheet; Night done when the plan finishes |
+| The bar (bottom upright, right sideways) | Menu, Sky Map, shutter, settings chip, STOP |
+| Above the bar upright, under the banner sideways | Guiding graph (RMS, RA/Dec trace) and histogram |
+| On the bar upright, beside it sideways | Plan's sheet; Night done when the plan finishes |
 
 ## Interaction
 
 - **Size:** targets are at least 44 px, with 14 px text.
 - **⌘K search:** finds every setting, including ones Simple Mode hides, and opens them in a sheet over Simple Mode without leaving it.
 - **Night mode:** every panel must still read through the red filter.
-- **Shortcuts:** ⌘, / Ctrl+, opens Settings; ⌘. / Ctrl+. asks, then stops a running plan on a second press within 3 s; Tab reaches the rail, the shutter and the plan squares, and Enter or Space presses them. The immersive view toggles only by clicking the image.
+- **Shortcuts:** ⌘, / Ctrl+, opens Settings; ⌘. / Ctrl+. asks, then stops a running plan on a second press within 3 s; Tab reaches the bar, the shutter and the plan squares, and Enter or Space presses them. The immersive view toggles only by clicking the image.
 
 ## Mode screens (decided 2026-11-01)
+
+Where a line below names a rail or a centred sheet, read the bar and its sheets (2026-12-24): the bar has the mode's name, the shutter and the chip, and every panel, Plan's too, stands on the bar upright and beside it sideways.
 
 - **Mode order:** Autopilot · Preview · Focus · Polar align · Plan (Target folded in, Run renamed Plan, Autopilot added, 2026-11-02). Autopilot walks Focus → Polar align → Plan with a step strip, each step handing over to the next; Preview offers it while nothing is done tonight. On the right rail Polar align reads "P.A." and Autopilot "Auto" (the full names don't fit 60 px); the mode grid spells them out. Autopilot marks a skipped step amber and a done one green; its chip names the step whose settings it shows.
 - **Mode panels:** every mode except Preview opens its panel to the left of the right rail, a floating card like the settings popover, level with the rail's top. Plan uses a centred sheet instead (decided 2026-11-01).
@@ -73,7 +73,7 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 - **Plan:** the quick plan builder as a sheet centred over the image between the status pill and the bottom row, the rails still visible (on a wide window tonight's best sits in a column beside the plan): tonight's best, the target (a search, or Pick in Sky; Sky's card offers Image this), a row per filter (frames split the target's dark hours), then Add to queue and Create and start (Start now once a queue exists). Add to queue keeps the sheet up for the next pick. The queue is decided in ADR 0010; plan squares in the bottom-right corner line up right to left as far as there is room (then a "+N" square), each with the target's catalog tag, frames of its total, filter and sub, and time; any square opens the queue panel beside the rail, where a tap edits a target's rows, × deletes one that hasn't started, and Add target opens the sheet. Info and System are fact tiles in the bottom-left corner. The shutter starts the plan (play, white ring), pauses it at once (pause bars): the frame in hand is stopped, not saved, and taken again on Resume (#2172); resumes it (play, amber ring). To keep the frame in hand, Pause after this frame, a button under the plan, lets it finish and then pauses (while it waits, the shutter stays live and reads Pause; a tap pauses now and the frame in hand is stopped); Stop plan… in Plan's panel stops the plan after an in-place question, and a 2 s hold on the shutter is Emergency Stop (decided 2026-11-02: the shutter always starts; #1911).
 - **Plan finished:** a Night done summary, in the same centred sheet: times, duration, how it ended and where it stopped, frames per filter for each target, then New plan (integration, best HFR, issues, flats and mount parked still to come).
 - **No rig / no frame:** the stars-only wallpaper behind a Connect to your rig card (Sky shows tonight's planetarium) (discovered rigs, Add by address). Device dots go grey, the mode name dims, and Emergency Stop shows disabled.
-- **Always visible in both modes:** Emergency Stop (except in the immersive view), the attention banner, device status dots, Night mode and the Simple ↔ full UI switch.
+- **Always visible in both modes:** Emergency Stop (except in the upright immersive view), the attention banner, device status dots, Night mode and the Simple ↔ full UI switch.
 
 ## Errors, horizon and the way out (decided 2026-11-01)
 

@@ -116,11 +116,12 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
     final api = ref.read(bugReportApiProvider);
     if (api == null) return;
     final l = context.l10n;
+    final mode = _mode;
     setState(() => _busy = true);
     try {
       final range = _ranges(l)[_rangeIndex].$1;
       var prep = await api.prepare(
-          mode: _mode,
+          mode: mode,
           since: range == null ? null : DateTime.now().toUtc().subtract(range));
       // A whole-rig bundle packs in the background on the daemon: poll it.
       final deadline = DateTime.now().add(widget.packingTimeout);
@@ -152,7 +153,8 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
       final name = await api.downloadTo(savePath, prep.preparationId);
       // #1111 — the client's own error log goes beside the ZIP. The bundle
       // is built on the daemon, which has never seen this app's failures.
-      final clientLogName = await _saveClientLogBeside(savePath);
+      final clientLogName =
+          await _saveClientLogBeside(savePath, redactEverything: mode == 'redacted');
       if (!mounted) return;
       userNotifier(context)(
         clientLogName == null ? l.bugSaved(name) : l.bugSavedBoth(name, clientLogName),
@@ -174,15 +176,16 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
     }
   }
 
-  /// Exports the client log next to the bundle at [zipPath]; returns the
+  /// Exports the client log next to the bundle at [zipPath], scrubbed like the
+  /// bundle when the user chose to redact ([redactEverything]); returns the
   /// file name written, or null when the export failed (the ZIP is the
   /// deliverable — a client-log hiccup must not turn its success into an
   /// error).
-  Future<String?> _saveClientLogBeside(String zipPath) async {
+  Future<String?> _saveClientLogBeside(String zipPath, {required bool redactEverything}) async {
     try {
       final dir = File(zipPath).parent.path;
       final path = uniquePathIn(dir, ClientLogCard.suggestedFileName);
-      await ref.read(clientErrorLogProvider).exportTo(path);
+      await ref.read(clientErrorLogProvider).exportTo(path, redactEverything: redactEverything);
       return File(path).uri.pathSegments.last;
     } catch (_) {
       return null;

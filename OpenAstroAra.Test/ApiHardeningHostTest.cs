@@ -46,6 +46,12 @@ namespace OpenAstroAra.Test {
         public async Task StartKestrel() {
             WsConnectionGate.ResetForTests();
             sessions = new ClientSessionService();
+            app = Build(sessions);
+            await app.StartAsync();
+            http = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = TimeSpan.FromMinutes(1) };
+        }
+
+        private static WebApplication Build(ClientSessionService sessions) {
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(sessions);
@@ -53,7 +59,7 @@ namespace OpenAstroAra.Test {
             builder.Services.AddSingleton<IWsBroadcaster>(sp => sp.GetRequiredService<InMemoryWsServices>());
             builder.Services.AddSingleton<IWsEventChannel>(sp => sp.GetRequiredService<InMemoryWsServices>());
             builder.Services.AddProblemDetails();
-            app = builder.Build();
+            var app = builder.Build();
             app.UseWebSockets();
             app.Use(SessionGuard.Middleware); // the same registration Program.cs makes
             app.MapWebSocketEndpoints();
@@ -61,8 +67,22 @@ namespace OpenAstroAra.Test {
             app.MapPost("/api/v1/probe", () => Results.NoContent());
             app.MapGet("/api/v1/probe", () => Results.NoContent());
             app.MapPost("/outside", () => Results.NoContent());
-            await app.StartAsync();
-            http = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = TimeSpan.FromMinutes(1) };
+            return app;
+        }
+
+        [Test]
+        public async Task An_open_socket_does_not_hold_up_the_daemons_stop() {
+            // #1901 — Kestrel waits for open requests, so one open app held every stop for the host's whole 30 s.
+            await using var daemon = Build(new ClientSessionService());
+            await daemon.StartAsync();
+            using var socket = new ClientWebSocket();
+            socket.Options.SetRequestHeader("X-Ara-WS-Version", "1");
+            await socket.ConnectAsync(new UriBuilder(new Uri(new Uri(daemon.Urls.First()), "/api/v1/ws")) { Scheme = "ws" }.Uri, CancellationToken.None);
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            await daemon.StopAsync();
+
+            Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)));
         }
 
         [OneTimeTearDown]

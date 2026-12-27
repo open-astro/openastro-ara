@@ -90,6 +90,47 @@ namespace OpenAstroAra.Test {
             host.Svc.Verify(s => s.StartAsync(null, It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        [Test]
+        public async Task A_start_with_mode_here_starts_from_here_and_its_body_is_still_ignored() {
+            await using var host = new Host();
+            await host.StartAsync();
+            host.Svc.Setup(s => s.StartFromAsync("here", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new OperationAcceptedDto(Guid.NewGuid(), "polar-align.start", DateTimeOffset.UtcNow, null));
+
+            var status = await host.PostJsonAsync("/start?mode=here", "not json");
+
+            Assert.That(status, Is.EqualTo(202));
+            host.Svc.Verify(s => s.StartFromAsync("here", null, It.IsAny<CancellationToken>()), Times.Once);
+            host.Svc.Verify(s => s.StartAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [TestCase("/start?mode=there")]
+        [TestCase("/precision?mode=Home")]
+        public async Task A_start_with_an_unknown_mode_is_a_400_and_starts_nothing(string path) {
+            await using var host = new Host();
+            await host.StartAsync();
+
+            var status = await host.PostJsonAsync(path, "{}");
+
+            Assert.That(status, Is.EqualTo(400));
+            host.Svc.Verify(s => s.StartAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            host.Svc.Verify(s => s.StartFromAsync(It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            host.Svc.Verify(s => s.StartPrecisionFromAsync(It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task A_repeat_test_with_mode_here_starts_from_here() {
+            await using var host = new Host();
+            await host.StartAsync();
+            host.Svc.Setup(s => s.StartPrecisionFromAsync(4, "here", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new OperationAcceptedDto(Guid.NewGuid(), "polar-align.precision", DateTimeOffset.UtcNow, null));
+
+            var status = await host.PostJsonAsync("/precision?mode=here", "{\"count\":4}");
+
+            Assert.That(status, Is.EqualTo(202));
+            host.Svc.Verify(s => s.StartPrecisionFromAsync(4, "here", null, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [TestCase("/preflight")]
         [TestCase("/start-plan")]
         [TestCase("/motor-direction")]

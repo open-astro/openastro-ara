@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -140,6 +141,9 @@ public static partial class WebSocketEndpoints {
     /// </summary>
     private static readonly TimeSpan ResumeWindow = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a socket stays open once the daemon is stopping.</summary>
+    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(1);
+
     /// <summary>Max accumulated size of one client→server text frame. The §27/§60.9
     /// control frames (pong, connection.response) are tens of bytes; anything larger
     /// is not one and gets discarded without parsing.</summary>
@@ -188,6 +192,11 @@ public static partial class WebSocketEndpoints {
         // RequestAborted token still drives shutdown.
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         var ct = cts.Token;
+        // The daemon is stopping. Kestrel stops first and waits for open requests, and a socket never ends by
+        // itself: one open app held the stop for the host's whole 30 s budget. The short delay lets the last
+        // events out (End Night's final step).
+        using var stopping = http.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping
+            .Register(() => cts.CancelAfter(StopGrace));
 
         try {
             // Register the per-client subscription BEFORE the resume phase

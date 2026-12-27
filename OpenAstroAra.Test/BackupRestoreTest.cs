@@ -14,6 +14,7 @@
 
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
+using OpenAstroAra.Server;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -87,6 +88,29 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
             }
             Assert.Fail("restore did not reach a terminal clone-status within the timeout");
+        }
+
+        [Test]
+        public async Task A_backup_restored_on_a_second_rig_leaves_each_rig_its_own_server_id() {
+            // Two rigs with one id are one rig to the app: it hides the second.
+            WriteProfile("{\"name\":\"first\"}");
+            await File.WriteAllTextAsync(Path.Combine(_profileDir, ServerIdentityFile.FileName), "first-id");
+            await CreateSnapshotAsync();
+            var zip = Directory.GetFiles(Path.Combine(_profileDir, "backups"), "backup-*.zip").Single();
+            Assert.That(ZipHas(zip, ServerIdentityFile.FileName), Is.False);
+
+            var second = Path.Combine(_profileDir, "second-rig");
+            Directory.CreateDirectory(second);
+            var secondId = Path.Combine(second, ServerIdentityFile.FileName);
+            await File.WriteAllTextAsync(secondId, "second-id");
+            BackupRestorer.Restore(zip, second, restoreProfile: true, restoreSequences: true, restoreFrameMetadata: true, CancellationToken.None);
+            Assert.That(File.Exists(Path.Combine(second, "profile.json")), Is.True, "the backup did land");
+            Assert.That(await File.ReadAllTextAsync(secondId), Is.EqualTo("second-id"));
+        }
+
+        private static bool ZipHas(string zipPath, string name) {
+            using var archive = System.IO.Compression.ZipFile.OpenRead(zipPath);
+            return archive.Entries.Any(e => e.Name == name);
         }
 
         [Test]

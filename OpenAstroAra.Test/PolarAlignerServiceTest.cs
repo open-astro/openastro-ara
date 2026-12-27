@@ -11,6 +11,7 @@
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.Test.PolarAlign;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -60,8 +61,15 @@ namespace OpenAstroAra.Test {
             _mount = new Carriers();
         }
 
-        // #2069 — the verified stop at bench speed.
-        private PolarAlignerService Build() => new(_switches, _mount) { StopWindow = TimeSpan.FromMilliseconds(150), StopPoll = TimeSpan.FromMilliseconds(5) };
+        private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(5);
+
+        // #2069 — the verified stop at bench speed: the pause between two looks passes at once, and the wait for one device
+        // call does not run out, however busy this machine is. The window is half a millisecond over a whole number of
+        // polls, so the last look leaves too little for one more call.
+        private PolarAlignerService Build() => new(_switches, _mount) {
+            StopWindow = TimeSpan.FromMilliseconds(150.5), StopPoll = Poll,
+            StopClock = static () => new ManualMountClock { AutoAdvance = true, AutoAdvanceUpTo = Poll },
+        };
 
         private static ScriptedActions Healthy() {
             var actions = new ScriptedActions("PolarAlign:Info", "PolarAlign:Status");
@@ -313,8 +321,6 @@ namespace OpenAstroAra.Test {
             actions.Replies["PolarAlign:Status"] = () => StopCalls(actions) < 3 ? HealthyStatus : StillStatus;
             _switches.Connected.Add(new("sw", "Base", actions));
             var service = Build();
-            // All three sends must start inside the window, also on a loaded CI runner (150 ms fitted only two there).
-            service.StopWindow = TimeSpan.FromSeconds(1.5);
 
             var stop = await service.StopAsync(null, CancellationToken.None);
 
@@ -330,8 +336,6 @@ namespace OpenAstroAra.Test {
             var actions = Healthy(); // an axis reads moving whatever is sent
             _switches.Connected.Add(new("sw", "Base", actions));
             var service = Build();
-            // All three sends must start inside the window, also on a loaded CI runner (150 ms fitted only two there).
-            service.StopWindow = TimeSpan.FromSeconds(1.5);
 
             await Assert.ThatAsync(() => service.StopAsync(null, CancellationToken.None),
                 Throws.InvalidOperationException.With.Message.StartsWith("stop_not_confirmed"));
@@ -379,6 +383,7 @@ namespace OpenAstroAra.Test {
             };
             _switches.Connected.Add(new("sw", "Base", actions));
             var service = Build();
+            service.StopClock = static () => TimeProvider.System; // the window itself is under test
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
             await Assert.ThatAsync(() => service.StopAsync(null, CancellationToken.None),
@@ -386,6 +391,22 @@ namespace OpenAstroAra.Test {
 
             Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(3)), "the 150 ms window bounds the stop, not the 6 s read");
             Assert.That(service.StopOwed, Is.True, "a read that did not answer in time confirms nothing");
+        }
+
+        [Test]
+        public async Task A_verified_stop_whose_window_ends_between_two_looks_at_the_clock_still_ends() {
+            // On a busy computer the daemon can stand still between any two looks, here for 9 ms at each of them. The window
+            // grows by 1 ms at a time over more than one whole round of looks, so its end falls between every two of them
+            // once. The stop then ends and says that it is not confirmed: it neither throws nor waits for ever.
+            _switches.Connected.Add(new("sw", "Base", Healthy())); // an axis reads moving whatever is sent
+            for (var windowMs = 100.5; windowMs < 150; windowMs++) {
+                var clock = new ManualMountClock { AutoAdvance = true, AutoAdvanceUpTo = Poll, LookTakes = TimeSpan.FromMilliseconds(9) };
+
+                var outcome = await PolarAlignerVerifiedStop.StopAsync(Build().Current()!, TimeSpan.FromMilliseconds(windowMs), Poll, clock: clock)
+                    .WaitAsync(TimeSpan.FromSeconds(10));
+
+                Assert.That(outcome.Confirmed, Is.False, $"window {windowMs} ms");
+            }
         }
 
         /// <summary>Records each log entry's event id, level and text.</summary>
@@ -450,7 +471,7 @@ namespace OpenAstroAra.Test {
             Assert.That(service.Current(), Is.Not.Null);
 
             // Healthy reads an axis moving whatever is sent: the older device's stop is not confirmed.
-            var outcome = await PolarAlignerVerifiedStop.StopAsync(older, service.StopWindow, service.StopPoll);
+            var outcome = await PolarAlignerVerifiedStop.StopAsync(older, service.StopWindow, service.StopPoll, clock: service.StopClock());
             Assert.That(outcome.Confirmed, Is.False);
             service.NoteStopOutcome(older, outcome.Confirmed);
 
@@ -540,8 +561,6 @@ namespace OpenAstroAra.Test {
             actions.Replies["PolarAlign:Stop"] = () => ++sends == 1 ? throw new ASCOM.NotConnectedException("link down") : string.Empty;
             _switches.Connected.Add(new("sw", "Base", actions));
             var service = Build();
-            // At least two sends must start inside the window, also on a loaded CI runner.
-            service.StopWindow = TimeSpan.FromSeconds(1.5);
 
             var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => service.StopAsync(null, CancellationToken.None));
 

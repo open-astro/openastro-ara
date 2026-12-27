@@ -18,6 +18,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
@@ -163,6 +164,42 @@ namespace OpenAstroAra.Test {
             await Task.Delay(100);
             Assert.That(rig.Fake.Slews, Is.Zero);
         }
+
+        // The Guiding step holds the mount, and its move to the tuning spot is a person's GoTo: its own hold does not refuse
+        // it, any other GoTo is refused naming the step.
+        [Test]
+        public async Task The_guiding_steps_own_goto_goes_out_while_a_persons_is_refused() {
+            using var rig = await FakeMountRig.ConnectAsync(occupancy: HeldBy.Mount(RigOccupancy.GuidingStep));
+            var refused = await EquipmentEndpoints.SlewAsync(new SlewRequestDto(5.5, -12.25), null, rig.Service, CancellationToken.None);
+            Assert.That((refused as ProblemHttpResult)?.ProblemDetails.Title, Is.EqualTo("mount_held"));
+            Assert.That((refused as ProblemHttpResult)?.ProblemDetails.Detail, Does.Contain("the Guiding step is running"));
+            await Task.Delay(100);
+            Assert.That(rig.Fake.Slews, Is.Zero, "a person's GoTo during the step");
+
+            using var guider = Guider();
+            using var cts = new CancellationTokenSource();
+            var move = new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, cts.Token);
+            Assert.That(move.IsFaulted, Is.False, move.Exception?.Message);
+            await rig.SlewedAsync();
+            await cts.CancelAsync(); // the wait for the mount to settle is not under test
+            await Assert.ThatAsync(() => move, Throws.InstanceOf<OperationCanceledException>());
+        }
+
+        [Test]
+        public async Task The_guiding_steps_goto_is_refused_while_another_routine_holds_the_mount() {
+            using var rig = await FakeMountRig.ConnectAsync(occupancy: HeldBy.Mount(RigOccupancy.GuidingStep).Register("centering", RigHolding.Mount, () => true));
+            using var guider = Guider();
+            var refused = await Assert.ThrowsAsync<MountHeldException>(() =>
+                new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, CancellationToken.None));
+            Assert.That(refused!.Message, Does.Contain("centering is running"));
+            await Task.Delay(100);
+            Assert.That(rig.Fake.Slews, Is.Zero);
+        }
+
+        private static GuiderService Guider() => new(new HeadlessProfileService(),
+            new GuiderRecoveryCoordinator(Mock.Of<IGuiderProcessSupervisor>(), Mock.Of<INotificationService>(),
+                Mock.Of<IDiagnosticsService>(), NullLogger<GuiderRecoveryCoordinator>.Instance),
+            NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>());
 
         // #2140 — record 0025 rule 1: a GoTo asks what holds the mount. Live View holds only the main camera.
         [Test]

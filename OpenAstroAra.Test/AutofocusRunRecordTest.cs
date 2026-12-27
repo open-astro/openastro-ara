@@ -74,22 +74,27 @@ namespace OpenAstroAra.Test {
         private static StarDetectionResult Result(double hfr, int stars) =>
             new() { AverageHFR = hfr, DetectedStars = stars, StarList = Array.Empty<DetectedStar>() };
 
-        private static (Mock<IWsBroadcaster> Ws, List<(string Type, JsonElement Payload)> Events) CapturingWs() {
+        private static (Mock<IWsBroadcaster> Ws, List<(string Type, JsonElement Payload)> Events) CapturingWs(Action<string>? onEvent = null) {
             var events = new List<(string, JsonElement)>();
             var ws = new Mock<IWsBroadcaster>();
             ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
-                .Returns<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => { events.Add((t, p.Clone())); return Task.CompletedTask; });
+                .Returns<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => { events.Add((t, p.Clone())); onEvent?.Invoke(t); return Task.CompletedTask; });
             return (ws, events);
         }
 
         /// <summary>A sweep whose V-curve bottoms at <paramref name="best"/>, wired to a tracker + event capture.</summary>
         private static (AutofocusSweepService Svc, AutofocusRunTracker Tracker, List<(string Type, JsonElement Payload)> Events, List<int> Moves) Build(
                 double best, Func<int, StarDetectionResult>? metricOverride = null, bool restore = true,
-                Func<AutofocusRunTracker, CancellationToken, AnalysisFrame>? capture = null) {
+                Func<AutofocusRunTracker, CancellationToken, AnalysisFrame>? capture = null,
+                Func<int, double>? coarseOverride = null, Action<AutofocusRunDto>? afterProbe = null) {
             var (focuser, moves) = Focuser();
             int Current() => moves.Count == 0 ? StartPosition : moves[^1];
             var tracker = new AutofocusRunTracker();
-            var (ws, events) = CapturingWs();
+            var (ws, events) = CapturingWs(t => {
+                if (t == WsEventCatalog.AutofocusStepComplete) {
+                    afterProbe?.Invoke(tracker.Snapshot());
+                }
+            });
             var frames = Frames();
             if (capture is not null) {
                 frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -104,7 +109,7 @@ namespace OpenAstroAra.Test {
                     var delta = (Current() - best) / 100.0;
                     return Result(1.5 + 0.2 * delta * delta, 42);
                 },
-                coarseMetric: (_, _) => 2.0 + Math.Abs(Current() - best) / 50.0,
+                coarseMetric: (_, _) => coarseOverride?.Invoke(Current()) ?? 2.0 + Math.Abs(Current() - best) / 50.0,
                 ws: ws.Object, tracker: tracker);
             return (svc, tracker, events, moves);
         }
@@ -244,6 +249,73 @@ namespace OpenAstroAra.Test {
             Assert.That(snap.State, Is.EqualTo("failed"));
             Assert.That(snap.Reason, Does.Contain("not connected"));
             Assert.That(snap.RestoredPosition, Is.Null);
+        }
+
+        /// <summary>The smallest frame the run record renders.</summary>
+        private static readonly AnalysisFrame Picture = new(new ushort[64 * 64], 64, 64, DateTimeOffset.UnixEpoch);
+
+        [Test]
+        public async Task A_dropped_fine_probe_shows_the_cameras_picture_without_an_hfr() {
+            // 2026-12-15, 18:49: far out of focus, the first eight fine probes saw 0-2 stars and the app had no new
+            // picture for 90 s ("the images are not loading"). The big blurred discs are what tells the user why.
+            int[] stars = { 0, 0, 0, 0, 0, 0, 2, 1, 5 };
+            double[] hfrs = { 0, 0, 0, 0, 0, 0, 1.064, 1.005, 1.2387 };
+            AutofocusRunTracker? trackerRef = null;
+            var fine = 0;
+            var after = new List<AutofocusRunDto>();
+            var (svc, tracker, _, _) = Build(best: StartPosition, capture: (_, _) => Picture,
+                metricOverride: _ => {
+                    if (trackerRef!.Snapshot().Phase != "sweep") {
+                        return Result(0, 0); // the coarse pass's full-resolution read
+                    }
+                    var i = Math.Min(fine++, stars.Length - 1);
+                    return Result(hfrs[i], stars[i]);
+                },
+                afterProbe: after.Add);
+            trackerRef = tracker;
+            using var _ = svc;
+
+            await svc.RunAutofocusAsync(NoProgress, CancellationToken.None);
+
+            var sweep = after.Where(s => s.Probes[^1].Phase == "fine").Take(9).ToList();
+            Assert.That(sweep, Has.Count.EqualTo(9));
+            Assert.That(sweep.Select(s => s.FramePosition), Is.EqualTo(sweep.Select(s => (int?)s.Probes[^1].Position)), "each probe's own picture, from the first one on");
+            Assert.That(sweep.Select(s => s.FrameSeq), Is.Ordered.And.Unique, "the app fetches a picture when its number changes");
+            Assert.That(sweep.Take(8).Select(s => s.FrameHfr), Is.All.Null, "nothing trustworthy was measured on them");
+            Assert.That(sweep[8].FrameHfr, Is.EqualTo(1.2387));
+        }
+
+        [TestCase("manual", Description = "the user is watching: every coarse probe has a picture")]
+        [TestCase(AutofocusRunTracker.SequenceTrigger, Description = "a plan run renders only the probes it could not measure")]
+        public async Task A_coarse_probe_shows_a_picture_when_unmeasurable_or_when_the_user_started_the_run(string trigger) {
+            var best = StartPosition - 300;
+            var after = new List<AutofocusRunDto>();
+            var (svc, tracker, _, _) = Build(best, capture: (_, _) => Picture,
+                // 18:49 again: the start and the step above it were too blurred even for the binned frame.
+                coarseOverride: p => p >= StartPosition ? double.PositiveInfinity : 2.0 + Math.Abs(p - best) / 50.0,
+                afterProbe: after.Add);
+            using var _ = svc;
+            tracker.StampNextTrigger(trigger);
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            var coarse = after.Where(s => s.Probes[^1].Phase == "coarse").ToList();
+            Assert.That(coarse.Count(s => !s.Probes[^1].Kept), Is.GreaterThanOrEqualTo(2));
+            Assert.That(coarse.Count(s => s.Probes[^1].Kept), Is.GreaterThanOrEqualTo(2));
+            long seq = 0;
+            foreach (var snap in coarse) {
+                var probe = snap.Probes[^1];
+                var pictured = !probe.Kept || trigger == "manual";
+                Assert.That(snap.FrameSeq, Is.EqualTo(pictured ? seq + 1 : seq), $"coarse probe at {probe.Position}, kept={probe.Kept}");
+                Assert.That(snap.FrameHfr, Is.Null, "the binned HFR is not on the sweep's scale");
+                if (pictured) {
+                    Assert.That(snap.FramePosition, Is.EqualTo(probe.Position));
+                }
+                seq = snap.FrameSeq;
+            }
+            var done = tracker.Snapshot();
+            Assert.That(done.FramePosition, Is.EqualTo(done.FinalPosition), "the last picture is the confirmation frame at best focus");
+            Assert.That(done.FrameHfr, Is.EqualTo(done.FinalHfr));
         }
 
         private static readonly AnalysisFrame Blank = new(new ushort[16], 4, 4, DateTimeOffset.UnixEpoch);

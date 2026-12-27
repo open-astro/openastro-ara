@@ -54,6 +54,10 @@ class AraColors {
   /// barrier: this is Material's black at 54 %, as behind its other dialogs.
   static const dialogScrim = Color(0x8A000000);
 
+  /// Standard's page under the Connect to your rig card while the rig link is
+  /// down: black at 35 %, so the page still shows as it was (ADR 0027).
+  static const linkCoverDim = Color(0x59000000);
+
   /// Every Emergency Stop's fill: Fault Red darkened so its white label reads
   /// at 5:1 (Fault Red gives 4.2:1), in both densities since #1569.
   static const emergencyStop = Color(0xFFD32F2F);
@@ -103,7 +107,7 @@ class AraColors {
   static const selectionBg = Color(0xFF1976D2);
 
   /// [selectionBg] at 25 %: a selected or current item on a translucent
-  /// panel (Simple Mode's rail buttons, Preflight's step in hand).
+  /// panel (Simple Mode's bar buttons, Preflight's step in hand).
   static const selectionTint = Color(0x401976D2);
   static const selectionFg = Color(0xFFFFFFFF);
   static const buttonPrimary = Color(0xFF1565C0);
@@ -131,8 +135,8 @@ class AraColors {
   /// Emergency Stop's hold fill: darkens the button, keeping HOLD at 7.7:1.
   static const holdFill = Color(0x40000000);
 
-  /// The dark red under a shutter's or the rail-foot Stop's hold sweep; HOLD
-  /// in white reads at 11:1 on it.
+  /// The dark red under a shutter's hold sweep; HOLD in white reads at 11:1
+  /// on it.
   static const holdBase = Color(0xFF5C1717);
 
   /// The near-black behind a camera frame in focus and guide cards.

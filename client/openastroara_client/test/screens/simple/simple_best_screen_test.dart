@@ -8,12 +8,15 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
+import 'package:openastroara/screens/simple/phone_page.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_best_screen.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/simple_preflight_state.dart' show SimplePage;
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
@@ -21,6 +24,7 @@ import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_metrics.dart';
+import '../../support/real_fonts.dart';
 import '../../support/settings_values.dart';
 
 final _now = DateTime.utc(2026, 11, 17, 22);
@@ -174,9 +178,12 @@ Future<_World> _pump(
       child: MaterialApp(
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: TonightsBestScreen(
-          onImage: (o) => images.add(o.id),
-          onBack: () {},
+        home: PhonePageFrame(
+          page: SimplePage.best,
+          child: TonightsBestScreen(
+            onImage: (o) => images.add(o.id),
+            onBack: () {},
+          ),
         ),
       ),
     ),
@@ -190,6 +197,12 @@ Future<void> _tap(WidgetTester tester, String key) async {
   await tester.ensureVisible(f);
   await tester.tap(f);
   await tester.pumpAndSettle();
+}
+
+/// A way to sort, from the sheet that closes on a pick.
+Future<void> _sort(WidgetTester tester, String by) async {
+  await _tap(tester, 'best-sort');
+  await _tap(tester, 'best-sort-$by');
 }
 
 List<String> _order(WidgetTester tester) {
@@ -208,6 +221,9 @@ List<String> _order(WidgetTester tester) {
 }
 
 void main() {
+  // A phone's width: the test font's squares would not fit.
+  setUpAll(loadRealFonts);
+
   final a = _o(
     'A',
     score: 80,
@@ -227,16 +243,19 @@ void main() {
     transit: _now.add(const Duration(hours: 1)),
   );
 
-  testWidgets('a row tap shows the Target on the sky; Image this plans it', (
+  testWidgets("a Target's card shows it on the sky; Image this plans it", (
     tester,
   ) async {
     final w = await _pump(tester, [a, c, b]);
-    await tester.tap(find.byKey(const Key('best-row-A')));
-    await tester.pump();
+    await _tap(tester, 'best-row-A');
+    expect(find.byKey(const Key('best-card-A')), findsOneWidget);
+    expect(w.container.read(planetariumSelectionProvider), isNull);
+    await _tap(tester, 'best-sky-A');
     expect(w.container.read(planetariumSelectionProvider)?.name, 'A');
-    expect(w.images, isEmpty, reason: 'a row tap never plans');
-    await tester.tap(find.byKey(const Key('best-image-C')));
-    await tester.pump();
+    expect(w.images, isEmpty, reason: 'only Image this plans');
+    await _tap(tester, 'phone-sheet-close');
+    await _tap(tester, 'best-row-C');
+    await _tap(tester, 'best-image-C');
     expect(w.container.read(planetariumSelectionProvider)?.name, 'C');
     expect(w.images, ['C']);
     expect(
@@ -252,6 +271,7 @@ void main() {
     final w = await _pump(tester, [a], linkUp: false);
     expect(find.byKey(const Key('best-offline')), findsOneWidget);
     expect(find.text('Rig not connected'), findsOneWidget);
+    await _tap(tester, 'best-row-A');
     expect(
       find.descendant(
         of: find.byKey(const Key('best-image-A')),
@@ -259,8 +279,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const Key('best-image-A')));
-    await tester.pump();
+    await _tap(tester, 'best-image-A');
     expect(w.images, ['A']);
     expect(
       find.byKey(const Key('best-list')),
@@ -269,15 +288,19 @@ void main() {
     );
   });
 
-  testWidgets('the offline note, the controls and the rows sit s8 apart', (
+  testWidgets('the offline note, Up now / All night and the rows sit s12 apart', (
     tester,
   ) async {
     await _pump(tester, [a], linkUp: false);
+    Rect card(String key) => tester.getRect(
+      find
+          .ancestor(of: find.byKey(Key(key)), matching: find.byType(PhoneGroup))
+          .first,
+    );
     final note = tester.getRect(find.byKey(const Key('best-offline')));
-    expect(tester.getTopLeft(find.text('Sort')).dy - note.bottom, AraSpace.s8);
-    final count = tester.getRect(find.byKey(const Key('best-count')));
-    final row = tester.getRect(find.byKey(const Key('best-row-A')));
-    expect(row.top - count.bottom, AraSpace.s8);
+    final show = card('best-show-up');
+    expect(show.top - note.bottom, AraSpace.s12);
+    expect(card('best-row-A').top - show.bottom, AraSpace.s12);
   });
 
   testWidgets('Why? says why a Target is suggested, the advice and the hours', (
@@ -299,24 +322,39 @@ void main() {
       integrationBudget: 'core ~2 h',
       optimalSubS: 600,
     );
-    await _pump(tester, [o, a]);
-    expect(find.text('• fills the frame (+35)'), findsNothing);
-    await _tap(tester, 'best-why-M42');
-    for (final line in [
+    const lines = [
       '• fills the frame (+35)',
       'Narrowband sees less sky glow.',
       'Hours needed: core ~2 h',
       'Optimal sub ≈ 10 min',
-    ]) {
+    ];
+    // Sideways, where the picked Target stands beside the list.
+    await _pump(tester, [o, a], size: const Size(1280, 800));
+    expect(find.text(lines.first), findsNothing);
+    await _tap(tester, 'best-why-M42');
+    for (final line in lines) {
       expect(find.text(line), findsOneWidget);
     }
     await _tap(tester, 'best-why-M42');
-    expect(find.text('• fills the frame (+35)'), findsNothing);
+    expect(find.text(lines.first), findsNothing);
+    await _tap(tester, 'best-row-A');
+    expect(find.byKey(const Key('best-card-A')), findsOneWidget);
     expect(
       find.byKey(const Key('best-why-A')),
       findsNothing,
       reason: 'nothing to say',
     );
+    // Upright the Target's card says it at once.
+    await _pump(tester, [o, a]);
+    await _tap(tester, 'best-row-M42');
+    expect(find.text('Why it is on the list'), findsOneWidget);
+    for (final line in lines) {
+      expect(find.text(line), findsOneWidget);
+    }
+    await _tap(tester, 'phone-sheet-close');
+    await _tap(tester, 'best-row-A');
+    expect(find.byKey(const Key('best-card-A')), findsOneWidget);
+    expect(find.text('Why it is on the list'), findsNothing);
   });
 
   testWidgets('after dark with nothing up yet, the page says when the next one opens', (
@@ -358,7 +396,7 @@ void main() {
     );
     expect(
       tester.widget<Text>(find.byKey(const Key('best-altitude-HIGH'))).data,
-      'Now 33°',
+      '33° up',
     );
     expect(
       find.byKey(const Key('best-row-LOW')),
@@ -367,17 +405,45 @@ void main() {
     );
   });
 
-  testWidgets('the Sort segments reorder and Refresh ranks again', (
+  testWidgets('a Target still to rise says from when, one that has set does not', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _o(
+        'LATE',
+        alt: -8,
+        start: DateTime(2026, 11, 18, 23, 30),
+        end: DateTime(2026, 11, 19, 3),
+      ),
+      _o(
+        'GONE',
+        alt: -8,
+        start: _now.subtract(const Duration(hours: 5)),
+        end: _now.subtract(const Duration(hours: 1)),
+      ),
+    ]);
+    String said(String id) =>
+        tester.widget<Text>(find.byKey(Key('best-altitude-$id'))).data!;
+    expect(said('LATE'), 'from 23:30');
+    expect(said('GONE'), 'Now: below the horizon');
+    expect(
+      tester.getSize(find.byKey(const Key('best-altitude-GONE'))).width,
+      lessThanOrEqualTo(110),
+      reason: 'over two lines: the name keeps its room',
+    );
+  });
+
+  testWidgets('the Sort sheet reorders and Refresh ranks again', (
     tester,
   ) async {
     final builds = <int>[];
     await _pump(tester, [a, c, b], builds: builds);
     expect(_order(tester), ['A', 'C', 'B']);
-    await _tap(tester, 'best-sort-altitude');
+    await _sort(tester, 'altitude');
     expect(_order(tester), ['C', 'B', 'A']);
-    await _tap(tester, 'best-sort-transit');
+    await _sort(tester, 'transit');
     expect(_order(tester), ['B', 'C', 'A']);
-    await _tap(tester, 'best-sort-score');
+    await _sort(tester, 'score');
     expect(_order(tester), ['A', 'C', 'B']);
     final before = builds.length;
     await _tap(tester, 'best-refresh');
@@ -388,11 +454,14 @@ void main() {
     tester,
   ) async {
     final w = await _pump(tester, [a, b]);
+    await _tap(tester, 'best-filter');
     await _tap(tester, 'best-type-cluster');
     expect(find.byKey(const Key('best-empty-match')), findsOneWidget);
     expect(find.text('No Targets match'), findsOneWidget);
     // The controls stay so the filter can be changed.
     expect(find.byKey(const Key('best-type-cluster')), findsOneWidget);
+    await _tap(tester, 'best-filter-done');
+    expect(find.byKey(const Key('best-filter')), findsOneWidget);
     await _tap(tester, 'best-clear-filters');
     expect(find.byKey(const Key('best-list')), findsOneWidget);
     expect(w.container.read(tonightsBestChoicesProvider).filtered, isFalse);
@@ -405,6 +474,7 @@ void main() {
         _o('A', framing: TonightFraming.unknown),
         _o('B', framing: TonightFraming.unknown),
       ]);
+      await _tap(tester, 'best-filter');
       expect(find.byType(Switch), findsNothing);
       expect(find.byKey(const Key('best-fits-on')), findsOneWidget);
       expect(find.byKey(const Key('best-fits-off')), findsOneWidget);
@@ -447,6 +517,7 @@ void main() {
       _o('LOW', maxAlt: 40),
       _o('BIG', maxAlt: 80, framing: TonightFraming.tooBig),
     ]);
+    await _tap(tester, 'best-filter');
     expect(find.byKey(const Key('best-field-unknown')), findsNothing);
     await _tap(tester, 'best-peak-60');
     expect(_order(tester), ['OK', 'BIG']);
@@ -454,6 +525,7 @@ void main() {
     expect(_order(tester), ['OK']);
     await _tap(tester, 'best-type-nebula');
     expect(find.byKey(const Key('best-empty-match')), findsOneWidget);
+    await _tap(tester, 'best-filter-done');
     await _tap(tester, 'best-clear-filters');
     final got = w.container.read(tonightsBestChoicesProvider);
     expect(got.minPeakAltDeg, 0);
@@ -473,6 +545,7 @@ void main() {
         _o('NONE', noWindow: true),
       ]);
       expect(_order(tester), ['EVE', 'LATE', 'NONE']);
+      await _tap(tester, 'best-filter');
       // Defaults of the pickers: 21:00 to 01:00.
       await _tap(tester, 'best-window-pick');
       await tester.tap(find.text('OK'));
@@ -492,6 +565,7 @@ void main() {
       w.container.read(tonightsBestChoicesProvider.notifier).setWindow(0, 60);
       await tester.pump();
       expect(_order(tester), isEmpty);
+      await _tap(tester, 'best-filter-done');
       await _tap(tester, 'best-clear-filters');
       expect(w.container.read(tonightsBestChoicesProvider).windowToMin, isNull);
       expect(_order(tester), ['EVE', 'LATE', 'NONE']);
@@ -499,18 +573,19 @@ void main() {
   );
 
   testWidgets(
-    'Image this with a plan running adds to the Queue, shows the pill, then In Queue disabled',
+    'with a plan running a Target can only join the Queue: the pill, then In Queue disabled',
     (tester) async {
       final w = await _pump(tester, [a, b], run: SequenceRunState.running);
+      await _tap(tester, 'best-row-A');
+      expect(find.byKey(const Key('best-image-A')), findsNothing);
       expect(
         find.descendant(
-          of: find.byKey(const Key('best-image-A')),
+          of: find.byKey(const Key('best-queue-A')),
           matching: find.text('Add to Queue'),
         ),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const Key('best-image-A')));
-      await tester.pumpAndSettle();
+      await _tap(tester, 'best-queue-A');
       expect(w.container.read(simpleRunProvider).targets.map((t) => t.name), [
         'A',
       ]);
@@ -522,21 +597,22 @@ void main() {
       final pill = w.container.read(simpleMessagesProvider).single;
       expect(pill.title, 'A added to the Queue');
       expect(pill.kind, SimpleMessageKind.result);
+      final marker = find.descendant(
+        of: find.byKey(const Key('best-row-A')),
+        matching: find.text('In Queue'),
+      );
+      expect(marker, findsOneWidget);
+      await _tap(tester, 'best-row-A');
       final button = tester.widget<FilledButton>(
-        find.byKey(const Key('best-image-A')),
+        find.byKey(const Key('best-queue-A')),
       );
       expect(button.onPressed, isNull);
       expect(
         find.descendant(
-          of: find.byKey(const Key('best-image-A')),
+          of: find.byKey(const Key('best-queue-A')),
           matching: find.text('In Queue'),
         ),
         findsOneWidget,
-      );
-      expect(
-        find.text('In Queue'),
-        findsNWidgets(2),
-        reason: 'marker and button',
       );
       // Dismiss the pill timer.
       w.container.read(simpleMessagesProvider.notifier).dismiss(pill.id);
@@ -553,7 +629,8 @@ void main() {
       run: SequenceRunState.running,
       simpleRun: () => _RefusedRun(answer),
     );
-    await tester.tap(find.byKey(const Key('best-image-A')));
+    await _tap(tester, 'best-row-A');
+    await tester.tap(find.byKey(const Key('best-queue-A')));
     await tester.pump();
     // Back before the rig answers: the page leaves, the providers stay.
     await tester.pumpWidget(
@@ -574,6 +651,7 @@ void main() {
     tester,
   ) async {
     final w = await _pump(tester, [a], queued: ['A']);
+    await _tap(tester, 'best-row-A');
     final button = tester.widget<FilledButton>(
       find.byKey(const Key('best-image-A')),
     );
@@ -590,7 +668,7 @@ void main() {
       expect(find.text('Set your site'), findsOneWidget);
       expect(find.byKey(const Key('best-set-site')), findsOneWidget);
       expect(
-        find.byKey(const Key('best-sort-score')),
+        find.byKey(const Key('best-sort')),
         findsNothing,
         reason: 'nothing to sort',
       );
@@ -603,7 +681,7 @@ void main() {
       await _pump(tester, const []);
       expect(find.text('Nothing well placed tonight'), findsOneWidget);
       expect(find.byKey(const Key('best-search')), findsOneWidget);
-      expect(find.byKey(const Key('best-sort-score')), findsNothing);
+      expect(find.byKey(const Key('best-sort')), findsNothing);
     },
   );
 
@@ -618,9 +696,7 @@ void main() {
     },
   );
 
-  testWidgets('markers read as a word plus a glyph, never colour alone', (
-    tester,
-  ) async {
+  testWidgets('markers read as words, never colour alone', (tester) async {
     await _pump(
       tester,
       [
@@ -642,51 +718,31 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: q, matching: find.byIcon(Icons.playlist_add_check)),
-      findsOneWidget,
-    );
-    expect(
       find.descendant(of: k, matching: find.text('Collected')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: k, matching: find.byIcon(Icons.check_circle_outline)),
+      find.descendant(of: k, matching: find.textContaining('Needs a mosaic')),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: k,
-        matching: find.text('Moon 28° away: brighter sky'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: k, matching: find.byIcon(Icons.nightlight_round)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: k, matching: find.text('Needs a mosaic')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: k, matching: find.byIcon(Icons.grid_view)),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('the Imaging hours chips sit on one row at 390 px', (
-    tester,
-  ) async {
-    await _pump(tester, [a, c, b], size: const Size(390, 844));
-    final any = tester.getRect(find.byKey(const Key('best-window-any')));
-    final pick = tester.getRect(find.byKey(const Key('best-window-pick')));
-    expect(pick.top, any.top);
-    expect(any.width, lessThan(195));
-    expect(pick.width, lessThan(195));
+    await _tap(tester, 'best-row-K');
+    final card = find.byKey(const Key('best-card-K'));
+    for (final words in [
+      'Collected',
+      'Moon 28° away: brighter sky',
+      'Needs a mosaic',
+    ]) {
+      expect(
+        find.descendant(of: card, matching: find.text(words)),
+        findsWidgets,
+        reason: words,
+      );
+    }
   });
 
   testWidgets('the Imaging hours picker shows 24-hour times', (tester) async {
     await _pump(tester, [a, c, b]);
+    await _tap(tester, 'best-filter');
     await _tap(tester, 'best-window-pick');
     expect(
       MediaQuery.of(tester.element(find.byType(TimePickerDialog)))
@@ -698,12 +754,15 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('on a wide window Sort and Show sit side by side', (
+  testWidgets('at the largest text the time it was ranked is smaller, not cut', (
     tester,
   ) async {
-    await _pump(tester, [a, c, b], size: const Size(1280, 800));
-    final top = tester.getTopLeft(find.byKey(const Key('best-sort-score'))).dy;
-    expect(tester.getTopLeft(find.byKey(const Key('best-show-all'))).dy, top);
+    await _pump(tester, [a], size: const Size(360, 844), text: 3.2);
+    expect(tester.takeException(), isNull);
+    final time = tester.getRect(find.byKey(const Key('best-updated')));
+    final button = tester.getRect(find.byKey(const Key('best-refresh')));
+    expect(time.left, greaterThanOrEqualTo(button.left));
+    expect(time.right, lessThanOrEqualTo(button.right));
   });
 
   testWidgets(
@@ -729,32 +788,47 @@ void main() {
         queued: ['M 31'],
         collected: ['M 31'],
       );
-      expect(tester.takeException(), isNull);
-      // A phone's height leaves the lower rows unbuilt until scrolled to.
-      final list = find
-          .descendant(
-            of: find.byKey(const Key('best-list')),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      for (final k in [
+      Future<void> whole(List<String> keys) async {
+        expect(tester.takeException(), isNull);
+        for (final k in keys) {
+          final f = find.byKey(Key(k));
+          await tester.ensureVisible(f);
+          await tester.pump();
+          expect(f.hitTestable(), findsOneWidget, reason: k);
+          final r = tester.getRect(f);
+          expect(r.height, greaterThanOrEqualTo(44), reason: '$k height');
+          expect(r.width, greaterThanOrEqualTo(44), reason: '$k width');
+        }
+      }
+
+      await whole([
         'best-back',
         'best-refresh',
-        'best-sort-score',
         'best-show-up',
+        'best-row-NGC 7000',
+        'best-sort',
+        'best-filter',
+      ]);
+      await _tap(tester, 'best-sort');
+      await whole(['best-sort-score', 'phone-sheet-close']);
+      await _tap(tester, 'best-filter');
+      await whole([
+        'best-type-galaxy',
         'best-fits-on',
         'best-peak-30',
-        'best-window-any',
         'best-window-pick',
-        'best-type-galaxy',
-        'best-image-NGC 7000',
-      ]) {
-        final f = find.byKey(Key(k));
-        await tester.scrollUntilVisible(f, 100, scrollable: list);
-        final r = tester.getRect(f);
-        expect(r.height, greaterThanOrEqualTo(44), reason: '$k height');
-        expect(r.width, greaterThanOrEqualTo(44), reason: '$k width');
-      }
+        'best-filter-done',
+      ]);
+      await _tap(tester, 'best-window-pick');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await whole(['best-window-any']);
+      await _tap(tester, 'best-window-any');
+      await _tap(tester, 'best-filter-done');
+      await _tap(tester, 'best-row-NGC 7000');
+      await whole(['best-sky-NGC 7000', 'best-image-NGC 7000']);
     },
   );
 }

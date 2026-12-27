@@ -22,8 +22,12 @@ sealed class Entry {
 ///  * `Plan tonight`        a text, exactly as the app shows it in English
 ///  * `tip:Night mode`      a button, by the start of its tooltip
 ///  * `#simple-library`     a widget, by its key
-///  * `section:focus`       a section of Simple: the rail on a desktop, the
-///                          section strip on a phone
+///  * `section:focus`       a mode or a page of Simple, in the menu of its bar.
+///                          The tests open that menu first, and also for
+///                          `#simple-library` and `#simple-info`, which are in it
+///  * `fold:#simple-run-options`  a line that opens the rest, which only one
+///                          shape of Simple needs, upright or sideways: not
+///                          pressed where what the way shows is there already
 ///  * `type:M 31`           types into the text field on the screen
 ///  * `sky:f-add`           a control drawn by the sky page itself, by its id
 ///                          in `assets/stellarium/index.html`
@@ -76,7 +80,8 @@ class Feature {
   final String name;
   final Entry simple;
 
-  /// Simple on a phone held upright. Leave it out when the way in is the same.
+  /// Simple on a phone. Simple has one layout for every device, so leave it out:
+  /// it differs only where a phone goes without on purpose.
   final Entry phone;
   final Entry full;
 
@@ -92,9 +97,11 @@ const pageHolders = {
   'SettingsShell',
   'OptionsTab',
   'SimplePanel',
+  'PhoneSheet',
+  'PhonePageSheet',
+  '_GearPanel',
   'FitPane',
   'GenericPlaceholderPanel',
-  '_RailTab',
   '_StepTab',
   '_TabPage',
   '_SettingsSheet',
@@ -108,7 +115,10 @@ const renamedFeatures = <String, String>{
 };
 
 /// One the app no longer has goes here as name: reason.
-const removedFeatures = <String, String>{};
+const removedFeatures = <String, String>{
+  'Stats charts and export':
+      'The maintainer chose the totals for both looks (ADR 0027).',
+};
 
 const features = <Feature>[
   // ---------------------------------------------------------- The whole app
@@ -160,6 +170,25 @@ const features = <Feature>[
     covers: ['FirstRunScreen', '_HandshakePanel'],
   ),
   Feature(
+    'Set up a new SBC',
+    simple: ByItself(
+      'the app finds an SBC with no Ara Server where you pick a rig',
+      provenBy: 'test/both_looks/new_sbc_test.dart',
+      test: 'a new SBC is offered where you pick a rig, is set up, and becomes your rig',
+    ),
+    phone: ByItself(
+      'the app finds an SBC with no Ara Server where you pick a rig',
+      provenBy: 'test/both_looks/new_sbc_test.dart',
+      test: 'a new SBC is offered where you pick a rig, is set up, and becomes your rig',
+    ),
+    full: ByItself(
+      'the app finds an SBC with no Ara Server where you pick a rig',
+      provenBy: 'test/both_looks/new_sbc_test.dart',
+      test: 'a new SBC is offered where you pick a rig, is set up, and becomes your rig',
+    ),
+    covers: ['SetupBoxScreen'],
+  ),
+  Feature(
     'Pick a profile when the app starts',
     simple: ByItself(
       'the app starts',
@@ -194,7 +223,24 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_rig_card_test.dart',
       test: '#1559: Reconnect on the session rig keeps the launch gate open',
     ),
-    full: Gap('Standard goes back to the profile screen after 15 s (#1570).'),
+    full: ByItself(
+      'the link drops',
+      provenBy: 'test/both_looks/rig_link_drop_test.dart',
+      test: 'Standard keeps its page under the Connect card while the link is down, and the card goes when it is back',
+    ),
+  ),
+  Feature(
+    'See that the rig waits for a device after it started',
+    simple: ByItself(
+      'a device does not answer yet when the rig starts',
+      provenBy: 'test/both_looks/waiting_device_test.dart',
+      test: 'the app says that it waits for the mount, through every try, and then shows the mount',
+    ),
+    full: ByItself(
+      'a device does not answer yet when the rig starts',
+      provenBy: 'test/both_looks/waiting_device_test.dart',
+      test: 'the app says that it waits for the mount, through every try, and then shows the mount',
+    ),
   ),
   Feature(
     'Night mode (red screen)',
@@ -203,7 +249,11 @@ const features = <Feature>[
   ),
   Feature(
     'App language',
-    simple: Way(['tip:Settings'], shows: 'Language'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-language',
+    ], shows: '#simple-menu-language-pt'),
     full: Way(['tip:Settings', 'Language / Idioma'], shows: '#app-language'),
     covers: ['app.language', 'AppLanguagePanel'],
   ),
@@ -215,13 +265,21 @@ const features = <Feature>[
   ),
   Feature(
     'Help and how to report a bug',
-    simple: Way(['tip:Settings', '#simple-help'], shows: 'Copy diagnostics'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+      '#simple-help',
+    ], shows: 'Copy diagnostics'),
     full: Way(['tip:Help'], shows: 'Copy diagnostics'),
     covers: ['_HelpDialog'],
   ),
   Feature(
     'Bug report and the app log',
-    simple: Way(['tip:Settings'], shows: 'Send me a bug report'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-logs',
+    ], shows: 'Send me a bug report'),
     full: Way([
       'tip:Settings',
       'Logs & bug report',
@@ -251,10 +309,16 @@ const features = <Feature>[
     covers: ['safety.diagnostics', 'DiagnosticsModePanel'],
   ),
   Feature(
+    'Software and updates',
+    simple: Way(['tip:Settings', '#simple-software'], shows: '#software-versions'),
+    full: Way(['tip:Settings', 'Software & updates'], shows: '#software-versions'),
+    covers: ['app.updates', 'SoftwarePanel'],
+  ),
+  Feature(
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),
-    covers: ['app.changelog', 'AboutPanel', '_AraSheet'],
+    covers: ['app.changelog', 'AboutPanel', '_AraPhoneSheet'],
   ),
 
   // ----------------------------------------------------------------- Safety
@@ -262,6 +326,23 @@ const features = <Feature>[
     'Emergency Stop',
     simple: Way([], shows: 'STOP'),
     full: Way([], shows: 'Emergency Stop'),
+  ),
+  Feature(
+    "Shut down or restart the rig's computer",
+    simple: Way(['tip:Shut down'], shows: '#shutdown-go'),
+    full: Way(['tip:Shut down'], shows: '#shutdown-go'),
+    covers: ['ShutdownWindow'],
+  ),
+  Feature(
+    "End the night and keep the rig's computer on",
+    simple: Way([
+      'tip:Shut down',
+      '#shutdown-instead-keepOn',
+    ], shows: 'End the night'),
+    full: Way([
+      'tip:Shut down',
+      '#shutdown-instead-keepOn',
+    ], shows: 'End the night'),
   ),
   Feature(
     'Emergency Stop on the pages that cover the main screen',
@@ -287,6 +368,32 @@ const features = <Feature>[
       'conditions turn unsafe',
       provenBy: 'test/widgets/safety_alarm_test.dart',
       test: 'Silence closes the alarm and nothing else',
+    ),
+  ),
+  Feature(
+    'Countdown on any page before a meridian flip you have not confirmed yet',
+    simple: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'the flip alert covers a pushed page and counts down, in $look mode',
+    ),
+    full: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'the flip alert covers a pushed page and counts down, in $look mode',
+    ),
+  ),
+  Feature(
+    'Stop run, Stop tracking and Park on that countdown',
+    simple: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'Stop run stops the run, then says the mount tracks and offers the mount, in $look mode',
+    ),
+    full: ByItself(
+      'such a flip is coming',
+      provenBy: 'test/widgets/flip_alert_layer_test.dart',
+      test: r'Stop run stops the run, then says the mount tracks and offers the mount, in $look mode',
     ),
   ),
   Feature(
@@ -448,6 +555,7 @@ const features = <Feature>[
     'Before you sleep check',
     simple: Way([
       'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
       '#simple-pre-sleep',
     ], shows: '#pre-sleep-refresh'),
     full: Way(['Checklist', 'Before you sleep'], shows: 'Refresh'),
@@ -457,12 +565,18 @@ const features = <Feature>[
   // --------------------------------------------------- Rig, profile, set-up
   Feature(
     'Switch rig',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-change-rig'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+    ], shows: '#simple-rig-change-rig'),
     full: Way(['Launchpad'], shows: 'Back to the launchpad?'),
   ),
   Feature(
     'Switch, add or import a profile',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-change-profile'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+    ], shows: '#simple-rig-change-profile'),
     full: Way([
       'tip:Settings',
       'Active profile',
@@ -493,6 +607,22 @@ const features = <Feature>[
     ], shows: 'Rename'),
   ),
   Feature(
+    'Edit a saved profile',
+    simple: Way([
+      'tip:Settings',
+      '#simple-all-settings',
+      'Active profile',
+      'Manage profiles…',
+      'tip:Edit ',
+    ], shows: 'Save changes'),
+    full: Way([
+      'tip:Settings',
+      'Active profile',
+      'Manage profiles…',
+      'tip:Edit ',
+    ], shows: 'Save changes'),
+  ),
+  Feature(
     'Guided set-up of a rig',
     simple: ByItself(
       'you add a profile on the start screen',
@@ -515,17 +645,29 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_shell_test.dart',
       test: 'gaps and not dismissed: the sheet opens by itself, with the rails and Stop still up',
     ),
-    full: Gap('No list. You find out on each page.'),
+    full: ByItself(
+      'the rig has something missing',
+      provenBy: 'test/widgets/rig_setup_window_test.dart',
+      test: 'Standard: the Rig setup window opens by itself while something is missing, and a fix opens its page',
+    ),
+    covers: ['RigSetupWindow'],
   ),
   Feature(
     'Telescope and camera numbers',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-focal'),
+    simple: Way([
+      'tip:Settings',
+      '#simple-menu-nav-Optics',
+    ], shows: '#simple-rig-focal'),
     full: Way(['tip:Settings', 'Optics (FOV)'], shows: 'Focal length (mm)'),
     covers: ['img.optics', 'OpticsPanel'],
   ),
   Feature(
     'Where you observe',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-lat'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-site',
+    ], shows: '#simple-rig-lat'),
     full: Way([
       'tip:Settings',
       'Where you observe',
@@ -547,11 +689,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-all-settings',
-    ], shows: 'Default exposure (s)'),
-    phone: Way([
-      'tip:Settings',
-      '#simple-all-settings',
-      'Defaults',
+      'fold:Defaults',
     ], shows: 'Default exposure (s)'),
     full: Way(['tip:Settings'], shows: 'Default exposure (s)'),
     covers: ['img.defaults', 'ImagingDefaultsPanel'],
@@ -568,6 +706,19 @@ const features = <Feature>[
       'Camera electronics',
     ], shows: 'Read noise (e⁻ RMS)'),
     covers: ['img.electronics', 'CameraElectronicsPanel'],
+  ),
+  Feature(
+    'Settle time after a slew, rotator limits and the AlpacaBridge address',
+    simple: Way([
+      'tip:Settings',
+      '#simple-all-settings',
+      'Rig limits & bridge',
+    ], shows: 'Settle time after a slew (s)'),
+    full: Way([
+      'tip:Settings',
+      'Rig limits & bridge',
+    ], shows: 'Settle time after a slew (s)'),
+    covers: ['profile.rig', 'ProfileRigPanel'],
   ),
   Feature(
     'Plate-solving settings',
@@ -603,7 +754,11 @@ const features = <Feature>[
   // ---------------------------------------------------------------- Storage
   Feature(
     'Choose the drive for frames, check it and eject it',
-    simple: Way(['tip:Settings'], shows: '#simple-storage-choose'),
+    simple: Way([
+      'tip:Settings',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-storage',
+    ], shows: '#simple-storage-choose'),
     full: Way(['tip:Settings', 'Storage'], shows: 'Change…'),
     covers: ['session.storage', 'StoragePanel', 'StorageDriveChooser'],
   ),
@@ -669,7 +824,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Camera',
-    ], shows: '#simple-camera-cooler-on'),
+    ], shows: '#simple-camera-cooler-switch'),
     full: Way(['tip:Camera'], shows: 'Target temperature (°C)'),
     covers: ['eq.camera', 'EquipmentCameraPanel', 'SimpleCameraWindow'],
   ),
@@ -695,7 +850,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
-    ], shows: 'Stop guiding to move the mount'),
+    ], shows: '#simple-mount-pad-why'),
     full: Way(['tip:Mount'], shows: 'Stop guiding to move the mount'),
   ),
   Feature(
@@ -708,15 +863,16 @@ const features = <Feature>[
   ),
   Feature(
     'Plate-solve the last frame',
-    simple: Gap('It takes a fresh photo, and shows no solve figures.'),
+    simple: Way(['#simple-info'], shows: '#simple-solve-frame'),
     full: Way(['Live'], shows: 'Solve frame'),
-    covers: ['SolvePanel'],
+    covers: ['SolvePanel', 'SimpleSolvePanel'],
   ),
   Feature(
     'Lowest altitude',
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
+      'fold:#simple-mount-limits-open',
     ], shows: '#simple-mount-lowest-up'),
     full: Way([
       'tip:Settings',
@@ -728,6 +884,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
+      'fold:#simple-mount-limits-open',
     ], shows: 'At the meridian'),
     full: Way(['tip:Settings', 'When to stop'], shows: 'On meridian flip'),
   ),
@@ -736,6 +893,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
+      'fold:#simple-mount-limits-open',
       '#simple-mount-clearance-change',
     ], shows: 'Re-center after flip'),
     full: Way(['tip:Settings', 'When to stop'], shows: 'Clearance limit'),
@@ -777,15 +935,19 @@ const features = <Feature>[
     'Swap a filter by hand',
     simple: ByItself(
       'the run wants another filter',
-      provenBy: 'test/widgets/manual_filter_swap_listener_test.dart',
-      test: 'the prompt is a question pill, no dialog; its answer reports the filter',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Simple: a filter to swap by hand is asked in a pill until it is in',
+    ),
+    phone: ByItself(
+      'the run wants another filter',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Simple on an upright phone: a filter to swap by hand is asked in a pill until it is in',
     ),
     full: ByItself(
       'the run wants another filter',
-      provenBy: 'test/widgets/manual_filter_swap_listener_test.dart',
-      test: 'the swap event opens the prompt from its payload; a resolve event closes it',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Full: a filter to swap by hand is asked in a window until it is in',
     ),
-    covers: ['_ManualSwapDialog'],
   ),
   Feature(
     'Name the filters',
@@ -847,7 +1009,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Weather',
-    ], shows: '#simple-weather-dew'),
+    ], shows: 'Dew point'),
     full: Way(['tip:Weather'], shows: 'Dew point'),
     covers: ['eq.weather', 'EquipmentWeatherPanel', 'SimpleWeatherWindow'],
   ),
@@ -856,7 +1018,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Safety monitor',
-    ], shows: '#simple-safety-state'),
+    ], shows: 'Safe'),
     full: Way(['tip:Safety'], shows: 'Safe'),
     covers: [
       'eq.safety',
@@ -919,8 +1081,7 @@ const features = <Feature>[
   ),
   Feature(
     'Numbers of the last frame',
-    simple: Way(['#simple-settings', '#simple-info-on'], shows: '#info'),
-    phone: Way(['#simple-info'], shows: '#info'),
+    simple: Way(['#simple-info'], shows: '#info'),
     full: Way(['Live'], shows: 'Median'),
     covers: ['SimpleInfoPanel', '_StatisticsPanel'],
   ),
@@ -938,9 +1099,13 @@ const features = <Feature>[
     simple: ByItself(
       'you tap the picture',
       provenBy: 'test/screens/simple/simple_shell_test.dart',
-      test: 'a tap on the image hides everything (Stop too); the status stays and drops into the corner',
+      test: 'a tap on the image hides everything but Stop; the status stays and drops into the corner',
     ),
-    full: Gap('The controls beside the picture always show.'),
+    full: ByItself(
+      'you tap the picture',
+      provenBy: 'test/screens/tabs/imaging_tab_test.dart',
+      test: 'Standard: a tap on the picture hides the rail, the header and the guiding strip; the status stays in the corner, and another tap brings them back',
+    ),
   ),
   Feature(
     'Live Stack',
@@ -971,7 +1136,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Focuser',
-    ], shows: '#simple-focuser-plans-on'),
+    ], shows: '#simple-focuser-plans-switch'),
     full: Way(['tip:Settings', 'Autofocus'], shows: 'Autofocus during plans'),
   ),
   Feature(
@@ -988,6 +1153,7 @@ const features = <Feature>[
     'Focus with a Bahtinov mask',
     simple: Way([
       'section:focus',
+      'fold:#simple-focus-tools',
       '#simple-focus-tool-manual',
     ], shows: '#simple-bahtinov-exposure-2'),
     full: Way([
@@ -1028,6 +1194,7 @@ const features = <Feature>[
     'Measure the focus offsets of the filters',
     simple: Way([
       'section:focus',
+      'fold:#simple-focus-tools',
       '#simple-focus-tool-offsets',
     ], shows: '#simple-offsets-pick-1'),
     full: Way(['tip:Filter Wheel'], shows: 'Calibrate focus offsets'),
@@ -1043,7 +1210,43 @@ const features = <Feature>[
       'PolarAlignPanel',
       '_PolarAlignPane',
       'PolarVerdictView',
+      'PolarPrecisionView',
+      'PolarDriftCheckView',
     ],
+  ),
+  Feature(
+    'Polar align from where the scope points, with no view of the pole',
+    simple: Way([
+      'section:polarAlign',
+      '#polar-align-home',
+    ], shows: '#simple-pole-star-no'),
+    full: Way(['Checklist', 'Polar align'], shows: '#polar-align-start-mode'),
+  ),
+  Feature(
+    'Be told that the mount shifted during polar align, and measure again',
+    simple: ByItself(
+      'the photos show that more than the bolts moved',
+      provenBy: 'test/both_looks/polar_live_test.dart',
+      test:
+          r'${look.title}: a mount that shifted under the bolts is said once, '
+          'and one tap measures again',
+    ),
+    full: ByItself(
+      'the photos show that more than the bolts moved',
+      provenBy: 'test/both_looks/polar_live_test.dart',
+      test:
+          r'${look.title}: a mount that shifted under the bolts is said once, '
+          'and one tap measures again',
+    ),
+  ),
+  Feature(
+    'Get guiding ready for the night',
+    simple: Way([
+      'section:guide',
+      'fold:#simple-guider-get-ready',
+    ], shows: '#guiding-step-start'),
+    full: Way(['Checklist', 'Guiding'], shows: '#guiding-step-card'),
+    covers: ['_GuidingPane'],
   ),
   Feature(
     'Polar align settings',
@@ -1078,12 +1281,28 @@ const features = <Feature>[
   ),
   Feature(
     'Guiding graph controls: scale, units, old logs',
-    simple: Gap('A fixed trace only (#1874).'),
+    simple: Way(['#simple-guide-bar'], shows: '#simple-guide-graph-load'),
     full: Way(['Live'], shows: 'Load log…'),
+    covers: ['SimpleGuideGraphPanel'],
+  ),
+  Feature(
+    'Guide Stats: the numbers and graphs of a guiding session, from the log on the rig',
+    // Simple's guiding graph has it too, but only while the guider is busy.
+    simple: Way([
+      'section:stats',
+      '#stats-guide-stats',
+    ], shows: '#guide-stats-numbers'),
+    full: Way(['Live', '#guide-graph-stats'], shows: '#guide-stats-numbers'),
+    covers: ['GuideStatsScreen'],
   ),
   Feature(
     'Tune guiding',
-    simple: Way(['section:guide'], shows: '#simple-guide-aggressiveness-ra'),
+    // Simple has no guiding sliders: Ara sets them in the Guiding step, and
+    // an expert's way in is a link to Standard's guider page (ADR 0027).
+    simple: Way([
+      'section:guide',
+      '#simple-guide-expert-settings',
+    ], shows: 'RA aggressiveness (0–1)'),
     full: Way(['Live', 'tip:Tune guiding'], shows: 'RA aggressiveness'),
     covers: ['GuidingTuneDialog'],
   ),
@@ -1157,15 +1376,12 @@ const features = <Feature>[
   ),
   Feature(
     'Sky layers and catalogues on the map',
-    simple: Gap(
-      'Simple draws the layers and rings picked in Standard, with no control of '
-      'its own yet.',
-    ),
+    simple: Way(['#simple-sky'], shows: 'sky:l-bare'),
     full: Way(['Planning'], shows: 'sky:display-btn'),
   ),
   Feature(
     'Move the map in time',
-    simple: Gap('The map shows the sky as it is now.'),
+    simple: Way(['#simple-sky'], shows: 'sky:t-1h'),
     full: Way(['Planning'], shows: 'sky:t-1h'),
   ),
   Feature(
@@ -1203,25 +1419,27 @@ const features = <Feature>[
   ),
   Feature(
     'Send the mount to a point without a plan',
-    simple: Gap('Only a plan moves the mount to a target.'),
+    simple: ByItself(
+      'an object is picked on the sky map',
+      provenBy: 'test/both_looks/sky_goto_test.dart',
+      test: r'${look.title}: Go to on the picked object asks once, then moves the mount',
+    ),
     full: Way(['Planning'], shows: 'sky:i-goto'),
   ),
   Feature(
     'Mosaics',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way(['#simple-sky'], shows: 'sky:f-col+'),
     full: Way(['Planning'], shows: 'sky:f-col+'),
   ),
   Feature(
     "Tonight's best targets",
-    simple: Way(['#simple-best-open'], shows: '#best-screen'),
-    phone: Way(['section:best'], shows: '#best-screen'),
+    simple: Way(['section:best'], shows: '#best-screen'),
     full: Way(["Planning", "Tonight's Sky"], shows: 'Plan my night'),
-    covers: ['TonightsBestScreen', 'TonightSkyPanel'],
+    covers: ['TonightsBestScreen', 'PhoneBestPage', 'TonightSkyPanel'],
   ),
   Feature(
     'Sort and filter the best targets',
-    simple: Way(['#simple-best-open'], shows: '#best-sort-score'),
-    phone: Way(['section:best'], shows: '#best-sort-score'),
+    simple: Way(['section:best', '#best-sort'], shows: '#best-sort-score'),
     full: Way([
       'Planning',
       "Tonight's Sky",
@@ -1231,10 +1449,6 @@ const features = <Feature>[
   Feature(
     'Why a target is suggested, and the sub length calculator',
     simple: Way([
-      '#simple-best-open',
-      '#best-sub-calculator',
-    ], shows: 'Read noise (e⁻)'),
-    phone: Way([
       'section:best',
       '#best-sub-calculator',
     ], shows: 'Read noise (e⁻)'),
@@ -1247,16 +1461,18 @@ const features = <Feature>[
   ),
   Feature(
     'Plan my night across several targets',
-    simple: Gap('Maybe later, as a link to the tool Standard has.'),
+    simple: Way([
+      'section:plan',
+      '#simple-night-plan-open',
+    ], shows: '#simple-night-plan'),
     full: Way(['Plan tonight'], shows: 'Plan it'),
-    covers: ['SessionPlanDialog'],
+    covers: ['SessionPlanDialog', 'SimpleNightPlanForm'],
   ),
 
   // ------------------------------------------------------- Running the night
   Feature(
     'Plan a target and start it',
-    simple: Way(['section:plan'], shows: '#simple-run-start'),
-    phone: Way(['section:plan'], shows: '#simple-run-exposure-0'),
+    simple: Way(['section:plan'], shows: '#simple-run-frames-0'),
     full: ByItself(
       'you add a target from the sky',
       provenBy: 'test/widgets/sequencer/target_plan_dialog_test.dart',
@@ -1266,7 +1482,12 @@ const features = <Feature>[
   ),
   Feature(
     'Be asked before a run starts with polar alignment not done',
-    simple: Gap('The plan says so in a line, and starts.'),
+    simple: ByItself(
+      'you press the Plan shutter',
+      provenBy: 'test/both_looks/polar_question_test.dart',
+      test:
+          r'${look.title}: the Plan shutter asks before an unaligned start, and each answer does what it says',
+    ),
     full: ByItself(
       'you press Run',
       provenBy: 'test/widgets/sequencer/sequencer_run_controls_test.dart',
@@ -1294,6 +1515,7 @@ const features = <Feature>[
       '#simple-library',
       'tip:Session actions',
       'Resume Target',
+      'fold:#simple-run-options',
     ], shows: '#simple-run-guiding-off'),
     full: ByItself(
       'you add a target from the sky and turn the guide switch off',
@@ -1336,14 +1558,12 @@ const features = <Feature>[
   ),
   Feature(
     'Guided steps before the night',
-    simple: Way(['#simple-mode-preflight'], shows: '#preflight-strip'),
-    phone: Way(['section:preflight'], shows: '#preflight-strip'),
+    simple: Way(['section:preflight'], shows: '#preflight-strip'),
     full: Way(['Checklist'], shows: 'Connect equipment'),
   ),
   Feature(
     'Monitor: one page that stays awake all night',
-    simple: Way(['#simple-monitor-open'], shows: '#simple-monitor'),
-    phone: Way(['section:monitor'], shows: '#simple-monitor'),
+    simple: Way(['section:monitor'], shows: '#simple-monitor'),
     full: Way(['Monitor'], shows: '#simple-monitor'),
     covers: ['SimpleMonitorScreen'],
   ),
@@ -1399,13 +1619,18 @@ const features = <Feature>[
       provenBy: 'test/screens/simple/simple_calibration_test.dart',
       test: 'with the twilight sky picked, the flats wait for it and nothing is asked',
     ),
-    full: Gap('Always a panel, unless you build the run by hand.'),
+    full: ByItself(
+      'a night in Calibration still needs flats',
+      provenBy: 'test/screens/calibration/calibration_screen_test.dart',
+      test: 'Standard flats: Twilight sky sends sky flats, says when twilight starts, and the button says Shoot at twilight',
+    ),
   ),
   Feature(
     'Build darks and bias',
     simple: Way([
       'section:calibration',
       '#simple-calibration-tab-darks',
+      'fold:#simple-calibration-build',
     ], shows: '#simple-calibration-exposure-60'),
     full: Way([
       'Calibration',
@@ -1418,6 +1643,7 @@ const features = <Feature>[
     simple: Way([
       'section:calibration',
       '#simple-calibration-tab-darks',
+      'fold:#simple-calibration-build',
     ], shows: '#simple-calibration-bias'),
     full: Way([
       'Calibration',
@@ -1453,7 +1679,7 @@ const features = <Feature>[
   // ------------------------------------------------------------ Your images
   Feature(
     'Image Library',
-    simple: Way(['#simple-library'], shows: 'Horsehead'),
+    simple: Way(['#simple-library'], shows: 'tip:Session actions'),
     full: Way(['Image Library'], shows: 'Horsehead'),
     covers: [
       'ImageLibraryScreen',
@@ -1475,24 +1701,29 @@ const features = <Feature>[
     full: Way(['Image Library', 'tip:Session actions'], shows: 'Resume Target'),
   ),
   Feature(
+    'Delete all files of a session, after a question',
+    simple: Way([
+      '#simple-library',
+      'tip:Session actions',
+      'Delete all files',
+    ], shows: 'Delete the 1 file of Horsehead?'),
+    full: Way([
+      'Image Library',
+      'tip:Session actions',
+      'Delete all files',
+    ], shows: 'Delete the 1 file of Horsehead?'),
+  ),
+  Feature(
     'Sky Album',
-    simple: Way(['#simple-album'], shows: 'Collected'),
-    phone: Way(['section:album'], shows: 'Collected'),
+    simple: Way(['section:album'], shows: '#album-catalogs'),
     full: Way(['Sky Album'], shows: 'Collected'),
     covers: ['SkyAlbumScreen'],
   ),
   Feature(
     'Stats',
-    simple: Way(['#simple-stats'], shows: 'Achievements'),
-    phone: Way(['section:stats'], shows: 'Achievements'),
+    simple: Way(['section:stats'], shows: 'Achievements'),
     full: Way(['Stats'], shows: 'Achievements'),
     covers: ['StatsDashboardScreen'],
-  ),
-  Feature(
-    'Stats charts and export',
-    simple: Allowed('Simple shows the totals.', decidedIn: 'ADR 0027'),
-    full: Way(['Stats'], shows: 'Export CSV'),
-    covers: ['AstrobinExportDialog'],
   ),
   Feature(
     'Clear and rebuild the stats',

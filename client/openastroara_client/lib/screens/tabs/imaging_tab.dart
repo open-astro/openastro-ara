@@ -3,7 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/imaging/capture_progress_state.dart';
+import '../../state/guider/guider_state.dart';
+import '../../state/imaging/exposure_activity_state.dart';
+import '../../state/imaging/last_frame_state.dart';
+import '../../state/imaging/live_view_frame_state.dart';
 import '../../state/imaging/live_view_state.dart';
+import '../../state/sequencer/sequence_list_state.dart';
 import '../../widgets/imaging/diagnostic_panel.dart';
 import '../../widgets/equipment/cooler_controls.dart';
 import '../../widgets/imaging/capture_progress_card.dart';
@@ -31,11 +36,31 @@ import '../../theme/ara_colors.dart';
 /// image instead of buried in the rail. The exposure timer sits in the rail
 /// under Take One whenever the daemon's camera is exposing for anyone else
 /// (a sequence, Smart Focus, a plate solve); Take One keeps its own card.
-class ImagingTab extends ConsumerWidget {
+class ImagingTab extends ConsumerStatefulWidget {
   const ImagingTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ImagingTab> createState() => _ImagingTabState();
+}
+
+class _ImagingTabState extends ConsumerState<ImagingTab> {
+  /// Gap 4 of ADR 0027: a tap on the picture hides the header, the rail and
+  /// the guiding strip, so the picture fills the tab; another brings them
+  /// back. They stay built while hidden, so nothing typed in them is lost.
+  /// The device bar, the tabs and Emergency Stop are the shell's and stay.
+  bool _clean = false;
+
+  void _tapPicture() {
+    final hasFrame =
+        ref.read(lastCapturedFrameIdProvider) != null ||
+        ref.read(liveViewFrameProvider).active;
+    // Nothing to look at: the controls stay (as in Simple Mode).
+    if (!hasFrame && !_clean) return;
+    setState(() => _clean = !_clean);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final liveViewOn = ref.watch(liveViewControllerProvider);
     // Gate the main Take One button on an ACTIVE capture only (exposing /
     // downloading). The terminal display windows (done/failed) must not keep
@@ -48,7 +73,13 @@ class ImagingTab extends ConsumerWidget {
           Expanded(child: _viewerAndRail(context, ref, liveViewOn, exposing)),
           // §63.18 — the guide graph strip, full width under viewer + rail;
           // it grows with the window so a tall monitor gets a readable graph.
-          GuidingStrip(graphHeight: GuidingStrip.graphHeightFor(c.maxHeight)),
+          Visibility(
+            visible: !_clean,
+            maintainState: true,
+            child: GuidingStrip(
+              graphHeight: GuidingStrip.graphHeightFor(c.maxHeight),
+            ),
+          ),
         ],
       ),
     );
@@ -56,6 +87,7 @@ class ImagingTab extends ConsumerWidget {
 
   Widget _viewerAndRail(
       BuildContext context, WidgetRef ref, bool liveViewOn, bool exposing) {
+    final l10n = context.l10n;
     return Row(
       // Stretch, not the default center: the rail Container shrink-wraps its
       // content and would otherwise float vertically centered in the row.
@@ -65,11 +97,55 @@ class ImagingTab extends ConsumerWidget {
         // the least possible letterboxing when the viewer is as tall as the
         // window allows. The header tops only this column so the rail can
         // run flush to the top edge.
-        const Expanded(
+        Expanded(
           child: Column(
             children: [
-              _ImagingHeader(),
-              Expanded(child: LiveStackViewer(viewer: FrameViewer())),
+              Visibility(
+                visible: !_clean,
+                maintainState: true,
+                child: const _ImagingHeader(),
+              ),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Screen readers get the toggle by name, as in Simple.
+                    Semantics(
+                      button: true,
+                      label: _clean
+                          ? l10n.shellShowControls
+                          : l10n.shellHideControls,
+                      child: GestureDetector(
+                        key: const Key('live-picture'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _tapPicture,
+                        child: const LiveStackViewer(viewer: FrameViewer()),
+                      ),
+                    ),
+                    if (_clean) ...[
+                      const Positioned(
+                        left: 12,
+                        top: 12,
+                        child: IgnorePointer(child: _CleanStatus()),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 12,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: _CornerText(
+                              l10n.liveCleanHint,
+                              key: const Key('live-clean-hint'),
+                              dim: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -78,71 +154,143 @@ class ImagingTab extends ConsumerWidget {
         // scroll view so an expanded panel never overflows the window.
         // The Container (not the Row's default centering) owns the
         // full-height background so short content pins to the top.
-        Container(
-          width: 320,
-          decoration: const BoxDecoration(
-            color: AraColors.bgPanel,
-            border: Border(left: BorderSide(color: AraColors.border)),
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ExposureControlsPanel(
-                  liveViewOn: liveViewOn,
-                  onTakeOne: exposing ? null : () => takeOne(context, ref),
-                  onLiveViewToggle: (v) {
-                    toggleLiveView(context, ref, v);
-                  },
-                ),
-                // In-flight capture status right under Take One (hidden when
-                // idle).
-                CaptureProgressCard(
-                  onRetry: () => takeOne(context, ref),
-                  onCancel: () => cancelCapture(context, ref),
-                ),
-                // The timer for every OTHER exposure the daemon runs — a
-                // sequence sub, a Smart Focus probe, a plate-solve capture —
-                // in the same slot, so "how long is left" is always read here.
-                // A Take One already has its card above with the countdown,
-                // so the banner steps aside while one is capturing.
-                if (!exposing)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    child: ExposureTimerBanner(),
+        Visibility(
+          visible: !_clean,
+          maintainState: true,
+          child: Container(
+            width: 320,
+            decoration: const BoxDecoration(
+              color: AraColors.bgPanel,
+              border: Border(left: BorderSide(color: AraColors.border)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ExposureControlsPanel(
+                    liveViewOn: liveViewOn,
+                    onTakeOne: exposing ? null : () => takeOne(context, ref),
+                    onLiveViewToggle: (v) {
+                      toggleLiveView(context, ref, v);
+                    },
                   ),
-                // How long until the run's meridian flip, also while a Take
-                // One has the card above.
-                const FlipTimerBanner(),
-                // Solve sits directly under Take One with the panel's top
-                // border as the separator — plate-solve the frame you just
-                // took without scrolling.
-                const SolvePanel(),
-                const LiveStackPanel(),
-                // Separation before the cooling target section.
-                const _RailGap(),
-                // §25.5.5 — cooler on/off + target presets (−10/−5/0/+5 °C) +
-                // custom target + fan, shared with Settings → Camera. Hidden
-                // entirely when no camera with a cooler is connected.
-                // Rail sections carry their own horizontal 12 padding (the
-                // rail Container itself is unpadded).
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: CoolerControls(compact: true),
-                ),
-                const _RailGap(),
-                const HistogramStrip(),
-                const _RailGap(),
-                const DiagnosticPanel(),
-                const _RailGap(),
-                const FaultPanel(),
-              ],
+                  // In-flight capture status right under Take One (hidden when
+                  // idle).
+                  CaptureProgressCard(
+                    onRetry: () => takeOne(context, ref),
+                    onCancel: () => cancelCapture(context, ref),
+                  ),
+                  // The timer for every OTHER exposure the daemon runs — a
+                  // sequence sub, a Smart Focus probe, a plate-solve capture —
+                  // in the same slot, so "how long is left" is always read here.
+                  // A Take One already has its card above with the countdown,
+                  // so the banner steps aside while one is capturing.
+                  if (!exposing)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: ExposureTimerBanner(),
+                    ),
+                  // How long until the run's meridian flip, also while a Take
+                  // One has the card above.
+                  const FlipTimerBanner(),
+                  // Solve sits directly under Take One with the panel's top
+                  // border as the separator — plate-solve the frame you just
+                  // took without scrolling.
+                  const SolvePanel(),
+                  const LiveStackPanel(),
+                  // Separation before the cooling target section.
+                  const _RailGap(),
+                  // §25.5.5 — cooler on/off + target presets (−10/−5/0/+5 °C) +
+                  // custom target + fan, shared with Settings → Camera. Hidden
+                  // entirely when no camera with a cooler is connected.
+                  // Rail sections carry their own horizontal 12 padding (the
+                  // rail Container itself is unpadded).
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: CoolerControls(compact: true),
+                  ),
+                  const _RailGap(),
+                  const HistogramStrip(),
+                  const _RailGap(),
+                  const DiagnosticPanel(),
+                  const _RailGap(),
+                  const FaultPanel(),
+                ],
+              ),
             ),
           ),
         ),
       ],
     );
   }
+}
+
+/// The corner's one line with the controls hidden: the target, the exposure
+/// running now and the frames the run took, then the guiding RMS while the
+/// guider corrects. Nothing it does not know.
+class _CleanStatus extends ConsumerWidget {
+  const _CleanStatus();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final run = ref.watch(sequenceRunStateProvider).value;
+    final active = run?.state?.isActive ?? false;
+    final exposure = ref.watch(exposureActivityProvider);
+    final guider = ref.watch(guiderStatusProvider).value;
+    final seconds = exposure?.exposure.inMilliseconds;
+    final parts = [
+      if (active && run?.currentTargetName != null) run!.currentTargetName!,
+      if (exposure != null && seconds != null)
+        [
+          if (exposure.filterName case final f? when f.isNotEmpty) f,
+          '${_secondsText(seconds / 1000)} s',
+        ].join(' '),
+      if (active && run != null) l10n.liveCleanFrames(run.framesCaptured),
+    ];
+    final rms = guider != null && guider.isCorrecting
+        ? guider.rmsTotalArcsec
+        : null;
+    if (parts.isEmpty && rms == null) return const SizedBox.shrink();
+    return Row(
+      key: const Key('live-clean-status'),
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        if (parts.isNotEmpty) _CornerText(parts.join(' · ')),
+        if (rms != null)
+          _CornerText(l10n.liveCleanGuiding(GuidingStrip.fmt(rms, '″'))),
+      ],
+    );
+  }
+}
+
+String _secondsText(double s) =>
+    s == s.roundToDouble() ? s.toStringAsFixed(0) : s.toStringAsFixed(1);
+
+/// Small words over the picture, on a dark pill so any frame stays readable.
+class _CornerText extends StatelessWidget {
+  const _CornerText(this.text, {super.key, this.dim = false});
+
+  final String text;
+  final bool dim;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: AraColors.overlayScrim,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: dim ? AraColors.textSecondary : AraColors.textPrimary,
+        ),
+      ),
+    ),
+  );
 }
 
 /// Consistent vertical breathing room between the right-rail sections

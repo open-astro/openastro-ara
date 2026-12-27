@@ -16,8 +16,8 @@ export '../../state/simple_preflight_state.dart'
         simplePreflightNext,
         SimplePreflightNotifier,
         simplePreflightProvider;
-import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel;
 
 
@@ -25,157 +25,74 @@ import 'simple_shell.dart' show SimplePanel;
 /// ticked green when done tonight and amber when skipped, the current one
 /// lit, then Back and Skip.
 class SimplePreflightStrip extends ConsumerWidget {
-  const SimplePreflightStrip({super.key});
+  const SimplePreflightStrip({super.key, this.bare = false});
+
+  /// In the header of a sideways panel, so without a panel of its own.
+  final bool bare;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final step = ref.watch(simplePreflightProvider);
     if (step == null) return const SizedBox.shrink();
     final pilot = ref.read(simplePreflightProvider.notifier);
+    final l10n = context.l10n;
     final focused = ref.watch(nightFocusStateProvider) == SetupStepState.done;
     final aligned =
         ref.watch(nightPolarAlignStateProvider) == SetupStepState.done ||
         (ref.watch(simplePermanentPierProvider).value ?? false);
-    // shortcut: on a window narrower than the strip (a one-third Split View) it
-    // shrinks to fit rather than overflowing by ~125 px; the phone layout
-    // (ALP-4865) should drop the labels of the steps behind and ahead instead.
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: SimplePanel(
-        key: const Key('preflight-strip'),
-        padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
-        child: SizedBox(
-          height: 48,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final s in SimplePreflightStep.values) ...[
-                if (s.index > 0)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 2),
-                    child: Icon(
-                      Icons.chevron_right,
-                      size: 16,
-                      color: AraColors.textDisabled,
-                    ),
-                  ),
-                _Step(
-                  step: s,
-                  current: step,
-                  done: switch (s) {
-                    SimplePreflightStep.focus => focused,
-                    SimplePreflightStep.polarAlign => aligned,
-                    SimplePreflightStep.plan =>
-                      ref.watch(simpleRunProvider).sequenceId != null,
-                    SimplePreflightStep.guide => ref.watch(
-                      guiderStatusProvider.select(
-                        (g) => g.value?.isCorrecting ?? false,
-                      ),
-                    ),
-                  },
-                ),
-              ],
-              const SizedBox(width: AraSpace.s8),
-              TextButton(
-                key: const Key('preflight-back'),
-                onPressed: step.index > 0 ? pilot.back : null,
-                child: Text(context.l10n.simplePreflightBack),
-              ),
-              TextButton(
-                key: const Key('preflight-skip'),
-                onPressed: pilot.next,
-                child: Text(context.l10n.simplePreflightSkip),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final planned = ref.watch(simpleRunProvider).sequenceId != null;
+    final guiding = ref.watch(
+      guiderStatusProvider.select((g) => g.value?.isCorrecting ?? false),
     );
-  }
-}
-
-class _Step extends StatelessWidget {
-  const _Step({required this.step, required this.current, required this.done});
-
-  final SimplePreflightStep step;
-  final SimplePreflightStep current;
-
-  /// Done tonight; a step behind the current one that isn't was skipped.
-  final bool done;
-
-  @override
-  Widget build(BuildContext context) {
-    final behind = step.index < current.index;
-    final on = step == current;
-    final l10n = context.l10n;
-    final label = step.label(l10n);
-    // The tick and skip mark are icons: screen readers get the state in words.
-    return Semantics(
-      label: behind && done
-          ? l10n.simplePreflightStepDone(label)
-          : behind
-          ? l10n.simplePreflightStepSkipped(label)
-          : on
-          ? l10n.simplePreflightStepCurrent(label)
-          : l10n.simplePreflightStepNext(label),
-      excludeSemantics: true,
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: on ? AraColors.selectionTint : null,
-          borderRadius: BorderRadius.circular(AraRadius.container),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
+      final row = Row(
+          spacing: AraSpace.s4,
           children: [
-            behind && done
-                ? const Icon(
-                    Icons.check_circle,
-                    size: 20,
-                    color: AraColors.accentConnected,
-                  )
-                : behind
-                ? const Icon(
-                    Icons.skip_next,
-                    size: 20,
-                    color: AraColors.accentBusy,
-                  )
-                : Container(
-                    width: 20,
-                    height: 20,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: on
-                            ? AraColors.accentInfo
-                            : AraColors.textDisabled,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: Text(
-                      '${step.index + 1}',
-                      style: kSimpleText.copyWith(
-                        fontSize: 11,
-                        // textPrimary: accentInfo reads 3.9:1 on the tint
-                        // over a bright frame; the ring keeps accentInfo.
-                        color: on
-                            ? AraColors.textPrimary
-                            : AraColors.textSecondary,
-                      ),
-                    ),
-                  ),
-            Text(
-              label,
-              style: kSimpleText.copyWith(
-                color: on ? AraColors.textPrimary : AraColors.textSecondary,
+            Expanded(
+              // In a panel's header large text would touch its edge.
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: bare ? AraSpace.s4 : 0),
+                child: PhoneSteps(
+                steps: [
+                  for (final s in SimplePreflightStep.values) s.label(l10n),
+                ],
+                current: step.index,
+                skipped: {
+                  if (!planned) SimplePreflightStep.plan.index,
+                  if (!focused) SimplePreflightStep.focus.index,
+                  if (!aligned) SimplePreflightStep.polarAlign.index,
+                  if (!guiding) SimplePreflightStep.guide.index,
+                },
+              ),
               ),
             ),
+            // Sideways Plan's own panel has Skip, beside the way on.
+            if (!bare || step != SimplePreflightStep.plan) ...[
+            if (step.index > 0)
+              IconButton(
+                key: const Key('preflight-back'),
+                tooltip: l10n.simplePreflightBack,
+                onPressed: pilot.back,
+                icon: const Icon(Icons.chevron_left),
+              ),
+            TextButton(
+              key: const Key('preflight-skip'),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
+                minimumSize: const Size(48, 48),
+              ),
+              onPressed: pilot.next,
+              child: Text(l10n.simplePreflightSkip),
+            ),
+            ],
           ],
-        ),
-      ),
-    );
+        );
+      if (bare) {
+        return KeyedSubtree(key: const Key('preflight-strip'), child: row);
+      }
+      return SimplePanel(
+        key: const Key('preflight-strip'),
+        padding: const EdgeInsets.fromLTRB(AraSpace.s12, 6, AraSpace.s4, 6),
+        child: row,
+      );
   }
 }

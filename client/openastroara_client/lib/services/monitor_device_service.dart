@@ -24,13 +24,18 @@ final keepAwakeProvider = Provider<KeepAwake>((_) => const KeepAwake());
 final deviceBatteryProvider = StreamProvider.autoDispose<({int level, bool charging})?>((ref) {
   final battery = Battery();
   final out = StreamController<({int level, bool charging})?>();
+  // The answer can come after Monitor closed.
+  void tell(({int level, bool charging})? battery) {
+    if (!out.isClosed) out.add(battery);
+  }
+
   Future<void> read([BatteryState? known]) async {
     try {
       final state = known ?? await battery.batteryState;
-      if (state == BatteryState.unknown) return out.add(null);
-      out.add((level: await battery.batteryLevel, charging: state == BatteryState.charging || state == BatteryState.full));
+      if (state == BatteryState.unknown) return tell(null);
+      tell((level: await battery.batteryLevel, charging: state == BatteryState.charging || state == BatteryState.full));
     } catch (_) {
-      out.add(null);
+      tell(null);
     }
   }
 

@@ -58,7 +58,7 @@
                 "RAMinutes": 35,
                 "RASeconds": 17.3,
                 "NegativeDec": true,
-                "DecDegrees": 5,
+                "DecDegrees": -5,
                 "DecMinutes": 23,
                 "DecSeconds": 28.0
               },
@@ -79,7 +79,7 @@
                 "RAMinutes": 35,
                 "RASeconds": 17.3,
                 "NegativeDec": true,
-                "DecDegrees": 5,
+                "DecDegrees": -5,
                 "DecMinutes": 23,
                 "DecSeconds": 28.0
               },
@@ -311,7 +311,7 @@
             "RAMinutes": 35,
             "RASeconds": 17.3,
             "NegativeDec": true,
-            "DecDegrees": 5,
+            "DecDegrees": -5,
             "DecMinutes": 23,
             "DecSeconds": 28.0
           }

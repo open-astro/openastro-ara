@@ -26,6 +26,121 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-15 — #1589 rig night: `meridian_flip_unconfirmed` on the run status
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` (`SequenceRunStateDto`) and every `sequence.*` frame that carries the run status gain `meridian_flip_unconfirmed` (bool, default false).
+
+**Decision:** true from the alert of a flip on a profile with no confirmed flip (§58.8) until the mount moves: through the 60 s notice and the wait for the meridian after it. False at the flip slew, when a Stop, an Abort or a refusal ends the flip, on a run that is over, and always on a profile with a confirmed flip. A Pause does not end a flip (a half-done flip is never cut short): the mount still moves after it, and the field stays true until then. `meridian_wait_seconds_left` counts to the same moment. The field does not depend on `reason_code`: while a `tracking_lost` hold keeps the reason, the seconds are null and this field still says what is coming.
+
+**Reasoning:** the alert is one notification. On the rig the mount moved 10 min 36 s after it, and a client that connected in between, or whose user closed the alert, had nothing to warn with. A client can keep a warning with a Stop button up while this is true.
+
+**Compatibility:** additive. A client reads a missing field as false (an older daemon).
+
+**Spec ref:** §58.8; `MeridianFlipExecutor.WaitStatus.Unconfirmed`, `SequencerService` (`ToDto`, `EmitAsync`).
+
+**Related:** #1589, #1747; tests `SequencerServiceTest`, `MeridianFlipExecutorTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: an unconfirmed flip counts down to the mount's move
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames during the notice of an unconfirmed flip (§58.8), and the text of its critical notification. No new keys, codes or events.
+
+**Decision:** during the 60 s notice the run status is the meridian wait: `reason_code` `meridian`, `meridian_wait_seconds_left` = what is left of the notice plus the wait for the meridian after it, and `reason_text` "Meridian flip — not confirmed yet, the mount moves in 10:36". Before, the notice had no reason and no seconds, and its text counted 60 s down. The wait then goes on from the same number as "Passing meridian — …". The notification says "The mount moves in about 10 min 36 s" ("in 60 s" when no wait follows): a duration, since the rig's clock and time zone may differ from the app's. Nothing about the timing of the flip changes.
+
+**Reasoning:** on the rig the alert said "A flip starts in 60 s" and the mount moved 10 min 36 s later (12 min 3 s at the second flip).
+
+**Compatibility:** `meridian` and the seconds are read by clients already. During the notice the mount still tracks and the guider still guides.
+
+**Spec ref:** §58.8; `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`AnnounceUnconfirmedFlip`).
+
+**Related:** #1589, #1747, #1783; test `MeridianFlipExecutorTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: guiding started from the panel while a run waits
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` and `POST /api/v1/sequences/{id}/resume`. No new routes, keys, codes or events; `openapi.yaml` does not change.
+
+**Decision:** the run stays paused; only Resume moves it on. A panel start follows the plan's rule for a new calibration (the other side of the pier) instead of always reusing the one in the guider. When it ends well and a run is `paused` or `paused_awaiting_user`, one Info notification says "Guiding works. The run is still paused: press Resume." Whatever way it ends, a run held by a failure gets its unattended-shutdown clock back with the full wait, since the POST itself counted as user activity and cancelled it; a user's own pause and a plan's prompt have no clock and get none.
+
+A Resume that arrives while a start of guiding still runs (star, calibration, settle) is accepted and the run reads `running` with "Resumed — waiting for the guider to finish starting". The gate stays shut, and nothing is sent to the mount, until that start has ended, well or not; the guider client gives up a calibration that makes no progress. A Pause or Stop ends the wait at once. After a failed flip, or a flip whose guiding did not come back, the Resume is refused instead: the run stays `paused_awaiting_user` with "The guider is still starting or calibrating, so Ara does not move the mount. Press Resume when it guides", because the sky, horizon and meridian checks made for its go-to would be minutes old.
+
+**Reasoning:** on the rig the run paused at Start Guiding, guiding was started from the panel and calibrated for 332 s, and nothing said that the run still waited. A Resume in those minutes would have slewed in the middle of the calibration.
+
+**Compatibility:** older clients show the description and the notification as they are.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SequencerService.PanelGuiding.cs`, `GuiderService.StartGuidingAsync`, `IGuiderMediator.IsStartingGuiding`.
+
+**Related:** §38.10, §58.12, #1589; tests `GuiderPanelStartTest`, `SequencerResumeRefinementTest`, `SequencerFlipResumeTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: the refocus on Resume stands in for the plan's next autofocus
+
+**Endpoint(s) or area:** `POST /api/v1/sequences/{id}/resume` with `refocus: true`, and what the run does next. No wire shape change; `openapi.yaml` does not change.
+
+**Decision:** when the Resume autofocus converged, the paused target's next unfinished step that matters is looked up in order. Guiding starts and stops, dithers, waits, cooling, tracking and camera settings are passed over. If that step is a Run Autofocus, it is skipped once, with the status "Autofocus skipped: focused on Resume N min ago". It runs as usual when the Resume focus is 15 minutes old or more, the focuser position or the filter is not what that autofocus left, the focuser cannot be read, a later Resume came first, or the Resume autofocus failed. A frame, a filter change, a mount or rotator move, a focuser move, an unknown step or a loop that may come round again before it also means that it runs. The mark lives in memory only, never in the plan.
+
+**Reasoning:** on the rig the run focused on Resume and again two steps later, 3 minutes for the same answer.
+
+**Compatibility:** none needed.
+
+**Spec ref:** `OpenAstroAra.Server/Services/SequencerService.ResumeRefinement.cs` (`NextPlannedAutofocus`), `OpenAstroAra.Sequencer/SequenceItem/Autofocus/RunAutofocus.cs`.
+
+**Related:** §38.10, #1589; tests `SequencerResumeRefinementTest`, `RunAutofocusRetryTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: a flip goes to the run's own target
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the `sequence.*` frames: one more sentence under `reason_code` `meridian_refused`. No new routes, keys, codes or events; `openapi.yaml` does not change.
+
+**Decision:** the flip's target is read from the block that runs outward, and the nearest container that says anything decides. In it the last step that moved the mount wins, also one inside a block before the running part: a go-to (Slew to RA/Dec, Center and Rotate) gives the target, while a Slew to Alt/Az, a park, a Find Home or another target's own block means the plan names none. With no such step, the container's own target counts (deep-sky container, `AboveHorizonCondition`), unless its go-to is still to come: then the search goes on outward. A deep-sky container's target stands for its go-tos. A go-to and a horizon condition that differ (one was edited) mean the go-to. Resume and the star-lost re-center read a block the same way, and a panel inside a target block is the target, not the block around it. Only where the plan names no target does the flip go to the mount's reported position. When the mount points more than 1° from that target, the target's own hour angle at the flip must be past the profile's minutes after the meridian; otherwise the flip is refused before anything is sent to the mount or the guider: a critical alert, `meridian_refused` with "Flip refused: the mount points N° away from the run's target, …", and the run pauses awaiting the user. This holds with flip safety off too. Resume takes the mount back to the target first, as after any failed flip. A flip that comes due when the next step is a go-to 30 minutes of hour angle or more away waits for that go-to, and the trigger is asked again after it: in a plan with the trigger on the target block, the mount is still at the target before then.
+
+**Reasoning:** on the rig both flips logged "No target information available for flip" although the plan had a target, and flipped to the mount's own reading, 1.4 arcmin off; the check after the flip then measured against that wrong point. The time of a flip comes from where the mount points, so a target far from there has to be checked by itself.
+
+**Compatibility:** none needed; clients show `reason_text` as it is.
+
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/ItemUtility.cs` (`RetrieveTargetCoordinates`), `Trigger/MeridianFlip/MeridianFlipTrigger.cs`, `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`TargetPlaceCheck`).
+
+**Related:** #1589, #1890; tests `MeridianFlipTriggerTargetTest`, `MeridianFlipExecutorTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: the Dec direction is learned from measured calibrations only
+
+**Endpoint(s) or area:** `cal_flip_requires_dec_flip` of the guider's advanced settings, as a meridian flip writes it. No wire shape change.
+
+**Decision:** the daemon reads a calibration when the guider reports it complete and keeps it with the mount's pier side (`IGuiderMediator.GetMeasuredCalibration`). A flip learns "Meridian flip reverses Dec" only from two of these: one taken on the side the mount was on before the flip, which the guider still holds (both angles within 1°), and a new one after it. A clear, a failure, a restore, a new calibration or a new guider connection drops the record. Without both, the setting stays unknown and the next flip calibrates again.
+
+**Reasoning:** the guider turns a calibration from the other side by itself and rewrites its pier side, so the result looks like a calibration of a mount that keeps Dec. Comparing it with a real one would save the guider's own guess for good. Guider 2.2.0 does not say the pier side at all, so the mount's is used.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderService.MeasuredCalibration.cs`, `MeridianFlipExecutor.cs` (`ReadMeasuredBeforeFlip`, `LearnDecDirection`), `MeridianFlipPolicy.cs` (`IsStillThe`).
+
+**Related:** #1589; tests `MeridianFlipExecutorTest`, `GuiderMeasuredCalibrationTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: a start of guiding ends with its calibration
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/start` (`guider.operation_complete`), `guider.event`, the run state when Start Guiding or the meridian flip cannot guide. No new route, no wire shape change.
+
+**Decision:**
+- A `CalibrationFailed` from the guider ends the running start at once, with the guider's reason. The daemon then ends the guide request the guider keeps open (`stop_capture`, `Stopped`, its `SettleDone`), so the next start is not refused. A start that is still refused for an open request ends that request and asks once more.
+- "Calibration manually stopped" is a stop, not a failure: no `calibration_failed` marker. The `SettleDone` error that answers the daemon's own stop is not a warning, and a start ended that way reports "guiding was stopped".
+- A calibration without a step for 90 s, or three times its longest step if that is longer (at most 5 minutes), ends the start. A calibration that steps on has no limit, and the time to wait for guiding no longer counts it.
+- A second start waits for the running one only while that one shows signs of life (2 minutes).
+- Start Guiding and the flip's guider step do not ask a second time after a calibration that failed or a guider that was stopped (`IGuiderMediator.LastStartEndedForGood`). Every other refusal keeps its one quiet retry, also a guide camera that failed during the calibration: guider 3.0.0 reports that with `CalibrationFailed` too, with its "camera error: …" reason.
+
+**Reasoning:** on the rig night of 2026-12-15 the calibration failed after 203 s, Ara noticed 301 s later, and its second try was refused with "Cannot initiate guide while guide is in progress". Guider 2.2.0 and 3.0.0 both send no `SettleDone` after a failed calibration and both calibrate on without end when the star is lost.
+
+**Spec ref:** `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuideStart.cs`, `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs`, `OpenAstroAra.Server/Services/MeridianFlipExecutor.cs` (`GuidingRefusedAfterFlip`).
+
+**Related:** #1589, #1664, #1875; tests `GuiderCalibrationFailureTest`, `StartGuidingPauseTest`, `MeridianFlipExecutorTest`.
+
+---
+
 ## 2026-12-16 — Bias on file can be shot again: `include_covered_bias`
 
 **Endpoint(s) or area:** `POST /api/v1/calibration/sessions/{id}/matching-flats` (`MatchingFlatsRequestDto.include_covered_bias`, boolean, default false).
@@ -48,7 +163,7 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 **Decision:**
 - `skip-target` ends the target the run is on, every loop of it, as a failed go-to of that target does, and the run goes on with the next entry. The Flats and Calibration blocks (ADR 0010 rule 4) can be skipped the same way. A skipped target takes no After target flats.
-- 202 with `OperationAcceptedDto`. 409 `no_target_in_hand` when the run is not active, or stands in its own start or end steps, or between two targets.
+- 202 with `OperationAcceptedDto`. 409 `no_target_in_hand` (now the `reason` `no-target-in-hand`: see the 2026-12-25 #1847 entry) when the run is not active, or stands in its own start or end steps, or between two targets.
 - A paused run stays paused, before the next entry: skipping moves nothing. The client sends `resume` with `recenter: false` after it when the person asked to go on.
 - After a failed meridian flip, `resume` after `skip-target` gets the mount ready for the next target: a park the flip itself made is undone (unpark, tracking on) when the sky is not unsafe, and the next target's own go-to moves the mount. Any other park, or a mount that is not tracking, keeps the run `paused_awaiting_user` with the reason. With no target left the mount stays parked.
 - `skip-current` is unchanged: it ends the step in hand (a frame, a wait, an autofocus), so a loop then takes its next frame of the same target.
@@ -60,6 +175,24 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 **Spec ref:** `OpenAstroAra.Server/Endpoints/SequenceEndpoints.cs`, `OpenAstroAra.Server/Services/SequencerService.cs` (`SkipTargetAsync`, `SkipActiveRunsAsync`).
 
 **Related:** #1875 (`GET /sequences/{id}/plan`, which a client reads for the frames per target after a skip); tests `SkipTargetTest`.
+
+---
+
+## 2026-12-15 — #1589 rig night: mount abilities that could not be read are read again
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/telescope` (`capabilities`) and the reason a plan's Set Tracking step gives. No new route, no wire shape change.
+
+**Decision:**
+- `capabilities` is no longer fixed for the whole connection. When the read behind it fails (any error other than ASCOM's "not implemented"), or the mount was not answering at that moment, the daemon publishes what it has and reads all of them again on its next good checks, for at most 30 s. A client re-reads them with the rest of the snapshot; it must not cache them per connection.
+- An empty `supported_sidereal_rates` still means "the mount did not say". A plan's Set Tracking step now treats it as `trackingrate` does: Sidereal is sent and the mount decides. Another rate is refused with "Ara could not read from the mount which tracking rates it offers" when the read failed, and with "Tracking mode not supported by the mount" when the mount answered without it.
+- A Set Tracking step fails when the mount refuses the command. Before, the refusal was only logged and the step passed.
+- The gear-change reconcile no longer reads a mount's generic bridge name ("iOptron Telescope") and its model name ("iOptron HAE29C EQ") under one `UniqueID` as two mounts. `equipment_identity` keeps, or takes, the model name; nothing is cleared and no notice is posted. Two different models still mean a change. Mount slot only.
+
+**Reasoning:** on the rig night of 2026-12-15 the mount dropped for 4 s. Ara reconnected while the bridge still answered its old fault, read the abilities once, kept an empty rate list for the session, and the next Set Tracking failed with "not supported" on a mount that had used that rate all evening.
+
+**Spec ref:** `OpenAstroAra.Server/Services/TelescopeService.cs` (`ReadTick`, `CapabilityReads`), `TelescopeService.Mediator.cs` (`PopulateTrackingModes`), `OpenAstroAra.Sequencer/SequenceItem/Telescope/SetTracking.cs`.
+
+**Related:** #1589, #1193, #1362, #1649; tests `TelescopeCapabilityRereadTest`, `EquipmentIdentityReconcilerTest`.
 
 ---
 
@@ -273,7 +406,7 @@ A start-time warning ("the mount's limit is before Ara's flip") is not possible 
 
 **Endpoint(s) or area:** new `POST /api/v1/equipment/filterwheel/offsets/calibrate`, `GET …/offsets/calibration`, `POST …/offsets/calibration/cancel`, `…/save`, `…/discard`; `POST /api/v1/equipment/focuser/autofocus`, `POST /api/v1/bahtinov-focus/start` and `POST /api/v1/equipment/guider/focus/start` gain a 409.
 
-**Decision:** `calibrate {positions?: int[]}` → 202 + `BatchJobDto` (job type `filter_offset_calibration`, one step per autofocus). Without `positions` the daemon picks every named slot whose name does not contain "dark". The reference is the slot named like the profile's `autofocus.af_filter`, else a slot named `L` or `Lum`, else the lowest pick; it is always measured. 400 for a slot the wheel does not have. 409 Problem `title: offset_calibration_refused` with the reason in `detail` when: another calibration, an autofocus run, the Bahtinov readout or guide-camera focus is running; anything on Rig Occupancy holds the main camera or the focuser (a sequence that is not terminal, polar alignment, centering; the detail names it, e.g. "a sequence is running"); the camera, focuser or filter wheel is not connected (named); the wheel is the manual one; the focuser is relative; no filter besides the reference is picked. The job autofocuses the reference, each other pick in slot order, then the reference again; each autofocus is a normal run record with `trigger: "offset calibration"` and its filter. `calibration` → `FilterOffsetCalibrationDto { state: running|complete|failed|cancelled, job_id, reference_position, reference_name, reference_first_position, reference_second_position, cfz_steps, drift_checked, drift_warning, current_position, run_index, run_count, reason, filters[] }`, a filter `{ position, name, status: pending|measured|failed|skipped, best_position, offset, r_squared, previous_offset, failure_reason }`; 404 when there is none. `offset` = best position − the mean of the reference positions that measured, rounded; the reference reads 0. When the reference fails both times the run ends `failed` with a reason and no offsets. `drift_warning` is true when the two reference positions differ by more than `cfz_steps`; `drift_checked` is false when the second reference failed or the CFZ is unknown. Once the reference has measured, every ending puts it back in the wheel and moves the focuser to its latest best position. `cancel` 204 while running; `save` writes each `measured` filter's offset into the profile's filter list and into the new profile section `filter_focus_offsets` (`{ offsets: [{ position, offset }] }`, in the profile snapshot, stripped from share files), and clears the results; `discard` clears them; each 409 Problem `title: no_offset_calibration` when there is nothing to act on. While a calibration runs, including between its autofocus runs, `POST /equipment/focuser/autofocus`, `POST /bahtinov-focus/start` and `POST /equipment/guider/focus/start` return 409 `offset_calibration_refused`.
+**Decision:** `calibrate {positions?: int[]}` → 202 + `BatchJobDto` (job type `filter_offset_calibration`, one step per autofocus). Without `positions` the daemon picks every named slot whose name does not contain "dark". The reference is the slot named like the profile's `autofocus.af_filter`, else a slot named `L` or `Lum`, else the lowest pick; it is always measured. 400 for a slot the wheel does not have. 409 Problem `title: offset_calibration_refused` with the reason in `detail` (now a declared `reason` for each: see the 2026-12-25 #1847 entry) when: another calibration, an autofocus run, the Bahtinov readout or guide-camera focus is running; anything on Rig Occupancy holds the main camera or the focuser (a sequence that is not terminal, polar alignment, centering; the detail names it, e.g. "a sequence is running"); the camera, focuser or filter wheel is not connected (named); the wheel is the manual one; the focuser is relative; no filter besides the reference is picked. The job autofocuses the reference, each other pick in slot order, then the reference again; each autofocus is a normal run record with `trigger: "offset calibration"` and its filter. `calibration` → `FilterOffsetCalibrationDto { state: running|complete|failed|cancelled, job_id, reference_position, reference_name, reference_first_position, reference_second_position, cfz_steps, drift_checked, drift_warning, current_position, run_index, run_count, reason, filters[] }`, a filter `{ position, name, status: pending|measured|failed|skipped, best_position, offset, r_squared, previous_offset, failure_reason }`; 404 when there is none. `offset` = best position − the mean of the reference positions that measured, rounded; the reference reads 0. When the reference fails both times the run ends `failed` with a reason and no offsets. `drift_warning` is true when the two reference positions differ by more than `cfz_steps`; `drift_checked` is false when the second reference failed or the CFZ is unknown. Once the reference has measured, every ending puts it back in the wheel and moves the focuser to its latest best position. `cancel` 204 while running; `save` writes each `measured` filter's offset into the profile's filter list and into the new profile section `filter_focus_offsets` (`{ offsets: [{ position, offset }] }`, in the profile snapshot, stripped from share files), and clears the results; `discard` clears them; each 409 Problem `title: no_offset_calibration` when there is nothing to act on (now the `reason` `offset-calibration-not-running` or `offset-calibration-no-results`: see the 2026-12-26 #1847 entry). While a calibration runs, including between its autofocus runs, `POST /equipment/focuser/autofocus`, `POST /bahtinov-focus/start` and `POST /equipment/guider/focus/start` return 409 `offset_calibration_refused` (now the `reason` `offset-calibration-active`).
 
 **Reasoning:** the daemon owns the run so a sleeping laptop loses nothing; the results stay until Save or Discard so the user can decide later. `cfz_steps` is twice the half-CFZ step the Classic sweep seeds from (2.2 µm × N² over the focuser's µm per step), so it is null when the focuser does not report µm per step or the optics lack focal length or aperture; the autofocus result carries no CFZ of its own. The profile's filter list is the one a filter change applies offsets from (#1667), but it is held in memory and rebuilt from the wheel on connect, so the saved offsets also live in `filter_focus_offsets`: on connect a saved offset wins over the driver's for its slot (a slot without one keeps the driver's), and `GET /equipment/filterwheel` `slots[].focus_offset` reports that effective offset on every read, for a motorised wheel too. The manual wheel already reads its offsets from the profile's filter list.
 
@@ -539,7 +672,7 @@ This replaces the "A frame in progress (an exposure item) ... still finish first
 
 **Endpoint(s) or area:** `POST /api/v1/equipment/camera/exposure` gains a 409; `camera.exposure_failed` can now arrive with no `camera.exposure_started` before it.
 
-**Decision:** the exposure endpoint asks the same `StoreRefusal()` as sequence start and answers 409 Problem `title: store_unavailable` with the user's words in `detail` ("No storage disk: nothing is mounted at …" / "The storage disk is full …"). A store lost between the 202 and the capture is refused by the §29 pre-capture check before the shutter opens; that refusal now publishes `camera.exposure_failed { frame_id, kind, reason }` with the same words, so the frame's failure reaches the client although its exposure never started. Take One ends its frame poll on a failed event for its `frame_id` and shows the reason.
+**Decision:** the exposure endpoint asks the same `StoreRefusal()` as sequence start and answers 409 Problem `title: store_unavailable` (now the `reason` `storage-unavailable` or `storage-full`: see the 2026-12-25 #1847 entry) with the user's words in `detail` ("No storage disk: nothing is mounted at …" / "The storage disk is full …"). A store lost between the 202 and the capture is refused by the §29 pre-capture check before the shutter opens; that refusal now publishes `camera.exposure_failed { frame_id, kind, reason }` with the same words, so the frame's failure reaches the client although its exposure never started. Take One ends its frame poll on a failed event for its `frame_id` and shows the reason.
 
 **Reasoning:** found on the CM4 2026-10-27 with no drive mounted: the POST answered 202, the capture was dropped in the background with only a journal line, and the client polled `GET /frames/{id}` until exposure + 20 s and then said it "couldn't confirm the frame arrived".
 
@@ -784,14 +917,14 @@ This replaces the "A frame in progress (an exposure item) ... still finish first
 **Endpoint(s) or area:** `POST /api/v1/equipment/camera/cooler`, `POST /api/v1/equipment/switch/{id}/value`, the sequencer's `SetSwitchValue`, `CameraStateDto` (new optional `cooler_state_known`, default true).
 
 **Decision:**
-- The sequencer's `SetSwitchValue` goes through the same fan-off interlock as the REST write; a refusal fails the instruction (`SequenceEntityFailedException` with the refusal sentence) so Attempts / `instruction_failed` engage.
+- The sequencer's `SetSwitchValue` goes through the same fan-off interlock as the REST write; a refusal fails the instruction (`EquipmentRefusedException` with the refusal sentence) so Attempts / `instruction_failed` engage.
 - `CameraStateDto.cooler_state_known` is false when the `CoolerOn` property read threw this pass (`cooler_on` then reads false by fallback). The interlock treats that, or a camera in `Error`, as UNKNOWN (fan-off refused); a camera that is not connected (`Disconnected`, or no camera device configured at all) reads as cooler off — no TEC this daemon started can be running — and so does a camera whose capabilities report `has_cooler: false` (its `CoolerOn` read throws on every pass, which is definitively "no TEC", not unknown).
 - Cooler ON: the fan is written FIRST (always — a stale cached port value never skips it). If the rig has a fan port and that write fails while the cooler is not KNOWN to be on (currently off, or its `CoolerOn` read threw this pass — unknown fails closed), the call is refused with 409 ("the cooling fan could not be started … check the fan") and an `op_error` fault is published; nothing was committed. With the cooler KNOWN to be on (a set-point change; the §58 unattended warm ramp's once-a-minute steps) a failed fan write is the same fault + log but never fails the call. The warm ramp is itself robust to a refused or rejected step (`UnattendedShutdownService.WarmCoolerAsync` logs it, stops stepping, and still issues its final cooler-off and the disconnect), so an unreadable cooler state mid-ramp can never leave the TEC on. Cooler OFF: cooler write first, then the fan (skipped when the cached port already holds the floor); a fan-off failure never fails the call (fault + log, as before).
 - A Thermal Switch that connects while the camera is (known to be) cooling has its fan started as part of the connect (best-effort, fault on failure).
 
 **Reasoning:** the #1070 reviews listed these as the interlock's remaining holes: the raw sequencer write, the fail-open `CoolerOn`-read-fails / camera-dropped states, the "TEC on, fan off" window on cooler-on, the cache short-circuit skipping a needed fan-on, and a switch connecting after the cooler.
 
-**Spec ref:** `Services/CoolingFanInterlock.cs` (`CoolerStateFor`, `FanSyncRequest`), `Services/SwitchService.cs` (`ProbeCoolerStateAsync`, `SyncFanToCoolingCameraAsync`), `Services/SwitchService.Mediator.cs`, `Services/CameraService.cs` (`SetCoolerAsync`, `SyncCoolingFanAsync`), `OpenAstroAra.Test/CoolingFanInterlockBenchTest.cs`.
+**Spec ref:** `Services/CoolingFanInterlock.cs` (`CoolerStateFor`, `FanSyncRequest`), `Services/SwitchService.cs` (`ProbeCoolerStateAsync`, `SyncFanToCoolingCameraAsync`), `Services/SwitchService.Sequencer.cs`, `Services/CameraService.cs` (`SetCoolerAsync`, `SyncCoolingFanAsync`), `OpenAstroAra.Test/CoolingFanInterlockBenchTest.cs`.
 
 **Related:** #1076 (from the #1070 reviews), CHANGELOG [Unreleased]
 
@@ -908,9 +1041,9 @@ The card now keeps a known device's card while it is not live: name, state chip,
 
 **Decision:** `{ captured_utc, uptime_seconds, process: { working_set_bytes, managed_heap_bytes, heap_committed_bytes, gen0_collections, gen1_collections, gen2_collections, gc_pause_total_ms, cpu_percent?, thread_count, thread_pool_busy_workers, thread_pool_pending_work_items }, web_sockets: { open_connections, max_connections }, host: { processor_count, load_average1_min?, os_description, architecture, runtime_version } }`. Sampled on read from the runtime (no background sampler). `cpu_percent` is the process's share of one core's wall time since the previous read (400 = four cores flat out) and is null on the first read after boot; `load_average1_min` is Linux-only. `Cache-Control: no-store`. The §66.10 latency budget for `/healthz` and this route is a test that records the figures and gates only with `OPENASTROARA_PERF_GATE=1`.
 
-**Reasoning:** the Stats "Pi performance" panel was the one §66.7 item without a wire surface; a read-on-demand sample keeps the cost at zero when nobody looks, which is why the executor's own per-pool figures (still log-only) are not polled here.
+**Reasoning:** the Stats "Pi performance" panel (removed 2026-12-17) was the one §66.7 item without a wire surface; a read-on-demand sample keeps the cost at zero when nobody looks, which is why the executor's own per-pool figures (still log-only) are not polled here.
 
-**Spec ref:** `Services/ServerInternalStateService.cs`, `Endpoints/ServerStateEndpoints.cs`, `Contracts/ServerStateDtos.cs`; client `widgets/stats/pi_performance_section.dart`, `state/stats/server_internal_state_state.dart`.
+**Spec ref:** `Services/ServerInternalStateService.cs`, `Endpoints/ServerStateEndpoints.cs`, `Contracts/ServerStateDtos.cs`; client `widgets/stats/pi_performance_section.dart` (removed 2026-12-17; Simple's System panel still reads it), `state/stats/server_internal_state_state.dart`.
 
 **Related:** #1175; tests `ServerInternalStateTest`, `ServerInternalStateRouteTest`.
 
@@ -945,7 +1078,7 @@ The card now keeps a known device's card while it is not live: name, state chip,
 
 **Endpoint(s) or area:** new `POST /api/v1/bahtinov-focus/start`, `POST …/stop`, `GET …/state`, `GET …/frame`; `POST /api/v1/equipment/focuser/autofocus` and `POST /api/v1/sequences/{id}/start` gain a 409.
 
-**Decision:** `start {exposure_sec 0.05–30 (default 1), binning? 1–4 (default 1)}` → 202; 400 out of range; 409 already running, or the camera is busy (an autofocus run, or a Rig Occupancy routine that holds the main camera: a sequence that is not terminal, polar alignment or centering; the detail names it, e.g. "the camera is busy: polar alignment is running"). The loop captures through the §59 analysis seam and fits the mask pattern on the brightest star (locked to that star after the first fit; after 5 misses the lock falls back to the user's pick, or to the whole frame when there is none — see the 2026-10-16 entry). `state` → `BahtinovFocusStatusDto { active, state: idle|running|stopped|error, exposure_sec, binning, seq, started_utc, latest, recent[≤120], best_offset_px, zone_px, zone_from_optics, zone_um, focal_ratio, within_zone, error, consecutive_failures, has_frame, frame_seq }`; a sample is `{ seq, captured_utc, detected, problem: no_star|near_edge|no_pattern|null, offset_px, defocus_um, within_zone, star_x, star_y, peak_adu, overlay? }`, with `overlay { crop_size, lines[3] { role: outer|central, x1, y1, x2, y2, angle_deg }, intersection_x, intersection_y, spread_deg }` on `latest` only, in crop pixels. `offset_px` is the central spike's signed distance from the outer spikes' crossing; its sign convention is fixed by the session's first fit (which way that is on the focuser depends on the mask and the optical train, so the client gives advice relative to the user's last move). `defocus_um = offset × pixel size × binning × 3πN/4` (N = working focal ratio, reducer applied); `zone_um` is half the CFZ the autofocus step sizing uses (2.2 µm × N² / 2) and `zone_px` its offset equivalent, else a fixed 0.5 px when the profile lacks focal length, aperture or pixel size. A frame without a pattern is a sample, never an error; 3 consecutive capture faults end the readout in `error`. `frame` is the 256-px crop around the locked (or picked) star, with or without a fit, rendered with a sky-relative spike stretch, or the whole frame (stars ringed) when no star is locked — `frame_crop` says which (2026-10-16 entry); JPEG with `X-Frame-Seq`, 204 before one. No WebSocket events: the client polls, as for the guide-camera focus loop. While the readout is active, `POST /equipment/focuser/autofocus` and `POST /sequences/{id}/start` return 409 Problem `title: bahtinov_focus_active`.
+**Decision:** `start {exposure_sec 0.05–30 (default 1), binning? 1–4 (default 1)}` → 202; 400 out of range; 409 already running, or the camera is busy (an autofocus run, or a Rig Occupancy routine that holds the main camera: a sequence that is not terminal, polar alignment or centering; the detail names it, e.g. "the camera is busy: polar alignment is running"). The loop captures through the §59 analysis seam and fits the mask pattern on the brightest star (locked to that star after the first fit; after 5 misses the lock falls back to the user's pick, or to the whole frame when there is none — see the 2026-10-16 entry). `state` → `BahtinovFocusStatusDto { active, state: idle|running|stopped|error, exposure_sec, binning, seq, started_utc, latest, recent[≤120], best_offset_px, zone_px, zone_from_optics, zone_um, focal_ratio, within_zone, error, consecutive_failures, has_frame, frame_seq }`; a sample is `{ seq, captured_utc, detected, problem: no_star|near_edge|no_pattern|null, offset_px, defocus_um, within_zone, star_x, star_y, peak_adu, overlay? }`, with `overlay { crop_size, lines[3] { role: outer|central, x1, y1, x2, y2, angle_deg }, intersection_x, intersection_y, spread_deg }` on `latest` only, in crop pixels. `offset_px` is the central spike's signed distance from the outer spikes' crossing; its sign convention is fixed by the session's first fit (which way that is on the focuser depends on the mask and the optical train, so the client gives advice relative to the user's last move). `defocus_um = offset × pixel size × binning × 3πN/4` (N = working focal ratio, reducer applied); `zone_um` is half the CFZ the autofocus step sizing uses (2.2 µm × N² / 2) and `zone_px` its offset equivalent, else a fixed 0.5 px when the profile lacks focal length, aperture or pixel size. A frame without a pattern is a sample, never an error; 3 consecutive capture faults end the readout in `error`. `frame` is the 256-px crop around the locked (or picked) star, with or without a fit, rendered with a sky-relative spike stretch, or the whole frame (stars ringed) when no star is locked — `frame_crop` says which (2026-10-16 entry); JPEG with `X-Frame-Seq`, 204 before one. No WebSocket events: the client polls, as for the guide-camera focus loop. While the readout is active, `POST /equipment/focuser/autofocus` and `POST /sequences/{id}/start` return 409 Problem `title: bahtinov_focus_active` (now the `reason` `bahtinov-focus-active`: see the 2026-12-25 #1847 entry).
 
 **Reasoning:** the mask is on while the readout runs; a sweep through it fits diffraction spikes and a sequence would image through it. Refusing at the daemon makes that impossible from any client. The µm figure ignores the crossing angle's ±tan θ/2 term, whose sign depends on how the mask is cut (about ±15% for a typical mask); it is for "inside the zone or not", not for the micron.
 
@@ -1005,7 +1138,7 @@ The card now keeps a known device's card while it is not live: name, state chip,
 
 **Endpoint(s) or area:** `POST /api/v1/sequences/{id}/start` gains a second 409.
 
-**Decision:** when the save directory sits under the store mount (`/media/openastroara`) and nothing is mounted there, or the save volume is critically low under an `OnDiskSpaceCritical` policy of `abort` or `pause`, the start answers 409 Problem `title: store_unavailable` with `detail` in words for the user ("No storage disk: nothing is mounted at …"). The client shows that text in a dialog with a jump to Options → Storage. A host whose mount table cannot be read (no `/proc`) never refuses. Mid-run, a sequence capture into an ejected store parks the run `paused_awaiting_user` (Resume retakes the frame) instead of failing it, and a failed, skipped or disabled exposure no longer counts toward Dither or Autofocus after N exposures.
+**Decision:** when the save directory sits under the store mount (`/media/openastroara`) and nothing is mounted there, or the save volume is critically low under an `OnDiskSpaceCritical` policy of `abort` or `pause`, the start answers 409 Problem `title: store_unavailable` (now the `reason` `storage-unavailable` or `storage-full`: see the 2026-12-25 #1847 entry) with `detail` in words for the user ("No storage disk: nothing is mounted at …"). The client shows that text in a dialog with a jump to Options → Storage. A host whose mount table cannot be read (no `/proc`) never refuses. Mid-run, a sequence capture into an ejected store parks the run `paused_awaiting_user` (Resume retakes the frame) instead of failing it, and a failed, skipped or disabled exposure no longer counts toward Dither or Autofocus after N exposures.
 
 **Reasoning:** 2026-10-16 the store drive fell off mid-run; every frame was refused at once by the §29 pre-capture check, the run carried on under ContinueOnError, and each refused frame still fired the dither — half an hour of "settling" with nothing saved. Asking the same question once before the run (and stopping when it turns false) costs nothing and tells the user while they are still at the rig.
 
@@ -1120,8 +1253,8 @@ The card now keeps a known device's card while it is not live: name, state chip,
 **Decision:**
 - Filter-wheel discovery always ends with the driverless manual wheel (`unique_id: "ara-manual-filter-wheel"`), whether or not any Alpaca wheel answers, so it can be chosen offline. Connecting it selects the manual wheel behind the same `/equipment/filterwheel` routes; its slots are the profile's filter labels.
 - `FilterWheelDto` gains `manual` (default `false`). `FilterWheelStateDto` gains `pending_slot` (default null) and the state `awaiting_user`: a change was requested and the user has not yet reported that filter installed. A manual change waits with no time limit.
-- `POST /filterwheel/installed` `{ "position": n }` records slot `n` as installed and resolves a pending change to it: `204`; out-of-range slot `400`; another wheel selected `409 not_manual_filter_wheel`; manual wheel not connected `409`. The slot is remembered across daemon restarts (`manual-filter-wheel.json` in the profile directory).
-- `POST /filterwheel/swap/cancel` drops a standing prompt, failing a waiting change: `204` (also when nothing was pending); not the manual wheel `409 not_manual_filter_wheel`.
+- `POST /filterwheel/installed` `{ "position": n }` records slot `n` as installed and resolves a pending change to it: `204`; out-of-range slot `400`; another wheel selected `409 not_manual_filter_wheel` (now the `reason` `not-manual-filter-wheel`: see the 2026-12-26 #1847 entry); manual wheel not connected `409`. The slot is remembered across daemon restarts (`manual-filter-wheel.json` in the profile directory).
+- `POST /filterwheel/swap/cancel` drops a standing prompt, failing a waiting change: `204` (also when nothing was pending); not the manual wheel `409 not_manual_filter_wheel` (now the `reason` `not-manual-filter-wheel`).
 - `equipment.filter_wheel.manual_swap` payload: `{ device_type: "filterwheel", pending_slot, pending_name, current_slot, current_name }`. `pending_slot` set = a prompt was raised; null = resolved or cancelled. Clients show or drop the "install the X filter" prompt and re-read the wheel. The prompt also goes out as a §46 notification.
 
 **Reasoning:** a filter drawer has no driver, so Ara has to ask for each swap and trust the user's answer. Putting the manual wheel in discovery and behind the existing routes keeps the chooser, the sequencer's `SwitchFilter` and the Imaging tab unchanged.
@@ -1230,6 +1363,8 @@ The run state carries `frames_captured` (int, default 0): the count of frames fi
 **Related:** #1139, §59.7, §59.2; tests `AutofocusBacklashProbeTest`, `SmartFocusRunnerTest`.
 
 **Addendum 2026-10-17 (#1385):** the fields are still measured and stored, but nothing compensates by them any more. The Smart bracket's + side, the one upward move, is now entered from above through an overshoot of one bracket (`AutofocusSweepService.Smart.cs`, `BracketMoves`), so no move depends on a measured backlash. The probe measures at the V's flat bottom, where it cannot see a shortfall: on 2026-10-17 it verified 0 on a ZWO EAF whose upward move then landed ≈ 40 steps short and the bracket read "no clear rise". `backlash_up_steps` / `backlash_verified` are informational (run record, client readout) until a later layer uses them.
+
+**Addendum 2026-12-15:** a sweep with trigger `sequence` skips the probe while a verified value above 0 is stored; `autofocus.completed` then has no `backlash_up_steps` / `backlash_verified` and the run record has no `backlash` probes. `manual` and `offset calibration` runs still measure. A verified value above 0 is only replaced by another one: an unverified, empty or 0 result no longer overwrites it. `POST /autofocus/recalibrate` and a changed focuser or camera still clear it. The stored value sizes the overshoot of every landing from above. On the rig two sweeps inside one imaging run took three extra shots (27 s) each for the 55 steps already verified, and the first replaced it with an unverified 58.
 
 ---
 
@@ -1368,8 +1503,8 @@ clear rise, or a bracket shot with too few stars falls back to the classic sweep
 `fallback_classic` reason `bracket_failed`. The run record carries the bracket's three `smart` probes.
 
 The bracket runs backlash-consistently: the − side first (moving down, the direction every calibration
-sample was approached from), then the + side, then the centre re-entered from above through the sweep's
-one-step overshoot, so the focuser rests on the same side of its backlash as the calibration's best. A
+sample was approached from), then the + side, then the centre re-entered from above through the run's
+overshoot (addendum 2026-12-25 below), so the focuser rests on the same side of its backlash as the calibration's best. A
 confirmation frame is then taken at the centre (`final_hfr` / `final_stars` / the picture are measured
 there, as for the sweep). The run record's `fit` is the V fitted through the run's own shots (see
 "Same day, the drawn V" above). Only when those points will not fit does it carry the calibration's
@@ -1387,6 +1522,38 @@ position.
 **Why:** one shot against a stored number is a claim, not a check — a calibration from a lumpy sweep,
 or a lucky frame, says "in focus" just as readily (2026-10-03: four one-shot runs at 0.957–0.985 while
 the sweep's own curve was far from a clean V).
+
+**Addendum 2026-12-15:** a lopsided bracket is accepted. One side must still read ≥ 1.3× the centre, the
+other only ≥ 1.1×. When the weaker side is under 1.3×, the centre is off focus, so the run rests at the
+vertex when shot 4 there reads at most 1.03× the centre; a worse or untrustworthy shot 4 falls back with
+`bracket_failed`. With both sides ≥ 1.3× nothing changes. On the rig a focuser 24-28 steps off after
+normal temperature drift read 1.21× and 2.4× on a ±79 bracket: refused twice, 25 shots each time, for a
+position within 6 steps of the vertex. No new field, event or reason.
+
+**Addendum 2026-12-22:** a Smart shot near focus with under 30 stars is taken again at twice the exposure
+(up to 10 s) before it counts as too few, and the run keeps the exposure that found more. `too_few_stars`
+and a `bracket_failed` for thin sides now mean the longer frame did not help. When a bracket side needed a
+longer exposure, the centre (and the other side) are taken again at it, so the record can carry two `smart`
+probes at one position: the one not used has `kept: false`. Each shot taken again adds one to `total_steps`
+(5 → at most 7), so `completed_steps` counts every shot and never goes over it. Clients show those two
+numbers and do not count `probes`.
+
+**Addendum 2026-12-25:** a Smart shot is also judged on its 8× software-binned frame. When that reads more than
+twice what the rig reads in focus, the shot does not count, whatever its full-resolution HFR and star count say:
+`fallback_classic` with the existing reason `outside_calibrated_range`, or `bracket_failed` for a bracket shot (which
+still counts when it also reads 1.5 times its centre at full resolution, and the centre has a binned reading). No
+longer frame is taken of such a field. In a very dense field (more than one full-resolution star per 4000 pixels) the
+stars run together in the bins, so the binned reading refuses neither a shot nor a sweep there. The stored
+calibration (`FocusCalibrationDto`) gains the optional `in_focus_binned_hfr`, the lowest binned HFR of the sweep that recorded it, or null when binning lost the stars of a
+probe next to focus. Without it the limit is estimated from `in_focus_hfr`, and it counts for at most 1.3 times that
+estimate. A classic sweep whose binned readings stay above that limit with no minimum of their own, or that
+still fall at one end, is not a success: the search goes on from there, within the same limit of two more sweeps.
+Readings just over the limit that fall towards probes whose stars binning lost, most of the sweep, do not count.
+Every landing from above, in a Smart run too, overshoots by at least the half-width of the sweep until a verified
+backlash is stored; then by one sweep step or 1.5 times the backlash, whichever is more (§59.7). The coarse search and
+the return to the start after a failed or cancelled run land from above too.
+The `reason` of `autofocus.failed` and of the run record is now plain words for the user to act on; the fit numbers
+(`usable`, `inRange`, `R²`) it used to carry are in the daemon log. No new event or reason code.
 
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
@@ -1432,11 +1599,13 @@ Each frame is aligned to the first one with the stars the §59 detector finds (s
 
 **Endpoint(s) or area:** `GET /api/v1/autofocus/state`, `GET /api/v1/autofocus/frame`, `POST /api/v1/autofocus/cancel`; `POST /api/v1/equipment/guider/focus/start`, `POST …/focus/stop`, `GET …/focus`, `GET …/focus/frame`; `POST /api/v1/equipment/camera/connect` gains a 409; WebSocket `autofocus.step_complete`, `autofocus.curve_fit`, `autofocus.completed`, `autofocus.failed`.
 
-**Decision:** the daemon keeps ONE in-memory record of the current / most recent autofocus run (`AutofocusRunDto`: state `idle|running|complete|failed|cancelled`, mode, phase, trigger `manual|sequence`, every probe `{index, phase: coarse|fine|smart, position, hfr, stars, kept}`, the fit `{algorithm, r_squared, best_position, predicted_hfr, within_sampled_range, curve: [{position, hfr}]}` sampled by the daemon from the model it actually fitted, the final position / measured HFR / star count, `reason` + `restored_position` on failure, and `has_frame`/`frame_seq` for the rendered picture). `GET /autofocus/frame` serves that picture (JPEG, auto-stretched with star rings, ≤1024 px, `X-Frame-Seq`, 204 before one exists): the latest kept probe while the sweep runs, a confirmation frame taken AT best focus once it completes — so `final_hfr` is measured, not predicted (the prediction stands in when the confirmation frame is unmeasurable). `POST /autofocus/cancel` (202 / 409 `not_running`) cancels the run whoever started it; the sweep restores per `restore_position_on_failure` and the record ends `cancelled` (a cancel during the `confirming` phase, whether the user's or a sequence abort, is accepted but ignored: the focuser is already at best focus, so the run ends `complete`); the focuser endpoint's job also lands `cancelled` (it reads the record) rather than failed. The Classic sweep now publishes `autofocus.step_complete` per probe (coarse and fine, `kept` false for a dropped probe), `autofocus.curve_fit` per sweep attempt, and every run closes with `autofocus.completed` or `autofocus.failed` (`reason: "cancelled"` for the user's cancel) — the §59.15 shapes with `phase`/`kept`/`total_steps` added. Clients hydrate from `/autofocus/state` on open and after a WS reconnect and treat the events as change notifications.
+**Decision:** the daemon keeps ONE in-memory record of the current / most recent autofocus run (`AutofocusRunDto`: state `idle|running|complete|failed|cancelled`, mode, phase, trigger `manual|sequence`, every probe `{index, phase: coarse|fine|smart, position, hfr, stars, kept}`, the fit `{algorithm, r_squared, best_position, predicted_hfr, within_sampled_range, curve: [{position, hfr}]}` sampled by the daemon from the model it actually fitted, the final position / measured HFR / star count, `reason` + `restored_position` on failure, and `has_frame`/`frame_seq` for the rendered picture). `GET /autofocus/frame` serves that picture (JPEG, auto-stretched with star rings, ≤1024 px, `X-Frame-Seq`, 204 before one exists): the latest kept probe while the sweep runs, a confirmation frame taken AT best focus once it completes — so `final_hfr` is measured, not predicted (the prediction stands in when the confirmation frame is unmeasurable). `POST /autofocus/cancel` (202 / 409 `not_running`, now the `reason` `autofocus-not-running`: see the 2026-12-26 #1847 entry) cancels the run whoever started it; the sweep restores per `restore_position_on_failure` and the record ends `cancelled` (a cancel during the `confirming` phase, whether the user's or a sequence abort, is accepted but ignored: the focuser is already at best focus, so the run ends `complete`); the focuser endpoint's job also lands `cancelled` (it reads the record) rather than failed. The Classic sweep now publishes `autofocus.step_complete` per probe (coarse and fine, `kept` false for a dropped probe), `autofocus.curve_fit` per sweep attempt, and every run closes with `autofocus.completed` or `autofocus.failed` (`reason: "cancelled"` for the user's cancel) — the §59.15 shapes with `phase`/`kept`/`total_steps` added. Clients hydrate from `/autofocus/state` on open and after a WS reconnect and treat the events as change notifications.
+
+**Addendum 2026-12-15:** `GET /autofocus/frame` shows the latest probe, not only the latest kept one. A fine or coarse probe too blurred to measure now has its picture, with `frame_hfr` null (it was 0 for an unmeasurable frame). A measurable coarse probe is pictured only when `trigger` is `manual`, also with a null `frame_hfr`, so a plan's refocus renders no more than it must (about 1.2 s a picture on that rig). Backlash shots still have none, and the last picture is still the confirmation frame. On the rig a sweep far from focus gave no new picture for 90 s and read as "the images are not loading". An older client already shows a null `frame_hfr` as no HFR.
 
 The guide camera is focused by a READOUT loop, not an autofocus: `POST /equipment/guider/focus/start {exposure_sec (0.05–30), binning?}` (202; 400 bad params; 409 guider not connected / guiding or calibrating / polar alignment running / already running / the daemon refused its lease) takes the guider daemon's single-client PA-session lease and loops `capture_single_frame` → HTTP capture-fetch → star detection on the daemon, publishing `GuideFocusStatusDto { active, state: idle|running|stopped|error, exposure_sec, seq, latest {seq, captured_utc, hfr, stars, peak_adu, fwhm}, best_hfr, best_seq, recent[≤240], error, consecutive_failures, has_frame }` at `GET …/focus` and the rendered frame at `GET …/focus/frame` (`X-Frame-Seq`). The loop ends in `error` after 5 consecutive failed frames. `POST …/focus/stop` is 204 once the in-flight frame has drained (≤ exposure + 30 s) so the daemon never owes a `SingleFrameComplete` to a listener that is gone. Polar alignment's Start stops a running focus loop first (same lease). No WebSocket events: the client polls status + frame the way §64 Live View does.
 
-`POST /equipment/camera/connect` answers 409 `guide_camera_in_use` when the device is the connected guider's own camera (the profile's `phd2.guider_camera` choice string embeds `[host:port/N]`; matched on host name OR IP, port and device number, loopback spellings equal). `?force=true` overrides.
+`POST /equipment/camera/connect` answers 409 `guide_camera_in_use` (now the `reason` `guide-camera-in-use`: see the 2026-12-26 #1847 entry) when the device is the connected guider's own camera (the profile's `phd2.guider_camera` choice string embeds `[host:port/N]`; matched on host name OR IP, port and device number, loopback spellings equal). `?force=true` overrides.
 
 **Reasoning:** the Smart Focus pane needs the whole V-curve, the fit and a picture, and a client that opens mid-run or reconnects cannot rebuild those from events it missed — one snapshot endpoint plus events-as-triggers is simpler and self-healing. The confirmation frame costs one exposure and turns "predicted HFR 1.42" into a measurement the user can see. For the guide camera, Ara deliberately never opens the device itself: on an OAG or a guide scope it is the guider daemon's camera, and two Alpaca clients on one sensor is exactly how guiding broke when the guide camera was connected as the main camera to focus it — the same reason the connect guard exists. Borrowing frames through the guider (the §45 capture-fetch path) means the daemon stays the only client, the lease keeps the two routines from interleaving captures on one socket, and a guide scope's manual helical focuser gets what it actually needs: a live HFR readout, a trend and a best-so-far, not a sweep. The guard is a 409 with a stable title rather than a silent refusal so the chooser can explain and offer the Smart Focus pane.
 
@@ -1609,6 +1778,8 @@ is connected, straight from its GuideStep events):
       did not answer (one-sided, the star's offset on the far side growing)
       publish reliable false with no above_align and dec_pulses_unanswered
       true (always sent; false otherwise, and on a row stored before it).
+      #2103: a listed row (GET …/guider/pa-residuals) keeps the above_align
+      it was published with; null on a row stored before the column.
       The client words that case as Dec backlash, not as noisy guiding.
       A dropped measurement re-publishes the previous result, or
       { status: "idle" }. The same object is runtime.pa_residual on
@@ -1667,7 +1838,7 @@ its start and the client has nothing to do with it.
 
 **Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.ProjectPorts`; client `SwitchPort.step`, `snapToSwitchStep` / `switchSliderDivisions`.
 
-**Related:** #1680, #1651 (PR #1678); tests `SwitchMediatorTest.ProjectPorts_carries_each_ports_step_to_the_rest_dto`, `switch_port_layout_test`, `simple_switches_window_test`.
+**Related:** #1680, #1651 (PR #1678); tests `SwitchServiceTest.ProjectPorts_carries_each_ports_step_to_the_rest_dto`, `switch_port_layout_test`, `simple_switches_window_test`.
 
 ## 2026-11-07 — A switch device's versions: `GET /api/v1/equipment/driver/switch/{id}` (#1651)
 
@@ -1776,7 +1947,7 @@ its start and the client has nothing to do with it.
 
 **Endpoint(s) or area:** `POST /api/v1/server/emergency-stop` (`failed_rungs`), WS `safety.action_taken`, WS `sequence.progress`
 
-**Decision:** `failed_rungs` holds zero or more of these tokens: `abort_runs`, `halt_rotator`, `abort_exposure`, `stop_guide_focus`, `stop_bahtinov`, `cancel_autofocus`, `stop_polar_align`, `stop_centering`, `stop_end_night`, `stop_position_check`, `stop_filter_offset_calibration`, `stop_rotation_assist`, `stop_live_view`, `stop_storage_copy`, `stop_guiding`, `stop_mount`, `flat_panel_light_off`, `cooler_off`. A device that is not connected is not a failed rung. `frames_captured` (int) is also on WS `sequence.progress`, with the same meaning as on the polled run state.
+**Decision:** `failed_rungs` holds zero or more of these tokens: `abort_runs`, `halt_rotator`, `abort_exposure`, `stop_guide_focus`, `stop_bahtinov`, `cancel_autofocus`, `stop_polar_align`, `stop_centering`, `stop_end_night`, `stop_guiding_step`, `stop_position_check`, `stop_filter_offset_calibration`, `stop_rotation_assist`, `stop_live_view`, `stop_storage_copy`, `stop_guiding`, `stop_mount`, `flat_panel_light_off`, `cooler_off`. A device that is not connected is not a failed rung. `frames_captured` (int) is also on WS `sequence.progress`, with the same meaning as on the polled run state.
 
 **Reasoning:** Clients read both fields, and neither was written down in full.
 
@@ -1948,6 +2119,8 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Endpoint(s) or area:** the 202 body of `POST /api/v1/server/restart-on-idle` becomes `RestartOnIdleAcceptedDto` (the `OperationAcceptedDto` fields plus `status`); new `DELETE /api/v1/server/restart-on-idle` (204, no body); `GET /api/v1/server/state` fills `pending_restart` while a request is queued; new WebSocket event `server.restart_cancelled` `{ reason, cancelled_utc }`.
 
+*(Superseded in part by the 2026-12-25 "holds a restart when idle" entry at the end of this log: more than Rig Occupancy holds the restart, and work that starts inside the 2 s notice queues the request again.)*
+
 **Decision:** `status` is `queued` when anything on Rig Occupancy holds the restart (#2141: a sequence run that is not terminal, so running, paused or aborting; a polar alignment; a centering), and `restarting` when nothing is on and the 2 s notice (`server.restart_imminent`) starts at once. A second POST while a request is pending reports the current state, not the first answer: `queued` while the request can still be cancelled, otherwise `restarting` (the notice has started; if a run starts inside the 2 s notice, the daemon waits for that run too, with `pending_restart` null and `DELETE` a no-op, and a repeat POST still answers `restarting`). While a request is queued, `pending_restart` carries its `reason`, `requested_utc` and `restart_on_idle: true` (`planned_at_utc` null); it goes back to null when the request is cancelled or its notice starts. `DELETE` cancels a queued request: the daemon does not restart when the run ends, `pending_restart` goes null and `server.restart_cancelled` is published once with the request's `reason`. With nothing queued, or once the 2 s notice has started, `DELETE` answers 204 and does nothing. "Restart now", its notice and the exit code 75 restart (ADR 0017) do not change.
 
 **Reasoning:** the client must tell the operator whether the daemon is about to go away or is waiting for the run, and offer a way back from a request made by mistake. A cancel with nothing to cancel has already reached the state the caller wants, so it is a 204 no-op, not a 404 or 409: two clients that both press Cancel both succeed. Once the notice has started, clients are already told the daemon is going, so the cancel no longer applies. A paused run holds the restart because the operator may resume it (maintainer decision on #1865: any state that is not terminal), and an aborting run still saves its last frames, so it holds the restart until it is terminal.
@@ -2068,6 +2241,8 @@ The push applies the same limits to values already saved: a bad value is left ou
 **Related:** #2048
 
 ## 2026-11-19 — `CameraStateDto.cooler_not_responding` (#2076)
+
+**Superseded in part on 2026-12-21** (`cooler_stopped`): the daemon does send the cooler write again, and a dead cooler pauses the run.
 
 **Endpoint(s) or area:** `GET /api/v1/equipment/camera` (`runtime`): `CameraStateDto` gains the optional `cooler_not_responding` (bool, default false).
 
@@ -2215,9 +2390,9 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 ## 2026-11-20 — Polar Align says which number to trust: tracking off confirmed, `readout_caution`, `above_align` (#2072)
 
-**Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`) and the `polar_align.progress` payload gain the optional `readout_caution` (string, null when sound; today only `altitude_weak`); `polar_align.error` gains the reason `tracking_not_off`; `PaResidualDto` (`guider.pa_residual`, `runtime.pa_residual`, `GET …/guider/pa-residuals`) gains the optional `above_align` (bool; null with no Polar Align result to compare, and on stored rows).
+**Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`) and the `polar_align.progress` payload gain the optional `readout_caution` (string, null when sound; today only `altitude_weak`); `polar_align.error` gains the reason `tracking_not_off`; `PaResidualDto` (`guider.pa_residual`, `runtime.pa_residual`, `GET …/guider/pa-residuals`) gains the optional `above_align` (bool; null with no Polar Align result to compare, and on rows stored before #2103 added the column).
 
-**Decision:** the live readout's §45.8 reverse projection needs a camera fixed in alt/az. The routine now sends tracking off and waits until the mount reports it off (`TrackingConfirmTimeout`, 10 s) before the first live frame, and reads it on every live frame; a mount that refuses the write (and still reads tracking on, or is not connected: a disconnected mount reads tracking off, which confirms nothing) fails at once, and one that keeps tracking or reads slewing, or starts either mid-loop, ends the run `failed` with `tracking_not_off` (the message says which). Before, the off write's answer was thrown away and nothing read it back. `readout_caution: "altitude_weak"` is set from each seed, once tracking is confirmed off, when |cos ψ| < 0.2; the status shows it only while adjusting or paused; ψ the camera's azimuth from the pole's (`PolarAlignGeometry.ReadoutCosPsi`): the readout amplifies altitude noise 5× or more there and, under the 0.1 floor, under-reads the altitude bolt. `above_align` is the #1731 rule on its own (value − 2σ > Polar Align + 2′); `reliable` is unchanged and still false when it holds. The client takes `above_align` when present and applies the same rule itself for an older daemon or a stored row; its wording names both causes (Dec backlash inflates the guiding figure; a shifted mount or a wrong reference deflates the Align figure) and says to run Polar Align again. Logs: EventId 4529 adds each live solve's JNOW RA/Dec and the tracking state; 4594 logs the seed pointing and cos ψ; the "PA residual from guiding" line adds the Dec rate, the Dec pulses added back (net and total ms), the hour angle and Dec, the Polar Align figure and `above_align`.
+**Decision:** the live readout's §45.8 reverse projection needs a camera fixed in alt/az. The routine now sends tracking off and waits until the mount reports it off (`TrackingConfirmTimeout`, 10 s) before the first live frame, and reads it on every live frame; a mount that refuses the write (and still reads tracking on, or is not connected: a disconnected mount reads tracking off, which confirms nothing) fails at once, and one that keeps tracking or reads slewing, or starts either mid-loop, ends the run `failed` with `tracking_not_off` (the message says which). Before, the off write's answer was thrown away and nothing read it back. `readout_caution: "altitude_weak"` is set from each seed, once tracking is confirmed off, when |cos ψ| < 0.2; the status shows it only while adjusting or paused; ψ the camera's azimuth from the pole's (`PolarAlignGeometry.ReadoutCosPsi`): the readout amplifies altitude noise 5× or more there and, under the 0.1 floor, under-reads the altitude bolt. `above_align` is the #1731 rule on its own (value − 2σ > Polar Align + 2′); `reliable` is unchanged and still false when it holds. The client takes `above_align` when present and applies the same rule itself for an older daemon or a row stored without it; its wording names both causes (Dec backlash inflates the guiding figure; a shifted mount or a wrong reference deflates the Align figure) and says to run Polar Align again. Logs: EventId 4529 adds each live solve's JNOW RA/Dec and the tracking state; 4594 logs the seed pointing and cos ψ; the "PA residual from guiding" line adds the Dec rate, the Dec pulses added back (net and total ms), the hour angle and Dec, the Polar Align figure and `above_align`.
 
 **Reasoning:** on 2026-11-19 the live readout said 0.2′ and the guiding residual two hours later said ≥ 16′. A mount that kept tracking through the live loop circles the camera about the axis at about 1.3′ a minute 5° from it, and the readout would read that as knob motion while the user chased it to zero; nothing confirmed tracking was off. The #1731 text blamed backlash alone, which cannot be told from a shifted mount without new evidence. σ propagation is out of this change (PR A, after #2082).
 
@@ -2435,7 +2610,7 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 ## 2026-11-22 — The guiding PA residual leaves out settles and Dec backlash: `settle_begin`, `dec_pulses_unanswered` (#2072)
 
-**Endpoint(s) or area:** `guider.event` gains the kind `settle_begin` (no fields). `PaResidualDto` (`guider.pa_residual`, `runtime.pa_residual`, `GET …/guider/pa-residuals`) gains `dec_pulses_unanswered` (bool, always sent; false while measuring, when unavailable, and on a row stored before it; stored as `pa_residuals.dec_pulses_unanswered`).
+**Endpoint(s) or area:** `guider.event` gains the kind `settle_begin` (no fields). `PaResidualDto` (`guider.pa_residual`, `runtime.pa_residual`, `GET …/guider/pa-residuals`) gains `dec_pulses_unanswered` (bool, always sent; false while measuring, when unavailable, and on a row stored before it; stored as `pa_residuals.dec_pulses_unanswered`). Since #2103 `above_align` is stored too (`pa_residuals.above_align`, nullable), so a listed row carries the daemon's verdict; null with no Polar Align result to compare, on Dec backlash, and on a row stored before the column, where the client applies its copy of the rule.
 
 **Decision:** a settle the guider reports (`settle_begin`, `settling`, `dithered`) holds frames back until `settle_done`, across a guiding start. After a Dec pulse reversal (three pulses in a row against the direction before) frames are held back until DECRaw reaches the side the new pulses push to, at most 60 s. When at least 80 % of the Dec pulse time goes one way and the star's offset on the far side grows by 0.1 px or more from the first half of the frames to the second, the result is `dec_pulses_unanswered` true, `reliable` false and `above_align` null. The client words it as Dec backlash ("PA ≥ x · backlash"); a payload without the key (an older daemon) reads as before and shows "noisy".
 
@@ -2710,7 +2885,7 @@ Server-internal: `IMeridianFlipExecutor` gains `GuidingLeftStopped`, `RestoreGui
 
 **Endpoint(s) or area:** `POST /api/v1/sequences/{id}/start` gains a 409 (the ADR 0022 `mount-position-unverified` refusal). `GET /api/v1/sequences/{id}/state` and WS `sequence.complete` and `sequence.failed`: `reason_code` gains `instruction_failed` and `run_failed`. Both are set only at the end of the run, after the last `sequence.progress` (progress is sealed before the terminal event), so `sequence.progress` never carries them. No new routes, keys or events (ADR 0009 rule 1); the generated `openapi.yaml` does not change (Start already declares a 409).
 
-**Decision:** Start answers 409 `application/problem+json` with `reason` `mount-position-unverified` and the extension `position_unverified_reason` (`at_home_on_connect`, `pose_jump_on_reconnect`, `at_home_without_command`, `pose_jump_in_session`, `stop_unconfirmed`, or `not_read_yet` before the session's first position read) when all of these hold: no run of the sequence is under way (a Start on a run that is running, paused or aborting still gets its 202, so a second press or a retry with the same `Idempotency-Key` whose first reply was lost is answered as before), a mount is connected and its position is unverified, and the stored plan moves the mount. "Moves the mount" is an enabled go-to (RA/Dec or Alt/Az), Center and Rotate, park or Find Home, or a meridian flip or drift re-centre trigger; a disabled step does not count, and a plan that does not load does not count (its run fails with `run_failed` below). The answer is the one a GoTo gets now (2026-11-19 #2070 entry), worded for the mount's real Home capability (its Alpaca `CanFindHome` and the driver's `findhomeissensorsearch`): `detail` says to press Home, or to run the mount's own zero search when it has no Home in Ara. The Bahtinov 409 and the no-disk 409 (`store_unavailable`) are checked first; the pose is checked before the plan is read, so a trusted or disconnected mount never loads it. A finished run (Completed, Failed or Stopped) holds no slot, so a second Start after it is checked like a first one. The run state is read before the run starts, not atomically with it: if a running run ends in that short gap, the new run starts unchecked, and a go-to it makes is refused mid-run with its reason (as above). The app words the refusal from `reason` in its language (`refusalMountPositionUnverified`, en and pt-BR). The end-of-session auto-flats run does not go through the endpoint and is not checked.
+**Decision:** Start answers 409 `application/problem+json` with `reason` `mount-position-unverified` and the extension `position_unverified_reason` (`at_home_on_connect`, `pose_jump_on_reconnect`, `at_home_without_command`, `pose_jump_in_session`, `stop_unconfirmed`, or `not_read_yet` before the session's first position read) when all of these hold: no run of the sequence is under way (a Start on a run that is running, paused or aborting still gets its 202, so a second press or a retry with the same `Idempotency-Key` whose first reply was lost is answered as before), a mount is connected and its position is unverified, and the stored plan moves the mount. "Moves the mount" is an enabled go-to (RA/Dec or Alt/Az), Center and Rotate, park or Find Home, or a meridian flip or drift re-centre trigger; a disabled step does not count, and a plan that does not load does not count (its run fails with `run_failed` below). The answer is the one a GoTo gets now (2026-11-19 #2070 entry), worded for the mount's real Home capability (its Alpaca `CanFindHome` and the driver's `findhomeissensorsearch`): `detail` says to press Home, or to run the mount's own zero search when it has no Home in Ara. The Bahtinov 409 and the no-disk 409 (`store_unavailable`, now `storage-unavailable` or `storage-full`) are checked first; the pose is checked before the plan is read, so a trusted or disconnected mount never loads it. A finished run (Completed, Failed or Stopped) holds no slot, so a second Start after it is checked like a first one. The run state is read before the run starts, not atomically with it: if a running run ends in that short gap, the new run starts unchecked, and a go-to it makes is refused mid-run with its reason (as above). The app words the refusal from `reason` in its language (`refusalMountPositionUnverified`, en and pt-BR). The end-of-session auto-flats run does not go through the endpoint and is not checked.
 
 A run whose step, trigger or condition failed ends with `reason_code` `instruction_failed` and `reason_text` "A step failed in <target>: <the step's error>" (a trigger or condition: "A step failed in <target> (<its kind>): <error>"), plus " N steps failed in all." when more than one failed. It is set on a Completed run (NINA's error behaviour went on past the failure) and on a Failed run that had a failed step; it wins over `target_skipped`. A Failed run with no failed step gets `run_failed`, with one of three texts: "The run stopped on an error: <error>" when the engine failed the run; "The plan could not be loaded: <error>" when reading the stored plan threw (a store or disk fault); "The plan could not be loaded. Open it, check it and save it again." when the plan is gone (deleted, or no sequence store) or its stored body does not load. A plan that fails to load emits `sequence.failed` with no `sequence.progress` before it. A Stopped run (Stop or Abort, even after a step failed) carries no reason. Each distinct failure text also posts one error notification (category Sequence, title "A plan step failed", tied to the sequence id).
 
@@ -2769,3 +2944,426 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/MeridianStopWatch.cs` (`NotifyQuietlyAsync`).
 
 **Related:** #2044, #1846; tests `MeridianStopWatchTest`.
+
+---
+
+## 2026-12-16 — End Night takes the person's choice for the mount, and can restart the host: `mount`, `restart_host`, `host_actions`, the `stopped` state (#1901)
+
+**Endpoint(s) or area:** `POST /api/v1/end-night` gains the optional body fields `mount` (`leave`, `home` or `park`) and `restart_host` (default false), and a 400 for an unknown `mount`. `GET /api/v1/end-night/status` (and the answer to start and cancel) gains `mount`, `restart_host` and `host_actions`. New state `stopped`, new steps `stop_tracking` and `host_restart`, new refusals `host-action-unavailable` and `host-busy` (409). `end_night.progress` keeps its payload. The app's Shut down button (both looks) is slice 3.
+
+**Decision:** a bare `POST` does what it did: Home, park, then the host poweroff. With `mount` the mount makes no other move than the chosen one, and never one nobody chose. The steps are then `abort_run` (also ends every other routine on the rig), `stop_guiding`, `find_home` (only with `home`) or `park_mount` (only with `park`), `stop_tracking`, `disconnect_devices`, `warm_cooler`, `disconnect_camera`, `notify` and the host step. `stop_tracking` sends no move: it aborts a slew under way, switches tracking off and is `done` only when the mount itself then reads as not tracking, from after the write's grace window (a driver can echo the value it was just given). A parked mount that does not track counts. With no mount chosen, or one the person disconnected, the step is `skipped` and the action goes on; a mount Ara lost contact with (`error`, `connecting`) fails it. When the chosen move fails, the mount cannot make it, or tracking is not confirmed off within 60 s, the action ends there with state `stopped`: the later steps do not run, so the camera keeps its cooling, the host stays on, and a `critical` notification says why. Just before the host step the daemon looks at the mount again and stops tracking again if something turned it on; when that fails, when someone started a plan meanwhile, when systemd refuses the host step, or when the safety or a fault park ends the action, the state is `stopped` too. With `restart_host` the last step is `host_restart` in place of `host_poweroff`, and `shut_down_host` is not read. `host_actions` lists what this host can do at the end, `shut_down` and `restart`: each only where the package's helper unit for it is installed. A start that asks for one that is missing (with `mount`, or with `restart_host`) is refused with `host-action-unavailable` before anything runs. The same starts are refused with `host-busy` while a pushed update installs or the drive helper runs (a format, a check, a mount); either one found at the last step, after the warm-up, ends the action as `stopped`. A mount lost after its tracking was confirmed off does not keep the host on. A warm-up that failed, or that a refused ramp step cut short, makes `warm_cooler` `failed`, also for a bare `POST`, and so does a camera in state `error` or `connecting`, which may still be cold, and the action goes on. An Emergency Stop ends the action before its next step from the moment it is pressed, not only once its ladder reaches End Night.
+
+**Reasoning:** the maintainer's rule is that the mount never moves unless the person chose it for that time, and End Night always sent it Home and parked it. Going on past a mount that is not at rest would warm the camera for 20 minutes and then leave the host on anyway; ending at once lets the person act. The restart is a second fixed root-owned unit, `openastroara-reboot.service`, in the shape of the poweroff one (ADR 0017).
+
+**Compatibility:** an older daemon ignores `mount` and would move the mount, so a client starts with `mount` only when the status has `host_actions`, and offers only what it lists. An older client never sends the new fields; it sees a state, two step ids or a refusal it does not know only when a newer client started the action.
+
+**Spec ref:** `OpenAstroAra.Server/Services/EndNightService.cs`, `Services/ShutdownLadder.cs` (`StopTrackingAsync`, `SendHomeAsync`, `ParkMountAsync`, `MountStillAtRest`), `Services/HostPoweroffStarter.cs`, `Contracts/EndNightDtos.cs`, `packaging/debian/etc/systemd/system/openastroara-reboot.service`, `packaging/debian/usr/share/polkit-1/rules.d/50-openastroara-reboot.rules`.
+
+**Related:** #1901, ADR 0009, ADR 0014, ADR 0017, ADR 0022, ADR 0025; tests `EndNightServiceTest`, `HostPoweroffStarterTest`, `scripts/tests/test_polkit_rules.py`.
+
+---
+
+## 2026-12-17 — After a boot the daemon waits for a device that does not answer yet: `waiting_for_device` (#1901)
+
+**Endpoint(s) or area:** every equipment status answer gains the optional boolean `waiting_for_device` (default false), beside `state`: `GET /api/v1/equipment/{camera|telescope|focuser|filterwheel|rotator|dome|observingconditions|safetymonitor|flatdevice|guider}` and each entry of `GET /api/v1/equipment/switch`.
+
+**Decision:** the connect on boot (a remembered device whose connect-on-boot toggle is on) no longer gives up after one try. `waiting_for_device` is true from the moment the first try failed until the wait is over. `state` stays `error` all that time, also during a try, so a client shows the wait from this field and not from `state`. The daemon tries one time at a time for each device, with a pause of 10 s between two tries for the first 5 minutes, then 1 minute, and 5 minutes after half an hour. The wait is over, and the field false, when the device connected; when anyone connects, reconnects or disconnects it or connects another device of its type; when its connect-on-boot toggle goes off; and when its remembered record is removed (seen at once during a try, else before the next one). The last two end like a disconnect: `state` is `disconnected`, and a try under way connects nothing any more. The existing connect and reconnect routes work during the wait and take the device over: `state` is `connecting` and then the ordinary result, and Ara does not go on by itself after a connect that failed. A connect that comes while a try runs is sent when that try fails, so there are never two searches side by side. A switch box remembered at two addresses is looked for at each in turn. No try goes out while End Night runs or while the computer goes down. A try only connects: it never moves, unparks or homes the mount and never turns tracking on. A device lost after it was connected is not waited for here: that stays with the fault reaction (`equipment.fault`). The WebSocket events keep their shape: `equipment.state_changed` fires for each change of `state`, so for the first failure and for the end of the wait, and not for the tries between.
+
+**Reasoning:** a mount that joins the rig's own Wi-Fi comes up to two minutes after a restart of the computer. The bridge's search had ended by then, and the mount stayed away until someone pressed Connect. The pauses grow because a search costs: one for a Bluetooth device that is off takes the radio for 30 s.
+
+**Compatibility:** an older client ignores the field and shows one failed connect, as before, until the device connects; its Connect works as always; a newer client with an older daemon reads no field, which is false. The equipment answers are not in `openapi.yaml` (it lists the routes without response shapes), so that file does not change.
+
+**Spec ref:** `OpenAstroAra.Server/Services/EquipmentAutoConnectService.cs`, `Services/DeviceLifecycle.cs` (`IBootConnect`), `Services/GuiderService.BootConnect.cs`, `Contracts/EquipmentDtos.cs`.
+
+**Related:** #1901, ADR 0011, ADR 0025; tests `EquipmentBootWaitTest`, `CleanReadGateTest`, `GuiderHostGatingTest`.
+
+---
+
+## 2026-12-17 — A device that stops answering because the computer goes down is no fault, and the daemon stops at once (#1901)
+
+**Endpoint(s) or area:** the WebSocket events `equipment.fault` and `equipment.fault_action_taken`, the notifications and the fault log during a power off, a restart or a stop of the daemon; `GET /api/v1/ws` when the daemon stops. No new field.
+
+**Decision:** from the moment End Night asks for the power off or the restart, and from the moment the daemon itself is told to stop, a lost device raises no `equipment.fault`, no notification and no fault-log row, and nothing reacts to it: no guider restart, no reconnect ladder, no abort and no park. A ladder that was already under way stands still. When the power step fails, or when the daemon still runs one minute after it, this is over: the faults held back go out then, and a ladder goes on. A loss is not sent when the device is connected again by then, or when the person disconnected it or connected another. The daemon closes every WebSocket about one second after it is told to stop; before, one open client held the stop for 30 s.
+
+**Compatibility:** a client sees the link drop some 30 s sooner after `host_poweroff` or `host_restart` went to `running`. It has to take that as the computer going down, as before.
+
+**Spec ref:** `OpenAstroAra.Server/Services/HostGoingDown.cs`, `Services/EquipmentFaultHub.cs`, `Services/FaultReactionService.cs`, `Services/GuiderRecoveryCoordinator.cs`, `Endpoints/WebSocketEndpoints.cs`.
+
+**Related:** #1901, ADR 0017, ADR 0020; tests `HostGoingDownTest`, `FaultReactionServiceTest`, `EndNightServiceTest`, `ApiHardeningHostTest`.
+
+---
+
+## 2026-12-18 — The mount's Alt/Az and pier side on the runtime; the Guiding step and Center refuse an unverified position up front
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/telescope` (the runtime), `POST /api/v1/equipment/guider/tuning/start`, `POST /api/v1/platesolve/center`.
+
+**Decision:** the telescope runtime gains `altitude_degrees` and `azimuth_degrees` (degrees, azimuth from north through east), worked out from the mount's RA/Dec, the profile's site and the daemon's clock (null without a site, latitude and longitude both 0, or without a position), and `side_of_pier` (`east` | `west`, null when the mount cannot say; the SideOfPier the refresh already reads). The app shows them in the "Is the mount at Home?" question. While the mount's position is unverified, Guiding step Start (with `move_confirmed`) and Center answer 409 with `reason` `mount-position-unverified` and its `position_unverified_reason`, the answer a GoTo gets now, before anything starts; before, the Guiding step started and failed in its move with an English sentence, and Center queued a job that failed in its GoTo. A declared Refusal thrown by a guider live action now reaches the refusal handler with its `reason`, instead of a plain 409.
+
+**Compatibility:** new optional fields; an older client ignores them. An older client shows the refusal's `detail` for the two new 409s. The equipment answers are not in `openapi.yaml`, so that file does not change.
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs`, `Services/TelescopeService.cs`, `Services/GuidingTuneService.cs`, `Endpoints/EquipmentEndpoints.cs`, `Endpoints/PlateSolveEndpoints.cs`.
+
+**Related:** ADR 0022, ADR 0026; tests `TelescopePositionUnverifiedTest`, `GuidingTuneServiceTest`, `CenteringEndpointTest`.
+
+---
+
+## 2026-12-19 — The Guiding step's routes, guide darks, Polar Align precision and "from here", the night's guiding on Stats, and the guiding settings in new units (#2249)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/guider/tuning`, `POST /api/v1/equipment/guider/tuning/{start,stop,undo}`; `GET /api/v1/equipment/guider/guide-darks`, `GET /api/v1/equipment/guider/guide-darks/match`, `POST /api/v1/equipment/guider/guide-darks/{build,continue,stop}`; `POST /api/v1/equipment/polaralign/start` (`mode` query), `POST /api/v1/equipment/polaralign/precision`; `GET /api/v1/stats/guiding-night`; the frame record's `guiding`; the profile sections `phd2`, `polar_align` and the calibration state.
+
+**Decision:**
+- **The Guiding step** is one daemon job with its own routes beside the guider's: `tuning/start` (body `move_confirmed`, which must be true because the step moves the mount, and `assistant`) runs the move, the guide-rate and binning check, calibration, the Guiding Assistant and the guided check; `GET tuning` is its state (`GuidingTuneDto`: the spot, the checks, what it set); `stop` ends it; `undo` puts back what it set on its own. It is a job and not a client sequence because it must keep running and set the guider's settings with no app open, and Undo needs the daemon to hold the values it replaced.
+- **Guide darks** get routes of their own because the daemon builds them (it caps the scope or asks for it, and stops on light) and is the one that must refuse a binning or exposure switch with no matching dark: `match` answers that question for one binning and exposure, `build`, `continue` and `stop` drive the build, and `GET` lists what exists (`GuideDarksRecordDto`, stored in the profile's calibration state).
+- **Polar Align** takes `mode=home|here` on `start` (a start with none uses the profile's `start_mode`, the last start's choice): `here` starts wherever the scope points, for a site with no view of the pole, and is refused up front with `polar-align-not-safe-here` (409) when even the narrowest planned turn would go under the horizon, past the clearance limit or lift the counterweight above level. `precision` (body `count`, 2–5, null = 3) repeats the verify measurement so a person can see the result's real spread; the status carries `precision`, `last_precision`, `start_mode` and the drift cross-check.
+- **Stats** gains `GET /stats/guiding-night`: tonight's "Ara tunes guiding" changes and the lights whose guiding or star stretch was far above the night's median. A light frame's record carries `guiding` (`FrameGuidingDto`), the numbers behind it, measured while that frame was exposed.
+- **Profile settings, renamed where their meaning changed.** `phd2.dither_pixels` (guide-camera pixels) became `phd2.dither_main_px` (main-camera pixels, what moves between frames; the daemon converts it with both image scales), and `phd2.settle_pixels` became `phd2.settle_arcsec` (arc-seconds, the same on any guide scope). `polar_align.seed_rotation_deg` (each of the two turns) became `polar_align.turn_spread_deg` (the total spread, two turns of half of it, 60° by default, clamped to 20–90°). The keys are new names, not the old keys with a new unit, so an old number is never read with the new meaning: 5 guide pixels is not 5 main-camera pixels, and a stored 10° turn would be a 10° spread that the clamp lifts to 20°. `phd2.force_calibration_each_session` is removed: guiding now calibrates once a night and again only when the guide optics, camera or the mount's pier-side behaviour call for it, so the switch had nothing left to force. New: `polar_align.start_mode` (`home` | `here`), `guider_advanced.guide_camera_fixed_pattern_noise` and `guider_advanced.ara_tunes_guiding`, and the calibration state's `guider_calibration`, `guiding_assistant` and `guide_darks` records.
+
+**Compatibility:** the new routes and fields are additive; an older client ignores them. The renames are breaking on purpose, as above: a stored or sent `dither_pixels`, `settle_pixels` or `seed_rotation_deg` is ignored and the new key reads as unset. The profile store heals an unset (0 or less) `dither_main_px` or `settle_arcsec` to the daemon's default when it loads or saves the section (the `Phd2` section's heal in `ProfileSections.cs`), so the stored section, `GET /profile/phd2` and a share show what the daemon guides with: `GuidingUnits.DefaultDitherMainPx`, 5 main-camera pixels, and `GuidingUnits.DefaultSettleArcsec`, 1.5″; an unset spread is 60°. The Guiding step's guided check then replaces them with values measured on the rig. An older client's `PUT /profile/phd2` therefore resets the dither and settle tolerance to those defaults. A stored `force_calibration_each_session` is ignored. `openapi.yaml` is regenerated with the new routes (ADR 0002 rule 2).
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/GuidingTuneDtos.cs`, `Contracts/GuideDarksDtos.cs`, `Contracts/EquipmentDtos.cs`, `Contracts/ImageDtos.cs`, `Contracts/StatsDtos.cs`, `Contracts/ProfileDtos.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs`, `Endpoints/StatsEndpoints.cs`, `Services/StoreBackedProfileService.cs`, `Services/ProfileSections.cs`, `Services/PolarAlignSettingsClamp.cs`, `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/GuidingUnits.cs`.
+
+**Related:** #2249, ADR 0002, ADR 0020, ADR 0022, ADR 0024; the changelog fragment `changelog.d/checklist-guiding-step.md`.
+
+---
+
+## 2026-12-21 — A connect request with no device is a 400, not a 500
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/{camera,telescope,focuser,filterwheel,rotator,dome,switch,observingconditions,safetymonitor,flatdevice}/connect`.
+
+**Decision:** a body without `device` (`{}` or `{"device":null}`) answers 400 with a problem of type `https://openastro.net/errors/no-device`, and nothing is connected or remembered. Before, the service threw and the answer was a bare 500. The guider's connect takes no device and does not change; `/reconnect` is the route that connects the remembered device without a body.
+
+**Compatibility:** no request that worked before is refused. Ara's own app always sends the device.
+
+**Spec ref:** `OpenAstroAra.Server/Endpoints/EquipmentEndpoints.cs` (`ConnectAndRememberAsync`).
+
+**Related:** tests `ConnectAndRememberTest`, `ConnectWithoutDeviceTest`.
+
+---
+
+## 2026-12-21 — A cooler that stops by itself is switched on again, and a dead one holds the run: `reason_code` `cooler_stopped`
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/camera` (`runtime.cooler_not_responding`), `GET /api/v1/sequences/{id}/state` and every WS `sequence.*` frame (`reason_code`, `reason_text`), WS `equipment.fault_action_taken` for a camera `value_mismatch`.
+
+**Decision:** this replaces "The daemon never re-sends the cooler write" and "notify-only: no pause" of the 2026-11-19 `cooler_not_responding` entry.
+- After every exposure abort Ara sends the commanded fan, set-point and cooler-on again.
+- A cooler that worked since Ara switched it on and then reads off, or on at no power with a warm sensor, for 5 s is switched on again, at most 3 times 10 s apart, until the set-point is reached again. A cooler that never worked (no 12 V) is not retried. Nothing is sent during an exposure: a retry that falls due in one is sent as soon as it ends, before the next frame, and the exposure time meanwhile does not count toward the minute of `cooler_not_responding`. Nothing is sent once the cooler was switched off (the user, Warm Camera, End Night, the unattended shutdown, Emergency Stop).
+- A plan's exposure filed as a light or dark waits until such a cooler runs again and, when it had reached its set-point, until the sensor is within 1 °C of it.
+- The mount tracks on meanwhile, so the plan waits in slices of 30 s before the light starts. After each one the triggers and the block's conditions are asked again: a meridian flip that became due runs before the light, and a target that set or a time that ran out ends the block without it. Any other trigger that already ran for this light (an autofocus that failed) is not run again, unless the run was paused meanwhile. Pause, Skip and Stop end the wait at once. The waiting light is the running instruction, and `current_instruction_description` says "Waiting for the camera to cool to -10 °C again" until it is taken. After a pause inside a light's step (cooler, camera or drive) the triggers are asked before the light is taken too. A Take Exposure placed directly in a parallel block, which has no triggers between its items, still waits inside its own step.
+- A light or dark that ends with the sensor more than 2 °C above a set-point it had reached is kept and catalogued with the tag `warm sensor`.
+- The wait ends the plan step in a pause when the cooler is reported dead, or after 10 min without progress while the cooler has power to spare; Resume then waits again. A cooler at full (or unreadable) power that gets no colder for 2 min lets the plan go on. As long as the sensor gets colder there is no limit. Progress counts from the reading at which the cooler runs again, so a sensor that warmed up while it was stopped can come back first (a Cool Camera step counts the same way). A running cooler that has not reached its set-point yet, a new set-point and a cooler that is off hold nothing up.
+- When `cooler_not_responding` is set (after 1 min, as before), an active run is held in `PausedAwaitingUser` with `reason_code` `cooler_stopped` and a plain `reason_text`, and `equipment.fault_action_taken` says `sequence_paused` instead of `notify_only`. Like `tracking_lost`, `cooler_stopped` wins over `meridian` and `meridian_refused`. The user's Resume clears the reason, and the next light or dark tries the cooler again. It then waits for the set-point as above, also when that was never reached before (no 12 V), and also when the user switched the cooler off and on again meanwhile. With no run it stays `notify_only`.
+- After that Resume `cooler_not_responding` stays set until the cooler works, so a client can offer the cooler-off all the time: such a cooler can read `cooler_on` false while Ara still counts it as switched on. Both looks show it as on, and its off ends the retries.
+- A temperature and power that repeat unchanged during an exposure do not count toward the minute (a ToupTek driver repeats its last reading until the frame ends).
+
+**Reasoning:** 2026-12-21: aborting an exposure on a ToupTek camera took its TEC to 0 % while `CoolerOn` still read true. Ara warned after a minute, did nothing, and a 300 s light started with the sensor at about -2 °C and warming, set-point -10 °C.
+
+**Compatibility:** no new routes, fields or events; an older client shows "Paused · <text>".
+
+**Spec ref:** `Services/CoolerResponseWatch.cs`, `Services/CameraService.CoolerRecovery.cs`, `Services/FaultReactionService.cs` (`HoldRunsForCoolerAsync`), `Services/SequencerService.cs`, `OpenAstroAra.Sequencer/Utility/UserFixablePause.cs`, `OpenAstroAra.Sequencer/Interfaces/IStartsWhenReady.cs`, `OpenAstroAra.Sequencer/Container/ExecutionStrategy/SequentialStrategy.cs`; tests `CoolerRecoveryTest`, `CoolerResponseWatchTest`, `SequentialStrategyReadyTest`.
+
+**Related:** #2076, #1076
+
+---
+
+## 2026-12-22 — Polar Align's live number follows a turning knob: `reading_confirmed`
+
+**Endpoint(s) or area:** WS `polar_align.progress` (new field `reading_confirmed`; `live_samples`, `live_sigma_arcmin`, `steady`) and the same live fields of `GET /api/v1/equipment/polaralign/status`.
+
+**Decision:**
+- `reading_confirmed` (bool) is false only while the number shown is one out-of-line reading that the next photo has not confirmed yet, and true in every other case. A client treats a missing field as true and gives no turn advice while it is false.
+- The number is the mean of up to 8 readings while they agree (each within 2.5 noise σ of the mean). A reading outside that is shown as it is and held out of the mean; a second one in a row on the same side starts the mean again from itself. `live_samples` is 1 in both cases.
+- In Single mode each frame shows its own reading.
+- `steady` needs at least 5 readings, a noise of at most 0.25′, no drift over 0.5′ across the readings averaged and no held reading. A live frame that does not solve ends it on the status; the number stays.
+- `live_sigma_arcmin` is a number from the first live reading on (null before it).
+- A live frame is read at the middle of its exposure, against where the scope stood when the mount's tracking-off command returned.
+- The wait for a guide-camera frame is its exposure and 31 s more (it was 31 s for every exposure).
+- The number no longer comes from a small-turn formula. It is exact (perfect solves, a rigid mount) for turns of up to a degree on each knob with the camera up to 75° high and |cos ψ| at least 0.1. Higher up, or with |cos ψ| under 0.1, a big turn can carry the camera past the highest point of its path and be read as another turn that gives the same photo, tens of arcminutes off; solve noise also counts for more as a turn nears that point. No caution is sent for a camera near the zenith.
+- `readout_caution: "altitude_weak"` keeps its 0.2 limit, with ψ now counted from the mount axis's azimuth, not the pole's; under |cos ψ| 0.1 a small altitude turn is still held back until it stands out from solve noise, and under 0.05 an altitude turn is misread whatever its size: the altitude reading is short or even goes the wrong way, and the azimuth reading is wrong with it.
+
+**Reasoning:** 2026-12-21: the plain 8-reading mean showed a number over 1′ from the frame's own reading 34 times in 162 frames, by up to 2.84′, and the solve's time read as a knob turn far from the pole.
+
+**Compatibility:** one additive event field; no status field and no route changes. An older client ignores it.
+
+**Spec ref:** `Services/PolarAlignLiveSmoother.cs`, `Services/PolarAlignService.LiveSmoothing.cs`, `Services/PolarAlignService.Readout.cs`, `Services/PolarAlignService.cs` (`MidExposure`, `CaptureWait`); `Services/PolarAlignGeometry.cs` (`KnobTurns`); tests `PolarAlignLiveSmootherTest`, `PolarAlignLiveReadoutAccuracyTest`, `PolarAlignServiceTest.LiveReadout`.
+
+**Related:** #2072.
+
+---
+
+## 2026-12-22 — The profile's rig setup (settle after a slew, rotator limits, AlpacaBridge address) and the remembered devices, for editing a profile
+
+**Endpoint(s) or area:** new `GET`/`PUT /api/v1/profile/rig-setup` (`RigSetupDto`; `rig_setup` in the profile file), new `GET /api/v1/equipment/remembered`, `GET /api/v1/equipment/discover/{type}` (new query `bridge`), `POST /api/v1/equipment/rotator/move` (two new refusals).
+
+**Decision:**
+- One new section with four optional fields, every one null = not set = what Ara did before: `slew_settle_seconds` (0 to 120; null = 5), `rotator_min_angle_deg` with `rotator_max_angle_deg` (mechanical, -360 to 360, both or neither), `alpaca_bridge_address` (`host` or `host:port`, port 6800). Section rules as ADR 0015. A value outside these is a 400 with a sentence; the 200 is the stored value (the address trimmed, blank = null). In a loaded file such a value reads as null.
+- The allowed rotator arc runs upward from min to max (350 to 10 is 20°) and must leave out at least 2°. -180 to 180 and 0 to 360 are a 400: they limit nothing.
+- With limits every rotator move (this route, a plan, Center and Rotate, flats, the one repeat after a slip) is checked and sent as a mechanical angle. A turn whose short way crosses the left-out angles goes the other way in steps, each sent when the one before it has stopped; a halt, a newer move, a reverse or changed limits end it. Setting limits moves nothing.
+- `rotator/move` answers 409 `rotator-out-of-range` (`target_deg`, `min_deg`, `max_deg`, all mechanical) or 409 `rotator-angle-unreadable`, before anything is sent. Without limits neither can happen.
+- In a plan: Center and Rotate takes the same framing turned by 180° when that is the allowed or the shorter turn. When neither is allowed the run pauses for the user with the reason, without a second try; flats at the lights' angle do the same. A step set to stop or skip on an error keeps that.
+- `equipment/remembered` answers `{ profile_id, devices }`, the devices as `discover` gives them and `connect` takes them, also those that are off. A list that exists and cannot be read is a 500, never an empty list.
+- `bridge` on a discovery also asks the AlpacaBridge at that address; without it the profile's address is asked, if it has one. The search's own answer wins for a device both found. A bridge that does not answer adds nothing. An address that is none is a 400.
+- Sharing a profile keeps the settle time and drops the rotator limits and the address.
+
+**Reasoning:** a section of its own, because an app that does not know a field of an existing section would clear it with its next PUT. A broadcast does not cross a router, so a typed address has to be asked directly.
+
+**Compatibility:** additive. An older profile file reads all null and an older app never writes the section. A client that does not know the two reasons shows the problem's `detail`.
+
+**Spec ref:** `Services/RigSetupValidator.cs`, `Services/RotatorRange.cs`, `Services/RotatorService.Limits.cs`, `Services/BridgeAddressDiscoveryService.cs`, `Services/EquipmentSelectionStore.cs` (`ReadRememberedAsync`); tests `RotatorRangeTest`, `RotatorLimitsTest`, `RigSetupSectionTest`, `BridgeAddressDiscoveryTest`, `EquipmentSelectionStoreTest`.
+
+**Related:** ADR 0012, ADR 0015, ADR 0022, #1445
+
+---
+
+## 2026-12-24 — A package pushed over the network is refused until the rig's owner allows it
+
+**Endpoint(s) or area:** `POST /api/v1/server/update`, `POST /api/v1/server/update/{id}/apply` (new refusal, 403). `GET /api/v1/server/update/{id}` is unchanged.
+
+**Decision:**
+- Both POST routes answer 403 with the `title` token `pushed_updates_off` before they read the body or start anything. The `detail` says how to install by hand and how to switch the routes on.
+- The switch is `OPENASTROARA_PUSHED_UPDATE` on the box (`1`, `true` or `yes`; anything else is off), read when the daemon starts. No route changes it: a caller must not be able to allow itself.
+- `GET` stays readable with the switch off, so the outcome of an update that installed this daemon can still be read.
+- The refusal keeps this family's shape (a Problem whose `title` is the token), like its other refusals.
+
+**Reasoning:** the routes install any package with the right name, as root, for anyone on the rig's network. Ara has no login, and no app was ever built for them.
+
+**Compatibility:** breaking for a tool that pushes packages: it now gets 403 until the owner sets the switch. The routes, bodies and other answers are the same. Installing with `apt` or `dpkg` on the rig does not use them.
+
+**Spec ref:** `Endpoints/ServerUpdateEndpoints.cs`, `Services/ServerUpdateService.cs` (`PushedUpdateSetting`), `Program.cs` (`IsSwitchedOn`), `packaging/debian/etc/openastroara/server.env.example`; tests `ServerUpdateEndpointsTest`, `CompositionRootSmokeTest`; playbook §33.3.
+
+**Related:** #1122, #1167.
+
+---
+
+## 2026-12-24 — The server id stays the same across restarts, and `/server/info` says if it is saved
+
+**Endpoint(s) or area:** `GET /api/v1/server/info` (`ServerInfoDto`) gains `server_uuid_saved` (bool). `server_uuid` keeps its shape and changes its meaning: it was new at every start, and is now the same after a restart or an update.
+
+**Decision:** the id is kept in `server.uuid` in the data folder. `server_uuid_saved` is true only when the next start on this machine gives the same id. It is false when the id could not be written, or when the file is there but cannot be read; the file is then left alone and the id lasts until the next start. It is also false while the board does not show the serial number that the file knows. A damaged file gets a new id. The app remembers an id only when the field is true; without one it finds the rig by its name. An app that remembered a saved id and then reads another one (the file cannot be read, or the daemon went back to an older version) waits for one tap, and goes by the name after it. A backup does not carry the id.
+
+**A copy on a second machine:** the file also holds a hash of the board's serial number and one of `/etc/machine-id`. An id whose board is another board is replaced by a new one, so a copied card or data folder never gives two rigs one id. Where no serial number can be compared (a PC), `/etc/machine-id` decides; it tells a copied data folder, not a copied disk. A card moved to a new board gets a new id too. A copied card or disk also brings the hostname, and needs its own: only the iOS browse and the network search read the id, the other mDNS path goes by the name, and the iOS browse lists one rig per name. The hashes stay in the file: no endpoint, backup or bug report has them.
+
+**Reasoning:** the app matches its last rig on the id where it can read it. An id that will change at the next start must not be remembered, and the app cannot tell the two kinds apart by the value.
+
+**Compatibility:** additive. A client reads a missing field as false (an older daemon) and goes by the name, as above.
+
+**Spec ref:** `OpenAstroAra.Server/ServerIdentityFile.cs`, `client/openastroara_client/lib/services/last_rig_service.dart`; tests `ServerIdentityFileTest`, `CompositionRootSmokeTest`, `BackupRestoreTest`, `BugReportWholeRigTest`, `last_rig_service_test.dart`.
+
+---
+
+## 2026-12-24 — Is the rig busy: `GET /server/busy`, for AlpacaBridge's update helper
+
+**Endpoint(s) or area:** new `GET /api/v1/server/busy` (`ServerBusyDto`); `failed_rungs` of `POST /api/v1/server/emergency-stop` (one new token); the 409 `mount_held` of a GoTo, park and Find Home.
+
+**Decision:**
+- Always 200, with `Cache-Control: no-store`. The body is `{"busy":true,"reason":"guiding"}` or `{"busy":false,"reason":null}`, on one line and with no spaces. The text is the contract: the update helper (planned) is a shell script that goes on only when the body holds exactly `"busy":false`, and must read every other answer, and no answer, as busy.
+- `reason` is one of `plan`, `exposure`, `guiding`, `calibration`, `polar-align`, `slew`, `tracking`, `other`. When more than one thing runs, it names one of them.
+- `plan`: a run that is not terminal, paused included. `exposure`: a camera takes frames (one exposure, autofocus, a focus readout, the rotation readout, the position check, Live View), or a frame is still being saved. `guiding`: the guider guides, is paused or has lost its star, or the Checklist's Guiding step runs. `calibration`: the guider calibrates, guide darks, a dark library or a defect map are built (from the Guiding step or from the calibration screens), or filter offsets are calibrated. `polar-align`: polar alignment. `slew`: the mount slews, or a centering runs. `tracking`: the mount tracks and nothing else runs. `other`: End Night, a storage copy, a storage helper, a package install, and a reading that failed.
+- Tracking counts for this route only. No refusal and no wait changes because a mount tracks.
+- The answer comes from what the daemon already knows. It asks no device, so a device that is gone cannot hold it up. A connected mount whose last Slewing or Tracking read failed, or that is not read yet, is busy (`other`, when nothing else gives a reason). A mount whose driver does not have these reads is not: it must not hold up updates for good. A mount or guider that is not connected counts as idle, also when Ara lost the connection to it, so the update helper has to check the mount on its own bridge too. A GoTo that was just accepted can take one status read of the mount to show.
+- The Guiding step and a guide dark build are now in Rig Occupancy. Emergency Stop ends the Guiding step (`stop_guiding_step` when that fails). It does not end a guide dark build and does not wait for it, as before: the guider has no command to cancel a build. The build goes on, and a cover that Ara closed opens at its end. `POST /equipment/guider/guide-darks/stop` ends it sooner: the library the guider shoots at that moment finishes first, the cover opens after that, and then the call returns. A person's GoTo, park and Find Home during the Guiding step get the 409 `mount_held`. A profile switch and a filter-offset calibration are refused, and restart when idle waits, while either runs. Guide darks that only wait for the person's cap do not count.
+
+**Reasoning:** an update stops the daemon and the guider, so it must not start while anything runs. A mount that tracks with the daemon away runs into the pier.
+
+**Compatibility:** the route and the token are additive. A client that sends a GoTo, a park or Find Home during the Guiding step now gets the 409 it already gets during a Center.
+
+**Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
+
+**Related:** ADR 0025, ADR 0026
+
+---
+
+## 2026-12-25 — Polar Align says when the mount shifted, measures again on request, and checks with a fourth point
+
+**Endpoint(s) or area:** new `POST /api/v1/equipment/polaralign/remeasure`; `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked` and `polar_align.correction`.
+
+**Decision:**
+- `readout_caution` gains `mount_shifted`: more than the knobs moved (the RA axis, the tripod or the camera in its holder), so the live numbers count no more. It stands on the status and on each `polar_align.progress` until the axis is measured again. The numbers are still sent while the run adjusts, with `zone` null: they count for nothing. `last_result` is null from the notice on, as the mount no longer stands as an earlier run left it, and `check_result` has no adjust readout to compare with. A run that ends on such a readout leaves no numbers on the status; the caution stays there and says why.
+- `POST /polaralign/remeasure` answers 202 while the run adjusts: the mount goes back to where the run began and the `align` measurement is taken again, in the same run. The stage event says `align` with `homing` or `seeding`; `homing` is new in that stage. A second call while it goes there is a 202 that does nothing. Outside the adjust phase it is a 409 Problem. A run from here with no safe turn left answers the refusal `polar-align-not-safe-here` with its `risks`, as Start does, and goes on adjusting.
+- The correction's `cause` gains `mount_shifted`. `POST /polaralign/correction/resume` is a 409 while the readout carries the caution; the motors start again with the new measurement. They do not when the user stopped them, or when their Stop was not confirmed at first (`stop_not_confirmed`, sent again after each photo, then `stop_confirmed`): those wait for Resume.
+- `check_result` and `polar_align.checked` gain `misfit_arcsec` (number, null with three points) and `turn_not_clean` (bool). The σ holds the misfit.
+- The status gains `check_solves_total` (3 or 4), which the stage events already had. It is 4 where the check has room for a fourth point, and goes back to 3 with the first solve when that one took too long.
+
+**Reasoning:** the live readout is worked out from the pointing alone, which cannot tell a knob turn from a turn of the RA axis; the position angle of the same solve can. Three points always lie on one circle, so a mount that gave way during the check could not be seen; four do not.
+
+**Compatibility:** additive. An older app ignores `mount_shifted` and shows the number as before (its checklist keeps the last `zone` it was sent, until it reads the status again), and already reads `check_solves_total` from the stage events. A newer app never gets the caution from an older daemon, so it never offers the route there.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1polaralign~1remeasure`; `Services/PolarAlignShiftWatch.cs`, `Services/PolarAlignService.Shift.cs`, `Services/PolarAlignService.MeasureAgain.cs`, `Services/PolarAlignService.FourthPoint.cs`, `Contracts/EquipmentDtos.cs`; client `lib/state/polar_align/polar_align_state.dart`, `lib/widgets/imaging/polar_flow.dart`; tests `PolarAlignShiftWatchTest`, `PolarAlignFourPointFitTest`, `PolarAlignServiceTest.Shift.cs`, `PolarAlignServiceTest.FourthPoint.cs`; playbook §45.8, §45.11, §45.19.
+
+**Related:** ADR 0022, ADR 0024, #2048, #2072.
+
+---
+
+## 2026-12-25 — End Night: `warm_minutes_left`, and the warm-up ends at the outside temperature (#1901)
+
+**Endpoint(s) or area:** `GET /api/v1/end-night/status` (and the answer to start and cancel) gains the optional field `warm_minutes_left` (integer or null). The step `warm_cooler` can end sooner. `end_night.progress` keeps its payload.
+
+**Decision:**
+- `warm_minutes_left` is how many minutes the ramp to +10 °C still takes at the profile's cooling rate, and never more than what is left of the limit of 30 minutes. It is null while no warm-up runs. It is an upper bound: on a night colder than +10 °C the warm-up ends sooner.
+- The daemon sends one `end_night.progress` with `step` null and `state` `running` after each step of the ramp, which is once a minute. As before, a client that hears an event about the action itself reads the status again, and finds the new value there.
+- `warm_cooler` is `done` once the sensor is as warm as the night: the set-point is 2 °C or more above the sensor, and the sensor got no warmer (by 0.5 °C) for two minutes with the cooler at 1 % power or less. The `detail` sentence then names both temperatures, or one if the camera was that warm from the start. Without a power reading this counts only after the sensor has warmed at all. A failed reading ends nothing. The unattended shutdown (§58.12) uses the same warm-up.
+
+**Reasoning:** a cooler can only cool. On a cold night the set-point climbed on to +10 °C for many minutes after the sensor had reached the outside temperature. The minutes are not in the event, so its declared payload stays as it is.
+
+**Compatibility:** additive. A daemon without the field leaves it out, and a client then shows no time.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`, `WarmCoolerAsync`), `Services/EndNightService.cs`, `Contracts/EndNightDtos.cs`; tests `EndNightServiceTest`.
+
+**Related:** #1901, #1187, #1210
+
+---
+
+## 2026-12-25 — The guider's guide logs: `GET /equipment/guider/logs` and `/logs/{name}`
+
+**Endpoint(s) or area:** new `GET /api/v1/equipment/guider/logs` (a list of `GuiderLogDto`) and `GET /api/v1/equipment/guider/logs/{name}` (the log as `text/plain`).
+
+**Decision:**
+- The list holds the `PHD2_GuideLog_*.txt` files of the guider's log folder (`/var/lib/openastro-guider/PHD2`, the bug report's folder): `name`, `size_bytes`, `modified_utc`, the one written to last first. The guider's debug logs and links are left out.
+- `name` is the key to read a log with. Only a name from the list opens a file, letter for letter; anything else is a 404. So no path, `..` or link leads out of the folder.
+- A folder that does not exist is an empty list (no guider on this host, or it never guided). A folder that Ara may not read is a 500 with the type `https://openastro.net/errors/guide-logs-unreadable`, on both routes, never an empty list.
+- One log is the text up to what the guider had written when the client asked: the guider adds a line for every guide frame, also while the log is sent. It is packed with gzip for a client that sends `Accept-Encoding: gzip` (`Content-Encoding: gzip`), and plain for any other.
+- The daemon does not read the log's content. The client does (`Phd2GuideLog`, `GuideLogStats`): one parser, also for a log that the user loads from a file.
+
+**Reasoning:** The app keeps only the last 1200 guide points and starts again with each session, so numbers over a whole session, and anything of an earlier night, need the guider's own log. #1874 asked for `/api/v1/guider/logs`; every other guider route is under `/api/v1/equipment/guider`, so these are too.
+
+**Compatibility:** additive. On an older daemon the list is a 404, and the app says that Ara on the rig needs an update.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderLogService.cs`, `OpenAstroAra.Server/Endpoints/GuiderLogEndpoints.cs`; tests `GuiderLogServiceTest`, `GuiderLogEndpointsTest`.
+
+**Related:** #1874, #1995.
+
+---
+
+## 2026-12-25 — What holds a restart when idle: all that `GET /server/busy` counts but tracking; work inside the notice queues it again (#1951)
+
+**Endpoint(s) or area:** `POST` and `DELETE /api/v1/server/restart-on-idle`, `pending_restart` of `GET /api/v1/server/state`, and the event `server.restart_pending`. No field changes.
+
+**Decision:**
+- `status` is `queued`, and the restart waits, while anything runs that `GET /api/v1/server/busy` counts: every routine on Rig Occupancy as before, and now also one exposure or a frame that is still being saved, a guider that guides or calibrates, a dark library or a defect map that is built from the calibration screens, a slew, a package install and a storage helper. A reading that failed holds the restart too, because Ara cannot say then that the rig is idle.
+- A mount that only tracks does not hold it. Tracking still counts for `GET /server/busy` only. A tracking mount whose last Slewing read failed may slew, so it holds the restart.
+- Nothing ends the wait but the end of the work, or a cancel. Guiding that somebody left on, a save that never finishes (a disk that hangs), or a reading that always fails holds the restart until a person acts: `pending_restart` and `server.restart_pending` show it, `DELETE` cancels it, and `POST /api/v1/server/restart` restarts at once. A frame whose save failed waits in memory only as long as its plan, which holds the restart anyway: the end of the plan tries the save once more, then drops the frame. A mount that stops answering does not hold the restart either, once Ara marks it as lost.
+- When work starts inside the 2 s notice (`server.restart_imminent`), the request is queued again: `server.restart_pending` is sent again with the first `requested_utc`, `pending_restart` is filled, `DELETE` cancels it, and a repeat POST answers `queued`. This also holds for a request that was answered with `restarting`.
+
+**Reasoning:** the daemon restarted in the middle of a single exposure (which was lost), guiding, a slew or a package install. An update keeps the daemon away for long and must not leave a tracking mount alone; a restart takes seconds, and tracking does not end by itself, so it would hold the restart all night. A restart that waited in silence could not be seen or cancelled, but still came when the work ended.
+
+**Compatibility:** a client that follows the events needs no change: after `server.restart_imminent` it can now get `server.restart_pending`, which means that the restart waits.
+
+**Spec ref:** `Services/RigBusy.cs` (`HoldsRestart`), `Services/PlaceholderServerStateService.cs` (`RestartOnIdleAsync`, `RestartWhenIdleAsync`); tests `ServerRestartTest`, `RigBusyTest`.
+
+**Related:** #1951, the 2026-12-24 "Is the rig busy" entry above
+
+---
+
+## 2026-12-25 — #1847 Sequence start, Take One, skip-target and the focus routines carry a declared `reason` (ADR 0022)
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/start`, `POST /api/v1/sequences/{id}/skip-target`, `POST /api/v1/equipment/camera/exposure`, `POST /api/v1/equipment/focuser/autofocus`, `POST /api/v1/equipment/filterwheel/offsets/calibrate` and `POST /api/v1/bahtinov-focus/start`; the 409 of `POST /api/v1/equipment/guider/focus/start` while a filter offset calibration runs; the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- Start answers `storage-unavailable`, `storage-full` (with `free_gb`, a number with one decimal) or `bahtinov-focus-active`. Its `mount-position-unverified` does not change.
+- Take One answers `storage-unavailable`, `storage-full`, `no-camera`, `camera-busy` or `frame-catalog-unavailable` (the daemon runs without its frame catalog).
+- Skip-target answers `no-target-in-hand`.
+- Autofocus answers `bahtinov-focus-active`, or `offset-calibration-active` while a filter offset calibration runs.
+- The start of the Bahtinov readout answers `offset-calibration-active`, `bahtinov-focus-active` (it runs already) or `another-routine-running` (a routine holds the main camera).
+- Guide-camera focus answers `offset-calibration-active`. Its other 409s have no `reason` yet: ADR 0022 moves the guider endpoints later.
+- The start of a filter offset calibration answers `offset-calibration-active` (one runs, or the last one still finishes), `another-routine-running` (a plan or another routine holds a camera or the focuser), `no-camera`, `focuser-not-connected`, `filter-wheel-not-connected` (the first that is missing), `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.
+- `another-routine-running` carries `routine`, the routine in the way: `plan`, `polar_align`, `center`, `end_night`, `guiding_step`, `position_check`, `offset_calibration`, `autofocus`, `bahtinov`, `guide_focus`, `guide_darks`, `rotation`, `live_view`, or `other`. An app takes a value it does not know as `other`.
+- The three causes for a device that is not connected carry `missing` from this endpoint: every device that is missing, of `camera`, `focuser` and `filter_wheel`. `no-camera` from other endpoints has no `missing`.
+- A missing drive and a full disk were one answer. Now `storage-unavailable` means that the drive is not there, and `storage-full` that it is there and critically full. The checks behind them do not change.
+- `title` is the human title of the cause. The tokens `store_unavailable`, `bahtinov_focus_active`, `no_target_in_hand` and `offset_calibration_refused` are not sent any more. Do not match on `title`: read `reason`.
+- `detail` does not change.
+
+**Reasoning:** the app can word a refusal in the person's language only when it knows the cause. With one answer for two causes its ready sentence for a missing disk would have been wrong for a full one (the dialog in the full look already said "No storage disk" for both).
+
+**Compatibility:** an app from before this change shows `detail`, or for a missing disk at Start in Simple its own sentence. In both cases it does not offer the storage page, because it looks for the `store_unavailable` title. ADR 0022 accepts that. An app from after it, on an older rig, gets no `reason`: it still knows the `store_unavailable` title, opens the storage page and shows `detail`.
+
+**Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs`, `Endpoints/EquipmentEndpoints.cs` (`StartExposureAsync`, `RunAutofocus`, `ThrowIfCalibratingOffsets`, `StartOffsetCalibrationAsync`), `Endpoints/BahtinovFocusEndpoints.cs` (`ThrowIfMaskOn`, `StartAsync`), `Services/CameraService.cs` (`StoreRefusal`), `Services/FilterOffsetCalibrationService.cs` (`StartAsync`), `Services/BahtinovFocusService.cs` (`StartAsync`), `Services/RigOccupancy.cs` (`RunningRoutine`); client `lib/services/refusal.dart` (`nowhereToSave`). Tests `MovedRefusalAnswersTest`, `NoStorageDiskTest`, `BahtinovRunGuardTest`, `BahtinovFocusServiceTest`, `FilterOffsetCalibrationEndpointsTest`, `CompositionRootSmokeTest`, `PreferenceSyncWiringTest`.
+
+**Related:** #1847, #1374, #1450, #1299, #1675, ADR 0022
+
+---
+
+## 2026-12-25 — Sky flats that the daemon starts by itself are for the next dawn only (#1185)
+
+**Endpoint(s) or area:** the run that `sky_at_twilight` (`POST /api/v1/sequences/{id}/auto-flats-decision`, or `calibration_capture_default`) starts after a night, and three new notification conditions. No new routes or keys; `openapi.yaml` does not change.
+
+**Decision:**
+- Such a run waits for the next dawn, also when the night ended at dusk. While the sun sinks it does not move the mount, whatever the sun's altitude is.
+- When the sun is up as the night ends, the daemon stores and starts no flats sequence. It posts one `warning` of category `sequence` with `related_entity_id` `flats.sky_too_late`. When no dawn comes within a day (a polar night) the id is `flats.sky_no_dawn`.
+- When such a run finds the sun up later (a Resume after sunrise), it ends `completed` with `reason_code` `target_skipped` and posts the same `flats.sky_too_late`. It moves nothing, and does not pause. The rest of its plan is skipped, a park too; a camera that it cooled still warms when `warmup_at_session_end` is on.
+- Such a run never shares the rig with another run. When another run is live as the night ends, the daemon starts none. When another sequence starts, the daemon first ends the flats (`stopped`), waiting or not. Its first step runs when the last step of the flats has ended, a filter wheel, focuser or rotator that they had moved is at rest, and the mount stands still. A go-to or park of the flats that is under way does not end by itself: the daemon stops it (`slew_aborted` with `reason` `sky_flats`), turns tracking off, and confirms the stop with fresh readings of the mount. No run pauses for this stop, so a client only ends its slewing banner and asks nothing. It does not stop a move that came after the flats' own: a go-to, park, Home, unpark or pad move of a person, or a safety park. While it waits, the new run is `starting` with `current_instruction_description` "Waiting for the twilight flats to stop". After 30 s it gives up: the new run ends `failed` with `reason_code` `run_failed`, no step of it has run, and `reason_text` says whether the telescope or the flats did not stop.
+- For flats that give way, or that do not start because another run is live, the daemon posts one `warning` with `related_entity_id` `flats.sky_other_plan`, once for the same flats. The unattended hours do not raise its severity. Flats that have taken their frames and only park or warm the camera end without it.
+- Such a run does not count as user activity: the unattended shutdown goes on counting down.
+- The same sequence started by a person (`POST /api/v1/sequences/{id}/start`) now waits for the evening. Before, it began at once by day. Another start does not end it.
+
+**Reasoning:** the mount must not move by itself hours later, when nobody expects it. A person who starts the flats asks for them at that moment.
+
+**Compatibility:** additive. An older client shows the notification in the rig's own words (English). The app has the words of the three conditions in its own languages. An older client in Standard also opens its "Mount stopped at user request" window for the `sky_flats` stop.
+
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/NextDawnOnly.cs`, `OpenAstroAra.Server/Services/SequencerService.AutoFlats.cs`, `Services/TelescopeService.LeftMotion.cs`, `Services/LeftMoves.cs`, `Contracts/NotificationConditions.cs`; client `lib/util/notice_words.dart`, `lib/widgets/stop_mount_overlay.dart`; tests `SequencerServiceTest`, `SkyFlatsPlanTest`.
+
+**Related:** #1185, #1846
+
+## 2026-12-26 — Switch ports carry their place among the writable ones: `writable_index` on `SwitchPortDto` (#1545)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/switch` (and every response that carries `SwitchDto.ports`): each port gains `writable_index` (integer or null, additive).
+
+**Decision:** `writable_index` is the place of the port among the writable ports of its switch, from `0`. It is the number that a Set Switch Value step stores as `SwitchIndex`, and the daemon takes both from the same count. A port that cannot be read now is not in `ports`, but it keeps its place, so the places can have a gap. `null` means a read-only port, or a place that is not sure because a port in front of it was never read and may be writable. A client that offers ports for a step uses this number and does not count the list. When no port has one (an older daemon, or no place that is sure), it counts only if no port id is missing in the list.
+
+**Reasoning:** the client counted the ports that the list holds. While one port could not be read, a port that the user picked by name got the number of the port in front of it, and the step then switched another power port.
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.WritablePorts`; client `SwitchPort.writableIndex`, `_SwitchPicker` in `sequence_field_editor.dart`.
+
+**Related:** #1545; tests `SetSwitchValueStepTest`, `sequence_field_editor_test`.
+
+## 2026-12-26 — #1847 The filter wheel, the camera connect and the cancel of the focus routines carry a declared `reason` (ADR 0022)
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/filterwheel/change`, `/installed`, `/swap/cancel` and `/offsets/calibration/cancel`, `/save` and `/discard`; of `POST /api/v1/equipment/camera/connect`; of `POST /api/v1/autofocus/cancel`; the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- A filter change and "this filter is in" (`/installed`) answer `filter-wheel-not-connected`, or `manual-wheel-no-filters` when the manual filter wheel has no named filter. From these two, `filter-wheel-not-connected` has no `missing`.
+- `/installed` and `/swap/cancel` answer `not-manual-filter-wheel` when the manual filter wheel is not the selected one.
+- The camera connect answers `guide-camera-in-use` when the device is the connected guider's own camera. `force=true` connects it all the same, as before.
+- The cancel of a focus offset calibration answers `offset-calibration-not-running`; the save and the discard answer `offset-calibration-no-results`. They were one answer, `no_offset_calibration`.
+- The cancel of an autofocus answers `autofocus-not-running`.
+- `title` is the human title of the cause. The tokens `not_manual_filter_wheel`, `guide_camera_in_use`, `no_offset_calibration` and `not_running` are not sent any more. Do not match on `title`: read `reason`.
+- `detail` and every status do not change. A slot that the wheel does not have is still a 400 without a `reason`.
+- The other 409s of guide-camera focus have no `reason` yet: ADR 0022 moves the guider endpoints later.
+
+**Reasoning:** the app can word a refusal in the person's language only when it knows the cause.
+
+**Compatibility:** an app from before this change shows `detail`, as it did: no app looked for one of the four tokens. An app from after it, on an older rig, gets no `reason` and shows `detail`.
+
+**Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`ChangeFilterAsync`, `ReportFilterInstalledAsync`, `CancelManualSwapAsync`, `ConnectCameraAsync`), `Endpoints/AutofocusEndpoints.cs`, `Services/FilterWheelService.cs`, `Services/ManualFilterWheelService.cs` (`ValidatePosition`). Tests `MovedRefusalAnswersTest`, `PreferenceSyncWiringTest`, `EquipmentEndpointsFilterWheelTest`.
+
+**Related:** #1847, #1298, #1675, the 2026-12-25 #1847 entry above, ADR 0022
+
+---
+
+## 2026-12-26 — End Night: the warm-up ends early only when the sensor stands still
+
+**Endpoint(s) or area:** when the step `warm_cooler` of End Night, and the warm-up of the unattended shutdown (§58.12), end sooner. No route and no field changes. This corrects the third point of the entry of 2026-12-25 (#1901).
+
+**Decision:** besides the conditions of that entry, the sensor must stay within 0.25 °C for the same two minutes. A sensor that still gets colder, or still creeps up, starts the two minutes again.
+
+**Reasoning:** some drivers report 0 % cooler power while the cooler still works. With the old rule a sensor that got colder counted as "no warmer", and Ara switched the cooler off too early.
+
+**Compatibility:** none needed. The warm-up can take longer, never past its limit of 30 minutes.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`); test `EndNightServiceTest`.
+
+**Related:** #1901
+
+---
+
+## 2026-12-26 — A start of guiding is refused while the Checklist's Guiding step runs
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/guider/start`. No new route and no new cause.
+
+**Decision:** while the Guiding step runs, the start answers `another-routine-running` with `routine` `guiding_step` (ADR 0022). Only this step refuses it. A plan that holds the mount does not: a paused plan can get its guiding back from the guider panel. The other 409 of the route (no guider connected) has no `reason` yet.
+
+**Reasoning:** the step moves the mount, calibrates and starts guiding itself. A start from a panel guided against its slew.
+
+**Compatibility:** the app knew the cause and the routine already. An older app shows the same sentence when a person taps Guide.
+
+**Spec ref:** `Services/GuiderService.cs` (`StartGuidingAsync`), `Services/RigOccupancy.cs` (`GuidingStep`); client `lib/screens/simple/simple_guide_panel.dart` (`SimpleGuideShutter`). Tests `GuiderPanelStartTest`, `CompositionRootSmokeTest`.
+
+**Related:** #1589, #1847, ADR 0022, ADR 0025

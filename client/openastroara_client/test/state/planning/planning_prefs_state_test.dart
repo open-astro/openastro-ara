@@ -61,4 +61,19 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(c.read(planningPrefsProvider).noiseTolerancePct, 8);
   });
+
+  test('#1532 gone while the saved knobs are read: nothing more is asked of the rig', () async {
+    final c = ProviderContainer(
+      overrides: [
+        planningPrefsServiceProvider.overrideWithValue(
+          _MemPrefs(const PlanningPrefs()),
+        ),
+      ],
+    );
+    c.read(planningPrefsProvider);
+    // A read of a disposed ref would throw in here, and fail the test.
+    c.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(() => c.read(planningPrefsProvider), throwsStateError);
+  });
 }

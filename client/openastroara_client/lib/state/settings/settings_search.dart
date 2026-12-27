@@ -1,4 +1,8 @@
+import 'dart:ui' show Locale;
+
+import '../../help/help_words.dart';
 import '../../help/registry.dart';
+import '../../l10n/l10n.dart';
 import '../../settings/registry.dart';
 import 'settings_nav.dart';
 
@@ -266,13 +270,33 @@ const Map<String, List<String>> _panelKeywords = {
     'nina profile',
   ],
   'profile.wizard': ['wizard', 'rerun', 'setup', 'walkthrough'],
+  'profile.rig': [
+    'settle',
+    'slew',
+    'rotator',
+    'limit',
+    'cable wrap',
+    'alpacabridge',
+    'bridge address',
+  ],
+  'app.updates': [
+    'update',
+    'upgrade',
+    'version',
+    'install',
+    'ara server',
+    'ara solver',
+    'guider version',
+    'alpacabridge',
+    'atualizar',
+    'atualização',
+  ],
   'app.language': ['language', 'idioma', 'english', 'portuguese', 'português', 'translation'],
   'app.changelog': [
     'changelog',
     'release notes',
     'what\'s new',
     'version history',
-    'updates',
     'what changed',
   ],
 };
@@ -496,9 +520,12 @@ List<SettingsSearchEntry> buildSearchIndex({
   bool simple = false,
   // The button's words; null on a phone, which has one look.
   String? switchLook,
-  // The Sky Album's title; null on a phone, whose left rail has it.
+  // The Sky Album's title; null on a phone, whose menu has it.
   String? skyAlbum,
+  // The names of the pages; English without it.
+  AppLocalizations? l10n,
 }) {
+  final words = l10n ?? lookupAppLocalizations(const Locale('en'));
   final entries = <SettingsSearchEntry>[];
   // 0. §61.10 — tab navigation ("go to run", "planning", …) + actions.
   // Simple Mode drops the hits that open a full-UI tab or dialog, so that only
@@ -527,7 +554,7 @@ List<SettingsSearchEntry> buildSearchIndex({
     for (final panel in group.panels) {
       entries.add(SettingsSearchEntry(
         panelId: panel.id,
-        label: panel.label,
+        label: panel.name(words),
         groupLabel: group.label,
         keywords: _panelKeywords[panel.id] ?? const <String>[],
       ));
@@ -551,11 +578,12 @@ List<SettingsSearchEntry> buildSearchIndex({
   // 3. §68.4 — index help entries as informational hits. The body doubles as
   // the description so a phrase from the help text itself still matches (the
   // lowest-score tier, same as setting descriptions).
-  for (final h in helpRegistry.values) {
+  for (final help in helpRegistry.values) {
+    final h = help.inLanguage(words);
     entries.add(SettingsSearchEntry(
       helpKey: h.key,
       label: h.title,
-      groupLabel: 'Help',
+      groupLabel: words.helpGroup,
       keywords: h.keywords,
       description: h.body,
     ));

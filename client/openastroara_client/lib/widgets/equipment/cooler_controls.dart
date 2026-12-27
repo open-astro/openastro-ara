@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/equipment/camera_state.dart';
@@ -8,6 +7,7 @@ import '../../theme/ara_colors.dart';
 import '../settings/settings_row.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
+import '../../util/typed_number.dart';
 
 /// Reusable cooler control block for both the Settings → Camera panel and the
 /// Imaging tab — the on/off switch, quick target presets (−10/−5/0/+5/+10 °C), a
@@ -155,11 +155,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
                       signed: true,
                       decimal: true,
                     ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'^-?[0-9]*\.?[0-9]*$'),
-                      ),
-                    ],
+                    inputFormatters: NumberInput.signedDecimal,
                     decoration: const InputDecoration(
                       isDense: true,
                       labelText: 'Custom (°C)',
@@ -195,7 +191,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
           child: Row(
             children: [
               const Expanded(child: Text('Cooler')),
-              Switch(value: s.coolerOn, onChanged: (v) => _setCooler(v)),
+              Switch(value: s.coolerSwitchedOn, onChanged: (v) => _setCooler(v)),
             ],
           ),
         ),
@@ -244,11 +240,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
                     signed: true,
                     decimal: true,
                   ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(
-                      RegExp(r'^-?[0-9]*\.?[0-9]*$'),
-                    ),
-                  ],
+                  inputFormatters: NumberInput.signedDecimal,
                   decoration: const InputDecoration(
                     isDense: true,
                     labelText: 'Custom (°C)',
@@ -291,7 +283,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
   }
 
   Future<void> _setCustomTarget() async {
-    final t = double.tryParse(_target.text.trim());
+    final t = context.l10n.readNumber(_target.text);
     if (t == null) {
       _toast('Enter a target temperature.');
       return;

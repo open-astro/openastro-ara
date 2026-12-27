@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoAlertDialog, CupertinoDialogAction;
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +14,7 @@ import 'package:openastroara/services/library_api.dart';
 import 'package:openastroara/widgets/library/bulk_action_bar.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/faults/fault_feed_state.dart';
+import 'package:openastroara/state/library/library_selection.dart';
 import 'package:openastroara/state/library/live_library_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -45,6 +49,20 @@ class _FakeLibraryClient implements LibraryClient {
     String sessionId, {
     int limit = 200,
   }) async => frames[sessionId] ?? const [];
+
+  // Frames past the grid's first page.
+  List<String> moreFrameIds = const [];
+
+  @override
+  Future<SessionFiles> sessionFiles(String sessionId) async => (
+    ids: [
+      for (final f in frames[sessionId] ?? const <LibraryFrameItem>[]) f.id,
+      ...moreFrameIds,
+    ],
+    targets: targets,
+  );
+
+  Set<String> targets = const {'M42'};
 
   @override
   String thumbnailUrl(String frameId) =>
@@ -178,6 +196,9 @@ class _FakeLibraryClient implements LibraryClient {
   (List<String>, int)? rated;
   (List<String>, List<String>, List<String>)? tagged;
   (List<String>, bool)? deleted;
+  final deletes = <List<String>>[];
+  int? failDeleteAt;
+  Completer<void>? deleteGate;
   (List<String>, String)? moved;
   List<String>? exported;
 
@@ -211,6 +232,14 @@ class _FakeLibraryClient implements LibraryClient {
     List<String> frameIds, {
     bool deleteFromDisk = true,
   }) async {
+    if (deletes.length == failDeleteAt) {
+      throw DioException.connectionError(
+        requestOptions: RequestOptions(),
+        reason: 'link down',
+      );
+    }
+    deletes.add(frameIds);
+    await deleteGate?.future;
     deleted = (frameIds, deleteFromDisk);
   }
 
@@ -372,6 +401,198 @@ void main() {
     expect(fake.deleted, isNotNull);
     expect(fake.deleted!.$1, ['f1']);
     expect(fake.deleted!.$2, isTrue);
+  });
+
+  Future<void> askDeleteAll(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Session actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete all files'));
+    await tester.pumpAndSettle();
+  }
+
+  _FakeLibraryClient nightOf250() => _FakeLibraryClient(
+    sessions: [_session()],
+    frames: {
+      'sess-1': [_frame('f1'), _frame('f2', rating: 4)],
+    },
+  )..moreFrameIds = [for (var i = 3; i <= 250; i++) 'f$i'];
+
+  testWidgets('Delete all files asks with the number of files, and Cancel '
+      'deletes nothing', (tester) async {
+    final fake = nightOf250();
+    await _pump(tester, fake);
+
+    await askDeleteAll(tester);
+    expect(find.text('Delete all 250 files of M42?'), findsOneWidget);
+    expect(find.textContaining("can't be undone"), findsOneWidget);
+    expect(fake.deletes, isEmpty, reason: 'nothing goes before the answer');
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(fake.deletes, isEmpty);
+    expect(find.byTooltip('Session actions'), findsOneWidget);
+  });
+
+  testWidgets('the delete-all question names every target of the session', (
+    tester,
+  ) async {
+    final fake = nightOf250()..targets = const {'M42', 'M31', ''};
+    await _pump(tester, fake);
+    await askDeleteAll(tester);
+    expect(find.text('Delete all 250 files of this session?'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'The session started on Jun 30, 2026. It holds M42, M31. ',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete 250 files'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Removed 250 files of this session from the Library.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an open session menu stays on its session when the list moves '
+      'under it', (tester) async {
+    LibrarySession night(String id, int day) => LibrarySession(
+      id: id,
+      targetName: 'M42',
+      sessionStartUtc: DateTime.utc(2026, 6, day, 12),
+      sessionEndUtc: null,
+      totalFrames: 1,
+      lightFrames: 1,
+      calibrationFrames: 0,
+      filtersUsed: const ['Ha'],
+    );
+    final sessions = [night('a', 28), night('b', 27), night('c', 26)];
+    final fake = _FakeLibraryClient(
+      sessions: sessions,
+      frames: {
+        'a': [_frame('a1')],
+        'b': [_frame('b1')],
+        'c': [_frame('c1')],
+      },
+    );
+    await _pump(tester, fake);
+    await tester.tap(find.byTooltip('Session actions').at(1));
+    await tester.pumpAndSettle();
+
+    // The first session is deleted on another device, or a delete of it ends.
+    sessions.removeAt(0);
+    ProviderScope.containerOf(
+      tester.element(find.byType(ImageLibraryScreen)),
+    ).invalidate(liveLibrarySessionsProvider);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Jun 28'), findsNothing);
+
+    await tester.tap(find.text('Delete all files'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('started on Jun 27, 2026.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete 1 file'));
+    await tester.pumpAndSettle();
+    expect(fake.deletes, [
+      ['b1'],
+    ]);
+  });
+
+  testWidgets('a tap beside the delete-all question deletes nothing', (
+    tester,
+  ) async {
+    final fake = nightOf250();
+    await _pump(tester, fake);
+    await askDeleteAll(tester);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete all 250 files of M42?'), findsNothing);
+    expect(fake.deletes, isEmpty);
+  });
+
+  testWidgets('Delete all files deletes every approved file, past the first '
+      'page and behind a filter too, and drops them from the selection', (
+    tester,
+  ) async {
+    final fake = nightOf250();
+    await _pump(tester, fake);
+    await tester.longPress(find.text('Ha').first);
+    await tester.pumpAndSettle();
+    final c = ProviderScope.containerOf(
+      tester.element(find.byType(ImageLibraryScreen)),
+    );
+    c.read(libraryFilterProvider.notifier).setMinRating(4);
+    await tester.pumpAndSettle();
+
+    await askDeleteAll(tester);
+    // A frame the run takes while the question is open was not approved.
+    fake.moreFrameIds = [...fake.moreFrameIds, 'late'];
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete 250 files'));
+    await tester.pumpAndSettle();
+
+    expect(fake.deletes.map((b) => b.length), [100, 100, 50]);
+    expect(fake.deletes.expand((b) => b), [
+      for (var i = 1; i <= 250; i++) 'f$i',
+    ]);
+    expect(find.text('Removed 250 files of M42 from the Library.'), findsOneWidget);
+    expect(c.read(librarySelectionProvider), isEmpty);
+  });
+
+  testWidgets('a delete-all that fails part way says how many files went', (
+    tester,
+  ) async {
+    final fake = nightOf250()..failDeleteAt = 1;
+    await _pump(tester, fake);
+    await askDeleteAll(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete 250 files'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('At least 100 of 250 files are gone.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byTooltip('Session actions'),
+      findsOneWidget,
+      reason: 'it can be tried again',
+    );
+  });
+
+  testWidgets('a delete-all shows that it works and goes on after the '
+      'library is left', (tester) async {
+    final fake = nightOf250()..deleteGate = Completer<void>();
+    var closed = false;
+    final c = ProviderContainer(
+      overrides: [
+        libraryApiProvider.overrideWith((ref) {
+          ref.onDispose(() => closed = true);
+          return fake;
+        }),
+      ],
+    );
+    addTearDown(c.dispose);
+    Widget app(Widget home) => UncontrolledProviderScope(
+      container: c,
+      child: MaterialApp(home: home),
+    );
+    await tester.pumpWidget(app(const ImageLibraryScreen()));
+    await tester.pumpAndSettle();
+    await askDeleteAll(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete 250 files'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byTooltip('Session actions'), findsNothing);
+    expect(
+      find.bySemanticsLabel('Working on the files of this session'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(app(const Scaffold(body: Text('elsewhere'))));
+    await tester.pump(const Duration(seconds: 1));
+    expect(closed, isFalse, reason: 'the connection stays open for the rest');
+    fake.deleteGate!.complete();
+    await tester.pumpAndSettle();
+    expect(fake.deletes, hasLength(3));
+    expect(find.text('Removed 250 files of M42 from the Library.'), findsOneWidget);
+    expect(closed, isTrue);
   });
 
   testWidgets('§40.6: Resume Target lands on the generated sequence in Run', (

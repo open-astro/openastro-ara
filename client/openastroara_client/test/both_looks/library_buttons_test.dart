@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Key;
+import 'package:material_ui/material_ui.dart' show FilledButton, Key;
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -42,7 +42,14 @@ FakeRig _rig({String target = 'Horsehead'}) {
   });
 }
 
-/// The Library's two buttons and the mount's "Open optics" stay in Simple.
+Way _deleteAll(Look look) => Way([
+  look == Look.full ? 'Image Library' : '#simple-library',
+  'tip:Session actions',
+  'Delete all files',
+], shows: 'Delete the 1 file of Horsehead?');
+
+/// The Library's session menu works in each look, and the mount's "Open
+/// optics" stays in Simple.
 void main() {
   setUpAll(prepareLooks);
 
@@ -90,6 +97,43 @@ void main() {
       c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
       await settle(tester);
       expect(find.byKey(const Key('simple-rig-aperture')).hitTestable(), findsOneWidget);
+      await closeLook(tester, c);
+    });
+  }
+
+  for (final look in Look.values) {
+    testWidgets('${look.title}: Delete all files asks first, then tells the rig once', (tester) async {
+      final rig = _rig();
+      final c = await showLook(tester, look, rig);
+      Iterable<String> deletes() => rig.told.where((p) => p.contains('/frames/bulk/delete'));
+
+      expect(await follow(tester, look, _deleteAll(look)), isNull);
+      expect(deletes(), isEmpty, reason: 'not before the answer');
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(deletes(), isEmpty, reason: 'Cancel keeps every file');
+
+      const again = Way(['tip:Session actions', 'Delete all files'], shows: 'Delete the 1 file of Horsehead?');
+      expect(await follow(tester, look, again), isNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete 1 file'));
+      await settle(tester);
+      expect(deletes(), hasLength(1));
+      expect(find.text('Removed 1 file of Horsehead from the Library.'), findsOneWidget);
+      await closeLook(tester, c);
+    });
+
+    testWidgets('${look.title}: a delete of all files that fails says so as a failure', (tester) async {
+      final rig = _rig();
+      final c = await showLook(tester, look, rig);
+      await follow(tester, look, _deleteAll(look));
+      rig.off = true;
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete 1 file'));
+      await settle(tester);
+      expect(find.textContaining('Deleting stopped. At least 0 of 1 files are gone.'), findsOneWidget);
+      if (look != Look.full) {
+        final said = c.read(simpleMessagesProvider).firstWhere((m) => m.title.startsWith('Deleting stopped.'));
+        expect(said.kind, SimpleMessageKind.error);
+      }
       await closeLook(tester, c);
     });
   }

@@ -79,23 +79,12 @@ void main() {
     expect(find.byKey(const Key('simple-bahtinov-exposure-2')), findsOneWidget);
   });
 
-  testWidgets('Manual keeps one height from before a start through a reading (#1717)', (tester) async {
+  testWidgets('Finish is not there before a measurement', (tester) async {
     await _pump(tester, BahtinovFocusLive.idle);
-    double height() => tester.getSize(find.byType(SimpleFocusPanel)).height;
-    final start = height();
-    _b.state = BahtinovFocusLive(status: _running([3.0, 3.0, 3.0, 2.0, 2.0, 2.0]));
+    expect(find.byKey(const Key('simple-bahtinov-finish')), findsNothing);
+    _b.state = BahtinovFocusLive(status: _running([3.0, 3.0, 3.0]));
     await tester.pump();
-    expect(height(), start);
-  });
-
-  testWidgets('Finish, hidden for its room before a measurement, takes no tap and is not read out', (tester) async {
-    final handle = tester.ensureSemantics();
-    await _pump(tester, BahtinovFocusLive.idle);
-    await tester.tapAt(tester.getCenter(find.byKey(const Key('simple-bahtinov-finish'))));
-    await tester.pump();
-    expect(find.text('Take the Bahtinov mask off'), findsNothing);
-    expect(find.bySemanticsLabel('Finish'), findsNothing);
-    handle.dispose();
+    expect(find.byKey(const Key('simple-bahtinov-finish')), findsOneWidget, reason: 'measured now');
   });
 
   testWidgets('the Exposure row, hidden for its room after a finish, is not read out', (tester) async {

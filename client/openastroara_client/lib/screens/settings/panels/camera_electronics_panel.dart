@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../state/settings/camera_electronics_state.dart';
 import '../../../state/settings/panel_save_registry.dart';
 import '../../../theme/ara_colors.dart';
@@ -98,7 +99,7 @@ class _CameraElectronicsPanelState extends ConsumerState<CameraElectronicsPanel>
           getCanonical: () =>
               _fmt(ref.read(cameraElectronicsProvider).value!.readNoiseE),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setReadNoiseE(v);
           },
         ),
@@ -109,7 +110,7 @@ class _CameraElectronicsPanelState extends ConsumerState<CameraElectronicsPanel>
           getCanonical: () =>
               _fmt(ref.read(cameraElectronicsProvider).value!.fullWellE),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s, thousands: true);
             if (v != null) n.setFullWellE(v);
           },
         ),
@@ -120,7 +121,7 @@ class _CameraElectronicsPanelState extends ConsumerState<CameraElectronicsPanel>
           getCanonical: () =>
               _fmt(ref.read(cameraElectronicsProvider).value!.electronsPerAdu),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setElectronsPerAdu(v);
           },
         ),
@@ -143,7 +144,7 @@ class _CameraElectronicsPanelState extends ConsumerState<CameraElectronicsPanel>
             ref.read(cameraElectronicsProvider).value!.quantumEfficiencyPeak,
           ),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setQuantumEfficiencyPeak(v);
           },
         ),

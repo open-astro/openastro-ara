@@ -51,16 +51,18 @@ void main() {
   });
 
   group('release stage', () {
-    test('a beta is beta, major 0 is alpha, the rest is stable', () {
+    test('a beta is beta, 0.0.x is alpha, the rest is stable', () {
       expect(releaseStageOf('1.0.0-beta.1'), ReleaseStage.beta);
-      expect(releaseStageOf('0.3.0-beta.1'), ReleaseStage.beta);
+      expect(releaseStageOf('0.9.0-beta.1'), ReleaseStage.beta);
       expect(releaseStageOf('0.0.1'), ReleaseStage.alpha);
+      expect(releaseStageOf('0.9.0'), ReleaseStage.stable);
       expect(releaseStageOf('1.0.0'), ReleaseStage.stable);
       expect(releaseStageOf('2.4.1'), ReleaseStage.stable);
     });
 
     test('only an alpha gets a letter after the version', () {
       expect(displayVersion('0.0.1'), '0.0.1a');
+      expect(displayVersion('0.9.0'), '0.9.0');
       expect(displayVersion('1.0.0-beta.1'), '1.0.0-beta.1');
       expect(displayVersion('1.0.0'), '1.0.0');
     });

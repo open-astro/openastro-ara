@@ -186,9 +186,10 @@ namespace OpenAstroAra.Test {
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Camera(coolerOn: true));
             using var svc = await ConnectedFanSwitchAsync(box, camera);
 
-            var ex = await Assert.ThrowsAsync<OpenAstroAra.Core.Model.SequenceEntityFailedException>(
-                () => ((OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator)svc).SetSwitchValue(0, 0, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None));
-            Assert.That(ex!.Message, Does.Contain("damage the camera"));
+            var ex = await Assert.ThrowsAsync<OpenAstroAra.Sequencer.Connections.EquipmentRefusedException>(
+                () => svc.SetPortAsync(deviceNumber: -1, writableIndex: 0, value: 0, CancellationToken.None));
+            Assert.That(ex!.Cause, Is.EqualTo(OpenAstroAra.Sequencer.Connections.EquipmentRefusalCause.Busy));
+            Assert.That(ex.Message, Does.Contain("damage the camera"));
         }
 
         [Test]
@@ -232,8 +233,9 @@ namespace OpenAstroAra.Test {
                 .ThrowsAsync(new TimeoutException("bridge did not answer the fan write"));
             using var svc = new CameraService(fan: () => actuator.Object, profileStore: Designating("sw-5", 1));
             await svc.ConnectAsync(new ConnectRequestDto(Device(box, DeviceType.Camera, "Bench Camera")), null, CancellationToken.None);
-            await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.State == EquipmentConnectionState.Connected,
-                TimeSpan.FromSeconds(15), "camera never connected");
+            // The camera reads connected before its first refresh has probed it.
+            await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.Capabilities is { HasCooler: true },
+                TimeSpan.FromSeconds(15), "the connect never found the camera's cooler");
             box.Respond(path => path.EndsWith("/cooleron", StringComparison.Ordinal) ? "\"not-a-bool\"" : null);
             await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.Runtime is { CoolerStateKnown: false },
                 TimeSpan.FromSeconds(15), "the cooler state never became unreadable on a refresh");

@@ -29,12 +29,18 @@ public sealed class ManualDeviceDiscoveryService : IEquipmentDiscoveryService {
 
     private readonly IEquipmentDiscoveryService _inner;
 
+    // The wiring test reads it.
+    internal IEquipmentDiscoveryService Inner => _inner;
+
     public ManualDeviceDiscoveryService(IEquipmentDiscoveryService inner) {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     }
 
-    public async Task<IReadOnlyList<DiscoveredDeviceDto>> DiscoverAsync(DeviceType type, bool forceRefresh, CancellationToken ct) {
-        var found = await _inner.DiscoverAsync(type, forceRefresh, ct).ConfigureAwait(false);
+    public Task<IReadOnlyList<DiscoveredDeviceDto>> DiscoverAsync(DeviceType type, bool forceRefresh, CancellationToken ct) =>
+        DiscoverAsync(type, forceRefresh, bridge: null, ct);
+
+    public async Task<IReadOnlyList<DiscoveredDeviceDto>> DiscoverAsync(DeviceType type, bool forceRefresh, string? bridge, CancellationToken ct) {
+        var found = await _inner.DiscoverAsync(type, forceRefresh, bridge, ct).ConfigureAwait(false);
         if (type != DeviceType.FilterWheel) {
             return found;
         }

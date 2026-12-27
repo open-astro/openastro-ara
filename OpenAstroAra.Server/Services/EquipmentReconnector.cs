@@ -33,6 +33,14 @@ public interface IEquipmentReconnector {
     /// (Guider connects via PHD2, not this Alpaca flow).</summary>
     Func<Task>? ResolveConnect(DeviceType type, DiscoveredDeviceDto device, CancellationToken ct);
 
+    /// <summary>#1901 — what serves the connect on boot of <paramref name="device"/> and its wait for a device that
+    /// does not answer yet; null when there is nothing to wait for (<see cref="ResolveConnect"/> then connects it).</summary>
+    IBootConnect? BootConnectFor(DiscoveredDeviceDto device) => null;
+
+    /// <summary>The record to dial for a remembered device: localized to this box, or found again on this box's own
+    /// Alpaca server. Can take the management client's timeouts.</summary>
+    Task<DiscoveredDeviceDto> LocateAsync(DiscoveredDeviceDto device, CancellationToken ct) => Task.FromResult(device);
+
     /// <summary>Reconnect the known device(s) for <paramref name="type"/> — every remembered
     /// switch for <see cref="DeviceType.Switch"/>, otherwise the single remembered device, or, when
     /// nothing is remembered for a single-instance type, the device its service still retains
@@ -121,8 +129,18 @@ public sealed partial class EquipmentReconnector : IEquipmentReconnector, IEquip
         };
     }
 
-    // The record to dial: localized to this box, or found again on this box's own Alpaca server.
-    private async Task<DiscoveredDeviceDto> LocateAsync(DiscoveredDeviceDto device, CancellationToken ct) {
+    public IBootConnect? BootConnectFor(DiscoveredDeviceDto device) {
+        ArgumentNullException.ThrowIfNull(device);
+        return device.Type == DeviceType.Guider
+            ? _services.GetService<IGuiderService>() as IBootConnect
+            : (ResolveService(device.Type) as IBootConnectSource)?.BootConnectFor(device);
+    }
+
+    public async Task<DiscoveredDeviceDto> LocateAsync(DiscoveredDeviceDto device, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(device);
+        if (device.Type == DeviceType.Guider) {
+            return device; // PHD2: no Alpaca server lists it
+        }
         var localized = HostLocality.LocalizeDevice(device, _isThisMachine);
         return await FindMovedAsync(localized, ct).ConfigureAwait(false) ?? localized;
     }

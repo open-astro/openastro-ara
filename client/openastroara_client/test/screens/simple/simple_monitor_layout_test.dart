@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/screens/simple/phone_page.dart' show PhonePageFrame;
 import 'package:openastroara/screens/simple/simple_monitor_screen.dart';
 import 'package:openastroara/services/monitor_device_service.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -158,11 +159,18 @@ Future<List<MonitorDestination>> _pump(
   Size size = const Size(1288, 780),
   Locale? locale,
   void Function(MonitorDestination)? onOpen,
+  bool framed = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final opened = <MonitorDestination>[];
+  final page = SimpleMonitorScreen(
+    onOpen: (d) {
+      opened.add(d);
+      onOpen?.call(d);
+    },
+  );
   await tester.pumpWidget(
     ProviderScope(
       // A fresh scope each pump: a kept one would keep the first snapshot.
@@ -176,12 +184,7 @@ Future<List<MonitorDestination>> _pump(
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
 
-        home: SimpleMonitorScreen(
-          onOpen: (d) {
-            opened.add(d);
-            onOpen?.call(d);
-          },
-        ),
+        home: framed ? PhonePageFrame(child: page) : page,
       ),
     ),
   );
@@ -336,10 +339,16 @@ void main() {
   testWidgets('an enlarged tile leaves Emergency Stop on screen beside it', (
     tester,
   ) async {
-    await _pump(tester, _snap());
+    // In the frame the app shows it in, which holds STOP.
+    await _pump(tester, _snap(), framed: true);
     final stop = find.byType(EmergencyStopButton);
-    for (final id in ['guider', 'hfr', 'conditions']) {
-      await tester.tap(_k(id));
+    for (final (from, id) in [
+      ('guider', 'guider'),
+      ('fact-hfr', 'hfr'),
+      ('conditions', 'conditions'),
+    ]) {
+      expect(find.byKey(const Key('simple-monitor-enlarged')), findsNothing);
+      await tester.tap(_k(from));
       await tester.pump();
       expect(stop, findsOneWidget);
       final big = tester.getRect(
@@ -949,6 +958,95 @@ void main() {
       expect(_k('title'), findsNothing);
     },
   );
+
+  // #1911 — Monitor draws no message pills, so its top line has their action.
+  for (final (where, size, framed) in const [
+    ('a wide window', Size(1288, 780), false),
+    ('a phone held upright', Size(390, 844), true),
+    ('a phone held sideways', Size(844, 390), true),
+  ]) {
+    testWidgets("$where: a failed stop's outcome offers Send again beside Dismiss", (
+      tester,
+    ) async {
+      var sent = 0;
+      await _pump(
+        tester,
+        _snap(
+          verdict: MonitorVerdict(
+            MonitorVerdictKind.message,
+            MonitorStatus.fault,
+            message: SimpleMessage(
+              id: 1,
+              kind: SimpleMessageKind.error,
+              title: 'CHECK THE RIG: MOUNT STOP FAILED',
+              sticky: true,
+              actions: [SimpleMessageAction('Send again', () => sent++)],
+            ),
+          ),
+        ),
+        size: size,
+        framed: framed,
+      );
+      expect(tester.takeException(), isNull);
+      expect(_k('dismiss').hitTestable(), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Send again'));
+      expect(sent, 1);
+    });
+  }
+
+  testWidgets("a small phone held sideways at 2x text: a failed stop's words keep a line over its two buttons", (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(
+      tester,
+      _snap(
+        verdict: MonitorVerdict(
+          MonitorVerdictKind.message,
+          MonitorStatus.fault,
+          message: SimpleMessage(
+            id: 1,
+            kind: SimpleMessageKind.error,
+            title: 'VERIFIQUE O SETUP: FALHA AO PARAR A MONTAGEM',
+            sticky: true,
+            actions: [SimpleMessageAction('Enviar de novo', () {})],
+          ),
+        ),
+      ),
+      size: const Size(568, 320),
+      framed: true,
+      locale: const Locale('pt', 'BR'),
+    );
+    expect(tester.takeException(), isNull);
+    final words = find.ancestor(
+      of: _k('verdict'),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final line = tester
+        .renderObject<RenderParagraph>(_k('verdict'))
+        .getFullHeightForCaret(const TextPosition(offset: 0));
+    expect(tester.getSize(words.first).height, greaterThanOrEqualTo(line));
+    expect(_k('dismiss').hitTestable(), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Enviar de novo').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a stop on its way reads as the top line', (tester) async {
+    await _pump(
+      tester,
+      _snap(
+        verdict: const MonitorVerdict(
+          MonitorVerdictKind.stopping,
+          MonitorStatus.changing,
+        ),
+      ),
+    );
+    expect(find.text('Emergency Stop'), findsWidgets);
+    expect(find.text('Stopping the mount and the camera…'), findsOneWidget);
+  });
 
   testWidgets('a wide window above 1.3x text leaves the title out', (
     tester,

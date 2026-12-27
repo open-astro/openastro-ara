@@ -50,6 +50,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Precision_answers_202_for_a_count_and_400_for_one_out_of_range() {
+            var accepted = new OperationAcceptedDto(Guid.NewGuid(), "polar-align.precision", DateTimeOffset.UtcNow, null);
+            var svc = new Mock<IPolarAlignService>();
+            svc.Setup(s => s.StartPrecisionAsync(3, null, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
+            svc.Setup(s => s.StartPrecisionAsync(9, null, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ArgumentOutOfRangeException("count", 9, "count must be 2–5"));
+
+            var ok = await EquipmentEndpoints.PolarAlignPrecisionAsync(svc.Object, 3, null, CancellationToken.None);
+            var bad = await EquipmentEndpoints.PolarAlignPrecisionAsync(svc.Object, 9, null, CancellationToken.None);
+
+            Assert.That((ok as Accepted<OperationAcceptedDto>)?.Value, Is.SameAs(accepted));
+            Assert.That(ProblemStatusOf(bad), Is.EqualTo(StatusCodes.Status400BadRequest));
+        }
+
+        [Test]
         public async Task Start_maps_not_connected_InvalidOperation_to_409_typed() {
             var svc = new Mock<IPolarAlignService>();
             svc.Setup(s => s.StartAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -108,6 +123,33 @@ namespace OpenAstroAra.Test {
             var result = await EquipmentEndpoints.PolarAlignCaptureAsync(svc.Object, null, CancellationToken.None);
 
             Assert.That(ProblemStatusOf(result), Is.EqualTo(StatusCodes.Status409Conflict));
+        }
+
+        [Test]
+        public async Task Measure_again_is_accepted_and_outside_the_adjust_phase_maps_to_409() {
+            var accepted = new OperationAcceptedDto(Guid.NewGuid(), "polar-align.remeasure", DateTimeOffset.UtcNow, "k");
+            var svc = new Mock<IPolarAlignService>();
+            svc.Setup(s => s.MeasureAgainAsync("k", It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
+            svc.Setup(s => s.MeasureAgainAsync(null, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("polar alignment is not in the adjust phase"));
+
+            var ok = await EquipmentEndpoints.PolarAlignMeasureAgainAsync(svc.Object, "k", CancellationToken.None);
+            var refused = await EquipmentEndpoints.PolarAlignMeasureAgainAsync(svc.Object, null, CancellationToken.None);
+
+            Assert.That((ok as Accepted<OperationAcceptedDto>)?.Value, Is.SameAs(accepted));
+            Assert.That(ProblemStatusOf(refused), Is.EqualTo(StatusCodes.Status409Conflict));
+        }
+
+        [Test]
+        public async Task Measure_again_with_no_safe_turn_left_is_left_to_the_Refusal_handler() {
+            var svc = new Mock<IPolarAlignService>();
+            svc.Setup(s => s.MeasureAgainAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, "no safe turn"));
+
+            var refusal = await Assert.ThrowsAsync<RefusalException>(
+                () => EquipmentEndpoints.PolarAlignMeasureAgainAsync(svc.Object, null, CancellationToken.None));
+
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.PolarAlignNotSafeHere));
         }
 
         [Test]

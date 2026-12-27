@@ -23,6 +23,7 @@ import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/state/last_place_state.dart';
 import 'package:openastroara/state/pending_profile_drafts_state.dart';
+import 'package:openastroara/state/rig_setup_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart'
     show kRunTabIndex;
@@ -31,6 +32,8 @@ import 'package:openastroara/state/server_state.dart'
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import 'package:openastroara/state/software_state.dart'
+    show UpdateCheckLog, updateCheckLogProvider;
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
@@ -95,6 +98,12 @@ class _Places extends LastPlaceStore {
   Future<void> save(Map<String, Object?> now) async => places
     ..clear()
     ..addAll(now);
+}
+
+/// The app looked for updates today: by itself it sends the rig's SBC nothing.
+class _LookedToday extends UpdateCheckLog {
+  @override
+  Future<bool> mayLook(String sbc, DateTime now) async => false;
 }
 
 /// The alarm rings without a loudspeaker.
@@ -205,7 +214,11 @@ class RigLink {
 /// sends events or drops it. [places]: what the app remembers of where each
 /// look was left, for a test that starts it again. [sky]: Simple Mode's sky, in
 /// a home that follows Switch look. [tab]: where the full UI stands. [size]:
-/// another window than [look]'s own. Without [frame] the rig took none yet.
+/// another window than [look]'s own. [platform]: another device than a phone
+/// for [Look.phone], and than a computer for the others, or a tablet where
+/// [size] is higher than wide (a computer's Simple is never upright). Without [frame] the rig took none yet.
+/// [rigSetup]: the Rig setup sheet or window may open by itself; without it
+/// "Not now" was chosen for the rig before, so it opens over nothing.
 Future<ProviderContainer> showLook(
   WidgetTester tester,
   Look look,
@@ -216,8 +229,11 @@ Future<ProviderContainer> showLook(
   Widget? sky,
   int tab = kRunTabIndex,
   Size? size,
+  TargetPlatform? platform,
   bool frame = true,
   DateTime Function()? clock,
+  bool rigSetup = false,
+  List<Object> overrides = const [],
 }) async {
   HttpOverrides.global = rig;
   final report = FlutterError.onError;
@@ -232,8 +248,12 @@ Future<ProviderContainer> showLook(
   addTearDown(tester.view.reset);
   final container = ProviderContainer(
     overrides: [
+      ...overrides.cast(),
       companionPlatformProvider.overrideWithValue(
-        look == Look.phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        platform ??
+            (look == Look.phone || (size != null && size.height > size.width)
+                ? TargetPlatform.iOS
+                : TargetPlatform.linux),
       ),
       simpleModePrefsProvider.overrideWithValue(_Prefs(look != Look.full)),
       simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs(true)),
@@ -248,7 +268,10 @@ Future<ProviderContainer> showLook(
       bundledCatalogProvider.overrideWith((ref) async => _objects),
       selectedTabIndexProvider.overrideWith(() => _StartOnTab(tab)),
       lastPlaceStoreProvider.overrideWithValue(_Places(places ?? {})),
+      updateCheckLogProvider.overrideWithValue(_LookedToday()),
       if (clock != null) clockProvider.overrideWithValue(clock),
+      if (!rigSetup)
+        rigSetupDismissedPrefsProvider.overrideWith((ref, key) => _Prefs(true)),
     ],
   );
   container.read(safetyAlarmProvider.notifier).playerFactory = _NoSound.new;

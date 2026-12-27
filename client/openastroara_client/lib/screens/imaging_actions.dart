@@ -52,7 +52,7 @@ Future<void> toggleLiveView(
       controller.set(false);
       notify(
         "Couldn't start Live View",
-        detail: '${lvState.error}',
+        detail: failureReason(context.l10n, lvState.error!),
         error: true,
         snackBarRed: false,
       );

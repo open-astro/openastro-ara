@@ -327,7 +327,6 @@ void main() {
     'the focuser window: position, temperature, and a coarse and a fine knob',
     (tester) async {
       await _pump(tester, _wire());
-      expect(find.text('Focuser · ZWO EAF'), findsOneWidget);
       expect(find.text('12 000'), findsOneWidget);
       expect(find.text('8.4 °C'), findsOneWidget);
       expect(_knob('coarse'), findsOneWidget);
@@ -480,8 +479,10 @@ void main() {
     expect(af.top, greaterThan(tester.getRect(find.text('Out')).bottom));
     expect(
       af.width,
-      tester.getRect(find.byKey(const Key('simple-device-focuser'))).width,
-      reason: 'full width',
+      tester
+          .getRect(find.byKey(const Key('simple-window-row-Autofocus during plans')))
+          .width,
+      reason: 'the full width of the card',
     );
   });
 

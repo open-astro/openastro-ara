@@ -85,10 +85,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
       if (result.success) {
         if (!_siteUnchangedSince(before)) {
           if (mounted) {
-            setState(() => _gpsStatus =
-                'A location was found, but you edited the site fields while it '
-                'was being looked up — not overwritten. Press Fill from GPS '
-                'again to apply it.');
+            setState(() => _gpsStatus = context.l10n.wizardBasicsGpsEdited);
           }
           return;
         }
@@ -197,7 +194,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
                         child: AdaptiveProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.gps_fixed, size: 18),
-                label: const Text('Fill from GPS'),
+                label: Text(context.l10n.wizardBasicsFillGps),
               ),
               if (_gpsStatus != null)
                 Padding(
@@ -225,7 +222,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
           getCanonical: () =>
               (now() ?? s).latitudeDeg.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) {
               n.setLatitudeDeg(v);
               _deriveTimezoneFromCoords();
@@ -240,7 +237,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
           getCanonical: () =>
               (now() ?? s).longitudeDeg.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) {
               n.setLongitudeDeg(v);
               _deriveTimezoneFromCoords();
@@ -255,7 +252,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
           getCanonical: () =>
               (now() ?? s).elevationM.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str, thousands: true);
             if (v != null) n.setElevationM(v);
           },
         ),
@@ -321,7 +318,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
             getCanonical: () => (now() ?? s).defaultHorizonAltitudeDeg
                 .toString(),
             parse: (str) {
-              final v = double.tryParse(str);
+              final v = context.l10n.readNumber(str);
               if (v != null) n.setDefaultHorizonAltitudeDeg(v);
             },
           ),
@@ -341,7 +338,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
           getCanonical: () =>
               (now() ?? s).typicalSeeingArcsec.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setTypicalSeeingArcsec(v);
           },
         ),
@@ -365,7 +362,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
           getCanonical: () =>
               (now() ?? s).softWarningAltitudeDeg.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSoftWarningAltitudeDeg(v);
           },
         ),
@@ -448,7 +445,7 @@ class _CustomHorizonEditor extends ConsumerWidget {
                       .azimuthDeg
                       .toString(),
                   parse: (str) {
-                    final v = double.tryParse(str);
+                    final v = context.l10n.readNumber(str);
                     if (v != null) n.updateAt(i, azimuthDeg: v);
                   },
                 ),
@@ -464,7 +461,7 @@ class _CustomHorizonEditor extends ConsumerWidget {
                       .altitudeDeg
                       .toString(),
                   parse: (str) {
-                    final v = double.tryParse(str);
+                    final v = context.l10n.readNumber(str);
                     if (v != null) n.updateAt(i, altitudeDeg: v);
                   },
                 ),
@@ -539,7 +536,7 @@ class _SkyBrightnessRows extends ConsumerWidget {
             getCanonical: () =>
                 ref.read(siteSettingsProvider).value?.sqmMagPerArcsec2.toString() ?? '',
             parse: (str) {
-              final v = double.tryParse(str);
+              final v = context.l10n.readNumber(str);
               if (v != null) n.setSkySqm(v);
             },
           ),

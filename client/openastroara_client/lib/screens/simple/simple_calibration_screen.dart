@@ -26,6 +26,10 @@ class SimpleCalibrationScreen extends SimpleScreen {
   Widget get shutter => const SimpleCalibrationShutter();
 
   @override
+  String? hint(BuildContext context, WidgetRef ref) =>
+      simpleCalibrationJob(context, ref).hint;
+
+  @override
   String caption(BuildContext context, WidgetRef ref) =>
       simpleCalibrationSummary(context, ref);
 

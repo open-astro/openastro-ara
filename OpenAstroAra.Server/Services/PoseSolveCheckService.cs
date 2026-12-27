@@ -36,6 +36,16 @@ public interface IPoseSolveCheckService {
     /// mount to the sky, then re-reads it and solves a second time before it trusts anything.</summary>
     Task<PoseSolveCheckResultDto> VerifyPoseBySolveAsync(string? syncCheckId, CancellationToken ct);
 
+    /// <summary>A start of Polar Align from here (L.2): the same check on the frame the routine solves anyway, its first
+    /// point, before the mount turns. <paramref name="solveFrame"/> takes and solves that frame (the routine's own camera
+    /// and solves, under its own custody); the mount is read fresh before and after it, and the solve is judged and trusted
+    /// exactly as <see cref="VerifyPoseBySolveAsync"/> does (tolerance, pier side, the trust API). No Sync is offered: a
+    /// mismatch ends with outcome <c>mismatch</c> and nothing trusted. <paramref name="camera"/> is
+    /// <see cref="PoseSolveCameras"/>'s name of the camera that took it. Refused (<c>pose-check-not-needed</c>) while the
+    /// position is trusted.</summary>
+    Task<PoseSolveCheckResultDto> CheckSolveTakenAsync(string camera, Func<Coordinates, CancellationToken, Task<PoseSolveFrame>> solveFrame,
+        CancellationToken ct);
+
     /// <summary>True while a check runs: Rig Occupancy's reading (record 0025).</summary>
     bool IsChecking { get; }
 
@@ -147,6 +157,27 @@ public sealed partial class PoseSolveCheckService : IPoseSolveCheckService, IDis
         }
     }
 
+    public async Task<PoseSolveCheckResultDto> CheckSolveTakenAsync(string camera,
+            Func<Coordinates, CancellationToken, Task<PoseSolveFrame>> solveFrame, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(solveFrame);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try {
+            var device = _mount.PoseDeviceId ?? throw new RefusalException(RefusalCatalog.MountNotConnected,
+                "No mount is connected, so its position cannot be checked.");
+            if (!NeedsCheck(await _mount.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false))) {
+                throw new RefusalException(RefusalCatalog.PoseCheckNotNeeded, "The mount's position is trusted; there is nothing to check.");
+            }
+            var choice = new PoseSolveCameraChoice(camera, await _camera.AngleKeyAsync(camera, ct).ConfigureAwait(false), null);
+            var measured = await MeasureAsync(choice, (hint, _, token) => solveFrame(hint, token), ct).ConfigureAwait(false);
+            if (measured.Failed is { } failed) {
+                return Log(failed);
+            }
+            return Log(Settle(choice, measured.Value!, Judge(choice, measured.Value!, device), device));
+        } finally {
+            _gate.Release();
+        }
+    }
+
     public bool IsChecking => _gate.CurrentCount == 0;
 
     public async Task StopAsync(CancellationToken ct) {
@@ -240,7 +271,13 @@ public sealed partial class PoseSolveCheckService : IPoseSolveCheckService, IDis
 
     private readonly record struct MeasureResult(Measurement? Value, PoseSolveCheckResultDto? Failed);
 
-    private async Task<MeasureResult> MeasureAsync(PoseSolveCameraChoice camera, CancellationToken ct) {
+    private Task<MeasureResult> MeasureAsync(PoseSolveCameraChoice camera, CancellationToken ct) =>
+        MeasureAsync(camera, (hint, exposed, token) => _camera.CaptureAndSolveAsync(camera, hint, exposed, token), ct);
+
+    // The frame comes from capture (the check's own camera, or the frame a routine solves anyway); it calls exposed when its
+    // exposure is read out, or never (then the second read comes after the solve, and the drift allowance covers it all).
+    private async Task<MeasureResult> MeasureAsync(PoseSolveCameraChoice camera,
+            Func<Coordinates, Action, CancellationToken, Task<PoseSolveFrame>> capture, CancellationToken ct) {
         var session = _mount.SessionEpoch;
         var commands = _mount.PoseCommandCount;
         var before = await _mount.ReadNowAsync(ct).ConfigureAwait(false);
@@ -258,7 +295,7 @@ public sealed partial class PoseSolveCheckService : IPoseSolveCheckService, IDis
         // The second read comes when the frame is read out, not after a solve that may take minutes: the drift allowance
         // then covers the exposure only.
         Task<MountReading?>? afterExposure = null;
-        var frame = await _camera.CaptureAndSolveAsync(camera, hint, () => afterExposure ??= _mount.ReadNowAsync(ct), ct).ConfigureAwait(false);
+        var frame = await capture(hint, () => afterExposure ??= _mount.ReadNowAsync(ct), ct).ConfigureAwait(false);
         var after = await (afterExposure ?? _mount.ReadNowAsync(ct)).ConfigureAwait(false);
         if (after is null || FoldPose(after.RaHours, after.DecDegrees) is not { } a || after.SessionEpoch != session
                 || _mount.SessionEpoch != session || _mount.PoseCommandCount != commands || after.Slewing == true

@@ -104,7 +104,7 @@ class FilterWheelStatus extends EquipmentDeviceStatus {
     return FilterWheelStatus(
       deviceId: json['device_id'] as String? ?? '',
       name: json['name'] as String? ?? '',
-      connectionState: equipmentConnectionStateFromWire(json['state'] as String?),
+      connectionState: equipmentConnectionStateOf(json),
       runtimeState: r['state'] as String? ?? '',
       currentSlot: (rawSlot != null && rawSlot >= 0) ? rawSlot : null,
       slots: slots,

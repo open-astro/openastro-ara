@@ -4,7 +4,7 @@ import 'dart:developer' as developer;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'l10n/app_localizations.dart';
+import 'l10n/l10n.dart';
 import 'l10n_delegates.dart';
 import 'state/app_locale_state.dart';
 
@@ -17,6 +17,7 @@ import 'screens/first_run_screen.dart';
 import 'screens/launch_profile_screen.dart';
 import 'screens/offline_launch_screen.dart';
 import 'util/reduce_motion.dart';
+import 'widgets/shutdown_window.dart';
 import 'widgets/simple_snack_bar_messenger.dart';
 import 'widgets/plan_offline_button.dart';
 import 'services/client_error_handlers.dart';
@@ -34,6 +35,7 @@ import 'state/saved_server_state.dart';
 import 'state/pending_profile_drafts_state.dart';
 import 'theme/ara_theme.dart';
 import 'widgets/sky_atlas/sky_slot.dart';
+import 'widgets/flip_alert_layer.dart';
 import 'widgets/night_filter.dart';
 import 'widgets/night_hotkey.dart';
 import 'widgets/sky_atlas/linux_planetarium_overlay.dart';
@@ -92,19 +94,22 @@ class OpenAstroAraApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final app = MaterialApp(
       title: 'OpenAstro Ara',
       theme: araTheme,
       // The device's language where Ara has it (lib/l10n), English otherwise.
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
+      localeListResolutionCallback: appLocaleFor,
       // The diagonal DEBUG ribbon overlaps top-right app-bar actions (e.g. the
       // first-run Rescan button); it adds nothing for users, so hide it.
       debugShowCheckedModeBanner: false,
       showPerformanceOverlay: kAraPerf,
       // The Linux planetarium overlay subscribes to this so the native GTK
       // webview hides when a route is pushed over the shell (no-op elsewhere).
-      navigatorObservers: [planetariumRouteObserver],
+      navigatorObservers: [planetariumRouteObserver, popupOnTopObserver],
+      // Up to ShutdownSystemEvents, which tells the system.
+      onNavigationNotification: (_) => false,
       // Always the same widget type above the Navigator, on or off — see
       // NightFilter for why the Navigator's parent must never change.
       // The language pick overrides below MaterialApp, so a change never
@@ -119,7 +124,10 @@ class OpenAstroAraApp extends StatelessWidget {
               // pills, over every screen; every snackbar there is a pill.
               child: SimpleScaffoldMessenger(
                 child: SafetyAlarmLayer(
-                  child: child ?? const SizedBox.shrink(),
+                  // Under the safety alarm, in both shells.
+                  child: FlipAlertLayer(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),
@@ -128,6 +136,7 @@ class OpenAstroAraApp extends StatelessWidget {
       ),
       home: NightHotkey(child: home ?? const _RootRouter()),
     );
+    return ShutdownSystemEvents(child: app);
   }
 }
 
@@ -174,8 +183,6 @@ class _RootRouter extends ConsumerWidget {
     ref.listen(lastPlaceProvider, (previous, next) {});
     // ALP-4890 — a relaunch enters on the rig's active profile.
     ref.listen(launchAutoEnterProvider, (previous, next) {});
-    // #1570 — the full UI goes back to the profile screen after 15 s without the rig.
-    ref.listen(rigUnreachableReturnProvider, (previous, next) {});
     final saved = ref.watch(savedServersProvider);
     final gatePassed = ref.watch(profileGatePassedProvider);
     final offline = ref.watch(offlineModeProvider);

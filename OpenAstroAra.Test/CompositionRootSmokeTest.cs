@@ -19,10 +19,10 @@ using NUnit.Framework;
 using System.Linq;
 using System.Threading;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
-using OpenAstroAra.Server.Services.Equipment;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -34,7 +34,7 @@ namespace OpenAstroAra.Test {
     /// and resolves the sequencer-facing mediator aliases from it. #1089 found
     /// <c>IGuiderMediator</c> had silently reverted to the headless stub since #346 because no test
     /// ever built the Program.cs graph; this one fails the moment an alias points anywhere but the
-    /// live service singleton. The two headless-on-purpose mediators are pinned as such.</summary>
+    /// live service singleton.</summary>
     [TestFixture]
     [Category("IO")] // #1265 — real disk, loopback HTTP or a simulator: not part of the quick unit run
     // Sets the process-wide profile-dir environment variable and replaces the global Serilog
@@ -156,9 +156,10 @@ namespace OpenAstroAra.Test {
             active.SetValue(polar, true);
             try {
                 Assert.That(occupancy.Holder(RigHolding.Mount), Is.EqualTo("polar alignment"));
-                var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => app.Services.GetRequiredService<IBahtinovFocusService>()
+                var refused = await Assert.ThrowsAsync<RefusalException>(() => app.Services.GetRequiredService<IBahtinovFocusService>()
                     .StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
                 Assert.That(refused!.Message, Does.Contain("polar alignment is running"));
+                Assert.That(refused.Parameters["routine"], Is.EqualTo("polar_align"));
             } finally {
                 active.SetValue(polar, false);
             }
@@ -174,9 +175,35 @@ namespace OpenAstroAra.Test {
             Assert.That(occupancy.Holder(), Is.Null);
         }
 
-        private static readonly string[] ComposedRoutines = {
-            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, "the mount position check",
-            "filter-offset calibration", "autofocus", "the Bahtinov focus readout", "guide-camera focus", "the rotation readout", "Live View", "a disk-to-disk copy",
+        [Test]
+        public void The_composed_daemon_takes_no_pushed_update_until_it_is_switched_on() {
+            Assert.That(app.Services.GetRequiredService<PushedUpdateSetting>().On, Is.False,
+                "the route has no login and no signature check, and the package installs as root");
+        }
+
+        [TestCase("1", true)]
+        [TestCase(" TRUE ", true)]
+        [TestCase("yes", true)]
+        [TestCase("0", false)]
+        [TestCase("no", false)]
+        [TestCase("", false)]
+        public void An_environment_switch_is_on_only_for_1_true_or_yes(string value, bool on) {
+            const string Name = "OPENASTROARA_TEST_SWITCH";
+            Environment.SetEnvironmentVariable(Name, value);
+            try {
+                Assert.That(Program.IsSwitchedOn(Name), Is.EqualTo(on));
+            } finally {
+                Environment.SetEnvironmentVariable(Name, null);
+            }
+        }
+
+        // The second name is the `routine` of an another-routine-running refusal: the app has words for each. Only the copy
+        // has none, as it holds no camera and no focuser.
+        private static readonly (string, string)[] ComposedRoutines = {
+            (RigOccupancy.Session, "plan"), ("polar alignment", "polar_align"), ("centering", "center"), (RigOccupancy.EndNight, "end_night"),
+            (RigOccupancy.GuidingStep, "guiding_step"), ("the mount position check", "position_check"), ("filter-offset calibration", "offset_calibration"),
+            ("autofocus", "autofocus"), ("the Bahtinov focus readout", "bahtinov"), ("guide-camera focus", "guide_focus"), ("the guide dark build", "guide_darks"),
+            ("the rotation readout", "rotation"), ("Live View", "live_view"), ("a disk-to-disk copy", "other"),
         };
 
         // #2143 — every routine is registered once, in this order: the Session first (it names a refusal during a run),
@@ -186,13 +213,53 @@ namespace OpenAstroAra.Test {
             var routines = (System.Array)typeof(RigOccupancy)
                 .GetField("_routines", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(app.Services.GetRequiredService<RigOccupancy>())!;
-            var names = routines.Cast<object>().Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).ToArray();
+            var names = routines.Cast<object>().Select(r => ((string)r.GetType().GetProperty("Name")!.GetValue(r)!, (string)r.GetType().GetProperty("Token")!.GetValue(r)!)).ToArray();
 
             Assert.That(names, Is.EqualTo(ComposedRoutines));
         }
 
+        // GET /server/busy — a dark build from the calibration screens is in no routine: the composed answer asks the guider.
+        [Test]
+        public void The_composed_rig_busy_asks_the_guider_for_a_calibration_build() {
+            var building = typeof(GuiderService).GetField("_calibrationBuildInProgress",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var guider = app.Services.GetRequiredService<GuiderService>();
+            var busy = app.Services.GetRequiredService<RigBusy>();
+            Assert.That(busy.Read().Busy, Is.False);
+            building.SetValue(guider, true);
+            try {
+                Assert.That(busy.Read().Reason, Is.EqualTo(RigBusyReasons.Calibration));
+            } finally {
+                building.SetValue(guider, false);
+            }
+        }
+
+        // #1951 — it is an optional argument, so a factory in Program.cs that leaves it out still builds and never waits.
+        [Test]
+        public void The_composed_restart_when_idle_asks_the_one_rig_busy() {
+            var held = typeof(PlaceholderServerStateService).GetField("_rigBusy",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            Assert.That(held.GetValue(app.Services.GetRequiredService<IServerStateService>()), Is.SameAs(app.Services.GetRequiredService<RigBusy>()));
+        }
+
         // #2142 — every composed stop ladder ends routines through the one register: Emergency Stop, the safety and fault
         // parks, End Night's ladder and the unattended shutdown's own ladder. A ladder composed without it stops no routine.
+        [Test]
+        public void Everything_that_reacts_to_a_lost_device_asks_the_one_HostGoingDown() {
+            // #1901 — each takes it as an optional argument, so a factory in Program.cs that leaves it out still builds.
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var one = app.Services.GetRequiredService<HostGoingDown>();
+            var supervisor = ActivatorUtilities.CreateInstance<SystemctlGuiderProcessSupervisor>(app.Services); // the seams replace the registered one
+            Assert.Multiple(() => {
+                foreach (var owner in new object[] {
+                        app.Services.GetRequiredService<EquipmentFaultHub>(), app.Services.GetRequiredService<FaultReactionService>(),
+                        app.Services.GetRequiredService<SafetyReactionService>(), app.Services.GetRequiredService<GuiderRecoveryCoordinator>(),
+                        app.Services.GetRequiredService<EndNightService>(), supervisor }) {
+                    Assert.That(owner.GetType().GetField("_goingDown", Private)!.GetValue(owner), Is.SameAs(one), owner.GetType().Name);
+                }
+            });
+        }
+
         [Test]
         public async Task Every_composed_stop_ladder_reads_the_one_rig_occupancy() {
             const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -325,6 +392,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_server_id_the_app_reads_is_the_one_in_the_profile_folder() {
+            // BuildApp reads or makes it before the host starts, so mDNS and /server/info say the same id after a restart.
+            var saved = (await File.ReadAllLinesAsync(Path.Combine(profileDir, ServerIdentityFile.FileName)))[0];
+            Assert.That(ServerIdentity.Uuid, Is.EqualTo(saved));
+
+            var info = ((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints)
+                .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+                .Single(e => e.RoutePattern.RawText == "/api/v1/server/info");
+            using var body = new MemoryStream();
+            await info.RequestDelegate!(new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = app.Services, Response = { Body = body } });
+            using var json = System.Text.Json.JsonDocument.Parse(body.ToArray());
+            Assert.That(json.RootElement.GetProperty("server_uuid").GetString(), Is.EqualTo(saved));
+            Assert.That(json.RootElement.GetProperty("server_uuid_saved").GetBoolean(), Is.True, "the app remembers the id only then");
+        }
+
+        [Test]
         public void Offset_calibration_resolves_from_the_composition_root() {
             // #1675 — POST /equipment/focuser/autofocus takes it as a parameter, so a missing dependency would break autofocus too.
             Assert.That(app.Services.GetRequiredService<FilterOffsetCalibrationService>(), Is.Not.Null);
@@ -363,7 +446,26 @@ namespace OpenAstroAra.Test {
             Assert.That(repo.ConfinedExistingPath(elsewhere), Is.Null, "the profile dir itself is not a root, only its frames/ child");
         }
 
-        [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();
+        [Test]
+        public void The_boot_connect_reaches_the_wheel_behind_the_router_and_the_guider() {
+            // #1901 — neither is found the way the other devices are: the router stands in front of two wheels, and PHD2 is
+            // not on the lifecycle module. The manual wheel connects at once, so there is nothing to wait for.
+            var reconnector = app.Services.GetRequiredService<IEquipmentReconnector>();
+            static DiscoveredDeviceDto Record(DeviceType type) => new("x", "x", type, "localhost", "127.0.0.1", 11111, 0, false);
+            Assert.That(reconnector.BootConnectFor(Record(DeviceType.FilterWheel)), Is.Not.Null);
+            Assert.That(reconnector.BootConnectFor(Record(DeviceType.Guider)), Is.SameAs(app.Services.GetRequiredService<GuiderService>()));
+            Assert.That(reconnector.BootConnectFor(ManualFilterWheelService.Descriptor), Is.Null);
+        }
+
+        [Test] public void The_safety_monitor_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole, SafetyMonitorService>();
+        [Test]
+        public void The_autofocus_gate_watches_the_live_mount() {
+            var gate = app.Services.GetRequiredService<OpenAstroAra.Sequencer.Interfaces.IAutofocusConditionGate>();
+            Assert.That(typeof(DiagnosticsAutofocusGate)
+                .GetField("_telescope", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(gate), Is.InstanceOf<TelescopeService>(), "without it a trigger focuses on a parked mount");
+        }
+
         [Test] public void Telescope_mediator_is_the_live_service() => AssertLive<ITelescopeMediator, TelescopeService>();
         [Test] public void Guider_mediator_is_the_live_service() => AssertLive<IGuiderMediator, GuiderService>();
 
@@ -374,6 +476,7 @@ namespace OpenAstroAra.Test {
             var sequencer = app.Services.GetRequiredService<SequencerService>();
             Assert.That(sequencer.MountForResume, Is.SameAs(app.Services.GetRequiredService<TelescopeService>()));
             Assert.That(sequencer.SafetyMonitorForResume, Is.SameAs(app.Services.GetRequiredService<SafetyMonitorService>()));
+            Assert.That(sequencer.GuiderForResume, Is.SameAs(app.Services.GetRequiredService<GuiderService>()), "a Resume waits for its calibration");
         }
 
         [Test]
@@ -393,9 +496,24 @@ namespace OpenAstroAra.Test {
             Assert.That(guider.Custody, Is.SameAs(app.Services.GetRequiredService<GuideCameraCustody>()));
             Assert.That(guider.Custody.Holder, Is.Null, "nothing holds the camera in a fresh daemon");
         }
+
+        [Test]
+        public void The_guider_asks_the_one_rig_occupancy_before_a_panel_starts_guiding() {
+            Assert.That(app.Services.GetRequiredService<GuiderService>().Occupancy?.Invoke(), Is.SameAs(app.Services.GetRequiredService<RigOccupancy>()));
+        }
+
         [Test] public void Focuser_mediator_is_the_live_service() => AssertLive<IFocuserMediator, FocuserService>();
         [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
+
+        [Test]
+        public void The_camera_drives_its_dew_heater_through_the_live_switch_service() {
+            // #1545 — without the argument in Program.cs every Dew Heater step says that the camera has no heater.
+            var resolve = (Func<IDewHeaterSwitch?>?)typeof(CameraService)
+                .GetField("_dewHeater", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(app.Services.GetRequiredService<CameraService>());
+            Assert.That(resolve?.Invoke(), Is.SameAs(app.Services.GetRequiredService<SwitchService>()));
+        }
         // #1298 — the filter wheel mediator is the router in front of the live Alpaca wheel and the
         // manual wheel, and it is the SAME singleton the REST endpoints use.
         [Test] public void FilterWheel_mediator_is_the_live_service() => AssertLive<IFilterWheelMediator, FilterWheelRouter>();
@@ -407,22 +525,40 @@ namespace OpenAstroAra.Test {
             Assert.That(app.Services.GetRequiredService<IEquipmentDiscoveryService>(), Is.TypeOf<ManualDeviceDiscoveryService>());
         }
         [Test] public void Rotator_mediator_is_the_live_service() => AssertLive<IRotatorMediator, RotatorService>();
-        [Test] public void Switch_mediator_is_the_live_service() => AssertLive<ISwitchMediator, SwitchService>();
-        [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
 
         [Test]
-        public void The_two_headless_mediators_are_headless_on_purpose() {
-            // No flat-device / weather sequence instruction consumes these yet (Program.cs §38k-19/20);
-            // when one does, swap the stub here for the live service like the ten above.
-            Assert.That(app.Services.GetRequiredService<IFlatDeviceMediator>(), Is.TypeOf<HeadlessFlatDeviceMediator>());
-            Assert.That(app.Services.GetRequiredService<IWeatherDataMediator>(), Is.TypeOf<HeadlessWeatherDataMediator>());
+        public void The_rotator_reads_its_limits_from_the_profile() {
+            var store = app.Services.GetRequiredService<IProfileStore>();
+            var rotator = app.Services.GetRequiredService<RotatorService>();
+            Assert.That(rotator.Limits, Is.Null, "a profile without limits");
+            store.PutRigSetup(new RigSetupDto(RotatorMinAngleDeg: -170, RotatorMaxAngleDeg: 170));
+            try {
+                Assert.That(rotator.Limits, Is.EqualTo(new RotatorRange(-170, 170)));
+            } finally {
+                store.PutRigSetup(RigSetupDto.Default);
+            }
         }
+
+        [Test]
+        public void Discovery_asks_the_bridge_address_of_the_profile() {
+            var store = app.Services.GetRequiredService<IProfileStore>();
+            var discovery = (ManualDeviceDiscoveryService)app.Services.GetRequiredService<IEquipmentDiscoveryService>();
+            store.PutRigSetup(new RigSetupDto(AlpacaBridgeAddress: "bridge:6801"));
+            try {
+                Assert.That((discovery.Inner as BridgeAddressDiscoveryService)?.ProfileAddress, Is.EqualTo("bridge:6801"));
+            } finally {
+                store.PutRigSetup(RigSetupDto.Default);
+            }
+        }
+
+        [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
+        [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
 
         [Test]
         public void The_REST_services_and_their_mediator_aliases_are_one_singleton() {
             // Playbook §8.1: one singleton backs both the REST service and the mediator, so a REST
             // connect is what the sequencer sees. A second registration path would split them.
-            AssertSame<ISafetyMonitorService, ISafetyMonitorMediator>();
+            AssertSame<ISafetyMonitorService, OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>();
             AssertSame<ITelescopeService, ITelescopeMediator>();
             AssertSame<IGuiderService, IGuiderMediator>();
             AssertSame<IFocuserService, IFocuserMediator>();
@@ -430,7 +566,7 @@ namespace OpenAstroAra.Test {
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
             AssertSame<IRotatorService, IRotatorMediator>();
-            AssertSame<ISwitchService, ISwitchMediator>();
+            AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
             AssertSame<IDomeService, IDomeMediator>();
         }
     }

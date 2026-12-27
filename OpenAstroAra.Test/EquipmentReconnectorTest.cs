@@ -52,6 +52,8 @@ namespace OpenAstroAra.Test {
             }
             public Task<IReadOnlyList<DiscoveredDeviceDto>> GetAllAsync(CancellationToken ct) =>
                 Task.FromResult<IReadOnlyList<DiscoveredDeviceDto>>(_devices);
+            public Task<RememberedEquipmentDto> ReadRememberedAsync(CancellationToken ct) =>
+                Task.FromResult(new RememberedEquipmentDto(null, _devices));
             public Task<int> ForgetAsync(DeviceType type, CancellationToken ct) =>
                 Task.FromResult(_devices.RemoveAll(d => d.Type == type));
 

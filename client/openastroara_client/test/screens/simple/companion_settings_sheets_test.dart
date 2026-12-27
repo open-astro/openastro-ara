@@ -187,7 +187,10 @@ void main() {
       (t) async {
         await t.tap(find.byIcon(Icons.settings_outlined));
         await t.pump(const Duration(milliseconds: 300));
-        await t.tap(find.byKey(const Key('simple-menu-nav-Devices')));
+        final devices = find.byKey(const Key('simple-menu-nav-Devices'));
+        await t.ensureVisible(devices);
+        await t.pump();
+        await t.tap(devices);
       },
       'simple-menu',
     ),
@@ -235,6 +238,8 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await _pump(tester, _portrait, locale: locale);
         await tester.tap(find.byIcon(Icons.settings_outlined));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const Key('simple-menu-nav-Rig')));
         await tester.pump(const Duration(milliseconds: 300));
         final menu = find.byKey(const Key('simple-menu'));
         final page = find.descendant(
@@ -319,7 +324,9 @@ void main() {
             tonightsBestProvider.overrideWith((ref) async => tonight),
           ],
         );
-        // The section row swipes: past 1x text Plan starts off screen.
+        // Past 1x text Plan can start off screen in the menu.
+        await tester.tap(find.byKey(const Key('companion-menu-button')));
+        await tester.pump();
         final plan = find.byKey(const Key('companion-section-plan'));
         await tester.ensureVisible(plan);
         await tester.pump();

@@ -10,6 +10,8 @@ import '../equipment/camera_state.dart';
 import '../equipment/mount_state.dart';
 import '../focus/autofocus_live_state.dart';
 import '../polar_align/polar_align_state.dart';
+import '../simple_preflight_state.dart'
+    show nightFocusStateProvider, nightPolarAlignStateProvider;
 
 /// Setup-stage readiness (§25 flow redesign). Each checklist row on the Setup
 /// tab maps to one [SetupStepState]; the Run tab's pre-flight confirm reads
@@ -34,7 +36,8 @@ enum SetupStepState {
 /// without. Pure — unit-tested.
 ///
 /// done = mount AND camera connected; problem = either reports an error;
-/// inProgress = either is connecting (and none errored); else pending.
+/// inProgress = either is connecting or waited for (and none errored); else
+/// pending.
 SetupStepState connectStepState(MountStatus? mount, CameraStatus? camera) {
   final states = [mount?.connectionState, camera?.connectionState];
   if (states.any((s) => s == EquipmentConnectionState.error)) {
@@ -43,7 +46,8 @@ SetupStepState connectStepState(MountStatus? mount, CameraStatus? camera) {
   if (states.every((s) => s == EquipmentConnectionState.connected)) {
     return SetupStepState.done;
   }
-  if (states.any((s) => s == EquipmentConnectionState.connecting)) {
+  if (states.any((s) => s == EquipmentConnectionState.connecting ||
+      s == EquipmentConnectionState.waiting)) {
     return SetupStepState.inProgress;
   }
   return SetupStepState.pending;
@@ -52,7 +56,8 @@ SetupStepState connectStepState(MountStatus? mount, CameraStatus? camera) {
 /// Polar-align readiness from the live routine view. Pure — unit-tested.
 ///
 /// done = the last solved error sat in the green zone (the zone survives a
-/// clean Stop, so "aligned then stopped the loop" stays satisfied);
+/// clean Stop, so "aligned then stopped the loop" stays satisfied), unless
+/// something besides the knobs has moved since ([PolarAlignLive.spoiled]);
 /// problem = the routine failed; inProgress = any running stage;
 /// else pending. This is a THIS-SESSION signal by design: alignment is
 /// physical and per-setup, so a fresh app session starts unaligned. Simple
@@ -67,16 +72,16 @@ SetupStepState polarAlignStepState(
 }) {
   // A new stage starts with no readout (the daemon and the fold both clear
   // it), so a green is the running stage's own.
-  if (live.zone == 'green') return SetupStepState.done;
+  if (live.zone == 'green' && !live.spoiled) return SetupStepState.done;
   if (live.phase == PolarAlignStates.failed) return SetupStepState.problem;
   // A verified run outside the green zone is a measurement that says
   // "not aligned": the step needs work, it is not untouched.
   if (live.phase == PolarAlignStates.checked) return SetupStepState.problem;
   if (live.isActive) return SetupStepState.inProgress;
-  // A routine stopped outside the green here is newer than [last].
+  // A routine stopped outside the green here, or after the mount shifted, is
+  // newer than [last].
   if (live.phase == PolarAlignStates.stopped &&
-      live.zone != null &&
-      live.zone != 'green') {
+      (live.spoiled || (live.zone != null && live.zone != 'green'))) {
     return SetupStepState.pending;
   }
   if (last != null &&
@@ -115,11 +120,17 @@ final setupConnectStateProvider = Provider<SetupStepState>((ref) {
   return connectStepState(mount, camera);
 });
 
-/// Live polar-align step state — shared by the Setup checklist glyph and the
-/// Run pre-flight confirm.
+/// Polar-align step state — shared by the Setup checklist glyph and the Run
+/// pre-flight confirm. Both looks count the rig's last routine from tonight,
+/// as Simple's Night Setup does (ADR 0027): an app restart after aligning no
+/// longer shows the step as not run while the Guiding step, read from the rig,
+/// shows done.
 final setupPolarAlignStateProvider = Provider<SetupStepState>(
-    (ref) => polarAlignStepState(ref.watch(polarAlignLiveProvider)));
+  (ref) => ref.watch(nightPolarAlignStateProvider),
+);
 
-/// Live focusing step state for the checklist glyph.
+/// Focusing step state for the checklist glyph, counting a run the rig kept
+/// from tonight, as Simple does.
 final setupFocusStateProvider = Provider<SetupStepState>(
-    (ref) => focusStepState(ref.watch(autofocusLiveProvider)));
+  (ref) => ref.watch(nightFocusStateProvider),
+);

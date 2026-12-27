@@ -164,12 +164,7 @@ namespace OpenAstroAra.Test {
 
             private async Task LoopAsync() {
                 while (!_cts.IsCancellationRequested) {
-                    HttpListenerContext ctx;
-                    try {
-                        ctx = await _listener.GetContextAsync().ConfigureAwait(false);
-                    } catch (HttpListenerException) {
-                        return;
-                    } catch (ObjectDisposedException) {
+                    if (await OpenAstroAra.TestHarness.Net.LoopbackListener.AcceptAsync(_listener, _cts.Token).ConfigureAwait(false) is not { } ctx) {
                         return;
                     }
                     // Every read answers true, except the numeric essential read the §42.3 health tracker
@@ -198,7 +193,6 @@ namespace OpenAstroAra.Test {
 
             public async ValueTask DisposeAsync() {
                 await _cts.CancelAsync().ConfigureAwait(false);
-                try { _listener.Stop(); } catch (ObjectDisposedException) { }
                 OpenAstroAra.TestHarness.Net.LoopbackListener.Close(_listener);
                 try {
                     await _loop.ConfigureAwait(false);
@@ -231,11 +225,9 @@ namespace OpenAstroAra.Test {
             proxy.InjectFault(new AlpacaFaultRule { Fault = AlpacaFault.Drop() });
             await WaitForStateAsync(svc, EquipmentConnectionState.Error, TimeSpan.FromSeconds(25));
 
-            // The state is observable before the fault lands: TripConnectionLost
-            // sets Error under _gate and publishes after releasing it, deliberately
-            // (publishing under the gate would re-enter subscribers while held).
-            // So poll for the fault rather than reading the list once — asserting
-            // straight after the state change is a race the runner loses under load.
+            // Both change under the lifecycle's gate, but the state is read without
+            // waiting for it here, so poll for the fault rather than reading the
+            // list once.
             await WaitForFaultCountAsync(faults, 1, TimeSpan.FromSeconds(10));
 
             // Then let a couple of §42.3 refresh ticks pass: "exactly one per

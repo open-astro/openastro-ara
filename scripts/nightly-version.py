@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The .deb version of an untagged CI build: <next>~~nightly<YYYYMMDDHHMM>.g<sha7>.
 
-Ara publishes no binaries (docs/RELEASES.md), but CI still builds a .deb on
-every push, and a tester may install one. An untagged build is named after the
+Ara publishes a .deb only for a release tag (docs/RELEASES.md), but CI builds one
+on every push, and a tester may install it. An untagged build is named after the
 release it leads to, with a ~~nightly suffix so dpkg sorts it below that
 release and below its first beta (~~ sorts before ~beta1), and above everything
 already released. A single ~ would not do: ~nightly sorts above ~beta3

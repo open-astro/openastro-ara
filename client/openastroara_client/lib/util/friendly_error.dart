@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../l10n/l10n.dart';
 import '../models/mount_status.dart' show MountStatus;
 import '../services/guider_api.dart' show GuideStartFailed;
+import '../services/guider_logs_api.dart' show GuideLogsUnreadable;
 import '../services/profile_api.dart' show SectionVersionMissingException;
 import '../services/refusal.dart';
 import '../services/sequence_api.dart' show SkipTargetUnsupported;
@@ -15,9 +16,10 @@ import 'gps_site_fill.dart' show clientPlatform, thisDeviceLabel;
 /// Raw exception text ("DioException [connection timeout]: The request
 /// connection took longer than 0:00:03.000000") tells an astrophotographer
 /// standing in the dark exactly nothing. Every screen that catches an error
-/// should render this instead — the daemon's own sentence on a 400, 404, 409
-/// or 422 ([daemonDetail]), otherwise a plain description of what failed and
-/// what to check, in [l]'s language and never a status code (#1699).
+/// should render this instead — the app's words for a refusal it knows, else the
+/// daemon's own sentence on a 400, 404, 409 or 422 ([daemonDetail]), otherwise a
+/// plain description of what failed and what to check, in [l]'s language and
+/// never a status code (#1699).
 ///
 /// [action] names what was being attempted, lower-case and without a period:
 /// "save your settings", "load the library". It appears as `Couldn't <action>`
@@ -66,7 +68,9 @@ String? daemonDetail(Object error) {
 
 /// Words already written for people: the daemon's, the guider's, ours.
 String? _ownWords(AppLocalizations l, Object error) {
-  if (error is Refusal) return _refusalWords(l, error);
+  // ADR 0022 — also a raw answer, so that every call's refusal is in [l]'s language.
+  final refusal = Refusal.of(error);
+  if (refusal != null) return _refusalWords(l, refusal);
   final detail = daemonDetail(error);
   if (detail != null) return detail;
   // #1664 — the guider's own reason, not "Couldn't start guiding."
@@ -75,6 +79,7 @@ String? _ownWords(AppLocalizations l, Object error) {
     return reason == null ? l.guideStartFailedNoReason : l.guideStartFailed(reason);
   }
   if (error is SkipTargetUnsupported) return l.skipTargetUnsupported;
+  if (error is GuideLogsUnreadable) return l.guideLogsUnreadable;
   // ADR 0015 — a section write refused before it went out: the rig sent no
   // version to send back.
   if (error is SectionVersionMissingException) return error.toString();
@@ -89,7 +94,7 @@ String? _ownWords(AppLocalizations l, Object error) {
 String? _refusalWords(AppLocalizations l, Refusal r) {
   final missing = r.parameters['missing'];
   return switch (r.cause) {
-    RefusalCause.noCamera => l.refusalNoCamera,
+    RefusalCause.noCamera => _notConnected(l, missing) ?? l.refusalNoCamera,
     RefusalCause.cameraBusy => l.refusalCameraBusy,
     RefusalCause.gateStuck => l.refusalGateStuck,
     RefusalCause.centerInProgress => l.refusalCenterInProgress,
@@ -100,6 +105,33 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.captureSettingsUnsupported =>
       l.refusalCaptureSettingsUnsupported,
     RefusalCause.storageUnavailable => l.refusalStorageUnavailable,
+    RefusalCause.storageFull => l.refusalStorageFull(
+      _gigabytes(r.parameters['free_gb']),
+    ),
+    RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
+    RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
+    RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
+    RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
+    RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning(
+      '${r.parameters['routine'] ?? 'other'}',
+    ),
+    RefusalCause.focuserNotConnected =>
+      _notConnected(l, missing) ?? l.refusalFocuserNotConnected,
+    RefusalCause.filterWheelNotConnected => l.refusalFilterWheelNotConnected,
+    // The words that Simple shows before a start too.
+    RefusalCause.offsetCalibrationManualWheel =>
+      l.focusOffsetsNeedsMotorisedWheel,
+    RefusalCause.offsetCalibrationRelativeFocuser =>
+      l.focusOffsetsNeedsAbsoluteFocuser,
+    RefusalCause.offsetCalibrationNoFilter => l.focusOffsetsPickOne,
+    RefusalCause.notManualFilterWheel => l.refusalNotManualFilterWheel,
+    RefusalCause.manualWheelNoFilters => l.refusalManualWheelNoFilters,
+    RefusalCause.guideCameraInUse => l.refusalGuideCameraInUse,
+    RefusalCause.offsetCalibrationNotRunning =>
+      l.refusalOffsetCalibrationNotRunning,
+    RefusalCause.offsetCalibrationNoResults =>
+      l.refusalOffsetCalibrationNoResults,
+    RefusalCause.autofocusNotRunning => l.refusalAutofocusNotRunning,
     RefusalCause.belowHorizonLimit => l.refusalBelowHorizonLimit(
       _degrees(r.parameters['altitude_deg']),
       _degrees(r.parameters['limit_deg']),
@@ -127,6 +159,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       },
     RefusalCause.polarAlignMountParked => l.refusalPolarAlignMountParked,
     RefusalCause.polarAlignNotHome => l.refusalPolarAlignNotHome,
+    RefusalCause.polarAlignNotSafeHere => _notSafeHere(l, r.parameters['risks']),
     RefusalCause.polarAlignMovingMount => l.refusalPolarAlignMovingMount,
     RefusalCause.polarAlignMountBusy => l.refusalPolarAlignMountBusy,
     RefusalCause.firstFlipNotCompleted => l.refusalFirstFlipNotCompleted,
@@ -134,12 +167,44 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.poseCheckNotNeeded => l.refusalPoseCheckNotNeeded,
     RefusalCause.poseSyncNotOffered => l.refusalPoseSyncNotOffered,
     RefusalCause.mountNotConnected => l.refusalMountNotConnected,
+    RefusalCause.hostActionUnavailable => l.refusalHostActionUnavailable,
+    RefusalCause.hostBusy => l.refusalHostBusy,
+    RefusalCause.rotatorOutOfRange => l.refusalRotatorOutOfRange(
+      _degrees(r.parameters['target_deg']),
+      _degrees(r.parameters['min_deg']),
+      _degrees(r.parameters['max_deg']),
+    ),
+    RefusalCause.rotatorAngleUnreadable => l.refusalRotatorAngleUnreadable,
     null => _firstLine(r.detail),
   };
 }
 
+/// The sentence that names every device in [missing] when there is more than one;
+/// null otherwise, and the cause's own sentence names the one.
+String? _notConnected(AppLocalizations l, Object? missing) =>
+    missing is List && missing.length > 1
+    ? l.refusalDevicesNotConnected(missing.join('_'))
+    : null;
+
+/// A start from here the rig refused, from what its turn would break (the
+/// refusal's `risks`: `counterweight_up_now`, or `horizon`, `counterweight`,
+/// `clearance` joined by commas): the first that applies, and where to point.
+String _notSafeHere(AppLocalizations l, Object? risks) {
+  final parts = risks is String ? risks.split(',') : const <String>[];
+  if (parts.contains('counterweight_up_now')) return l.paHereRefusalCounterweightUp;
+  if (parts.contains('horizon')) return l.paHereRefusalHorizon;
+  if (parts.contains('counterweight')) return l.paHereRefusalCounterweight;
+  if (parts.contains('clearance')) return l.paHereRefusalClearance;
+  if (parts.contains('unread')) return l.paHereRefusalUnread;
+  return l.paHereRefusalGeneric;
+}
+
 /// A refusal's altitude or limit in degrees, one decimal; "?" when absent.
 String _degrees(Object? value) => value is num ? value.toStringAsFixed(1) : '?';
+
+/// A refusal's free space in GB, one decimal; "?" when absent.
+String _gigabytes(Object? value) =>
+    value is num ? value.toStringAsFixed(1) : '?';
 
 /// A refusal's counterweight angle or limit in whole degrees; "?" when absent.
 String _wholeDegrees(Object? value) =>
@@ -159,7 +224,7 @@ String? _why(AppLocalizations l, Object error) {
     return switch (error.type) {
       DioExceptionType.connectionTimeout ||
       DioExceptionType.connectionError =>
-        l.errorNoAnswer(thisDeviceLabel(clientPlatform)),
+        l.errorNoAnswer(thisDeviceLabel(l, clientPlatform)),
       DioExceptionType.sendTimeout ||
       DioExceptionType.receiveTimeout =>
         l.errorTooSlow,
@@ -180,7 +245,7 @@ String? _why(AppLocalizations l, Object error) {
     return error.status == 409 ? l.errorBusy : l.errorRefusedValues;
   }
   if (error is SocketException) {
-    return l.errorNoAnswer(thisDeviceLabel(clientPlatform));
+    return l.errorNoAnswer(thisDeviceLabel(l, clientPlatform));
   }
   if (error is FileSystemException) {
     final reason = error.osError?.message;

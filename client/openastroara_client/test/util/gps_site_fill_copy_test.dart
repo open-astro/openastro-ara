@@ -1,4 +1,9 @@
+import 'dart:io' show SocketException;
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/util/friendly_error.dart';
 import 'package:openastroara/util/gps_site_fill.dart';
 
 void main() {
@@ -8,11 +13,33 @@ void main() {
   // dongle into the machine running Ara Server").
   group('GPS site-fill copy per platform', () {
     test('mobile is not called a computer', () {
-      expect(thisDeviceLabel(ClientPlatform.android), isNot('this computer'));
-      expect(thisDeviceLabel(ClientPlatform.iOS), isNot('this computer'));
-      expect(thisDeviceLabel(ClientPlatform.linux), 'this computer');
-      expect(thisDeviceLabel(ClientPlatform.macOS), 'this Mac');
-      expect(thisDeviceLabel(ClientPlatform.windows), 'this PC');
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(thisDeviceLabel(en, ClientPlatform.android), isNot('this computer'));
+      expect(thisDeviceLabel(en, ClientPlatform.iOS), isNot('this computer'));
+      expect(thisDeviceLabel(en, ClientPlatform.linux), 'this computer');
+      expect(thisDeviceLabel(en, ClientPlatform.macOS), 'this Mac');
+      expect(thisDeviceLabel(en, ClientPlatform.windows), 'this PC');
+    });
+
+    test('the device has its Brazilian Portuguese name in the sentences that name it (#1751)', () {
+      final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+      expect(
+        {for (final p in ClientPlatform.values) p: thisDeviceLabel(pt, p)},
+        {
+          ClientPlatform.macOS: 'este Mac',
+          ClientPlatform.windows: 'este PC',
+          ClientPlatform.linux: 'este computador',
+          ClientPlatform.android: 'este dispositivo Android',
+          ClientPlatform.iOS: 'este iPhone ou iPad',
+        },
+      );
+      final here = thisDeviceLabel(pt, clientPlatform);
+      expect(
+        friendlyError(pt, const SocketException('x'), action: pt.actionConnect),
+        'Não foi possível conectar — seu setup não respondeu. '
+        'Verifique se ele está ligado e na mesma rede que $here.',
+      );
+      expect(pt.shellUseLocation(here), 'Obter local e hora com $here');
     });
 
     test('mobile permission hints point at the phone settings, not Linux', () {

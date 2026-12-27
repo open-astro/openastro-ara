@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using ASCOM.Common.DeviceInterfaces;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
@@ -131,6 +132,26 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly Coordinates Target = new(Angle.ByHours(5.0), Angle.ByDegree(30.0), Epoch.JNOW);
+
+        // Item L — the "Is the mount at Home?" question shows the mount's pier side next to its position.
+        [Test]
+        public async Task The_mount_status_carries_the_mounts_pier_side() {
+            using var svc = await ConnectedAtFalseZeroAsync(also: f => f.Side = PointingState.ThroughThePole);
+            await WaitForAsync(() => Runtime(svc)?.SideOfPier == "west", "the pier side");
+        }
+
+        // Item L — Alt/Az of the mount's RA/Dec from the site: the pole stands at the site's latitude, due north.
+        [Test]
+        public void Alt_and_Az_of_the_pole_are_the_latitude_and_north() {
+            var runtime = new TelescopeStateDto("idle", 3.0, 90.0, false, false, true);
+            var site = new SiteSettingsDto("Here", 40.0, -105.0, 0, "UTC", false, 0, 4, 2, "astronomical");
+
+            var at = TelescopeService.WithAltAz(runtime, site, new DateTimeOffset(2026, 12, 18, 6, 0, 0, TimeSpan.Zero));
+
+            Assert.That(at.AltitudeDegrees, Is.EqualTo(40.0).Within(1e-6));
+            Assert.That(Math.Min(at.AzimuthDegrees!.Value, 360 - at.AzimuthDegrees!.Value), Is.EqualTo(0).Within(1e-3));
+            Assert.That(TelescopeService.WithAltAz(runtime, null, DateTimeOffset.UnixEpoch).AltitudeDegrees, Is.Null, "no site, no Alt/Az");
+        }
 
         [Test]
         public async Task The_runtime_reports_an_unverified_position_after_a_connect_at_home() {

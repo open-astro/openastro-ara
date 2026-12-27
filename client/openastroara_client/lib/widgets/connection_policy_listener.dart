@@ -107,6 +107,8 @@ class _ConnectionPolicyListenerState
       SimpleMessageKind.question,
       l10n.takeoverWants(request.from),
       detail: l10n.takeoverDetail,
+      // Withdrawn after a while: it cannot wait to be opened.
+      urgent: true,
       actions: [
         SimpleMessageAction(l10n.takeoverKeep, () => answer(false)),
         SimpleMessageAction(l10n.takeoverAllow, () => answer(true)),

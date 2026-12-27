@@ -3,19 +3,16 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/sequence/imaging_run_body.dart';
-import '../../state/settings/camera_electronics_state.dart';
 import '../../state/settings/filter_set_state.dart';
 import '../../state/settings/filter_wheel_labels_state.dart';
-import '../../state/settings/imaging_defaults_state.dart';
-import '../../state/settings/optics_settings_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
-import '../../state/settings/site_settings_state.dart';
-import '../../state/planning/planning_prefs_state.dart';
 import '../../state/planning/sky_model_calibration_state.dart';
+import '../../state/planning/suggested_sub.dart';
 import '../../theme/ara_colors.dart';
-import '../../util/optimal_sub_local.dart';
 import '../adaptive_dialog.dart';
+import 'sub_length_notes.dart';
 
 /// What the user picked in the target-plan chooser: a per-filter plan (or
 /// null for the plain default loop) and whether to guide + dither.
@@ -27,8 +24,16 @@ class TargetPlanChoice {
   /// changes become Wait-for-User pauses (S58.12-b) so the user can swap
   /// screw-in filters by hand and press Resume.
   final bool manualFilterSwap;
-  const TargetPlanChoice(
-      {this.filterPlan, required this.guide, this.manualFilterSwap = false});
+
+  /// True when nobody was asked (no choice of filters to offer): the run takes
+  /// the suggested sub. False for a Basic pick, which is the default exposure.
+  final bool silent;
+  const TargetPlanChoice({
+    this.filterPlan,
+    required this.guide,
+    this.manualFilterSwap = false,
+    this.silent = false,
+  });
 }
 
 /// One selectable plan card: a label plus its ready-computed steps
@@ -37,7 +42,10 @@ class _PlanOption {
   final String label;
   final String subtitle;
   final List<FilterPlanStep>? steps;
-  const _PlanOption(this.label, this.subtitle, this.steps);
+
+  /// What there is to say about the lengths ([subLengthNotes]).
+  final List<SubLengthRow> subs;
+  const _PlanOption(this.label, this.subtitle, this.steps, [this.subs = const []]);
 }
 
 /// §Run smart targets — the plan chooser shown when a target is sent to the
@@ -62,12 +70,11 @@ Future<TargetPlanChoice?> showTargetPlanDialog(
   // #1140 P2 — the rig's fitted sky-model calibration, resolved BEFORE the
   // dialog builds its options (built once in initState): a fresh launch may
   // still be loading the store. An unreachable rig plans with the spec sheet.
-  var skyCalibrationK = const <String, double>{};
   try {
-    skyCalibrationK = (await ProviderScope.containerOf(context, listen: false)
-                .read(skyModelCalibrationProvider.future))
-            ?.appliedK ??
-        const {};
+    await ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(skyModelCalibrationProvider.future);
   } catch (_) {
     // no scope, or the store failed: spec-sheet model
   }
@@ -80,7 +87,6 @@ Future<TargetPlanChoice?> showTargetPlanDialog(
       decDeg: decDeg,
       remainingDarkHours: remainingDarkHours,
       guiderAvailable: guiderAvailable,
-      skyCalibrationK: skyCalibrationK,
     ),
   );
 }
@@ -109,51 +115,6 @@ bool planOptionsAvailable(List<PlanningFilter> filters) {
   return hasMono || swappable >= 2;
 }
 
-/// A practical per-filter sub length (the plan chooser's, and Simple Mode
-/// Run's hint): the local Glover recommendation, never below the user's
-/// default exposure (Glover's floor is a MINIMUM — "8 s works" is true but
-/// nobody wants 3,000 files), never above the
-/// saturation ceiling, capped at 10 min so a narrowband floor can't demand
-/// unguidable subs. Falls back to the default exposure when the setup
-/// can't compute.
-double suggestedSubSeconds(
-  WidgetRef ref, {
-  required String filterName,
-  required double raDeg,
-  required double decDeg,
-  required double defaultExposure,
-  Map<String, double> skyCalibrationK = const {},
-}) {
-  final outcome = resolveOptimalSubLocal(
-    optics: ref.read(opticsSettingsProvider.notifier).saved,
-    electronics: ref.read(cameraElectronicsProvider.notifier).saved,
-    site: ref.read(siteSettingsProvider.notifier).saved,
-    filterSet: ref.read(filterSetProvider.notifier).saved ?? const FilterSetSettings(),
-    filterName: filterName,
-    raDeg: raDeg,
-    decDeg: decDeg,
-    noiseTolerancePct: ref.read(planningPrefsProvider).noiseTolerancePct,
-    skyCalibrationK: skyCalibrationK,
-  );
-  if (outcome is! LocalOptimalSubSuccess) {
-    return defaultExposure > 0 ? defaultExposure : 60;
-  }
-  final r = outcome.result;
-  var sec = math.max(r.recommendedSec, defaultExposure);
-  if (r.viable) sec = math.min(sec, r.ceilingSec);
-  // Floor at 30 s: past the Glover floor the quality penalty is essentially
-  // flat, but a 10 s luminance plan means ~350 files/hour — hours of extra
-  // stacking for no measurable gain. (The per-node advisor still shows the
-  // pure floor; this floor is a PLAN practicality, not physics.) The
-  // saturation ceiling still wins when the sky is truly that bright.
-  sec = sec.clamp(30.0, 600.0);
-  if (r.viable && r.ceilingSec < sec) sec = math.max(1.0, r.ceilingSec);
-  // Round to something a human would type: nearest 10 s above a minute,
-  // nearest 5 s below.
-  final step = sec >= 60 ? 10 : 5;
-  return math.max(step, (sec / step).round() * step).toDouble();
-}
-
 /// A plan row's frames (the plan chooser's, and Simple Mode Plan's): tonight's
 /// remaining window split evenly across [filterCount] filters at
 /// [exposureSeconds] a sub; with no window, 60 frames split the same way.
@@ -176,7 +137,6 @@ class _TargetPlanDialog extends ConsumerStatefulWidget {
     required this.decDeg,
     required this.remainingDarkHours,
     required this.guiderAvailable,
-    this.skyCalibrationK = const {},
   });
 
   final String targetName;
@@ -184,10 +144,6 @@ class _TargetPlanDialog extends ConsumerStatefulWidget {
   final double decDeg;
   final double? remainingDarkHours;
   final bool guiderAvailable;
-
-  /// #1140 P2 — the rig's sky-model calibration by filter-kind wire token
-  /// (`SkyModelCalibration.appliedK`), resolved by [showTargetPlanDialog].
-  final Map<String, double> skyCalibrationK;
 
   @override
   ConsumerState<_TargetPlanDialog> createState() => _TargetPlanDialogState();
@@ -217,36 +173,33 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
     _options = _buildOptions();
   }
 
-  List<FilterPlanStep> _steps(List<PlanningFilter> picked) {
-    // The create refuses before this chooser while the defaults are not
-    // loaded (create_imaging_run); 0 = no default sub (ADR 0015).
-    final defaults = ref.read(imagingDefaultsProvider.notifier).saved;
-    final defaultExposure = defaults == null
-        ? 0.0
-        : defaults.defaultExposure.inMilliseconds /
-            Duration.millisecondsPerSecond;
-    return [
+  /// The option [label] for [picked]: each filter at its own suggested sub,
+  /// and the dark hours split between them.
+  _PlanOption _option(String label, List<PlanningFilter> picked) {
+    final inputs = ref.read(suggestedSubInputsProvider);
+    final subs = <SubLengthRow>[
       for (final f in picked)
-        () {
-          final exp = suggestedSubSeconds(
-            ref,
-            filterName: f.name,
-            raDeg: widget.raDeg,
-            decDeg: widget.decDeg,
-            defaultExposure: defaultExposure,
-            skyCalibrationK: widget.skyCalibrationK,
-          );
-          return FilterPlanStep(
-            filterName: f.name,
-            exposureSeconds: exp,
-            frameCount: planFrameCount(
-              exp,
-              remainingDarkHours: widget.remainingDarkHours,
-              filterCount: picked.length,
-            ),
-          );
-        }(),
+        switch (inputs.of(
+          filterName: f.name,
+          raDeg: widget.raDeg,
+          decDeg: widget.decDeg,
+        )) {
+          final s => (filterName: f.name, seconds: s.seconds, suggested: s),
+        },
     ];
+    final steps = [
+      for (final s in subs)
+        FilterPlanStep(
+          filterName: s.filterName,
+          exposureSeconds: s.seconds,
+          frameCount: planFrameCount(
+            s.seconds,
+            remainingDarkHours: widget.remainingDarkHours,
+            filterCount: picked.length,
+          ),
+        ),
+    ];
+    return _PlanOption(label, _subtitle(steps), steps, subs);
   }
 
   static String _fmtSec(double s) =>
@@ -268,13 +221,11 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
         ?byKind(k),
     ];
     if (narrow.isNotEmpty) {
-      final steps = _steps(narrow);
-      options.add(_PlanOption(
+      options.add(_option(
         narrow.length == 3
             ? 'Narrowband · SHO'
             : 'Narrowband · ${narrow.map((f) => f.name).join(" / ")}',
-        _subtitle(steps),
-        steps,
+        narrow,
       ));
     }
 
@@ -283,19 +234,16 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
         ?byKind(k),
     ];
     if (broad.isNotEmpty) {
-      final steps = _steps(broad);
-      options.add(_PlanOption(
+      options.add(_option(
         broad.length >= 4 ? 'Broadband · LRGB' : 'Broadband · ${broad.map((f) => f.name).join(" / ")}',
-        _subtitle(steps),
-        steps,
+        broad,
       ));
     }
 
     // Every filter singly — for the "just shoot Ha tonight" session.
     for (final f in filters) {
       if (f.kind == FilterKind.osc) continue;
-      final steps = _steps([f]);
-      options.add(_PlanOption('${f.name} only', _subtitle(steps), steps));
+      options.add(_option('${f.name} only', [f]));
     }
 
     options.add(const _PlanOption(
@@ -342,6 +290,16 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
                   style:
                       TextStyle(color: AraColors.accentInfo, fontSize: 12),
                 ),
+              ],
+              if (typicalCameraNote(
+                    context.l10n,
+                    [for (final o in _options) ...o.subs],
+                  )
+                  case final note?) ...[
+                const SizedBox(height: 8),
+                Text(note.text,
+                    style: const TextStyle(
+                        color: AraColors.accentInfo, fontSize: 12)),
               ],
               const SizedBox(height: 12),
               for (var i = 0; i < _options.length; i++)
@@ -445,6 +403,13 @@ class _PlanCard extends StatelessWidget {
                 Text(option.subtitle,
                     style: const TextStyle(
                         color: AraColors.textSecondary, fontSize: 11.5)),
+                for (final note in subLengthNotes(context.l10n, option.subs))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(note.text,
+                        style: const TextStyle(
+                            color: AraColors.accentInfo, fontSize: 11.5)),
+                  ),
               ],
             ),
           ),

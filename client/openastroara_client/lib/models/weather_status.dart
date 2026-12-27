@@ -55,7 +55,7 @@ class WeatherStatus extends EquipmentDeviceStatus {
     return WeatherStatus(
       deviceId: json['device_id'] as String? ?? '',
       name: json['name'] as String? ?? '',
-      connectionState: equipmentConnectionStateFromWire(json['state'] as String?),
+      connectionState: equipmentConnectionStateOf(json),
       temperatureC: d('temperature_c'),
       humidityPct: d('humidity_pct'),
       dewPointC: d('dew_point_c'),

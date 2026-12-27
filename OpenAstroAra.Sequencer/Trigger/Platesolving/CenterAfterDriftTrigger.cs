@@ -21,6 +21,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
@@ -51,17 +52,18 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
     public class CenterAfterDriftTrigger : SequenceTrigger, IValidatable {
 
         public CenterAfterDriftTrigger(IFrameSolveFeed? feed = null, ICenteringExecutor? centeringExecutor = null,
-                ITelescopeMediator? telescopeMediator = null, ICameraMediator? cameraMediator = null) : base() {
+                ITelescopeMediator? telescopeMediator = null, ICameraMediator? cameraMediator = null, IAutofocusExecutor? autofocusExecutor = null) : base() {
             this.feed = feed;
             this.centeringExecutor = centeringExecutor;
             this.telescopeMediator = telescopeMediator;
             this.cameraMediator = cameraMediator;
+            this.autofocusExecutor = autofocusExecutor;
             DistanceArcMinutes = 10;
             AfterExposures = 1;
             Coordinates = new InputCoordinates();
         }
 
-        private CenterAfterDriftTrigger(CenterAfterDriftTrigger cloneMe) : this(cloneMe.feed, cloneMe.centeringExecutor, cloneMe.telescopeMediator, cloneMe.cameraMediator) {
+        private CenterAfterDriftTrigger(CenterAfterDriftTrigger cloneMe) : this(cloneMe.feed, cloneMe.centeringExecutor, cloneMe.telescopeMediator, cloneMe.cameraMediator, cloneMe.autofocusExecutor) {
             CopyMetaData(cloneMe);
         }
 
@@ -69,6 +71,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
         private readonly ICenteringExecutor? centeringExecutor;
         private readonly ITelescopeMediator? telescopeMediator;
         private readonly ICameraMediator? cameraMediator;
+        private readonly IAutofocusExecutor? autofocusExecutor;
 
         public override object Clone() {
             return new CenterAfterDriftTrigger(this) {
@@ -164,16 +167,30 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
         public bool SolveInFlight => Volatile.Read(ref solveInFlight) is { IsCompleted: false };
 
         public override void SequenceBlockInitialize() {
+            // The new generation first, then the reset: a solve of the block before that lands in between is cleared by it.
+            Interlocked.Increment(ref blockGeneration);
             ResetSolveState();
             // Frames saved before this block (another target's lights) are not this target's drift.
             lastSeenSequence = feed?.LatestLight?.Sequence ?? -1;
-            Interlocked.Increment(ref blockGeneration);
         }
 
         public override void SequenceBlockTeardown() {
             // Orphan any solve still running for this block: its result must not carry into the next target.
             Interlocked.Increment(ref blockGeneration);
             ResetSolveState();
+        }
+
+        /// <summary>Keeps a measured drift, unless its block ended meanwhile. One step under the gate: a block that ends
+        /// after the check waits with its reset, and clears this value.</summary>
+        private bool TryKeepDrift(double arcMinutes, int generation) {
+            lock (gate) {
+                if (Volatile.Read(ref blockGeneration) != generation) {
+                    return false;
+                }
+                lastDistanceArcMinutes = arcMinutes;
+            }
+            RaisePropertyChanged(nameof(LastDistanceArcMinutes));
+            return true;
         }
 
         private void ResetSolveState() {
@@ -237,7 +254,9 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 }
                 var separation = solved.Transform(Epoch.J2000) - target.Transform(Epoch.J2000);
                 var distance = separation.Distance.ArcMinutes;
-                LastDistanceArcMinutes = distance;
+                if (!TryKeepDrift(distance, generation)) {
+                    return; // the block ended while measuring
+                }
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift: {distance:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
             } catch (Exception ex) {
                 Logger.Error($"Center after drift: measuring frame {frameId} failed", ex);
@@ -257,16 +276,31 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 Status = string.Create(CultureInfo.InvariantCulture, $"Target drifted {drift:0.#}′ — re-centering"),
             });
             Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Center after drift: {drift:0.##}′ from {target} — re-centering"));
-            var converged = (await centeringExecutor.CenterAsync(target, progress ?? new Progress<ApplicationStatus>(), token)).Success;
-            // Whatever the outcome the stale measurement is gone: the next solve decides again. The
-            // generation bump also orphans a solve still running for the frame taken BEFORE this
+            // A failed re-centre may leave the mount off the target: tried once more, then the run pauses, as a go-to does.
+            var block = ItemUtility.GetTargetBlockFrom(context);
+            try {
+                await GoToOrPause.RunAsync(ItemUtility.GetPauseGate(context), endsBelowHorizon: block is not null,
+                    atTarget => RecenterAsync(centeringExecutor, target, atTarget, progress, token), progress, token,
+                    GoToOrPause.PlanFocuses(context) ? autofocusExecutor : null);
+            } catch (TargetBelowHorizonException) when (block is not null) {
+                Logger.Error($"Center after drift: the target is below the horizon limit, so the rest of {block.Name} is skipped.");
+                _ = block.Interrupt();
+                throw;
+            }
+        }
+
+        private async Task RecenterAsync(ICenteringExecutor executor, Coordinates target, bool atTarget, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+            progress ??= new Progress<ApplicationStatus>();
+            var centered = atTarget ? await executor.CenterAgainAsync(target, null, progress, token) : await executor.CenterAsync(target, progress, token);
+            // The generation bump orphans a solve still running for the frame taken BEFORE this
             // re-centre (AfterExposures = 1 starts one on the same boundary that fired); landing late
             // it would write the old drift back and buy a second, needless re-centre.
             Interlocked.Increment(ref blockGeneration);
-            ResetSolveState();
-            if (!converged) {
-                throw new SequenceEntityFailedException("Center-after-drift: centering did not converge within the profile's threshold/attempts.");
+            if (!centered.Success) {
+                // The drift stays measured: a pause that ends this trigger must find it due again on Resume.
+                throw CenteringFailedException.For(centered);
             }
+            ResetSolveState();
         }
 
         public override void AfterParentChanged() {

@@ -72,15 +72,16 @@ namespace OpenAstroAra.Test {
             telescope = new Mock<ITelescopeService>();
             notifications = new Mock<INotificationService>();
             ws = new Mock<IWsBroadcaster>();
-            published = new List<(string, JsonElement)>();
-            posted = new List<NotificationDto>();
+            // The fakes keep the lists of their own test: a late call of the test before lands in that one's lists.
+            var events = published = new List<(string, JsonElement)>();
+            var notices = posted = new List<NotificationDto>();
             lock (heldTexts) { heldTexts.Clear(); } // the fixture instance is shared across tests
 
             ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
-                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => { lock (published) { published.Add((t, p)); } })
+                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => { lock (events) { events.Add((t, p)); } })
                 .Returns(Task.CompletedTask);
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
-                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (posted) { posted.Add(n); } })
+                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (notices) { notices.Add(n); } })
                 .Returns(Task.CompletedTask);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid>());
             sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
@@ -155,6 +156,86 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        private static async Task StandsStillAsync(HostGoingDown host) {
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (host.Waiting == 0) {
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "the reaction went on while the host goes down");
+                await Task.Delay(5);
+            }
+        }
+
+        // #1901 — rig, 2026-12-17: the bridge stopped with the host and the mount's ladder, which ends in a park, ran.
+        [TestCase(1, TestName = "A_reconnect_ladder_under_way_stands_still_while_the_host_goes_down")]
+        [TestCase(5, TestName = "A_ladder_at_its_end_does_not_park_while_the_host_goes_down")]
+        public async Task A_ladder_waits_out_the_shutdown(int commitAtTry) {
+            using var host = new HostGoingDown();
+            ReconnectAlwaysFails(DeviceType.Telescope);
+            var tries = 0;
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Telescope, It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (++tries == commitAtTry) {
+                    host.Commit();
+                }
+                return new ReconnectOutcome(1, 1);
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host) {
+                DelayShaper = _ => TimeSpan.Zero,
+                ConnectPollInterval = TimeSpan.FromMilliseconds(5),
+                LingerMaxAttempts = 0,
+            };
+
+            service.OnFault(Fault(DeviceType.Telescope));
+            await StandsStillAsync(host);
+            Assert.Multiple(() => {
+                Assert.That(tries, Is.EqualTo(commitAtTry));
+                sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never);
+                telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+                Assert.That(Actions(), Does.Not.Contain("gave_up"));
+            });
+
+            host.CallOff();
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(tries, Is.EqualTo(5), "the host stays up: the ladder goes on");
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_ladder_that_waits_out_a_stopping_daemon_ends_without_a_park() {
+            using var stopping = new CancellationTokenSource();
+            using var host = new HostGoingDown(applicationStopping: stopping.Token);
+            ReconnectAlwaysFails(DeviceType.Telescope);
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Telescope, It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                stopping.Cancel();
+                return new ReconnectOutcome(1, 1);
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host) { DelayShaper = _ => TimeSpan.Zero };
+
+            service.OnFault(Fault(DeviceType.Telescope));
+            await StandsStillAsync(host);
+            await service.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        // #1185 — a fault in a step of the sky flats: what the reaction does later is not a move of the flats.
+        [Test]
+        public async Task A_reaction_to_a_fault_in_the_sky_flats_does_not_note_its_moves_as_theirs() {
+            LeftMoves? noted = new();
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).Callback(() => noted = LeftMoves.Current).ReturnsAsync(1);
+            LeftMoves.Enter(new LeftMoves());
+
+            for (var i = 0; i < 3; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+                await service.WhenIdleAsync();
+            }
+
+            Assert.That(noted, Is.Null);
+        }
+
         [Test]
         public async Task The_third_mount_op_fault_within_the_window_aborts_and_parks() {
             sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(2);
@@ -173,6 +254,53 @@ namespace OpenAstroAra.Test {
             Assert.That(posted.Any(n => n.Severity == NotificationSeverity.Error
                     && n.Title.Contains("persistent op faults", StringComparison.Ordinal)),
                 Is.True, "the escalation posts an Error notification naming the pattern");
+        }
+
+        [Test]
+        public async Task A_mount_fault_after_the_users_Resume_does_not_park_for_the_faults_before_it() {
+            for (var i = 0; i < 2; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.OpError));
+                await service.WhenIdleAsync();
+            }
+            sequencer.Setup(s => s.LastUserResumeUtc).Returns(DateTimeOffset.UtcNow);
+            await Task.Delay(20);
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.OpError));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        // #1901 — the escalation runs no ladder: it aborts and parks as soon as it starts.
+        [TestCase(false, TestName = "A_device_that_keeps_failing_aborts_and_parks_nothing_while_the_host_goes_down")]
+        [TestCase(true, TestName = "The_host_that_goes_down_during_the_abort_gets_no_park_after_it")]
+        public async Task An_escalation_waits_out_the_shutdown(bool commitInTheAbort) {
+            using var host = new HostGoingDown();
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (commitInTheAbort) {
+                    host.Commit();
+                }
+                return 1;
+            });
+            service.Dispose();
+            service = new FaultReactionService(hub: null, reconnector.Object, profiles.Object, () => sequencer.Object,
+                telescope.Object, notifications.Object, ws.Object, goingDown: host);
+            for (var i = 0; i < 2; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+                await service.WhenIdleAsync();
+            }
+            if (!commitInTheAbort) {
+                host.Commit();
+            }
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+            await StandsStillAsync(host);
+            sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), commitInTheAbort ? Times.Once : Times.Never);
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            host.CallOff();
+            await service.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         private static readonly string[] PolarAlignThenAlignerThenPark = ["polar fault_park", "aligner", "park"];
@@ -1170,6 +1298,7 @@ namespace OpenAstroAra.Test {
             var guiderService = new FaultReactionService(hub, reconnector.Object, profiles.Object, () => sequencer.Object,
                 telescope.Object, notifications.Object, ws.Object, faultLog: log.Object) {
                 ReleasePollInterval = TimeSpan.FromMilliseconds(10),
+                GuideCameraDropGrace = TimeSpan.Zero,
             };
             guiderService.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
             return (hub, guiderService, log);
@@ -1202,7 +1331,8 @@ namespace OpenAstroAra.Test {
             lock (published) {
                 Assert.That(published.Select(e => e.Type), Does.Contain(WsEventCatalog.EquipmentFault.Token));
             }
-            Assert.That(posted.Select(n => n.Title), Does.Contain("Guide star lost — sequence paused"));
+            // The action goes out first, the notification follows.
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Any(n => n.Title == "Guide star lost — sequence paused"); } }), Is.True);
         }
 
         [Test]
@@ -1348,8 +1478,7 @@ namespace OpenAstroAra.Test {
             var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
 
             hub.Publish(fault);
-            await Task.Delay(50);
-            await guiderService.WhenIdleAsync();
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Count == 1; } }), Is.True, "still gone after the grace: the user is told");
             hub.Recovered(fault);
 
             Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Count == 2; } }), Is.True);
@@ -1358,21 +1487,64 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_guide_camera_that_recovers_before_its_drop_is_announced_posts_back_once() {
+        public async Task A_guide_camera_back_within_the_grace_with_no_run_active_is_recorded_and_not_announced() {
             var pausing = new TaskCompletionSource<IReadOnlyList<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).Returns(pausing.Task);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).Returns(pausing.Task);
-            var (hub, guiderService, _) = GuiderRig();
+            var (hub, guiderService, log) = GuiderRig();
             using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromSeconds(30);
             var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
 
             hub.Publish(fault);
-            hub.Recovered(fault); // back before the episode learned no run was active
             pausing.SetResult(new List<Guid>());
-            await guiderService.WhenIdleAsync();
-            await Task.Delay(50);
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            // The guider reopened its camera, as after an AlpacaBridge restart. "Guide camera back" would be posted inside
+            // this call, or by an episode that is not over yet.
+            hub.Recovered(fault);
+            await guiderService.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
 
-            Assert.That(posted.Select(n => n.Title), Is.EqualTo(GuideCameraDroppedThenBack));
+            Assert.That(posted, Is.Empty, "nothing was running and the camera is back: nothing to tell");
+            log.Verify(l => l.RecordActionAsync(fault, "notify_only", null, It.IsAny<CancellationToken>()), Times.Once, "the drop stays in the fault log");
+        }
+
+        [Test]
+        public async Task A_run_started_while_the_guide_camera_is_gone_is_paused_after_the_grace() {
+            var active = false;
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Volatile.Read(ref active) ? new List<Guid> { Guid.NewGuid() } : []);
+            var (hub, guiderService, log) = GuiderRig();
+            using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromMilliseconds(400);
+            var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
+
+            hub.Publish(fault);
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            Volatile.Write(ref active, true); // the user presses Start, told nothing about the camera
+
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Count > 0; } }), Is.True);
+            lock (posted) {
+                Assert.That(posted[0].Title, Is.EqualTo("Guide camera dropped — sequence paused"), "never \"no sequence was running\"");
+            }
+            log.Verify(l => l.RecordActionAsync(fault, "notify_only", null, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task Another_guider_fault_while_a_camera_drop_waits_still_gets_its_own_reaction() {
+            var active = false;
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Volatile.Read(ref active) ? new List<Guid> { Guid.NewGuid() } : []);
+            var (hub, guiderService, _) = GuiderRig();
+            using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromSeconds(30);
+
+            hub.Publish(GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected"));
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            Assert.That(await WaitUntilAsync(() => !guiderService.HasEpisode(DeviceType.Guider)), Is.True, "the drop's first episode is over; its wait goes on");
+            Volatile.Write(ref active, true);
+            hub.Publish(GuiderFault(EquipmentFaultKind.Disconnected, "link_down")); // the guider program died
+
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("sequence_paused")), Is.True, "the lost guider must pause the run");
         }
 
         [Test]
@@ -1462,6 +1634,23 @@ namespace OpenAstroAra.Test {
 
             Assert.That(Actions().Count(a => a == "reconnecting"), Is.EqualTo(1), "one episode, not two");
             reconnector.Verify(r => r.RecoverAsync(DeviceType.Camera, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_cooler_that_does_not_cool_holds_an_active_run_for_the_user_with_the_reason() {
+            var run = Guid.NewGuid();
+            sequencer.Setup(s => s.ActiveRunIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { run });
+            sequencer.Setup(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(1);
+
+            service.OnFault(Fault(DeviceType.Camera, EquipmentFaultKind.ValueMismatch));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.HoldRunsForUserAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(run)),
+                SequencerService.CoolerStoppedReasonCode, CameraService.CoolerStoppedText, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That(PostedMessage("Camera cooler stopped: run paused"), Does.Contain("12 V cable").And.Contain("press Resume"));
+            Assert.That(posted, Has.Count.EqualTo(1));
+            Assert.That(Actions(), Does.Contain("sequence_paused"));
         }
 
         [Test]

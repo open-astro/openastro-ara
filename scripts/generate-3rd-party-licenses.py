@@ -139,9 +139,9 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright (c) 2017 Luan Nico and the Blue Fire team",
     },
     "material_ui": {
-        # 1.12.0 verified 2026-11-30: LICENSE is the Flutter SDK's BSD-3-Clause
-        # text, byte-identical to cupertino_ui 1.1.7's.
-        "version": "1.12.0",
+        # 1.14.0 verified 2026-12-23: LICENSE byte-identical to 1.12.0 (the
+        # Flutter SDK's BSD-3-Clause text).
+        "version": "1.14.0",
         "license": "BSD-3-Clause",
         "copyright": "Copyright 2013 The Flutter Authors",
     },
@@ -247,7 +247,8 @@ PUB_LICENSES: dict[str, dict[str, str]] = {
         "copyright": "Copyright 2017 The Chromium Authors",
     },
     "path_provider": {
-        "version": "2.1.6",
+        # 2.1.7 verified 2026-12-23: LICENSE byte-identical to 2.1.6 (BSD-3-Clause).
+        "version": "2.1.7",
         "license": "BSD-3-Clause",
         "copyright": "Copyright 2013 The Flutter Authors",
     },
@@ -329,7 +330,7 @@ here so this file's --check gate flags any drift):
     from SOFA under license; ARA does NOT itself constitute software provided
     by and/or endorsed by SOFA; and no ARA routine uses the "iau"/"sofa" name
     prefix. Unmodified upstream release, compiled into liberfa on every build.
-  * SuperNOVAS — v1.8.0, git submodule third_party/supernovas,
+  * SuperNOVAS — v1.9.0-rc1, git submodule third_party/supernovas,
     https://github.com/Smithsonian/SuperNOVAS. Smithsonian Astrophysical
     Observatory's maintained fork of USNO NOVAS C 3.1. PUBLIC DOMAIN (The
     Unlicense). Compiled unmodified into libsupernovas with its legacy JPL
@@ -347,6 +348,12 @@ here so this file's --check gate flags any drift):
     scripts/update-dut1-table.py). Work of the U.S. Government — "Approved for
     public release: distribution unlimited". Cited as a courtesy to IERS/USNO.
     https://datacenter.iers.org/
+  * JPL Planetary Ephemeris DE421/LE421 — NASA Jet Propulsion Laboratory,
+    California Institute of Technology (OpenAstroAra.Astrometry/External/JPLEPH,
+    1899 to 2053, read by SuperNOVAS' legacy JPL reader). Published by JPL for
+    public download with no licence terms stated. Cited as a courtesy to
+    NASA/JPL: Folkner, Williams & Boggs 2009, IPN Progress Report 42-178.
+    https://ssd.jpl.nasa.gov/planets/eph_export.html
 
 Engines and companions installed as SEPARATE packages (openastro-guider,
 alpacabridge, ASTAP) carry their own licenses and are not part of this

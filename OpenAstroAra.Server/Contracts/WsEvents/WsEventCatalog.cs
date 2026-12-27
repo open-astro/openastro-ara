@@ -140,7 +140,7 @@ public static class WsEventCatalog {
     // darks belong to the previous camera and should be rebuilt. Payload: {reason: "guide_camera_changed"}.
     public static readonly WsEvent GuiderDarkLibraryInvalidated = new("guider.dark_library.invalidated");
     // §45 polar alignment — the routine lifecycle (started/stopped) plus the engine's live stream:
-    // progress per solved iteration ({iteration, altitude/azimuth/total_error_arcmin, zone, solved}),
+    // progress per solved iteration ({iteration, altitude/azimuth/total_error_arcmin, zone?, solved, readout_caution?}),
     // frame_started when a capture begins ({frame_id, exposure_seconds}), frame_complete per capture
     // ({frame_id, solved, consecutive_solve_failures, exposure_seconds, capture_ms, solve_ms?, ra_deg?,
     // dec_deg?}), paused when
@@ -155,8 +155,8 @@ public static class WsEventCatalog {
     public static readonly WsEvent PolarAlignError = new("polar_align.error");
     // Stages: stage on every chain state change ({stage, state, check_solves_done, check_solves_total, check_result once
     // known}); after Done the chain is homing, checking, homing on a mount that finds Home (checking alone on one that does
-    // not). checked is terminal, sent once the mount is back Home (the PolarAlignCheckResultDto fields). needs_home was
-    // retired by #2048.
+    // not). Measure again goes through homing (on a mount that finds Home) and seeding with the stage still align. checked is
+    // terminal, sent once the mount is back Home (the PolarAlignCheckResultDto fields). needs_home was retired by #2048.
     // started and progress also carry {stage}.
     public static readonly WsEvent PolarAlignStage = new("polar_align.stage");
     public static readonly WsEvent PolarAlignChecked = new("polar_align.checked");
@@ -187,7 +187,7 @@ public static class WsEventCatalog {
     // (measured at best focus when the confirmation frame read, else the fit's prediction), final_stars?,
     // duration_seconds, probes } — probes = Smart shots taken, or for Classic the probes on the run record
     // (coarse, dropped and the §59.7 backlash shots included; a re-centred sweep's earlier attempts are not), backlash_up_steps? +
-    // backlash_verified? (§59.7, a Classic sweep whose backlash probe measured). `failed` closes an unsuccessful one: { reason, restored_position? } —
+    // backlash_verified? (§59.7, a Classic sweep whose backlash probe ran and measured). `failed` closes an unsuccessful one: { reason, restored_position? } —
     // reason "cancelled" is the user's Cancel (POST /api/v1/autofocus/cancel). The full run (every probe,
     // the sampled fit curve, the rendered frame) rehydrates from GET /api/v1/autofocus/state.
     public static readonly WsEvent AutofocusStepComplete = new("autofocus.step_complete");
@@ -282,8 +282,8 @@ public static class WsEventCatalog {
 
     // Phase 9 — server lifecycle + notifications + storage
     public static readonly WsEvent ServerRestartImminent = new("server.restart_imminent");
-    // #1865 — restart-on-idle asked while a run is active: server.restart_pending { reason, requested_utc };
-    // the restart follows (server.restart_imminent) when the run ends.
+    // #1865 — a restart-on-idle waits for work on the rig: server.restart_pending { reason, requested_utc }; the restart
+    // follows (server.restart_imminent) when that ends. Sent again when new work starts inside the 2 s notice (#1951).
     public static readonly WsEvent ServerRestartPending = new("server.restart_pending");
     // #1951 — a queued restart-on-idle was cancelled: server.restart_cancelled { reason, cancelled_utc }.
     public static readonly WsEvent ServerRestartCancelled = new("server.restart_cancelled");
@@ -325,10 +325,23 @@ public static class WsEventCatalog {
     /// (ws-events.json) reads the payload shape from these types; an event not listed here keeps a hand-built payload.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, Type> Payloads = new Dictionary<string, Type> {
+        [EquipmentStateChanged.Token] = typeof(EquipmentStateChangedPayload),
+        [EquipmentConnected.Token] = typeof(EquipmentConnectionPayload),
+        [EquipmentDisconnected.Token] = typeof(EquipmentConnectionPayload),
+        [EquipmentConnectionFailed.Token] = typeof(EquipmentConnectionPayload),
+        [EquipmentFault.Token] = typeof(EquipmentFaultPayload),
+        [FilterWheelManualSwap.Token] = typeof(FilterWheelManualSwapPayload),
+        [SwitchValueMismatch.Token] = typeof(SwitchValueMismatchPayload),
         [CameraExposureStarted.Token] = typeof(ExposureStartedPayload),
         [CameraExposureComplete.Token] = typeof(ExposureCompletePayload),
         [CameraExposureFailed.Token] = typeof(ExposureFailedPayload),
+        [FrameComplete.Token] = typeof(FrameCompletePayload),
+        [FrameAnalyzed.Token] = typeof(FrameAnalyzedPayload),
+        [FramePreviewVariantEvicted.Token] = typeof(FramePreviewVariantEvictedPayload),
         [EndNightProgress.Token] = typeof(EndNightProgressPayload),
+        [TelescopeSlewStarted.Token] = typeof(TelescopeSlewStartedPayload),
+        [TelescopeSlewComplete.Token] = typeof(TelescopeSlewCompletePayload),
+        [TelescopeSlewAborted.Token] = typeof(TelescopeSlewAbortedPayload),
         [TelescopeLimitReached.Token] = typeof(TelescopeLimitReachedPayload),
         [NotificationPosted.Token] = typeof(NotificationPostedPayload),
     };

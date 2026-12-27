@@ -31,6 +31,9 @@ public enum EquipmentIdentityOutcome {
     /// <summary>A different non-empty UniqueID answers in the slot, or the same UniqueID under a different
     /// device name (a bridge that numbers its devices by slot): the gear changed.</summary>
     Changed,
+    /// <summary>The same mount, stored under its bridge's generic name, now answers with its model: store the model
+    /// quietly.</summary>
+    Named,
 }
 
 /// <summary>Pure half of the #1362 reconcile: what a slot's live identity means against the stored one.</summary>
@@ -78,8 +81,9 @@ public static class EquipmentIdentityReconcile {
     /// <summary>Compare the stored identity with what the slot answers now. A blank live id (a bridge that
     /// reports none, an unreachable management API) decides nothing: the profile keeps what it has.
     /// #1589 field report: a bridge can give a different camera the same UniqueID in the same slot, so a
-    /// different device name under the same id is a change too (both names non-empty, case and spaces ignored).</summary>
-    public static EquipmentIdentityOutcome Decide(DeviceIdentityDto? stored, AlpacaConfiguredDevice? live) {
+    /// different device name under the same id is a change too (both names non-empty, case and spaces ignored).
+    /// Except a mount's generic name: see <see cref="IsGenericMountNameOf"/>.</summary>
+    public static EquipmentIdentityOutcome Decide(GearSlot slot, DeviceIdentityDto? stored, AlpacaConfiguredDevice? live) {
         var liveId = (live?.UniqueId ?? string.Empty).Trim();
         if (liveId.Length == 0) {
             return EquipmentIdentityOutcome.Unchanged;
@@ -93,10 +97,28 @@ public static class EquipmentIdentityReconcile {
         }
         var storedName = (stored?.Name ?? string.Empty).Trim();
         var liveName = (live?.Name ?? string.Empty).Trim();
-        return storedName.Length > 0 && liveName.Length > 0
-                && !string.Equals(storedName, liveName, StringComparison.OrdinalIgnoreCase)
-            ? EquipmentIdentityOutcome.Changed
-            : EquipmentIdentityOutcome.Unchanged;
+        if (storedName.Length == 0 || liveName.Length == 0 || string.Equals(storedName, liveName, StringComparison.OrdinalIgnoreCase)) {
+            return EquipmentIdentityOutcome.Unchanged;
+        }
+        if (slot == GearSlot.Telescope) {
+            if (IsGenericMountNameOf(liveName, storedName)) {
+                return EquipmentIdentityOutcome.Unchanged; // the stored model stays, so a real swap behind it is still seen
+            }
+            if (IsGenericMountNameOf(storedName, liveName)) {
+                return EquipmentIdentityOutcome.Named;
+            }
+        }
+        return EquipmentIdentityOutcome.Changed;
+    }
+
+    /// <summary>Whether <paramref name="generic"/> is what AlpacaBridge calls a mount of that maker until it has read
+    /// the model: "iOptron Telescope" for "iOptron HAE29C EQ". It reads the model again on every connect, and a query
+    /// that fails leaves the generic name, so a poor reconnect is not another mount (rig night 2026-12-15).</summary>
+    private static bool IsGenericMountNameOf(string generic, string model) {
+        const string suffix = " Telescope";
+        // With its trailing space: "iOptron " starts "iOptron HAE29C EQ".
+        return generic.Length > suffix.Length && generic.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            && model.StartsWith(generic[..^(suffix.Length - 1)], StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>What a swap in a slot invalidates and what the user should re-check: the derived values

@@ -126,11 +126,12 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             AraGuiderProfileName(araProfileName) + "-" + araProfileId.ToString("N")[..8];
 
         /// <summary>
-        /// The guider-side profile name for an ARA profile: the ARA profile's DISPLAY NAME, verbatim
-        /// (trimmed). The slugged <c>ara-&lt;slug&gt;-&lt;id8&gt;</c> form read as machine noise in the
+        /// The guider-side profile name for an ARA profile: the ARA profile's DISPLAY NAME
+        /// (trimmed), as the guider receives it. The slugged <c>ara-&lt;slug&gt;-&lt;id8&gt;</c> form read as machine noise in the
         /// guider's own UI, so the twin now carries the exact name the user gave the rig ("Backyard RC8",
         /// not "ara-backyard-rc8-a3f8e1c2"). A name that trims to empty falls back to <c>"Ara Default"</c>.
-        /// PHD2 profile names are arbitrary strings, so no character sanitizing is needed.
+        /// <see cref="SendMessage{T}"/> writes ASCII, so each other character reaches the guider as <c>?</c>:
+        /// "Askar N160 · AM5N" is stored as "Askar N160 ? AM5N", and only that name finds it again.
         /// </summary>
         /// <remarks>
         /// ARA profile names are NOT a unique key, so two identically-named ARA profiles now share one
@@ -141,7 +142,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// </remarks>
         public static string AraGuiderDisplayProfileName(string? araProfileName) {
             var trimmed = (araProfileName ?? string.Empty).Trim();
-            return trimmed.Length == 0 ? "Ara Default" : trimmed;
+            return trimmed.Length == 0 ? "Ara Default" : Encoding.ASCII.GetString(Encoding.ASCII.GetBytes(trimmed));
         }
 
         /// <summary>
@@ -182,7 +183,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     : new AraProfileSelection(AraProfileActionKind.SelectById, overrideProfileId.Value, string.Empty);
             }
 
-            // The twin carries the ARA profile's display name verbatim. The exists-check is
+            // The twin carries the ARA profile's display name. The exists-check is
             // case-insensitive because the daemon's own name checks are (rename_profile /
             // create_profile compare CmpNoCase) — an Ordinal match here could decide to create a
             // name the daemon would then reject as "already exists".
@@ -285,9 +286,20 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 : new Phd2SetProfileByName { Parameters = new Phd2SetProfileByNameParameter { Name = selection.Name } };
             try {
                 ct.ThrowIfCancellationRequested();
-                var resp = await SendMessage(msg);
+                var resp = await SendMessage<GenericPhdMethodResponse>(msg, notifyOnError: !create);
+                if (create && resp?.error != null) {
+                    if (resp.error.message?.Contains("already exists", StringComparison.OrdinalIgnoreCase) == true) {
+                        // The list Ara read did not show it. Going on would push this rig's settings into whatever
+                        // profile is selected now, so select the one that exists.
+                        create = false;
+                        msg = new Phd2SetProfileByName { Parameters = new Phd2SetProfileByNameParameter { Name = selection.Name } };
+                        resp = await SendMessage(msg);
+                    } else {
+                        CheckPhdError(resp);
+                    }
+                }
                 if (resp?.error != null) {
-                    Logger.Warning($"PHD2 §63.4 - {msg.Method} for '{selection.Name}' not applied: {resp.error}");
+                    Logger.Warning($"PHD2 §63.4 - {msg.Method} for '{selection.Name}' not applied: {resp.error.message}");
                 } else {
                     Logger.Info($"PHD2 §63.4 - {(create ? "created" : "selected")} guider profile '{selection.Name}' for ARA profile '{araProfileName ?? "(unnamed)"}'.");
                 }

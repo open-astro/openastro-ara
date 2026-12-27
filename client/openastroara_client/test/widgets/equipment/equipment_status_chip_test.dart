@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/widgets/equipment/equipment_status_chip.dart';
 import 'package:openastroara/widgets/status_indicator.dart';
@@ -103,6 +105,13 @@ void main() {
           StatusLevel.changing);
     });
 
+    test('waiting for a switch box shows, but not over one that works or that failed', () {
+      StatusLevel of(List<SwitchConnectionState> states) => switchChipLevel(AsyncData([for (final s in states) dev(s)]));
+      expect(of([SwitchConnectionState.disconnected, SwitchConnectionState.waiting]), StatusLevel.waiting);
+      expect(of([SwitchConnectionState.waiting, SwitchConnectionState.connected]), StatusLevel.connected);
+      expect(of([SwitchConnectionState.waiting, SwitchConnectionState.error]), StatusLevel.error);
+    });
+
     test('§25.3 blue (changing) while an action is in flight, whatever the list says (DESIGN.md status rule)', () {
       // A port write on a connected switch...
       expect(
@@ -134,6 +143,7 @@ void main() {
             icon: Icons.camera_alt,
             label: 'Camera',
             panelId: 'eq.camera',
+            device: EquipmentDeviceType.camera,
             watchLevel: (_) => StatusLevel.connected,
           ),
         ),

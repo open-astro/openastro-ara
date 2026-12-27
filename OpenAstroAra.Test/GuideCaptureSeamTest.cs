@@ -109,7 +109,7 @@ namespace OpenAstroAra.Test {
             var store = new InMemoryProfileStore();
             store.PutSiteSettings(store.GetSiteSettings() with { LatitudeDeg = -33.856784, LongitudeDeg = 151.215297 });
             store.PutPolarAlignSettings(new PolarAlignSettingsDto(
-                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, SeedRotationDeg: 30.0, FramesPerPoint: 1));
+                ExposureSeconds: 0.05, LoopCadenceMs: 20, SettleSeconds: 0, TurnSpreadDeg: 60.0, FramesPerPoint: 1));
             var mount = NewMount().Object;
             // The routine times its turns on this clock, which jumps through each wait: a turn takes no real time.
             var clock = new OpenAstroAra.Test.PolarAlign.ManualMountClock { AutoAdvance = true };
@@ -124,14 +124,15 @@ namespace OpenAstroAra.Test {
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
                 StopReachWindow = TimeSpan.FromMilliseconds(500),
-                StopVerifyWindow = TimeSpan.FromMilliseconds(500),
+                StopVerifyWindow = TimeSpan.FromSeconds(10), // a confirmed stop never waits for it
             };
         }
 
         [Test]
         [Category("IO")] // the run's work directory is on disk
         public async Task Polar_align_takes_the_lease_through_custody_captures_through_the_seam_and_stop_gives_both_back() {
-            var guider = new FakeGuideCapture();
+            // The second capture stays out until the stop: the run holds the camera then, however slow this thread is.
+            var guider = new FakeGuideCapture { Script = n => n == 1 ? FakeCaptureOutcome.Saved : FakeCaptureOutcome.NeverCompletes };
             var fetcher = new FileFetcher();
             using var svc = NewPolarAlign(guider, fetcher: fetcher);
 

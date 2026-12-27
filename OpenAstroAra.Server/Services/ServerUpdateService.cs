@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -28,6 +29,9 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 public interface IServerUpdateService {
+
+    /// <summary>The root helper installs a package now: the host must not go down.</summary>
+    bool IsApplying { get; }
 
     /// <summary>Stage an uploaded <c>.deb</c> and inspect it. Throws
     /// <see cref="ServerUpdateRejectedException"/> when the file is not a newer
@@ -76,7 +80,8 @@ internal sealed record ServerUpdatePaths(string StageDirectory, string RequestDi
 
 /// <summary>
 /// §33 client-pushed update (#1122). The online path is apt (§34.4); at a dark site with no
-/// internet the client pushes a <c>.deb</c> it downloaded earlier. The daemon only stages and
+/// internet the client pushes a <c>.deb</c> it downloaded earlier. Off unless the rig's owner switches
+/// it on (<see cref="PushedUpdateSetting"/>). The daemon only stages and
 /// inspects (<c>dpkg-deb -f</c>, <c>dpkg-query</c>, <c>dpkg --compare-versions</c>: all
 /// unprivileged); installing is <c>openastroara-update@&lt;id&gt;.service</c>, a root oneshot the
 /// daemon asks systemd to start over D-Bus with a polkit rule scoped to exactly that
@@ -180,20 +185,17 @@ public sealed partial class ServerUpdateService : IServerUpdateService, IDisposa
 
     public void Dispose() => applyGate.Dispose();
 
+    // A request file lives until its helper has written the result (update-request.sh);
+    // one older than the unit's 15 min TimeoutStartSec belongs to a helper that died or
+    // refused it, and must not block every later update.
+    public bool IsApplying => Directory.Exists(paths.RequestDirectory)
+        && Directory.EnumerateFiles(paths.RequestDirectory, "*.request")
+            .Any(r => DateTime.UtcNow - File.GetLastWriteTimeUtc(r) < HelperTimeout);
+
     private async Task<ServerUpdateStatusDto> ApplyLockedAsync(string id, string file, string version, CancellationToken ct) {
         Directory.CreateDirectory(paths.RequestDirectory);
         // One install at a time: two helpers would race dpkg's lock and each other's rollback.
-        // A request file lives until its helper has written the result (update-request.sh);
-        // one older than the unit's 15 min TimeoutStartSec belongs to a helper that died or
-        // refused it, and must not block every later update.
-        var inFlight = false;
-        foreach (var r in Directory.EnumerateFiles(paths.RequestDirectory, "*.request")) {
-            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(r) < HelperTimeout) {
-                inFlight = true;
-                break;
-            }
-        }
-        if (inFlight) {
+        if (IsApplying) {
             throw new ServerUpdateRejectedException("update_in_progress", "Another update is being applied; wait for it to finish.");
         }
         var requestPath = Path.Combine(paths.RequestDirectory, id + ".request");
@@ -396,3 +398,10 @@ public sealed partial class ServerUpdateService : IServerUpdateService, IDisposa
 /// <summary>The port Kestrel listens on, registered by Program so services that hand it to
 /// out-of-process helpers (the update helper probes <c>/healthz</c> on it) read one value.</summary>
 public sealed record ServerListenPort(int Port);
+
+/// <summary>Whether this rig installs a package pushed to it over the network. Off unless
+/// <see cref="EnvVar"/> is switched on in <c>/etc/openastroara/server.env</c>, a file the daemon can
+/// read but not write: the route has no login and no signature check, and the package installs as root.</summary>
+public sealed record PushedUpdateSetting(bool On) {
+    public const string EnvVar = "OPENASTROARA_PUSHED_UPDATE";
+}

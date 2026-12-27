@@ -11,7 +11,8 @@ import 'profile_draft.dart';
 import 'switch_device.dart' show CoolingFan;
 
 /// Wire version of the local file; bump when a field changes meaning.
-const int profileDraftCodecVersion = 1;
+/// 2: `meridian_flip` is there only when the user chose one.
+const int profileDraftCodecVersion = 2;
 
 Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
   Map<String, dynamic> strip(Map<String, dynamic> m) => {
@@ -29,6 +30,7 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
       'timezone': d.timezone,
       'alpaca_bridge_address': d.alpacaBridgeAddress,
       'saved_profile_id': d.savedProfileId,
+      'saved_profile_name': d.savedProfileName,
     }),
     'site_prefs_seeded': d.sitePrefsSeeded,
     'equipment_auto_assigned': d.equipmentAutoAssigned,
@@ -89,8 +91,7 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
     'mount': strip({
       'name': d.mount.name,
       'slew_rate_deg_per_sec': d.mount.slewRateDegPerSec,
-      'park_mode': d.mount.parkMode.name,
-      'meridian_flip': d.mount.meridianFlip.name,
+      'meridian_flip': d.mount.meridianFlip?.name,
       'settle_seconds': d.mount.settleTimeAfterSlew?.inSeconds,
     }),
     'rotator': strip({
@@ -108,10 +109,9 @@ Map<String, dynamic> profileDraftToJson(ProfileDraft d) {
       'setup_type': d.guider.setupType,
       'guide_focal_length_mm': d.guider.guideFocalLengthMm,
       'guide_pixel_size_um': d.guider.guidePixelSizeUm,
-      'dither_pixels': d.guider.ditherPixels,
-      'settle_threshold_px': d.guider.settleThresholdPx,
+      'dither_main_px': d.guider.ditherMainPx,
+      'settle_arcsec': d.guider.settleArcsec,
       'settle_seconds': d.guider.settleDuration.inSeconds,
-      'calibration_cadence': d.guider.calibrationCadence.name,
       'dark_min_exposure_ms': d.guider.darkMinExposureMs,
       'dark_max_exposure_ms': d.guider.darkMaxExposureMs,
       'build_darks_on_finish': d.guider.buildDarksOnFinish,
@@ -192,6 +192,7 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   d.timezone = str(json, 'timezone');
   d.alpacaBridgeAddress = str(json, 'alpaca_bridge_address');
   d.savedProfileId = str(json, 'saved_profile_id');
+  d.savedProfileName = str(json, 'saved_profile_name');
   d.sitePrefsSeeded = boolean(json, 'site_prefs_seeded') ?? false;
   d.equipmentAutoAssigned = boolean(json, 'equipment_auto_assigned') ?? false;
   if (json['skipped_screens'] is List) {
@@ -294,12 +295,16 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   final mnt = section('mount');
   d.mount.name = str(mnt, 'name');
   d.mount.slewRateDegPerSec = dbl(mnt, 'slew_rate_deg_per_sec');
-  d.mount.parkMode =
-      enumByName(ParkPositionMode.values, str(mnt, 'park_mode')) ??
-      ParkPositionMode.syncCurrent;
-  d.mount.meridianFlip =
-      enumByName(MeridianFlipBehavior.values, str(mnt, 'meridian_flip')) ??
-      MeridianFlipBehavior.auto;
+  final flip = enumByName(
+    MeridianFlipBehavior.values,
+    str(mnt, 'meridian_flip'),
+  );
+  // Version 1 wrote `auto` for a question nobody answered, so there it says
+  // nothing: the rig keeps its own choice.
+  final version = integer(json, 'v') ?? 1;
+  d.mount.meridianFlip = version < 2 && flip == MeridianFlipBehavior.auto
+      ? null
+      : flip;
   final settle = integer(mnt, 'settle_seconds');
   d.mount.settleTimeAfterSlew = settle == null
       ? null
@@ -309,7 +314,7 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   d.rotator.minAngleDeg = dbl(rot, 'min_angle_deg');
   d.rotator.maxAngleDeg = dbl(rot, 'max_angle_deg');
   d.rotator.stepDeg = dbl(rot, 'step_deg');
-  d.rotator.reverse = boolean(rot, 'reverse') ?? false;
+  d.rotator.reverse = boolean(rot, 'reverse');
 
   final g = section('guider');
   d.guider.hostPort = str(g, 'host_port') ?? d.guider.hostPort;
@@ -320,14 +325,11 @@ ProfileDraft profileDraftFromJson(Map<String, dynamic> json) {
   d.guider.setupType = str(g, 'setup_type');
   d.guider.guideFocalLengthMm = integer(g, 'guide_focal_length_mm');
   d.guider.guidePixelSizeUm = dbl(g, 'guide_pixel_size_um');
-  d.guider.ditherPixels = dbl(g, 'dither_pixels') ?? d.guider.ditherPixels;
-  d.guider.settleThresholdPx =
-      dbl(g, 'settle_threshold_px') ?? d.guider.settleThresholdPx;
+  d.guider.ditherMainPx = dbl(g, 'dither_main_px') ?? d.guider.ditherMainPx;
+  d.guider.settleArcsec =
+      dbl(g, 'settle_arcsec') ?? d.guider.settleArcsec;
   final gs = integer(g, 'settle_seconds');
   if (gs != null) d.guider.settleDuration = Duration(seconds: gs);
-  d.guider.calibrationCadence =
-      enumByName(CalibrationCadence.values, str(g, 'calibration_cadence')) ??
-      d.guider.calibrationCadence;
   d.guider.darkMinExposureMs =
       integer(g, 'dark_min_exposure_ms') ?? d.guider.darkMinExposureMs;
   d.guider.darkMaxExposureMs =

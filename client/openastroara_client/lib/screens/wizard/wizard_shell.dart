@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,21 +10,26 @@ import '../../models/profile_draft.dart';
 import '../../models/server.dart';
 import '../../services/pending_profile_draft_service.dart';
 import '../../services/profile_api.dart';
-import '../../state/guider/guider_build_activity_state.dart';
-import '../../state/guider/guider_calibration_state.dart';
+import '../../state/guider/guide_darks_state.dart';
 import '../../state/guider/guider_equipment_state.dart';
+import '../../state/guider/guider_state.dart';
 import '../../state/pending_profile_drafts_state.dart';
 import '../../state/profile_management_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/sky_atlas/data_manager_state.dart';
+import '../../state/wizard/profile_edit.dart';
 import '../../state/wizard_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
+import 'profile_editor.dart';
 import 'wizard_equipment_apply.dart';
 import '../../state/settings/migrated_sections.dart';
 import 'wizard_save.dart';
 import 'wizard_screens.dart';
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/profile/profile_import_flow.dart'
+    show runWithBlockingSpinner;
+import '../../widgets/guider/guide_darks_view.dart' show GuideDarksFlow;
 
 /// §37 wizard host. Renders progress bar + current screen + nav bar.
 /// Launched from "Add a Profile" / "Run Wizard Again" or first-run when no
@@ -53,6 +61,11 @@ class _WizardShellState extends ConsumerState<WizardShell> {
   bool _showDone = false;
   List<String> _finishNotes = const [];
 
+  /// Why the last Save of an edit stopped. Said on the review page itself: a
+  /// message over the page covers its button on a phone, and outlives a second
+  /// Save that works.
+  String? _editProblem;
+
   @override
   Widget build(BuildContext context) {
     if (_showDone) {
@@ -73,6 +86,9 @@ class _WizardShellState extends ConsumerState<WizardShell> {
     final info = ProfileWizard.steps[state.step]!;
     final body = wizardScreenBuilders[state.step]?.call(context) ??
         Center(child: Text(context.l10n.wizardMissingScreen(state.step)));
+    if (state.edit case final edit?) {
+      return _editor(edit, state.step, body, stepValid: stepValid);
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -96,7 +112,7 @@ class _WizardShellState extends ConsumerState<WizardShell> {
           Expanded(child: body),
           _BottomNavBar(
             currentStep: state.step,
-            stageLabel: info.stageLabel,
+            stageLabel: info.stageLabel(context.l10n),
             onBack: state.step > 1 ? controller.back : null,
             onSkip: controller.skipCurrent,
             onNext: state.step < ProfileWizard.totalSteps
@@ -108,6 +124,247 @@ class _WizardShellState extends ConsumerState<WizardShell> {
         ],
       ),
     );
+  }
+
+  /// The same steps around a saved profile: the review page is home, every
+  /// other step leads back to it, and nothing is written before Save changes.
+  Widget _editor(
+    ProfileEditSession edit,
+    int step,
+    Widget body, {
+    required bool stepValid,
+  }) {
+    final l = context.l10n;
+    final review = step == ProfileWizard.totalSteps;
+    void toReview() => ref
+        .read(wizardControllerProvider.notifier)
+        .jumpTo(ProfileWizard.totalSteps);
+    // Read once: on a step the user is changing something about it.
+    if (!review) _editProblem = null;
+    final button = review
+        ? FilledButton.icon(
+            onPressed: () => unawaited(_saveEdit(edit)),
+            icon: const Icon(Icons.check),
+            label: Text(l.wizardEditSave),
+          )
+        : FilledButton.icon(
+            onPressed: stepValid ? toReview : null,
+            icon: const Icon(Icons.chevron_left),
+            label: Text(l.wizardEditBackToReview),
+          );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (review) {
+          unawaited(_leaveEdit(edit));
+        } else if (stepValid) {
+          toReview();
+        } else {
+          _showError(ScaffoldMessenger.of(context), l.wizardNextBlocked);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: review ? const CloseButton() : const BackButton(),
+          title: Text(l.wizardEditTitle(edit.profileName)),
+        ),
+        body: body,
+        bottomNavigationBar: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: AraColors.bgPanel,
+            border: Border(top: BorderSide(color: AraColors.border)),
+          ),
+          child: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_editProblem case final problem?)
+                  _EditProblem(problem),
+                Align(
+                  alignment:
+                      review ? Alignment.centerRight : Alignment.centerLeft,
+                  heightFactor: 1,
+                  child: stepValid || review
+                      ? button
+                      : Tooltip(message: l.wizardNextBlocked, child: button),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Out of the editor; with changes in it only after a question.
+  Future<void> _leaveEdit(ProfileEditSession edit) async {
+    if (_isSaving) return;
+    final nav = Navigator.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (edit.unfinished || !edit.plan().isEmpty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        useRootNavigator: false,
+        builder: (ctx) {
+          final l = ctx.l10n;
+          return AlertDialog(
+            scrollable: true, // large letters on a small phone
+            title: Text(l.unsavedAsk),
+            content: Text(l.wizardEditUnsaved(edit.profileName)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(l.shellDiscard),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(l.shellKeepEditing),
+              ),
+            ],
+          );
+        },
+      );
+      if (discard != true) return;
+      // Its part of the edit is on the rig already.
+      if (edit.guiderToTell) unawaited(_tellGuiderLater(container, edit));
+    }
+    if (nav.mounted) nav.pop();
+  }
+
+  /// Writes the changes into the same profile. Whatever goes wrong before that
+  /// is done, the editor stays open with everything in it. Never kept on this
+  /// device for later: by then the profile may be another.
+  Future<void> _saveEdit(ProfileEditSession edit) async {
+    if (_isSaving) return;
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
+    final solver = edit.draft.plateSolve;
+    if (edit.plan().isEmpty &&
+        !edit.unfinished &&
+        !(solver.downloadSolverDatabase &&
+            solver.solverDatabasePackageIds.isNotEmpty)) {
+      nav.pop();
+      messenger.showSnackBar(SnackBar(content: Text(l.wizardEditNothing)));
+      return;
+    }
+    final server = ref.read(activeServerProvider);
+    final api = server == null
+        ? null
+        : (widget.createApi?.call(server) ?? ref.read(profileApiProvider));
+    if (server == null || api == null) {
+      setState(() => _editProblem = l.wizardEditNoAnswer);
+      return;
+    }
+    final container = ProviderScope.containerOf(context, listen: false);
+    _isSaving = true;
+    setState(() => _editProblem = null);
+    final List<String> notes;
+    try {
+      notes = await runWithBlockingSpinner(context, () async {
+        await edit.guideCameraRead;
+        await saveProfileEdit(
+          api,
+          edit,
+          rigBusy: () => rigWorksOnPlanOrGuiding(container),
+        );
+        return _finishEdit(container, server, edit, l);
+      });
+    } on ProfileEditFailure catch (e) {
+      debugPrint('[edit] $e');
+      if (e.savedSome) _readSettingsAnew(container);
+      if (mounted) {
+        setState(
+          () => _editProblem = profileEditProblem(l, e, edit.profileName),
+        );
+      }
+      return;
+    } finally {
+      _isSaving = false;
+    }
+    _readSettingsAnew(container);
+    if (nav.mounted) nav.pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text([l.wizardEditSaved(edit.profileName), ...notes].join('\n')),
+        duration: Duration(seconds: notes.isEmpty ? 4 : 10),
+      ),
+    );
+  }
+
+  /// Settings and the profile list hold copies from before the write.
+  void _readSettingsAnew(ProviderContainer container) {
+    resetMigratedSections(container.read);
+    container.invalidate(profileManagementProvider);
+  }
+
+  /// What follows a saved edit, each only where the user changed it: the
+  /// devices, the guider's own settings, the star database. Guide darks are
+  /// never taken here. Returns what did not work.
+  Future<List<String>> _finishEdit(
+    ProviderContainer container,
+    AraServer server,
+    ProfileEditSession edit,
+    AppLocalizations l,
+  ) async {
+    final notes = <String>[];
+    final plan = edit.plan();
+    if (plan.changesGear) {
+      final gear = container.read(profileGearApiFactoryProvider)(server);
+      try {
+        for (final f in await applyGearChanges(gear, edit, plan.gear)) {
+          notes.add('${f.device}: ${failureReason(l, f.error)}');
+        }
+      } finally {
+        gear.close();
+      }
+    }
+    if (edit.guiderToTell) {
+      try {
+        await _tellGuider(container, edit);
+      } catch (e) {
+        debugPrint('[edit] guider profile push failed: $e');
+        notes.add(
+          e is DioException && e.response != null
+              ? 'Guider: ${friendlyError(l, e, action: l.actionPushGuiderProfile)}'
+              : l.wizardEditGuiderNotTold,
+        );
+      }
+    }
+    await _queueSolverDatabases(edit.draft);
+    return notes;
+  }
+
+  /// Hands the saved guider settings to the guider.
+  static Future<void> _tellGuider(
+    ProviderContainer container,
+    ProfileEditSession edit,
+  ) async {
+    // A guider that is off gets the profile's settings when it connects.
+    final guider = await container.read(guiderApiProvider)?.getStatus();
+    if (guider?.isConnected ?? false) {
+      await container.read(guiderEquipmentProvider.notifier).pushProfile();
+    }
+    edit.guiderToTell = false;
+  }
+
+  /// The same for an edit that is given up after its guider settings landed.
+  static Future<void> _tellGuiderLater(
+    ProviderContainer container,
+    ProfileEditSession edit,
+  ) async {
+    try {
+      if (!await rigWorksOnPlanOrGuiding(container)) {
+        await _tellGuider(container, edit);
+      }
+    } catch (e) {
+      // The rig is away. The guider gets them when it connects.
+      debugPrint('[edit] guider profile push failed: $e');
+    }
   }
 
   // Persist the draft as a new profile (§37 Save / Save & Exit — both paths save
@@ -223,13 +480,13 @@ class _WizardShellState extends ConsumerState<WizardShell> {
         );
         return;
       }
-      error = 'Couldn\'t save the profile: ${e.message ?? 'network error'} '
-          '(${e.response!.statusCode}).';
+      debugPrint('[wizard] profile save refused: $e');
+      error = friendlyError(l, e, action: l.wizardActionSaveProfile);
     } catch (e) {
       // Keep the raw detail in the logs; show the user a clean message (no
       // "Exception:" prefix / internal section text) — Save is retryable.
       debugPrint('[wizard] profile save failed: $e');
-      error = 'Couldn\'t save the profile. Please try again.';
+      error = l.wizardSaveFailed;
     }
 
     // Screen 17 — on a successful save, queue the user's chosen sky-data
@@ -281,31 +538,27 @@ class _WizardShellState extends ConsumerState<WizardShell> {
         // A server refusal carries its own reason; the "when the guider is
         // reachable" advice only fits a guider that gave no answer.
         finishNotes.add(e is DioException && e.response != null
-            ? 'Guider: ${friendlyError(l, e, action: l.actionPushGuiderProfile)}'
-            : 'The guider profile push didn\'t complete — push it '
-                'from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.');
+            ? '${l.deviceGuider}: ${friendlyError(l, e, action: l.actionPushGuiderProfile)}'
+            : l.wizardNoteGuiderNotPushed);
       }
       if (draft.guider.buildDarksOnFinish && !pushed) {
         // The guider is still on the previous profile's twin: darks would be
         // shot with the previous rig's Guide Camera.
         finishNotes.add(l.wizardDarksSkippedPushFailed);
       } else if (draft.guider.buildDarksOnFinish) {
-        final calApi = ref.read(guiderCalibrationApiProvider);
-        if (calApi == null) {
-          finishNotes.add('Dark-library build skipped (no server connection) '
-              '— build it later from the Guider panel.');
+        // Guide darks: Ara asks for the cap (or closes its cover), checks for
+        // light, then takes darks for every binning it may guide with. The
+        // Done view shows it, with Later; Rig setup offers it until built.
+        final darksApi = ref.read(guideDarksApiProvider);
+        if (darksApi == null) {
+          finishNotes.add(l.darksWizardNotStarted);
         } else {
           try {
-            await calApi.buildDarkLibrary(
-              frameCount: draft.guider.darkFrameCount,
-              minExposureMs: draft.guider.darkMinExposureMs,
-              maxExposureMs: draft.guider.darkMaxExposureMs,
-            );
+            await darksApi.build();
             darksStarted = true;
           } catch (e) {
-            debugPrint('[wizard] darks kickoff failed: $e');
-            finishNotes.add('The dark-library build couldn\'t start — cover '
-                'the guide scope and build it from the Guider panel.');
+            debugPrint('[wizard] guide darks kickoff failed: $e');
+            finishNotes.add(l.darksWizardNotStarted);
           }
         }
       }
@@ -396,9 +649,7 @@ class _WizardShellState extends ConsumerState<WizardShell> {
     required ScaffoldMessengerState messenger,
     required AppLocalizations l,
   }) async {
-    final name = (draft.profileName?.trim().isNotEmpty ?? false)
-        ? draft.profileName!.trim()
-        : 'Untitled profile';
+    final name = wizardProfileName(draft);
     try {
       final store = ref.read(pendingProfileDraftServiceProvider);
       await ref.read(pendingProfileDraftsProvider.notifier).add(PendingProfileDraft(
@@ -413,7 +664,7 @@ class _WizardShellState extends ConsumerState<WizardShell> {
       ));
     } catch (e) {
       debugPrint('[wizard] local profile save failed: $e');
-      _showError(messenger, 'Couldn\'t save the profile on this device. Please try again.');
+      _showError(messenger, l.wizardSaveLocallyFailed);
       return;
     }
     if (nav.mounted) nav.pop(); // exit the wizard
@@ -429,6 +680,40 @@ class _WizardShellState extends ConsumerState<WizardShell> {
       SnackBar(content: Text(message), backgroundColor: AraColors.accentError),
     );
   }
+}
+
+/// Why a Save stopped, above the button that tries again.
+class _EditProblem extends StatelessWidget {
+  const _EditProblem(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    // Large letters on a small phone: the text scrolls, the button stays.
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.35,
+    ),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline, size: 18, color: AraColors.accentError),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                text,
+                style: const TextStyle(color: AraColors.accentError),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Opaque snapshot of a ProfileDraft. The caller can read the draft fields
@@ -479,60 +764,81 @@ class _BottomNavBar extends StatelessWidget {
       context.l10n.wizardSkipDefaults,
       overflow: TextOverflow.ellipsis,
     );
+    final back = TextButton.icon(
+      onPressed: onBack,
+      icon: const Icon(Icons.chevron_left),
+      label: Text(context.l10n.wizardBack),
+    );
+    // Gated like Next (see canAdvance) — a skippable gate is no gate.
+    final skip = canAdvance
+        ? TextButton(onPressed: onSkip, child: skipText)
+        : Tooltip(
+            message: context.l10n.wizardSkipBlocked,
+            child: TextButton(onPressed: null, child: skipText),
+          );
+    // Only wrap in a Tooltip when disabled — an empty-message Tooltip on the
+    // enabled button can flash a blank popup on hover on some platforms.
+    final next = canAdvance
+        ? nextButton
+        : Tooltip(message: context.l10n.wizardNextBlocked, child: nextButton);
+    final width = MediaQuery.sizeOf(context).width;
     return Container(
+      width: double.infinity,
       decoration: const BoxDecoration(
         color: AraColors.bgPanel,
         border: Border(top: BorderSide(color: AraColors.border)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          TextButton.icon(
-            onPressed: onBack,
-            icon: const Icon(Icons.chevron_left),
-            label: Text(context.l10n.wizardBack),
-          ),
-          const SizedBox(width: 8),
-          // Gated like Next (see canAdvance) — a skippable gate is no gate.
-          // Expanded (tight) takes all free space, so Next stays on the right
-          // edge; Skip ellipsizes only when the footer is really narrow.
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: canAdvance
-                  ? TextButton(onPressed: onSkip, child: skipText)
-                  : Tooltip(
-                      message: context.l10n.wizardSkipBlocked,
-                      child: TextButton(onPressed: null, child: skipText),
-                    ),
-            ),
-          ),
-          // A phone already shows the stage above the form and the step in
-          // the app bar; the footer label would squeeze Skip off the row.
-          if (MediaQuery.sizeOf(context).width >= 600) ...[
-            Text(
-              stageLabel,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AraColors.textSecondary),
-            ),
-            const SizedBox(width: 16),
-          ],
-          // Only wrap in a Tooltip when disabled — an empty-message Tooltip on the
-          // enabled button can flash a blank popup on hover on some platforms.
-          if (canAdvance)
-            nextButton
-          else
-            Tooltip(message: context.l10n.wizardNextBlocked, child: nextButton),
-        ],
+      // Back clears the camera cutout of a phone held sideways.
+      padding: EdgeInsets.fromLTRB(
+        math.max(16, MediaQuery.paddingOf(context).left),
+        12,
+        16,
+        12,
       ),
+      // A small phone, or large letters on any phone: Next takes a line of its
+      // own, so neither Skip nor Save Profile is cut off.
+      child: width < MediaQuery.textScalerOf(context).scale(340)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [back, skip],
+                ),
+                Align(alignment: Alignment.centerRight, child: next),
+              ],
+            )
+          : Row(
+              children: [
+                back,
+                const SizedBox(width: 8),
+                // Expanded (tight) takes all free space, so Next stays on the right
+                // edge; Skip ellipsizes only when the footer is really narrow.
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: skip),
+                ),
+                // A phone already shows the stage above the form and the step in
+                // the app bar; the footer label would squeeze Skip off the row.
+                if (width >= 600) ...[
+                  Text(
+                    stageLabel,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: AraColors.textSecondary),
+                  ),
+                  const SizedBox(width: 16),
+                ],
+                next,
+              ],
+            ),
     );
   }
 }
 
-/// §76.2 S4 — the post-Finish Done view: the profile is saved and the dark
-/// library is building daemon-side; show the §63.8 live progress plus any
-/// amber follow-up notes. Leaving is always safe — the build continues on
-/// the server.
+/// §76.2 S4 — the post-Finish Done view: the profile is saved and guide darks
+/// are under way: Ara asks for the cap on the guide scope (or closes its
+/// cover), checks for light, then takes darks for every binning it may guide
+/// with, with progress and the time left. Later leaves at any point; the build
+/// goes on on the server, and Rig setup offers a skipped one again.
 class WizardDoneView extends ConsumerWidget {
   const WizardDoneView({super.key, required this.notes, required this.onFinish});
 
@@ -541,30 +847,12 @@ class WizardDoneView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activity = ref
-        .watch(guiderBuildActivityProvider)[CalibrationArtifact.darkLibrary];
-    final phase = activity?.phase;
-    final fraction = activity?.fraction;
-    final String progressLine;
-    if (phase == CalibrationBuildPhase.complete) {
-      progressLine = 'Dark library complete.';
-    } else if (phase == CalibrationBuildPhase.failed) {
-      progressLine = 'Dark-library build failed'
-          '${activity?.error != null ? ' (${activity!.error})' : ''} — '
-          'rebuild it from the Guider panel.';
-    } else if (activity?.exposureIndex != null) {
-      progressLine = 'Building dark library — exposure '
-          '${activity!.exposureIndex}/${activity.exposureCount} '
-          '(frame ${activity.frame}/${activity.frameCount})…';
-    } else {
-      progressLine = 'Building dark library…';
-    }
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.wizardDoneTitle)),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -577,30 +865,17 @@ class WizardDoneView extends ConsumerWidget {
                     style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 8),
                 Text(
-                  context.l10n.wizardDoneBody,
+                  context.l10n.darksWizardDoneBody,
                   style: Theme.of(context)
                       .textTheme
                       .bodyMedium
                       ?.copyWith(color: AraColors.textSecondary),
                 ),
                 const SizedBox(height: 20),
-                if (phase != CalibrationBuildPhase.failed) ...[
-                  LinearProgressIndicator(
-                    value: phase == CalibrationBuildPhase.complete
-                        ? 1.0
-                        : fraction,
-                    backgroundColor: AraColors.bgPanel,
-                    valueColor:
-                        const AlwaysStoppedAnimation(AraColors.accentInfo),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Text(progressLine,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: phase == CalibrationBuildPhase.failed
-                              ? AraColors.accentBusy
-                              : AraColors.textSecondary,
-                        )),
+                Text(context.l10n.darksTitle,
+                    style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                GuideDarksFlow(onLater: onFinish),
                 for (final note in notes) ...[
                   const SizedBox(height: 8),
                   Row(
@@ -619,15 +894,6 @@ class WizardDoneView extends ConsumerWidget {
                     ],
                   ),
                 ],
-                const SizedBox(height: 24),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: onFinish,
-                    icon: const Icon(Icons.check),
-                    label: Text(context.l10n.wizardDoneFinish),
-                  ),
-                ),
               ],
             ),
           ),

@@ -40,9 +40,32 @@ namespace OpenAstroAra.PlateSolving {
             }
         }
 
+        // The scales ("/px) that a solve has confirmed, and when.
+        private static readonly System.Collections.Generic.Dictionary<double, DateTime> Proven = new();
+
+        /// <summary>One night: the optics can be another by the next one.</summary>
+        public static readonly TimeSpan ProvenMaxAge = TimeSpan.FromHours(12);
+
+        private static double Key(double arcsecPerPixel) => Math.Round(arcsecPerPixel, 3);
+
+        /// <summary>A solve matched the scale the profile's optics predict: they are right.</summary>
+        public static void RememberProvenScale(double expectedArcsecPerPixel) {
+            lock (Gate) {
+                Proven[Key(expectedArcsecPerPixel)] = UtcNow();
+            }
+        }
+
+        /// <summary>Whether a solve confirmed this expected scale tonight.</summary>
+        public static bool IsProvenScale(double expectedArcsecPerPixel) {
+            lock (Gate) {
+                return Proven.TryGetValue(Key(expectedArcsecPerPixel), out var at) && UtcNow() - at <= ProvenMaxAge;
+            }
+        }
+
         public static void Clear() {
             lock (Gate) {
                 last = null;
+                Proven.Clear();
             }
         }
     }

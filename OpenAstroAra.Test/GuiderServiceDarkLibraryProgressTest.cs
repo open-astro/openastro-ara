@@ -120,6 +120,36 @@ namespace OpenAstroAra.Test {
             AssertNoProgressAfterTerminal(events, GuiderService.DefectMapProgressEvent, GuiderService.DefectMapCompleteEvent);
         }
 
+        // GET /server/busy — the calibration screens' builds are in no routine, and the guider reads "Stopped" all along: an
+        // update must not stop the guider in the middle of one.
+        [TestCase("build_dark_library")]
+        [TestCase("build_defect_map_darks")]
+        public async Task A_build_from_the_calibration_screens_makes_the_rig_busy_until_it_ends(string rpc) {
+            using var buildGate = new ManualResetEventSlim(false);
+            await using var fake = FakeGuider.Start();
+            fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
+            fake.OnRpc("get_dark_build_progress", _ => new JsonObject { ["active"] = true });
+            fake.OnRpc(rpc, _ => {
+                buildGate.Wait(TimeSpan.FromSeconds(20));
+                return new JsonObject { ["profile_id"] = 3 };
+            });
+            using var svc = await ConnectGuiderAsync(fake, new ConcurrentQueue<string>()).ConfigureAwait(false);
+            var camera = new Mock<ICameraService>();
+            camera.Setup(c => c.IsFreeToCapture(It.IsAny<object>())).Returns(true);
+            var busy = new RigBusy(new RigOccupancy(), camera.Object, svc, () => svc.CalibrationBuildRunning,
+                Mock.Of<ITelescopeService>(), Mock.Of<IServerUpdateService>(), Mock.Of<IStorageDeviceService>());
+            Assert.That(busy.Read(), Is.EqualTo(new ServerBusyDto(false, null)));
+            try {
+                _ = rpc == "build_dark_library"
+                    ? await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None).ConfigureAwait(false)
+                    : await svc.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(ExposureMs: 2000, FrameCount: 10), null, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(busy.Read(), Is.EqualTo(new ServerBusyDto(true, "calibration")));
+            } finally {
+                buildGate.Set();
+            }
+            Assert.That(await WaitUntilAsync(() => !busy.Read().Busy).ConfigureAwait(false), Is.True, "free again once the build ended");
+        }
+
         [Test]
         public async Task A_build_whose_progress_polls_all_fail_logs_one_warning() {
             using var buildGate = new ManualResetEventSlim(false);

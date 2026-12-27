@@ -2,19 +2,30 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/server.dart';
 import '../../state/rig_setup_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
+import 'companion_portrait_shell.dart' show simpleSideways;
+import 'phone_sheet.dart';
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
 
+/// Whether the Rig setup sheet is on screen: open, for the rig in use, by the
+/// shell that [opened] it (its flag outlives a change of rig or look), and with
+/// facts to show.
+bool rigSetupShowing(WidgetRef ref, Set<String> opened) =>
+    ref.watch(rigSetupSheetProvider) &&
+    opened.contains(rigSetupRigKey(ref.watch(activeServerProvider))) &&
+    ref.watch(rigSetupFactsProvider) != null;
+
 /// #1562 — Simple Mode's first-time Rig setup: the sheet that lists what the
 /// rig still needs before a first night, each line with the button that opens
-/// the setting that fixes it. It sits under the status strip and beside the
-/// right rail, so those and Emergency Stop stay visible; on a window too narrow
-/// to clear the left rail too (a phone) it covers that one.
+/// the setting that fixes it. It stands over the deck or beside the bar, so
+/// Emergency Stop stays visible.
 ///
 /// It opens by itself once per shell mount per rig (the link up, the profile
 /// read, something missing, "Not now" not chosen on this device), closes with
@@ -62,7 +73,8 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
       // Nothing missing and trusted facts (not a dropped link): done.
       if (facts != null &&
           rigSetupGaps(facts).isEmpty &&
-          ref.read(rigSetupSheetProvider)) {
+          ref.read(rigSetupSheetProvider) &&
+          _openedHere(ref.read(activeServerProvider))) {
         _close();
         ref
             .read(simpleMessagesProvider.notifier)
@@ -71,15 +83,30 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
     });
   }
 
-  void _autoOpen() {
+  /// Whether this shell opened the sheet for [server]. The open flag outlives a
+  /// change of rig or look, and must not show the sheet for another rig, or
+  /// again after Standard's Not now.
+  bool _openedHere(AraServer? server) =>
+      widget.autoOpened.contains(rigSetupRigKey(server));
+
+  /// The rig the sheet is still to open for by itself, or null.
+  String? get _rigToOpenFor {
     final key = rigSetupRigKey(ref.read(activeServerProvider));
-    if (key == null || widget.autoOpened.contains(key)) return;
-    if (ref.read(rigSetupDismissedProvider).value != false) return;
-    if (ref.read(rigSetupGapsProvider).isEmpty) return;
-    widget.autoOpened.add(key);
-    // A frame late: this can fire while the tree builds.
+    if (key == null || widget.autoOpened.contains(key)) return null;
+    if (ref.read(rigSetupDismissedProvider).value != false) return null;
+    return ref.read(rigSetupGapsProvider).isEmpty ? null : key;
+  }
+
+  void _autoOpen() {
+    if (_rigToOpenFor == null) return;
+    // A frame late: this can fire while the tree builds. The rig counts as
+    // opened for only then, so a host replaced in between leaves it to the next.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(rigSetupSheetProvider.notifier).set(true);
+      if (!mounted) return;
+      final key = _rigToOpenFor;
+      if (key == null) return;
+      widget.autoOpened.add(key);
+      ref.read(rigSetupSheetProvider.notifier).set(true);
     });
   }
 
@@ -95,11 +122,11 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
   @override
   Widget build(BuildContext context) {
     final facts = ref.watch(rigSetupFactsProvider);
-    if (!ref.watch(rigSetupSheetProvider) || facts == null) {
+    if (!rigSetupShowing(ref, widget.autoOpened) || facts == null) {
       return const SizedBox.shrink();
     }
     final l10n = context.l10n;
-    final items = _items(l10n, facts);
+    final items = rigSetupItems(l10n, facts);
     final lines = [
       for (final item in items)
         _Line(
@@ -108,64 +135,132 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           missing: item.missing,
           action: item.action,
           onTap: switch (item.gap) {
+            // Sideways the guide scope is on the page of the optics.
+            RigSetupGap.guideScope when simpleSideways(context, ref) =>
+              widget.onOpenOptics,
             RigSetupGap.site || RigSetupGap.guideScope => widget.onOpenRig,
             RigSetupGap.mainOptics => widget.onOpenOptics,
             RigSetupGap.guiderCalibration => () {
               ref.read(rigSetupSheetProvider.notifier).set(false);
               widget.onOpenGuider();
             },
+            RigSetupGap.guideDarks => () => showGuideDarksDialog(context),
           },
         ),
     ];
+    if (simpleSideways(context, ref)) {
+      return _sideways(
+        l10n,
+        items,
+        lines,
+        large: MediaQuery.textScalerOf(context).scale(1) > 1.3,
+      );
+    }
     return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 460 * simpleRailScale(context)),
-        child: SingleChildScrollView(
-          child: SimplePanel(
-            padding: const EdgeInsets.all(AraSpace.s16),
-            child: Column(
-              key: const Key('simple-rig-setup'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: AraSpace.s12,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(l10n.rigSetupTitle, style: kSimpleHeading),
-                ),
-                Text(
-                  l10n.rigSetupIntro,
-                  style: kSimpleText.copyWith(color: AraColors.textSecondary),
-                ),
-                for (final line in lines) line,
-                // The count, and Not now as plain text: the amber fixes above
-                // are the actions.
-                const Divider(height: 1, color: AraColors.border),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _progress(l10n, items),
-                        style: AraText.caption,
-                      ),
+      child: SingleChildScrollView(
+        child: SimplePanel(
+          padding: const EdgeInsets.all(AraSpace.s16),
+          child: Column(
+            key: const Key('simple-rig-setup'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s12,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(l10n.rigSetupTitle, style: kSimpleHeading),
+              ),
+              Text(
+                l10n.rigSetupIntro,
+                style: kSimpleText.copyWith(color: AraColors.textSecondary),
+              ),
+              for (final line in lines) line,
+              // The count, and Not now as plain text: the amber fixes above
+              // are the actions.
+              const Divider(height: 1, color: AraColors.border),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      rigSetupProgressText(l10n, items),
+                      style: AraText.caption,
                     ),
-                    TextButton(
-                      key: const Key('simple-rig-setup-not-now'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AraColors.textSecondary,
-                        minimumSize: const Size(44, 44),
-                      ),
-                      onPressed: _notNow,
-                      child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                  ),
+                  TextButton(
+                    key: const Key('simple-rig-setup-not-now'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AraColors.textSecondary,
+                      minimumSize: const Size(44, 44),
                     ),
-                  ],
-                ),
-              ],
-            ),
+                    onPressed: _notNow,
+                    child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+
+  /// Under the banner of a phone held sideways, as wide as the room, so every
+  /// line has its button beside it; Not now stays in view.
+  Widget _sideways(
+    AppLocalizations l10n,
+    List<RigSetupItem> items,
+    List<Widget> lines, {
+    required bool large,
+  }) => Align(
+    alignment: Alignment.topCenter,
+    // Settings can be open over it: a message goes in that header.
+    child: PhoneHeaderSlot(
+      on: false,
+      onRoom: (_) {},
+      child: PhoneSheet(
+      title: l10n.rigSetupTitle,
+      about: Text(rigSetupProgressText(l10n, items)),
+      child: PhoneSheetBody(
+        key: const Key('simple-rig-setup'),
+        // The button as wide as its words; the sentence has the rest.
+        foot: Row(
+          spacing: AraSpace.s8,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(left: AraSpace.s8),
+                // At large text it is the first line instead.
+                child: large
+                    ? null
+                    : Text(l10n.rigSetupIntro, style: kSimpleUnit),
+              ),
+            ),
+            FilledButton(
+              key: const Key('simple-rig-setup-not-now'),
+              style: PhoneFoot.quiet,
+              onPressed: _notNow,
+              child: Text(l10n.rigSetupNotNow),
+            ),
+          ],
+        ),
+        children: [
+          PhoneGroup(
+            rows: [
+              if (large) PhoneNote(l10n.rigSetupIntro),
+              for (final line in lines)
+                PhoneCell(
+                  padding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 40),
+                    child: Center(child: line),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+    ),
+  );
 }
 
 /// A line narrower than this at 1x text puts its button under its words, so
@@ -254,6 +349,8 @@ class _Line extends StatelessWidget {
         );
       },
     );
+    // A row of a card: no box of its own.
+    if (PhoneLook.sidewaysOf(context)) return row;
     if (done) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: AraSpace.s12),
@@ -280,8 +377,9 @@ class _Line extends StatelessWidget {
 }
 
 /// One Rig setup item: its words, what is missing (null when done) and the
-/// fix's label, in the sheet's order.
-typedef _Item = ({
+/// fix's label, in the sheet's order. Standard's Rig setup window lists the
+/// same items.
+typedef RigSetupItem = ({
   RigSetupGap gap,
   String id,
   String label,
@@ -289,7 +387,7 @@ typedef _Item = ({
   String action,
 });
 
-List<_Item> _items(AppLocalizations l10n, RigSetupFacts facts) {
+List<RigSetupItem> rigSetupItems(AppLocalizations l10n, RigSetupFacts facts) {
   final gaps = rigSetupGaps(facts);
   return [
     (
@@ -329,11 +427,20 @@ List<_Item> _items(AppLocalizations l10n, RigSetupFacts facts) {
             : l10n.rigSetupCalibrationMissing,
         action: l10n.rigSetupCalibrationAction,
       ),
+      // Only until they are built: a profile from before guide darks gets it too.
+      if (gaps.contains(RigSetupGap.guideDarks))
+        (
+          gap: RigSetupGap.guideDarks,
+          id: 'guide-darks',
+          label: l10n.darksTitle,
+          missing: l10n.darksRigSetupMissing,
+          action: l10n.darksBuild,
+        ),
     ],
   ];
 }
 
-String _progress(AppLocalizations l10n, List<_Item> items) => l10n
+String rigSetupProgressText(AppLocalizations l10n, List<RigSetupItem> items) => l10n
     .rigSetupProgress(items.where((i) => i.missing == null).length, items.length);
 
 /// #1562 — Settings › Rig's header while the rig still lacks a fact: the count,
@@ -349,7 +456,7 @@ class SimpleRigSetupHeader extends ConsumerWidget {
     final facts = ref.watch(rigSetupFactsProvider);
     if (facts == null) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final items = _items(l10n, facts);
+    final items = rigSetupItems(l10n, facts);
     final next = items.where((i) => i.missing != null).firstOrNull;
     if (next == null) return const SizedBox.shrink();
     final done = items.where((i) => i.missing == null).length;
@@ -377,7 +484,7 @@ class SimpleRigSetupHeader extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Text(_progress(l10n, items), style: AraText.caption),
+                Text(rigSetupProgressText(l10n, items), style: AraText.caption),
               ],
             ),
             LinearProgressIndicator(

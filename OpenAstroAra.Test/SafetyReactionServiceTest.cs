@@ -64,14 +64,15 @@ namespace OpenAstroAra.Test {
             telescope = new Mock<ITelescopeService>();
             notifications = new Mock<INotificationService>();
             ws = new Mock<IWsBroadcaster>();
-            publishedEvents = new List<string>();
-            postedNotifications = new List<NotificationDto>();
+            // The fakes keep the lists of their own test: a late call of the test before lands in that one's lists.
+            var events = publishedEvents = new List<string>();
+            var posted = postedNotifications = new List<NotificationDto>();
 
             ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<System.Text.Json.JsonElement>(), It.IsAny<CancellationToken>()))
-                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, System.Text.Json.JsonElement, CancellationToken>((t, _, _) => { lock (publishedEvents) { publishedEvents.Add(t); } })
+                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, System.Text.Json.JsonElement, CancellationToken>((t, _, _) => { lock (events) { events.Add(t); } })
                 .Returns(Task.CompletedTask);
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
-                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (postedNotifications) { postedNotifications.Add(n); } })
+                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (posted) { posted.Add(n); } })
                 .Returns(Task.CompletedTask);
             guider.Setup(g => g.StopGuidingAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted);
             telescope.Setup(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted);
@@ -101,7 +102,11 @@ namespace OpenAstroAra.Test {
         }
 
         [TearDown]
-        public void TearDown() => service.Dispose();
+        public async Task TearDown() {
+            service.Dispose();
+            // A resume goes on after the step its test waits for: it ends with its test, not in the next one.
+            await service.ResumeWorker.WaitAsync(TimeSpan.FromMinutes(1));
+        }
 
         private void SetPolicy(string onUnsafe, bool autoResume, int delayMin,
                 bool weatherTriggers = false, int maxWindKmh = 36, int maxHumidityPct = 85, double minDewDeltaC = 2.0) =>
@@ -141,6 +146,25 @@ namespace OpenAstroAra.Test {
         }
 
         // ─── pure classifier + token mapping ───
+
+        [Test]
+        public async Task An_unsafe_reading_while_the_host_goes_down_parks_nothing_until_that_is_called_off() {
+            // #1901 — the monitor vanishes with the bridge (a failed read counts as not safe), and the mount is at rest.
+            using var host = new HostGoingDown();
+            service.Dispose();
+            service = new SafetyReactionService(monitor.Object, weather.Object, profiles.Object, () => sequencer.Object,
+                guider.Object, telescope.Object, notifications.Object, ws.Object, goingDown: host);
+            SetMonitor(safe: false);
+
+            host.Commit();
+            await service.TickAsync();
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(postedNotifications, Is.Empty);
+
+            host.CallOff();
+            await service.TickAsync();
+            telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
 
         [Test]
         public void ClassifyTransition_covers_the_full_matrix() {
@@ -672,6 +696,7 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
@@ -743,6 +768,7 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
@@ -757,6 +783,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => resumed);
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                 It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Never, "a target below the horizon limit is never slewed to");
@@ -784,6 +811,7 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
@@ -844,6 +872,7 @@ namespace OpenAstroAra.Test {
             sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
             centering.Verify(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()),
@@ -879,6 +908,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => resumed);
             centering.Verify(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()),

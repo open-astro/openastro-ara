@@ -37,6 +37,8 @@ public sealed class HeadlessImagingMediator : IImagingMediator {
         Task.FromException<IExposureData>(new NotSupportedException(
             "Headless imaging stub cannot capture; the real CameraService-backed IImagingMediator swaps in at the DI registration point."));
 
+    public Task<bool> WaitForColdSensor(string imageType, CancellationToken token, IProgress<ApplicationStatus>? progress) => Task.FromResult(false);
+
     public Task<IRenderedImage> CaptureAndPrepareImage(CaptureSequence sequence, PrepareImageParameters parameters, CancellationToken token, IProgress<ApplicationStatus>? progress) =>
         Task.FromException<IRenderedImage>(new NotSupportedException("Headless imaging stub cannot render."));
 

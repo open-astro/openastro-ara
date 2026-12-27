@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -12,9 +13,14 @@ import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/screens/simple/simple_guide_panel.dart';
+import 'package:openastroara/services/sequence_api.dart' show SequenceClient;
+import 'package:openastroara/state/simple_preflight_state.dart';
+import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/services/guider_api.dart' show GuiderClient, GuideStartFailed;
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/guiding_assistant.dart';
+import 'package:openastroara/models/guiding_tune.dart';
+import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/state/guider/guider_live_state.dart';
 import 'package:openastroara/models/guider_calibration_view.dart';
 import 'package:openastroara/models/guider_live.dart';
@@ -27,10 +33,10 @@ import 'package:openastroara/services/guider_equipment_api.dart' show GuiderEqui
 import 'package:openastroara/services/profile_api.dart' show ProfileApi;
 
 import '../../support/phd2_section.dart';
+import '../../support/real_fonts.dart';
 import 'package:openastroara/state/guider/guider_equipment_state.dart' show guiderEquipmentApiProvider;
 import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
 import 'package:openastroara/screens/simple/simple_device_windows.dart' show SimpleGuideGainSlider;
-import 'package:openastroara/screens/simple/simple_preview_panel.dart' show SimplePresetTile;
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart' show simpleModeActiveProvider;
 import 'package:openastroara/widgets/equipment/guider_chip.dart' show guiderStatusLevel;
@@ -41,10 +47,36 @@ import 'package:openastroara/l10n_delegates.dart';
 
 /// The Queue's run state, as the rig last said it.
 class _Run extends SequenceRunStateNotifier {
-  _Run(this.run);
+  _Run(this.run, {this.waitLeft});
   final SequenceRunState run;
+  final int? waitLeft;
   @override
-  Future<SequenceRunStateInfo?> build() async => SequenceRunStateInfo(sequenceId: 's', runId: 'r', state: run);
+  Future<SequenceRunStateInfo?> build() async => SequenceRunStateInfo(
+      sequenceId: 's', runId: 'r', state: run,
+      reasonCode: waitLeft == null ? null : 'meridian', meridianWaitSecondsLeft: waitLeft);
+}
+
+/// The sequence routes: a resume is recorded.
+class _Sequences implements SequenceClient {
+  final calls = <String>[];
+  @override
+  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async {
+    calls.add('resume $id recenter=$recenter refocus=$refocus');
+    return 'op';
+  }
+
+  @override
+  void close() {}
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
+}
+
+/// The Plan at its calibration block.
+class _DarksNow extends SimpleRunNotifier {
+  @override
+  SimpleRun build() => const SimpleRun(sequenceId: 's', started: true, targets: [
+        SimpleTarget(name: 'Darks', calibration: true, steps: []),
+      ]);
 }
 
 /// The mount and the guider's asks, in the order they came.
@@ -193,6 +225,12 @@ GuiderLiveState _liveState({String app = 'Stopped', bool lock = false, bool cali
       }),
     );
 
+/// The Guiding step on its way to the tuning spot.
+class _TuneMoves extends GuidingTuneNotifier {
+  @override
+  GuidingTuneState build() => const GuidingTuneState(tune: GuidingTune(state: 'moving'), loaded: true);
+}
+
 class _Live extends GuiderLiveNotifier {
   _Live([this.initial]);
   final GuiderLiveState? initial;
@@ -269,6 +307,20 @@ Future<void> _tapTools(WidgetTester tester, Finder target) async {
 Future<void> _tab(WidgetTester tester, String name) async {
   await tester.tap(find.byKey(Key('simple-guider-tab-$name')));
   await tester.pump();
+}
+
+/// Preflight, on its Guide step.
+class _OnGuide extends SimplePreflightNotifier {
+  @override
+  SimplePreflightStep? build() => SimplePreflightStep.guide;
+}
+
+/// The queue as given.
+class _Queue extends SimpleRunNotifier {
+  _Queue(this.run);
+  final SimpleRun run;
+  @override
+  SimpleRun build() => run;
 }
 
 void main() {
@@ -352,12 +404,31 @@ void main() {
     const calStatus = 'simple-guider-calibration-status';
     const gaStatus = 'simple-guider-assistant-status';
 
-    testWidgets('Tuning and Tools hold the new controls; the Guide tab opens first', (tester) async {
-      await _pump(tester, _wire(runtime: 'stopped'), rig: rig(_GuiderEquipment()));
-      expect(find.byKey(const Key('simple-guide-exposure')), findsOneWidget);
-      expect(find.byKey(const Key('simple-window-row-RA minimum move')), findsNothing);
-      await _tab(tester, 'tuning');
-      expect(find.byKey(const Key('simple-window-row-RA minimum move')), findsOneWidget);
+    testWidgets("Simple has no guiding number to set: Guide and Tools only, and a link to Standard's guider page",
+        (tester) async {
+      var opened = 0;
+      await _pump(tester, _wire(runtime: 'stopped'),
+          child: SimpleGuidePanel(onExpertSettings: () => opened++), rig: rig(_GuiderEquipment()));
+      expect(find.byKey(const Key('simple-guider-tab-guide')), findsOneWidget);
+      expect(find.byKey(const Key('simple-guider-tab-tools')), findsOneWidget);
+      expect(find.byKey(const Key('simple-guider-tab-tuning')), findsNothing, reason: 'no Tuning tab');
+      // Ara sets these in the Guiding step (maintainer, 2026-12-17).
+      for (final gone in [
+        'simple-guide-aggressiveness-ra',
+        'simple-guide-aggressiveness-dec',
+        'simple-guide-dec-mode',
+        'simple-guide-exposure',
+        'simple-guider-gain',
+      ]) {
+        expect(find.byKey(Key(gone)), findsNothing, reason: gone);
+      }
+      expect(find.byType(Slider), findsNothing, reason: 'no slider on the Guide tab');
+      expect(find.byKey(const Key('simple-window-row-Dither')), findsOneWidget, reason: "a plan's habit stays");
+      expect(find.text('Ara sets guiding itself in the Guiding step.'), findsOneWidget);
+      final link = find.byKey(const Key('simple-guide-expert-settings'));
+      expect(tester.getSize(link).height, greaterThanOrEqualTo(44));
+      await tester.tap(link);
+      expect(opened, 1, reason: "Standard's guider page opens");
       await _tab(tester, 'tools');
       expect(find.byKey(const Key('simple-guider-recalibrate')), findsOneWidget);
       expect(find.byKey(const Key('simple-guider-assistant')), findsOneWidget);
@@ -421,29 +492,6 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('a minimum move goes to the Guider live', (tester) async {
-      final e = _GuiderEquipment();
-      final c = await _pump(tester, _wire(), rig: rig(e));
-      final before = c.read(phd2SettingsProvider).value!.minimumMove;
-      await _tab(tester, 'tuning');
-      await tester.tap(find.byKey(const Key('simple-guider-min-move-ra-up')));
-      await tester.pump();
-      await tester.pump();
-      expect(c.read(phd2SettingsProvider).value!.minimumMove, closeTo(before + 0.05, 1e-9));
-      expect(e.pushes, [true]);
-    });
-
-    testWidgets('a settle change is saved for the next dither, with no live push', (tester) async {
-      final e = _GuiderEquipment();
-      final c = await _pump(tester, _wire(), rig: rig(e));
-      await _tab(tester, 'tuning');
-      await tester.tap(find.byKey(const Key('simple-guider-settle-time-up')));
-      await tester.pump();
-      await tester.pump();
-      expect(c.read(phd2SettingsProvider).value!.settleTimeSec, 11);
-      expect(e.pushes, isEmpty);
-    });
-
     testWidgets('Recalibrate now forgets the calibration, then starts the routine', (tester) async {
       await _pump(tester, _wire(runtime: 'stopped'), rig: rig(_GuiderEquipment()));
       await _tab(tester, 'tools');
@@ -460,6 +508,72 @@ void main() {
       expect(button(tester, 'simple-guider-recalibrate').onPressed, isNull);
       expect(button(tester, 'simple-guider-assistant').onPressed, isNull);
       expect(find.text('Stop the plan to use these.'), findsOneWidget);
+    });
+
+    // Rig night 2026-12-15: guiding was brought back from this panel while the
+    // run waited for Resume, and the panel only said to stop the plan.
+    for (final state in [SequenceRunState.paused, SequenceRunState.pausedAwaitingUser]) {
+      testWidgets('a ${state.name} run says to press Resume, with the button, and Recalibrate works', (tester) async {
+        final sequences = _Sequences();
+        await _pump(tester, _wire(runtime: 'stopped'), rig: [
+          ...rig(_GuiderEquipment(), run: state),
+          sequenceApiProvider.overrideWithValue(sequences),
+        ]);
+        await tester.pump(); // the run state's first read
+        expect(find.text('The run is paused. Press Resume to carry on.'), findsOneWidget);
+        await _tab(tester, 'tools');
+        expect(find.text('The run is paused. Press Resume to carry on.'), findsOneWidget);
+        expect(find.text('Stop the plan to use these.'), findsNothing);
+        await tester.tap(find.byKey(const Key('simple-guider-recalibrate')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(_g.calls, ['clear', 'start']);
+        expect(sequences.calls, isEmpty, reason: 'guiding never resumes the run by itself');
+
+        await tester.tap(find.byKey(const Key('paused-run-resume')));
+        await tester.pump();
+        await tester.pump();
+        expect(sequences.calls, ['resume s recenter=true refocus=false']);
+      });
+    }
+
+    testWidgets('Resume at a calibration block asks for no re-center: the lens is capped', (tester) async {
+      final sequences = _Sequences();
+      final c = await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        ...rig(_GuiderEquipment(), run: SequenceRunState.pausedAwaitingUser),
+        sequenceApiProvider.overrideWithValue(sequences),
+        simpleRunProvider.overrideWith(_DarksNow.new),
+      ]);
+      await tester.pump();
+      expect(c.read(simpleRunProvider).targets.single.calibration, isTrue);
+      await tester.tap(find.byKey(const Key('paused-run-resume')));
+      await tester.pump();
+      await tester.pump();
+      expect(sequences.calls, ['resume s recenter=false refocus=false']);
+    });
+
+    testWidgets('a paused run whose flip is still coming keeps the guider tools off', (tester) async {
+      await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        ...rig(_GuiderEquipment()),
+        sequenceRunStateProvider.overrideWith(() => _Run(SequenceRunState.paused, waitLeft: 300)),
+      ]);
+      await _tab(tester, 'tools');
+      await tester.pump();
+      expect(find.byKey(const Key('paused-run-resume')), findsNothing);
+      expect(button(tester, 'simple-guider-recalibrate').onPressed, isNull);
+      expect(find.text('Stop the plan to use these.'), findsOneWidget);
+    });
+
+    testWidgets('the paused line fits in Portuguese at 2x text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(tester, _wire(runtime: 'stopped'),
+          // The shell scrolls a panel taller than its room.
+          child: const SingleChildScrollView(child: SimpleGuidePanel()),
+          locale: const Locale('pt', 'BR'), rig: rig(_GuiderEquipment(), run: SequenceRunState.paused));
+      await tester.pump();
+      expect(find.text('A sessão está pausada. Pressione Retomar para continuar.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('guiding refuses Recalibrate now and says to stop first', (tester) async {
@@ -514,6 +628,44 @@ void main() {
       expect(find.byKey(const Key('simple-guider-tools-refusal')), findsOneWidget);
       c.read(captureProgressProvider.notifier).reset();
       await tester.pump(const Duration(seconds: 11));
+    });
+
+    for (final runtime in ['stopped', 'guiding']) {
+      testWidgets('the Guiding step runs ($runtime): both tools are off and the line says why', (tester) async {
+        await _pump(tester, _wire(runtime: runtime), rig: [
+          ...rig(_GuiderEquipment()),
+          guidingTuneProvider.overrideWith(_TuneMoves.new),
+        ]);
+        await _tab(tester, 'tools');
+        expect(button(tester, 'simple-guider-recalibrate').onPressed, isNull,
+            reason: 'it would forget the calibration, and the rig refuses the start after it');
+        expect(button(tester, 'simple-guider-assistant').onPressed, isNull);
+        expect(find.descendant(of: find.byKey(const Key('simple-guider-tools-refusal')),
+            matching: find.text('The Guiding step is running. Stop it, or let it finish, then try again.')), findsOneWidget);
+      });
+    }
+
+    group('in the letters of the app', () {
+      setUpAll(loadRealFonts);
+
+      for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+        testWidgets('the whole reason for both tools shows on a narrow phone at 2x text ($locale)', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _pump(tester, _wire(runtime: 'stopped'),
+              child: const SizedBox(width: 360, child: SingleChildScrollView(child: SimpleGuidePanel())),
+              locale: locale,
+              rig: [
+                ...rig(_GuiderEquipment()),
+                guidingTuneProvider.overrideWith(_TuneMoves.new),
+              ]);
+          await _tab(tester, 'tools');
+          final reason = tester.renderObject<RenderParagraph>(find.descendant(
+              of: find.byKey(const Key('simple-guider-tools-refusal')), matching: find.byType(RichText)));
+          expect(reason.didExceedMaxLines, isFalse, reason: 'its end says what to do');
+          expect(tester.takeException(), isNull);
+        });
+      }
     });
 
     testWidgets('a start already asked for refuses Recalibrate now', (tester) async {
@@ -635,6 +787,22 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Apply 2 suggestions'), findsOneWidget, reason: 'the only filled control');
     });
 
+    testWidgets('a finished run that says to focus the guide scope shows it as a tip on its row, with no Apply',
+        (tester) async {
+      final a = _Assistant(_assistant('done', recs: {
+        'messages': [
+          {'id': 'StarHFD', 'text': 'Consider trying to improve focus on the guide camera'},
+        ],
+      }));
+      await _pump(tester, _wire(runtime: 'stopped'), rig: rig(_GuiderEquipment(), assistant: a));
+      await _tab(tester, 'tools');
+      expect(find.byKey(const Key('simple-guider-assistant-tip-focusGuideCamera')), findsOneWidget);
+      expect(find.text("Guide camera looks out of focus: adjust the guide scope's focus for smaller stars."),
+          findsOneWidget);
+      expect(find.text('Done. Nothing to apply.'), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing, reason: 'a tip has nothing to apply');
+    });
+
     testWidgets('a loop stops Recalibrate only, and says so on its row', (tester) async {
       await _pump(tester, _wire(runtime: 'looping'), rig: rig(_GuiderEquipment()));
       await _tab(tester, 'tools');
@@ -649,10 +817,11 @@ void main() {
       final panel = find.byKey(const Key('simple-guide-panel'));
       final guide = tester.getSize(panel).height;
       await _tab(tester, 'tools');
-      expect(find.descendant(of: panel, matching: find.byType(Scrollable)), findsNothing,
-          reason: 'the shell scrolls the panel past the space it has, not the panel itself');
-      await _tab(tester, 'tuning');
-      expect(tester.getSize(panel).height, isNot(guide), reason: 'Tuning is its own height');
+      for (final s in tester.stateList<ScrollableState>(find.descendant(of: panel, matching: find.byType(Scrollable)))) {
+        expect(s.position.maxScrollExtent, 0,
+            reason: 'the shell scrolls the panel past the space it has, not the panel itself');
+      }
+      expect(tester.getSize(panel).height, isNot(guide), reason: 'Tools is its own height');
     });
 
     testWidgets('a long failure reason keeps to two lines, so Tools keeps the Guide height', (tester) async {
@@ -674,17 +843,6 @@ void main() {
       expect(tester.widget<Text>(find.descendant(of: row, matching: find.byType(Text))).maxLines, isNull);
       await _tapTools(tester, row);
       expect(tester.widget<Text>(find.descendant(of: row, matching: find.byType(Text))).maxLines, 2);
-    });
-
-    testWidgets('each Tuning stepper is read with its full name', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await _pump(tester, _wire(), rig: rig(_GuiderEquipment()));
-      await _tab(tester, 'tuning');
-      expect(find.bySemanticsLabel(RegExp(r'^Minimum move, RA$')), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp(r'^Settle after each dither, For$')), findsOneWidget);
-      expect(find.bySemanticsLabel('Settle after each dither, For, More'), findsOneWidget,
-          reason: 'a button reached on its own still says what it changes');
-      semantics.dispose();
     });
 
     testWidgets('a finished Guiding Assistant applies every suggestion in one tap', (tester) async {
@@ -792,7 +950,8 @@ void main() {
   testWidgets('the Guide panel: its RMS, in arcseconds', (tester) async {
     await _pump(tester, _wire());
     expect(find.text('0.62″'), findsOneWidget);
-    expect(find.text('RA 0.41″ · Dec 0.47″'), findsOneWidget);
+    expect(find.text('0.41″'), findsOneWidget, reason: 'RA');
+    expect(find.text('0.47″'), findsOneWidget, reason: 'Dec');
   });
 
   // #1898: the panel's top line repeated the guide status pill; the pill is the one place the status shows.
@@ -812,7 +971,56 @@ void main() {
   testWidgets('idle: how to start, and no RMS', (tester) async {
     await _pump(tester, _wire(runtime: 'stopped'));
     expect(find.textContaining('Tap the shutter to start guiding'), findsOneWidget);
-    expect(find.text('—'), findsOneWidget, reason: 'no RMS while idle');
+    expect(find.text('—'), findsNWidgets(3), reason: 'no RMS while idle, nor its RA and Dec');
+    expect(find.textContaining('″'), findsNothing);
+  });
+
+  testWidgets('idle while the Guiding step moves the mount: no word on starting by the shutter', (tester) async {
+    await _pump(tester, _wire(runtime: 'stopped'), rig: [guidingTuneProvider.overrideWith(_TuneMoves.new)]);
+    expect(find.text('Moving to the tuning spot…'), findsOneWidget);
+    expect(find.textContaining('Tap the shutter to start guiding'), findsNothing);
+  });
+
+  testWidgets("Preflight's Guide step: idle, it says guiding starts with imaging, and offers Done", (tester) async {
+    await _pump(tester, _wire(runtime: 'stopped'), rig: [simplePreflightProvider.overrideWith(_OnGuide.new)]);
+    expect(find.text('Guiding starts by itself when imaging starts.'), findsOneWidget);
+    expect(find.textContaining('Tap the shutter to start guiding'), findsNothing);
+    expect(find.byKey(const Key('simple-guide-preflight-done')), findsOneWidget);
+  });
+
+  // Plan's Guiding switch is back on once a target is queued: only the queue knows.
+  testWidgets("Preflight's Guide step: a target queued without guiding says how to guide by hand", (tester) async {
+    await _pump(tester, _wire(runtime: 'stopped'), rig: [
+      simplePreflightProvider.overrideWith(_OnGuide.new),
+      simpleRunProvider.overrideWith(
+        () => _Queue(const SimpleRun(sequenceId: 'q', targets: [SimpleTarget(name: 'M31', guide: false)])),
+      ),
+    ]);
+    expect(find.textContaining('Tap the shutter to start guiding'), findsOneWidget);
+    expect(find.text('Guiding starts by itself when imaging starts.'), findsNothing);
+  });
+
+  for (final (name, startAt, begun) in [
+    ('over a run that already images, no promise and no Done', null, true),
+    ('a run that waits for dark still starts guiding by itself', DateTime.now().add(const Duration(hours: 3)), false),
+  ]) {
+    testWidgets("Preflight's Guide step: $name", (tester) async {
+      await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        simplePreflightProvider.overrideWith(_OnGuide.new),
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(sequenceId: 'q', targets: const [SimpleTarget(name: 'M31')], started: true, startAt: startAt),
+          ),
+        ),
+      ]);
+      expect(find.text('Guiding starts by itself when imaging starts.'), begun ? findsNothing : findsOneWidget);
+      expect(find.byKey(const Key('simple-guide-preflight-done')), begun ? findsNothing : findsOneWidget);
+    });
+  }
+
+  testWidgets("Preflight's Guide step: no Done over a calibration under way", (tester) async {
+    await _pump(tester, _wire(runtime: 'calibrating'), rig: [simplePreflightProvider.overrideWith(_OnGuide.new)]);
+    expect(find.byKey(const Key('simple-guide-preflight-done')), findsNothing);
   });
 
   testWidgets('no guider: says to connect it', (tester) async {
@@ -913,34 +1121,20 @@ void main() {
     expect(c.read(simpleGuiderPendingProvider), isNull, reason: 'else the shutter stays greyed on Starting…');
   });
 
-  testWidgets("the guide camera's exposure, a tile like Preview's, and its gain slider (user, 2026-11-04)",
-      (tester) async {
-    final c = await _pump(tester, _wire(), rig: [profileApiProvider.overrideWithValue(_Profile())]);
-    c.read(phd2SettingsProvider.notifier).setGuideExposureMs(2000);
+  testWidgets("a guide camera gain change reaches the guider live (tuning only, so guiding goes on); "
+      "not with the guider disconnected (review, #1490)", (tester) async {
+    final eq = _GuiderEquipment();
+    final rig = [profileApiProvider.overrideWithValue(_Profile()), guiderEquipmentApiProvider.overrideWithValue(eq)];
+    final c = await _pump(tester, _wire(), child: const SimpleGuideGainSlider(), rig: rig);
+    c.listen(guiderStatusProvider, (_, _) {}); // connected, as the Guide panel reads it
     await tester.pump();
-    final tile = find.byKey(const Key('simple-guide-exposure'));
-    expect(find.descendant(of: tile, matching: find.text('2 s')), findsOneWidget);
     final slider = tester.widget<Slider>(find.byKey(const Key('simple-guider-gain')));
     expect((slider.min, slider.max), (0.0, 100.0), reason: "the Camera (Guide) window's slider, one value");
     slider.onChangeEnd!(70);
     await tester.pump();
     await tester.pump();
     expect(c.read(phd2SettingsProvider).value!.guideCameraGain, 70);
-  });
-
-  testWidgets("a guide exposure pick and a gain change reach the guider live (tuning only, so guiding goes on); "
-      "not with the guider disconnected (review, #1490)", (tester) async {
-    final eq = _GuiderEquipment();
-    final rig = [profileApiProvider.overrideWithValue(_Profile()), guiderEquipmentApiProvider.overrideWithValue(eq)];
-    await _pump(tester, _wire(), rig: rig);
-    tester.widget<SimplePresetTile<int?>>(find.byKey(const Key('simple-guide-exposure'))).onSelected!(2000);
-    await tester.pump();
-    await tester.pump();
-    expect(eq.pushes, [true], reason: 'the exposure, tuning only');
-    tester.widget<Slider>(find.byKey(const Key('simple-guider-gain'))).onChangeEnd!(70);
-    await tester.pump();
-    await tester.pump();
-    expect(eq.pushes, [true, true], reason: 'the gain too');
+    expect(eq.pushes, [true], reason: 'tuning only');
     final off = _GuiderEquipment();
     await _pump(tester, _wire(state: 'disconnected', runtime: 'stopped'), child: const SimpleGuideGainSlider(),
         rig: [profileApiProvider.overrideWithValue(_Profile()), guiderEquipmentApiProvider.overrideWithValue(off)]);
@@ -992,6 +1186,26 @@ void main() {
     expect(_g.calls, isEmpty, reason: 'no start under a frame');
     expect(c.read(simpleMessagesProvider).single.title, 'The main camera is busy: wait for its frame, or stop it.');
     c.read(captureProgressProvider.notifier).reset();
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('the Guiding step runs: Start is off and a tap says why', (tester) async {
+    final c = await _pump(tester, _wire(runtime: 'stopped'),
+        child: const SimpleGuideShutter(), rig: [guidingTuneProvider.overrideWith(_TuneMoves.new)]);
+    await tester.tap(find.byKey(const Key('simple-shutter')));
+    await tester.pump();
+    expect(_g.calls, isEmpty, reason: 'the step moves the mount and starts guiding itself');
+    expect(c.read(simpleMessagesProvider).single.title,
+        'The Guiding step is running. Stop it, or let it finish, then try again.');
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('the Guiding step guides: Stop still works', (tester) async {
+    await _pump(tester, _wire(runtime: 'guiding'),
+        child: const SimpleGuideShutter(), rig: [guidingTuneProvider.overrideWith(_TuneMoves.new)]);
+    await tester.tap(find.byKey(const Key('simple-shutter')));
+    await tester.pump();
+    expect(_g.calls, ['stop']);
     await tester.pump(const Duration(seconds: 11));
   });
 
@@ -1047,8 +1261,7 @@ void main() {
       profileApiProvider.overrideWithValue(profile),
       guiderEquipmentApiProvider.overrideWithValue(eq),
     ]);
-    // Not loaded: no slider (it has no value to show); a stepper shows "—".
-    expect(find.byKey(const Key('simple-guide-aggressiveness-ra')), findsNothing);
+    // Not loaded: a stepper shows "—".
     await tester.tap(find.byKey(const Key('simple-guider-dither-up')));
     for (var i = 0; i < 5; i++) {
       await tester.pump(); // the load tried once more first, and failed
@@ -1067,10 +1280,11 @@ void main() {
       guiderEquipmentApiProvider.overrideWithValue(eq),
     ]);
     await tester.pump();
-    tester.widget<Slider>(find.byKey(const Key('simple-guide-aggressiveness-ra'))).onChangeEnd!(0.55);
+    final before = c.read(phd2SettingsProvider).value!.ditherEveryNFrames;
+    await tester.tap(find.byKey(const Key('simple-guider-dither-up')));
     await tester.pump();
     await tester.pump();
-    expect(c.read(phd2SettingsProvider).value!.raAggressiveness, 0.7);
+    expect(c.read(phd2SettingsProvider).value!.ditherEveryNFrames, before);
     expect(eq.pushes, isEmpty);
   });
 
@@ -1078,21 +1292,16 @@ void main() {
       'brings in, never from the shown value (ADR 0015)', (tester) async {
     const rigCopy = TestPhd2Settings(
       ditherEveryNFrames: 4,
-      ditherPixels: 12,
-      settlePixels: 3,
+      ditherMainPx: 12,
+      settleArcsec: 3,
       settleTimeSec: 30,
       settleTimeoutSec: 120,
       minimumMove: 0.4,
       decMinimumMove: 0.5,
     );
-    for (final (tab, key, saved) in <(String?, String, Object Function(Phd2Settings))>[
-      (null, 'simple-guider-dither-up', (p) => p.ditherEveryNFrames),
-      ('tuning', 'simple-guider-min-move-ra-up', (p) => p.minimumMove),
-      ('tuning', 'simple-guider-min-move-dec-down', (p) => p.decMinimumMove),
-      ('tuning', 'simple-guider-dither-px-up', (p) => p.ditherPixels),
-      ('tuning', 'simple-guider-settle-px-up', (p) => p.settlePixels),
-      ('tuning', 'simple-guider-settle-time-up', (p) => p.settleTimeSec),
-      ('tuning', 'simple-guider-settle-timeout-down', (p) => p.settleTimeoutSec),
+    for (final (key, saved) in <(String, Object Function(Phd2Settings))>[
+      ('simple-guider-dither-up', (p) => p.ditherEveryNFrames),
+      ('simple-guider-dither-down', (p) => p.ditherEveryNFrames),
     ]) {
       final profile = _Profile(null); // the first load fails: the class values show
       final c = await _pump(tester, _wire(), guiderFromRig: false, rig: [
@@ -1102,7 +1311,6 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await tester.pump();
       }
-      if (tab != null) await _tab(tester, tab);
       profile.phd2 = rigCopy; // the rig answers the load the tap tries again
       await tester.tap(find.byKey(Key(key)));
       for (var i = 0; i < 5; i++) {
@@ -1110,12 +1318,7 @@ void main() {
       }
       expect(saved(profile.puts.single), {
         'simple-guider-dither-up': 5,
-        'simple-guider-min-move-ra-up': 0.45,
-        'simple-guider-min-move-dec-down': 0.45,
-        'simple-guider-dither-px-up': 13.0,
-        'simple-guider-settle-px-up': 3.1,
-        'simple-guider-settle-time-up': 31,
-        'simple-guider-settle-timeout-down': 115,
+        'simple-guider-dither-down': 3,
       }[key], reason: key);
       // Gone before the next one's screen size lands on it.
       await tester.pumpWidget(const SizedBox());
@@ -1123,48 +1326,12 @@ void main() {
     }
   });
 
-  testWidgets('RA and Dec aggressiveness are sliders, 0-100 % in 5s, kept in the profile and sent to the guider live',
-      (tester) async {
-    final eq = _GuiderEquipment();
-    final rig = [profileApiProvider.overrideWithValue(_Profile()), guiderEquipmentApiProvider.overrideWithValue(eq)];
-    final c = await _pump(tester, _wire(), rig: rig);
-    final ra = tester.widget<Slider>(find.byKey(const Key('simple-guide-aggressiveness-ra')));
-    expect((ra.min, ra.max, ra.divisions), (0.0, 1.0, 20));
-    final slider = find.byKey(const Key('simple-guide-aggressiveness-ra'));
-    expect(tester.getCenter(find.text('RA')).dy, moreOrLessEquals(tester.getCenter(slider).dy, epsilon: 1), reason: 'one line');
-    expect(tester.getCenter(find.text('70 %').first).dy, moreOrLessEquals(tester.getCenter(slider).dy, epsilon: 1));
-    ra.onChangeEnd!(0.55);
-    await tester.pump();
-    await tester.pump();
-    expect(c.read(phd2SettingsProvider).value!.raAggressiveness, closeTo(0.55, 1e-9));
-    expect(eq.pushes, [true], reason: 'tuning only, so guiding goes on');
-    tester.widget<Slider>(find.byKey(const Key('simple-guide-aggressiveness-dec'))).onChangeEnd!(0.4);
-    await tester.pump();
-    await tester.pump();
-    expect(c.read(phd2SettingsProvider).value!.decAggressiveness, closeTo(0.4, 1e-9));
-    expect(eq.pushes, [true, true]);
-  });
-
-  testWidgets('Dec guide mode is picked in the Guider panel and sent to the guider live', (tester) async {
-    final eq = _GuiderEquipment();
-    final rig = [profileApiProvider.overrideWithValue(_Profile()), guiderEquipmentApiProvider.overrideWithValue(eq)];
-    final c = await _pump(tester, _wire(), rig: rig);
-    for (final (id, name) in const [('auto', 'Auto'), ('north', 'North'), ('south', 'South'), ('off', 'Off')]) {
-      expect(find.descendant(of: find.byKey(Key('simple-guide-dec-mode-$id')), matching: find.text(name)), findsOneWidget,
-          reason: 'four segments, no list to open');
-    }
-    await tester.tap(find.byKey(const Key('simple-guide-dec-mode-north')));
-    await tester.pump();
-    await tester.pump();
-    expect(c.read(phd2SettingsProvider).value!.decGuideMode, 'north');
-    expect(eq.pushes, [true]);
-  });
-
   testWidgets('the Gain slider is named on the node VoiceOver adjusts, and an increase still saves it', (tester) async {
     final handle = tester.ensureSemantics();
     final eq = _GuiderEquipment();
     final rig = [profileApiProvider.overrideWithValue(_Profile()), guiderEquipmentApiProvider.overrideWithValue(eq)];
-    final c = await _pump(tester, _wire(), rig: rig);
+    final c = await _pump(tester, _wire(), child: const SimpleGuideGainSlider(), rig: rig);
+    c.listen(guiderStatusProvider, (_, _) {}); // connected, as the Guide panel reads it
     await tester.pump();
     final gain = tester.getSemantics(find.byKey(const Key('simple-guider-gain')));
     expect(gain.getSemanticsData().hasAction(SemanticsAction.increase), isTrue, reason: 'the adjustable node');
@@ -1176,37 +1343,6 @@ void main() {
     expect(c.read(phd2SettingsProvider).value!.guideCameraGain, greaterThan(before));
     expect(eq.pushes, [true]);
     handle.dispose();
-  });
-
-  testWidgets('RA and Dec aggressiveness are named on the nodes VoiceOver adjusts', (tester) async {
-    final handle = tester.ensureSemantics();
-    await _pump(tester, _wire());
-    await tester.pump();
-    for (final (key, name) in [('ra', 'RA aggressiveness'), ('dec', 'Dec aggressiveness')]) {
-      final node = tester.getSemantics(find.byKey(Key('simple-guide-aggressiveness-$key'))).getSemanticsData();
-      expect(node.hasAction(SemanticsAction.increase), isTrue, reason: '$key: the adjustable node');
-      expect(node.label, contains(name));
-    }
-    // One stop per slider: the row's own label and value would read it twice.
-    for (final label in ['RA', 'Dec']) {
-      expect(find.bySemanticsLabel(RegExp('^$label\$')), findsNothing, reason: label);
-    }
-    handle.dispose();
-  });
-
-  testWidgets('the guiding settings sit after Gain and before Dither (user, 2026-11-09)', (tester) async {
-    await _pump(tester, _wire());
-    final tops = [
-      for (final k in [
-        'simple-guider-gain',
-        'simple-guide-aggressiveness-ra',
-        'simple-guide-aggressiveness-dec',
-        'simple-guide-dec-mode',
-        'simple-window-row-Dither',
-      ])
-        tester.getTopLeft(find.byKey(Key(k))).dy,
-    ];
-    expect(tops, orderedEquals([...tops]..sort()));
   });
 
   testWidgets('Dither every: frames up and down, Off below 1, kept in the profile', (tester) async {
@@ -1232,22 +1368,5 @@ void main() {
     await tester.pump();
     expect((c.read(phd2SettingsProvider).value!.ditherEnabled, c.read(phd2SettingsProvider).value!.ditherEveryNFrames), (true, 1));
     expect(find.text('Every frame'), findsOneWidget);
-  });
-
-  testWidgets('dither distance in pixels, only while dithering', (tester) async {
-    final c = await _pump(tester, _wire(), rig: [profileApiProvider.overrideWithValue(_Profile())]);
-    c.read(phd2SettingsProvider.notifier)
-      ..setDitherEnabled(true)
-      ..setDitherPixels(5);
-    await tester.pump();
-    await _tab(tester, 'tuning');
-    expect(find.text('5 px'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('simple-guider-dither-px-up')));
-    await tester.pump();
-    await tester.pump();
-    expect(c.read(phd2SettingsProvider).value!.ditherPixels, 6);
-    c.read(phd2SettingsProvider.notifier).setDitherEnabled(false);
-    await tester.pump();
-    expect(find.byKey(const Key('simple-guider-dither-px-up')), findsNothing);
   });
 }

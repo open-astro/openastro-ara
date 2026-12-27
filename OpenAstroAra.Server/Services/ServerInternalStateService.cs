@@ -25,7 +25,7 @@ using System.Threading;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// §66.7 / #1175 — the daemon's live internal state for the Stats "Pi performance" panel:
+/// §66.7 / #1175 — the daemon's live internal state for the System panel of Simple's Preview:
 /// process memory, GC, CPU, thread pool, open WebSocket clients, host load. Everything here
 /// is read from the runtime in microseconds; nothing is sampled in the background, so a
 /// panel nobody opens costs nothing. CPU is the share of wall time the process consumed

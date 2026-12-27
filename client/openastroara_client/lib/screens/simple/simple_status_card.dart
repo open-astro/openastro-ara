@@ -4,20 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/alarm/local_emergency_stop_state.dart'
+    show emergencyStopInFlightProvider;
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import 'simple_message_pills.dart';
-import 'simple_preview_panel.dart' show SimpleStatusPill;
+import 'simple_preview_panel.dart' show SimpleSideStatus, SimpleStatusPill;
 import 'simple_shell.dart' show kSimpleMessagesMaxWidth, simpleFrost;
 
 /// The status card, top left (#1782): what the rig is doing (the status
 /// lines, one per source) and what it needs from you (the messages, newest
 /// first) in one frosted card, each entry behind a hairline. As wide as its
 /// widest line, up to [kSimpleMessagesMaxWidth]; the full width while a
-/// question holds actions; never wider than the room the shell gives it
-/// (between the rails, once it moves beside the left one). With no line and
-/// no message nothing is drawn.
+/// question holds actions; never wider than the room the shell gives it. With
+/// no line and no message nothing is drawn.
 ///
 /// The messages' and the status lines' state is unchanged; only the drawing
 /// is shared. The shell places this one widget.
@@ -27,9 +28,36 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
     required this.maxHeight,
     this.onOpen,
     this.onFirstHeight,
+    this.folded = false,
+    this.wordsFirst = false,
+    this.onFold,
+    this.side,
+    this.header = false,
+    this.statusHidden = false,
   });
 
-  /// The room above the left rail: messages beyond it fold into "+N more".
+  /// On a phone held sideways, where guiding's graph is in its line.
+  final SimpleSideStatus? side;
+
+  /// Sideways, in a panel's header: the messages alone, on one line. A stop on
+  /// its way has their place for as long as it takes.
+  final bool header;
+
+  /// The messages alone, under a stop on its way: a panel has the row, or the
+  /// full picture shows.
+  final bool statusHidden;
+
+  /// One line high: a panel starts right under it ([SimpleMessageFold]).
+  final bool folded;
+
+  /// Folded, the newest message's words take the line from the status lines,
+  /// not only while they are passing (nothing the person opened is up).
+  final bool wordsFirst;
+
+  /// Opens the folded messages, or folds them again; null where they don't.
+  final VoidCallback? onFold;
+
+  /// The room for it: messages beyond it fold into "+N more".
   final double maxHeight;
 
   /// Opens what a line or a message came from, on a tap.
@@ -44,11 +72,15 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
 
 class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
   final _linesKey = GlobalKey();
+  // Keeps the fading errors' timers through a fold.
+  final _pillsKey = GlobalKey();
   double _linesHeight = 0;
 
   @override
   Widget build(BuildContext context) {
     final messages = ref.watch(simpleMessagesProvider);
+    // It leads the status lines, and shows where they are hidden (#1911).
+    final stopping = ref.watch(emergencyStopInFlightProvider);
     final asking = messages.any(
       (m) => m.kind == SimpleMessageKind.question && m.actions.isNotEmpty,
     );
@@ -57,33 +89,102 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
       final h = _linesKey.currentContext?.size?.height ?? 0;
       if (mounted && h != _linesHeight) setState(() => _linesHeight = h);
     });
+    final folded = widget.folded;
+    // One line holds a status line and the messages' count, or the words of the
+    // newest message: a passing one would be gone before anyone opened it.
+    final newest = messages.firstOrNull;
+    final passing =
+        newest != null &&
+        (widget.wordsFirst ||
+            newest.kind == SimpleMessageKind.result ||
+            newest.kind == SimpleMessageKind.refused ||
+            (newest.kind == SimpleMessageKind.error && !newest.sticky));
+    final countOnly = folded && _linesHeight > 0 && !passing;
+    final status = SimpleStatusPill(
+      key: _linesKey,
+      onFirstHeight: widget.onFirstHeight,
+      onOpen: widget.onOpen,
+      hairlineBelow: messages.isNotEmpty,
+      firstOnly: folded || (widget.statusHidden && stopping),
+      side: widget.side,
+    );
+    if (widget.header) {
+      return Stack(
+        children: [
+          // Kept, for what its lines remember.
+          Offstage(
+            offstage: !stopping,
+            child: simpleFrost(
+              _CardSurface(child: IntrinsicWidth(child: status)),
+            ),
+          ),
+          Offstage(
+            offstage: stopping,
+            child: SimpleMessagePills(
+              key: _pillsKey,
+              maxHeight: double.infinity,
+              header: true,
+              onOpen: widget.onOpen,
+              onFold: widget.onFold,
+            ),
+          ),
+        ],
+      );
+    }
+    final pills = SimpleMessagePills(
+      key: _pillsKey,
+      inCard: true,
+      onOpen: widget.onOpen,
+      folded: folded,
+      countOnly: countOnly,
+      onFold: widget.onFold,
+      side: widget.side != null,
+      maxHeight: widget.maxHeight.isFinite
+          ? math.max(0, widget.maxHeight - _linesHeight)
+          : widget.maxHeight,
+    );
     return simpleFrost(
       _CardSurface(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            minWidth: asking ? kSimpleMessagesMaxWidth : 0,
+            minWidth: asking && !folded ? kSimpleMessagesMaxWidth : 0,
             maxWidth: kSimpleMessagesMaxWidth,
           ),
           child: IntrinsicWidth(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SimpleStatusPill(
-                  key: _linesKey,
-                  onFirstHeight: widget.onFirstHeight,
-                  onOpen: widget.onOpen,
-                  hairlineBelow: messages.isNotEmpty,
-                ),
-                SimpleMessagePills(
-                  inCard: true,
-                  onOpen: widget.onOpen,
-                  maxHeight: widget.maxHeight.isFinite
-                      ? math.max(0, widget.maxHeight - _linesHeight)
-                      : widget.maxHeight,
-                ),
-              ],
-            ),
+            child: folded
+                ? countOnly || messages.isEmpty
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [Expanded(child: status), pills],
+                        )
+                      : Stack(
+                          children: [
+                            // Measured but not drawn, so the next build knows
+                            // of a line that just started.
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              child: Offstage(child: status),
+                            ),
+                            pills,
+                          ],
+                        )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Offstage(
+                        offstage: widget.statusHidden && !stopping,
+                        child: status,
+                      ),
+                      if (widget.statusHidden &&
+                          stopping &&
+                          messages.isNotEmpty)
+                        const SimpleCardHairline(),
+                      pills,
+                    ],
+                  ),
           ),
         ),
       ),

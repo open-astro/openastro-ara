@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 // imaging_defaults_state.
 import 'package:openastroara/models/profile_draft.dart'
     hide ImagingDefaults, PlateSolveSettings, AutofocusSettings, SafetyPolicies;
+import 'package:openastroara/models/profile_draft_codec.dart';
 import 'package:openastroara/models/profile_meta.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/switch_device.dart' show CoolingFan;
@@ -39,6 +40,15 @@ class _FakeProfileApi extends ProfileApi {
   Future<ProfileMeta> createProfile(String name) async {
     createCalls++;
     return ProfileMeta(id: createReturnsId, name: name);
+  }
+
+  final List<(String, String)> renames = [];
+  bool failRename = false;
+
+  @override
+  Future<void> renameProfile(String id, String name) async {
+    if (failRename) throw StateError('rename failed');
+    renames.add((id, name));
   }
 
   bool failTransport = false; // every PUT dies with no response (link gone)
@@ -278,6 +288,28 @@ void main() {
         reason: 'createProfile is skipped once savedProfileId is set',
       );
       expect(api.putCalls, containsAll(['site', 'optics', 'imaging', 'phd2']));
+    });
+
+    test('a retry under another name renames the profile', () async {
+      final api = _FakeProfileApi()..failSections.add('optics');
+      var draft = ProfileDraft()..profileName = 'Rig';
+      final failed = throwsA(isA<ProfileSaveFailure>());
+      await expectLater(saveWizardProfile(api, draft), failed);
+      await expectLater(saveWizardProfile(api, draft), failed);
+      expect(api.renames, isEmpty, reason: 'the same name');
+
+      // The name it has is known after a restart too.
+      draft = profileDraftFromJson(profileDraftToJson(draft))
+        ..profileName = 'Remote';
+      api
+        ..failSections.clear()
+        ..failRename = true;
+      await expectLater(saveWizardProfile(api, draft), failed);
+      api.failRename = false;
+      await saveWizardProfile(api, draft);
+      await saveWizardProfile(api, draft);
+      expect(api.renames, [('profile-1', 'Remote')]);
+      expect(api.createCalls, 1);
     });
 
     test(

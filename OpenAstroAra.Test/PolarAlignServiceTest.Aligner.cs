@@ -86,6 +86,9 @@ namespace OpenAstroAra.Test {
             public (double Az, double Alt) Offset { get { lock (_gate) { return (_az, _alt); } } }
             public (PolarAlignerAxis Axis, double Arcmin)[] Moves { get { lock (_gate) { return [.. _moves]; } } }
             public int Stops => Volatile.Read(ref _stops);
+            private readonly TaskCompletionSource _moved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            /// <summary>Completes once the device has its first move.</summary>
+            public Task Moved => _moved.Task;
 
             public IPolarAligner? Current() => Present ? this : null;
 
@@ -118,6 +121,7 @@ namespace OpenAstroAra.Test {
                     }
                     _moving = NeverFinishes;
                 }
+                _moved.TrySetResult();
             }
 
             public void Stop() {
@@ -151,14 +155,17 @@ namespace OpenAstroAra.Test {
             public IPolarAligner? Current() => Device;
         }
 
-        /// <summary>Seed frames A, B and C as the bench's fixed sky; every live frame is C's pointing moved by the
+        /// <summary>Seed frames A, B and C with B on the meridian now, whatever hour the test runs: refraction then tilts the
+        /// fitted axis the same way every time, with no azimuth part. Every live frame is C's pointing moved by the
         /// aligner's offset: azimuth is a turn about the vertical, altitude a tilt.</summary>
         private sealed class CorrectedSky(FakeAligner aligner, double latDeg = SiteLatDeg) : IPolarAlignFrameSolver {
             // The bench's three seed frames, mirrored to the southern sky for a southern site.
-            private readonly PolarAlignSolveOutcome _a = new(true, SolveA.RaDegJnow, Math.Sign(latDeg) * SolveA.DecDegJnow);
-            private readonly PolarAlignSolveOutcome _b = new(true, SolveB.RaDegJnow, Math.Sign(latDeg) * SolveB.DecDegJnow);
-            private readonly PolarAlignSolveOutcome _c = new(true, SolveC.RaDegJnow, Math.Sign(latDeg) * SolveC.DecDegJnow);
+            private readonly PolarAlignSolveOutcome _a = Seed(SolveA, latDeg);
+            private readonly PolarAlignSolveOutcome _b = Seed(SolveB, latDeg);
+            private readonly PolarAlignSolveOutcome _c = Seed(SolveC, latDeg);
             private int _solves;
+            private static PolarAlignSolveOutcome Seed(PolarAlignSolveOutcome bench, double latDeg) =>
+                new(true, (bench.RaDegJnow - SolveB.RaDegJnow + (SiteLstHoursNow() * 15.0) + 360.0) % 360.0, Math.Sign(latDeg) * bench.DecDegJnow);
             public Task<double?> MeasureFocalLengthAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) =>
                 Task.FromResult<double?>(null);
             public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) {
@@ -196,10 +203,26 @@ namespace OpenAstroAra.Test {
         private static Task<JsonElement> AlignerEventAsync(WsRecorder ws, string state, int skip = 0) =>
             AlignerEventAsync(ws, e => e.GetProperty("state").GetString() == state, skip);
 
+        // The state is told first, then the move goes out: a test that acts on a turning motor waits for both.
+        private static async Task ProbingMoveSentAsync(WsRecorder ws, FakeAligner aligner) {
+            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await aligner.Moved.WaitAsync(SignalTimeout).ConfigureAwait(false);
+        }
+
         private static async Task<JsonElement> AlignerEventAsync(WsRecorder ws, Func<JsonElement, bool> match, int skip = 0) {
             bool Is((string Type, JsonElement Payload) e) => e.Type == WsEventCatalog.PolarAlignCorrection && match(e.Payload);
             await ws.WhenAsync(events => events.Skip(skip).Any(Is)).WaitAsync(SignalTimeout).ConfigureAwait(false);
             return ws.Events.Skip(skip).First(Is).Payload;
+        }
+
+        // A verified stop of the Polar Aligner that takes no real time and does not depend on how busy this machine is: the
+        // pause between two looks passes at once, and the wait for one device call does not run out. The window is half a
+        // millisecond over a whole number of polls, so the last look leaves too little for one more call.
+        private static void QuickAlignerStops(PolarAlignService svc) {
+            var poll = TimeSpan.FromMilliseconds(5);
+            svc.AlignerPoll = poll;
+            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60.5);
+            svc.AlignerStopClock = () => new OpenAstroAra.Test.PolarAlign.ManualMountClock { AutoAdvance = true, AutoAdvanceUpTo = poll };
         }
 
         private static async Task<(PolarAlignService Svc, WsRecorder Ws)> StartWithAlignerAsync(FakeAligner aligner,
@@ -208,8 +231,7 @@ namespace OpenAstroAra.Test {
                 TimeSpan? moveTimeout = null, double latDeg = SiteLatDeg) {
             var ws = new WsRecorder();
             var svc = NewService(NewFake(), new CorrectedSky(aligner, latDeg), mount, ws, store, log, logger: logger, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             if (moveTimeout is { } t) {
                 svc.AlignerMoveTimeout = t;
             }
@@ -260,6 +282,26 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(aligner.Stops, Is.GreaterThanOrEqualTo(1), "stopping the routine stops the motors");
             Assert.That((await AlignerStatusAsync(svc).ConfigureAwait(false)), Is.Null, "no aligner state once the run is over");
+        }
+
+        [Test]
+        public async Task After_a_motor_move_the_number_shown_rests_on_the_frame_after_it_alone() {
+            // Moves of half an arcminute, too small for the readout to tell from noise by itself.
+            var aligner = new FakeAligner(azOffset: 0, altOffset: 3) { InfoReply = AlignerInfo(maxMove: 0.5) };
+            var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
+            using var _ = svc;
+
+            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Converged).ConfigureAwait(false);
+
+            var events = ws.Events.ToArray();
+            var after = Enumerable.Range(1, events.Length - 1)
+                .Where(i => events[i].Type == WsEventCatalog.PolarAlignProgress
+                    && events[..i].Reverse().TakeWhile(e => e.Type != WsEventCatalog.PolarAlignProgress).Any(e =>
+                        e.Type == WsEventCatalog.PolarAlignCorrection && e.Payload.GetProperty("state").GetString() == PolarAlignCorrectionStates.Moving))
+                .Select(i => events[i].Payload).ToArray();
+            Assert.That(after, Has.Length.GreaterThanOrEqualTo(3), "the motors moved more than once");
+            Assert.That(after.Select(p => p.GetProperty("live_samples").GetInt32()), Has.All.EqualTo(1));
+            Assert.That(after.Select(p => p.GetProperty("reading_confirmed").GetBoolean()), Has.All.True);
         }
 
         [Test]
@@ -501,8 +543,7 @@ namespace OpenAstroAra.Test {
             var source = new SwappableSource(dead);
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), new CorrectedSky(dead), ws: ws, aligner: source);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Stopped).ConfigureAwait(false);
 
@@ -535,7 +576,7 @@ namespace OpenAstroAra.Test {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { NeverFinishes = true };
             var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
             using var _ = svc;
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             IPolarAlignerDriver driver = svc;
             Assert.That(driver.DrivesPolarAligner, Is.True);
 
@@ -599,7 +640,7 @@ namespace OpenAstroAra.Test {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { NeverFinishes = true };
             var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
             using var _ = svc;
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
 
             await svc.StopAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
 
@@ -663,7 +704,7 @@ namespace OpenAstroAra.Test {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { NeverFinishes = true };
             var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
             using var _ = svc;
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             aligner.StopsIgnored = int.MaxValue; // the motors keep turning through every Stop
 
             await svc.StopAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -688,7 +729,7 @@ namespace OpenAstroAra.Test {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { NeverFinishes = true };
             var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
             using var _ = svc;
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             aligner.StopsIgnored = 1; // the first Stop is lost on the way
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -805,7 +846,7 @@ namespace OpenAstroAra.Test {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { NeverFinishes = true };
             var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
             using var _ = svc;
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             aligner.StopsIgnored = int.MaxValue;
 
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -881,7 +922,7 @@ namespace OpenAstroAra.Test {
             var (svc, ws) = await StartWithAlignerAsync(aligner).ConfigureAwait(false);
             using var _ = svc;
 
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             Assert.That(aligner.SourceStopOwed, Is.False, "the stop was confirmed");
             Assert.That(aligner.Moves, Is.Not.Empty);
         }
@@ -915,8 +956,7 @@ namespace OpenAstroAra.Test {
             var sky = new HoldableSky(new CorrectedSky(aligner));
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), sky, ws: ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, e => IsStoppedWith(e, PolarAlignCorrectionCauses.StopNotConfirmed)).ConfigureAwait(false);
             sky.Hold();
@@ -954,8 +994,7 @@ namespace OpenAstroAra.Test {
             var sky = new HoldableSky(new CorrectedSky(dead));
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), sky, ws: ws, aligner: source);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, e => IsStoppedWith(e, PolarAlignCorrectionCauses.LinkLost)).ConfigureAwait(false);
             sky.Hold();
@@ -1019,10 +1058,11 @@ namespace OpenAstroAra.Test {
             var log = new GatedLog();
             var (svc, ws) = await StartWithAlignerAsync(aligner, log: log, logger: logger).ConfigureAwait(false);
             using var _ = svc;
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             aligner.StopsIgnored = int.MaxValue;
             svc.RunUnwindGrace = TimeSpan.FromMilliseconds(20);   // the stop path goes on while the run's end stop polls
             svc.AlignerStopWindow = TimeSpan.FromMilliseconds(400);
+            svc.AlignerStopClock = () => TimeProvider.System; // it has to outlast that grace
             // The stop path's row write waits until the run has noted its end (just after the log line).
             log.Gate = async () => {
                 await logger.Logged.WaitAsync(SignalTimeout).ConfigureAwait(false);
@@ -1063,8 +1103,7 @@ namespace OpenAstroAra.Test {
             var sky = new FaultableSky(new CorrectedSky(aligner));
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), sky, ws: ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             svc.AlignerMoveTimeout = TimeSpan.FromMilliseconds(100);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, e => IsStoppedWith(e, PolarAlignCorrectionCauses.StopNotConfirmed)).ConfigureAwait(false);
@@ -1090,10 +1129,10 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             mount.EventCount = () => ws.Events.Count;
             using var svc = NewService(NewFake(), new CorrectedSky(aligner), mount.Mock, ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            svc.StopVerifyWindow = GivesUpSoon;
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             aligner.StopsIgnored = int.MaxValue;
             mount.IgnoresStops = true;
 
@@ -1117,8 +1156,7 @@ namespace OpenAstroAra.Test {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { SourceStopOwed = true, StopFails = true };
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), ws, store: NewStore(), aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
 
             Assert.That((await RunThroughDoneAsync(svc).ConfigureAwait(false)).State, Is.EqualTo("failed"));
             var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
@@ -1132,8 +1170,7 @@ namespace OpenAstroAra.Test {
         public async Task A_check_whose_end_confirms_a_stop_owed_from_before_gives_its_verdict() {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10) { SourceStopOwed = true };
             using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), store: NewStore(), aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
 
             Assert.That((await RunThroughDoneAsync(svc).ConfigureAwait(false)).State, Is.EqualTo("checked"));
             Assert.That(aligner.Stops, Is.GreaterThanOrEqualTo(1), "the owed Stop went out at the check's end");
@@ -1148,8 +1185,7 @@ namespace OpenAstroAra.Test {
             var logger = new EventSignalLogger(4641); // the run's end could not confirm the stop
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), new MountFollowingSolver(), NewPoleMount(), ws, store: NewStore(), logger: logger, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
 
             Assert.That((await RunThroughDoneAsync(svc).ConfigureAwait(false)).State, Is.EqualTo("checked"));
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero, "no aligner_did_not_stop");
@@ -1203,10 +1239,9 @@ namespace OpenAstroAra.Test {
             var sky = new FaultableSky(new CorrectedSky(aligner));
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), sky, ws: ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             var workDir = sky.WorkDir;
             Assert.That(workDir, Is.Not.Null.And.Not.Empty);
             Assert.That(System.IO.Directory.Exists(workDir), Is.True);

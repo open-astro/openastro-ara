@@ -66,6 +66,19 @@ public interface IFrameRepository {
     /// analysed frame, one with too few stars for an HFR included. A deleted frame is a silent no-op.</summary>
     Task UpdateStarClippingAsync(Guid frameId, int starCount, int clippedStars, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>The Guiding step — a light frame's guiding while it was exposed, whether it started before guiding
+    /// settled (null = not known), and where North-South ran in the picture (degrees, null = no plate solve near it).
+    /// A deleted frame is a silent no-op. Default no-op so fakes keep compiling.</summary>
+    Task UpdateFrameGuidingAsync(Guid frameId, GuidingFrameStats? guiding, bool? startedUnsettled, double? skyNorthImageDeg, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>The Guiding step — the stars' common long axis in the picture, degrees [0, 180). Default no-op.</summary>
+    Task UpdateStarElongationAsync(Guid frameId, double elongationAngleDeg, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>The Guiding step — every light frame captured in [<paramref name="fromUtc"/>, <paramref name="toUtc"/>]
+    /// (of <paramref name="sessionId"/> when given) with its guiding and star-shape facts, oldest first.</summary>
+    Task<IReadOnlyList<FrameGuidingRow>> ListLightGuidingAsync(DateTimeOffset fromUtc, DateTimeOffset toUtc, Guid? sessionId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<FrameGuidingRow>>(Array.Empty<FrameGuidingRow>());
+
     /// <summary>#1140 P2 — stamp the frame's sky background (5th-percentile and median ADU, see
     /// <see cref="FrameBackground"/>). Written for every frame, stars or not; a deleted frame is a
     /// silent no-op. Default no-op so fakes keep compiling.</summary>

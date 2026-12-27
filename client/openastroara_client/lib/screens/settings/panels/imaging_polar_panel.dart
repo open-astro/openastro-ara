@@ -79,7 +79,7 @@ class _ImagingPolarPanelState extends ConsumerState<ImagingPolarPanel>
       getCanonical: () =>
           polarKnobText(read(ref.read(polarAlignSettingsProvider).value ?? s)),
       parse: (text) {
-        final v = double.tryParse(text);
+        final v = context.l10n.readNumber(text);
         final now = ref.read(polarAlignSettingsProvider).value ?? s;
         if (v != null && v >= range.min && v <= range.max && v != read(now)) {
           save((x) => apply(x, v));
@@ -110,13 +110,13 @@ class _ImagingPolarPanelState extends ConsumerState<ImagingPolarPanel>
           hint: s.polarAlignerAuto ? l10n.polarKnobAlignerAutoOn : l10n.polarKnobAlignerAutoOff,
         ),
         number(
-          l10n.polarKnobTurn,
-          s.seedRotationDeg,
-          (x) => x.seedRotationDeg,
-          (x, v) => x.copyWith(seedRotationDeg: v),
-          helpKey: 'img.polar.seed_rotation_deg',
-          range: polarSeedRotationRange,
-          hint: l10n.polarKnobTurnHint,
+          l10n.paKnobSpread,
+          s.turnSpreadDeg,
+          (x) => x.turnSpreadDeg,
+          (x, v) => x.copyWith(turnSpreadDeg: v),
+          helpKey: 'img.polar.turn_spread_deg',
+          range: polarTurnSpreadRange,
+          hint: l10n.paKnobSpreadHint,
         ),
         number(
           l10n.polarKnobMainExposure,

@@ -65,7 +65,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// <summary>§63.20 — read a camera's sensor pixel size (µm) from its Alpaca driver via the daemon
         /// (<c>get_alpaca_camera_pixelsize</c>). Omitted params fall back to the daemon profile's stored
         /// Alpaca camera. Requires a connected guider; throws <see cref="GuiderRpcException"/> when the
-        /// daemon can't reach the camera or the driver reports no usable size.</summary>
+        /// daemon can't reach the camera or the driver reports no usable size. A refusal posts no alert: every
+        /// caller does without the size (a bridge restart closes the guide camera until the guider's next frame).</summary>
         public async Task<double> GetAlpacaCameraPixelSizeAsync(
                 string? host, int? port, int? deviceNumber, CancellationToken ct) {
             ct.ThrowIfCancellationRequested();
@@ -79,7 +80,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         Port = port,
                         DeviceNumber = deviceNumber,
                     },
-                });
+                }, notifyOnError: false).ConfigureAwait(false);
             if (response.error != null) {
                 throw new GuiderRpcException("get_alpaca_camera_pixelsize", response.error.code, response.error.message);
             }

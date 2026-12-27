@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/calibration_status.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/guider_calibration_api.dart';
@@ -9,7 +11,10 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/guider/guider_build_activity_state.dart';
 import 'package:openastroara/state/guider/guider_calibration_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/equipment/guider_calibration_dialog.dart';
+
+import '../../support/screen_words.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   @override
@@ -120,6 +125,7 @@ Widget _host(
   GuiderCalibrationClient fake, {
   Map<CalibrationArtifact, CalibrationBuildActivity> builds = const {},
   bool invalidated = false,
+  Locale? locale,
 }) =>
     ProviderScope(
       overrides: [
@@ -130,8 +136,11 @@ Widget _host(
             .overrideWith(() => _StubInvalidation(invalidated)),
       ],
       // Embedded in the guider Settings panel now, not a popup.
-      child: const MaterialApp(
-        home: Scaffold(body: SingleChildScrollView(child: GuiderCalibrationSection())),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: SingleChildScrollView(child: GuiderCalibrationSection())),
       ),
     );
 
@@ -154,6 +163,81 @@ void main() {
     expect(find.text('Dark library'), findsOneWidget);
     expect(find.text('Loaded'), findsWidgets);
     expect(find.textContaining('20 darks'), findsOneWidget);
+  });
+
+  testWidgets('the calibration files are in Brazilian Portuguese, questions included (#1751)', (tester) async {
+    const pt = Locale('pt', 'BR');
+    final scene = find.byType(MaterialApp);
+    Future<List<String>> shown(Widget host) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(host);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return wordsIn(tester, scene);
+    }
+
+    expect(
+      await shown(_host(
+        _FakeCalibrationClient(_connected(darkExists: true, darkLoaded: true, defectExists: true)),
+        invalidated: true,
+        locale: pt,
+      )),
+      [
+        'A câmera de guiagem mudou — a biblioteca de darks pode não servir mais. É melhor montar de novo.',
+        'Biblioteca de darks', 'Em uso', '20 darks · 1,0–4,0 s', 'Remontar', 'Apagar',
+        'Mapa de pixels ruins', 'Montado (sem uso agora)', 'Remontar', 'Apagar',
+        'Atualizar',
+      ],
+    );
+    expect(find.byTooltip('Dispensar'), findsOneWidget);
+    expect(find.bySemanticsLabel('Mapa de pixels ruins: uso automático'), findsOneWidget);
+
+    final asked = find.byType(AlertDialog);
+    for (final (button, words) in [
+      (find.text('Remontar').first, [
+        'Tampe a luneta guia',
+        'Montar a biblioteca de darks captura quadros escuros — tampe antes a luneta guia (ou feche o flip-flat). '
+            'Qualquer luz que chegue ao sensor estraga todos os quadros sem aviso.',
+        'Cancelar', 'Está tampada — montar',
+      ]),
+      (find.text('Apagar').at(1), [
+        'Apagar o mapa de pixels ruins?',
+        'O mapa de pixels ruins guardado sai do perfil do guia. Para montar de novo é preciso tampar a luneta guia '
+            'e capturar por vários minutos.',
+        'Cancelar', 'Apagar',
+      ]),
+    ]) {
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(wordsIn(tester, asked), words);
+      await tester.tap(find.descendant(of: asked, matching: find.text('Cancelar')));
+      await tester.pumpAndSettle();
+    }
+
+    expect(
+      await shown(_host(_FakeCalibrationClient(_connected()), locale: pt, builds: const {
+        CalibrationArtifact.darkLibrary: CalibrationBuildActivity(phase: CalibrationBuildPhase.building),
+        CalibrationArtifact.defectMap: CalibrationBuildActivity(phase: CalibrationBuildPhase.failed),
+      })),
+      [
+        'Biblioteca de darks', 'Não montado', 'Montando — deixe a luneta guia tampada.', 'Montando…', 'Apagar',
+        'Mapa de pixels ruins', 'Não montado', 'Falha ao montar', 'Montar', 'Apagar',
+        'Atualizar',
+      ],
+    );
+    expect(
+      await shown(_host(_FakeCalibrationClient(const CalibrationStatusResponse(connected: false)), locale: pt)),
+      ['Conecte o guia para gerenciar a calibração.', 'Atualizar'],
+    );
+    expect(
+      await shown(_host(_FakeCalibrationClient(const CalibrationStatusResponse(connected: true)), locale: pt)),
+      ['Estado da calibração indisponível — toque em Atualizar.', 'Atualizar'],
+    );
+    expect(
+      await shown(_host(_FakeCalibrationClient(_connected(), throwOnStatus: true), locale: pt)),
+      ['O último pedido ao guia falhou. Toque em Atualizar para verificar de novo.', 'Atualizar'],
+    );
   });
 
   testWidgets('not connected → manage-calibration prompt', (tester) async {
@@ -319,6 +403,22 @@ void main() {
     expect(fake.lastDeleteDefectmap, isTrue);
   });
 
+  testWidgets('the delete confirmation has a red Delete, for the dark library and for the defect map', (tester) async {
+    await tester.pumpWidget(_host(_FakeCalibrationClient(_connected(darkExists: true, defectExists: true))));
+    await _open(tester);
+    for (final (i, what) in ['dark library', 'defect map'].indexed) {
+      await tester.tap(find.widgetWithText(TextButton, 'Delete').at(i));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete the $what?'), findsOneWidget);
+      final delete = tester.widget<Material>(find
+          .descendant(of: find.widgetWithText(FilledButton, 'Delete'), matching: find.byType(Material))
+          .first);
+      expect(delete.color, AraColors.accentError, reason: what);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('cancelling the delete confirmation dispatches nothing', (tester) async {
     final fake = _FakeCalibrationClient(_connected(darkExists: true));
     await tester.pumpWidget(_host(fake));
@@ -347,6 +447,8 @@ void main() {
   });
 
   group('describeCalibrationActionError', () {
+    final en = l10nFor(const Locale('en'));
+
     DioException problem409(Object? data) => DioException(
           requestOptions: RequestOptions(path: '/darklibrary/build'),
           response: Response<Object?>(
@@ -360,14 +462,14 @@ void main() {
       // Dio's default transformer only JSON-decodes application/json; the
       // daemon's Results.Problem responses are application/problem+json and
       // arrive as a string — the review-caught path.
-      final msg = describeCalibrationActionError(problem409(
+      final msg = describeCalibrationActionError(en, problem409(
           '{"type":"$kBuildInProgressProblemType","title":"conflict","status":409}'));
       expect(msg, contains('already running'));
     });
 
     test('still handles an already-decoded Map body', () {
       final msg = describeCalibrationActionError(
-          problem409({'type': kGuiderNotConnectedProblemType}));
+          en, problem409({'type': kGuiderNotConnectedProblemType}));
       expect(msg, contains('not connected'));
     });
 
@@ -382,18 +484,18 @@ void main() {
           );
       expect(
           describeCalibrationActionError(
-              rejection('{"title":"rejected","status":422,"detail":"capture active"}')),
+              en, rejection('{"title":"rejected","status":422,"detail":"capture active"}')),
           'capture active');
-      expect(describeCalibrationActionError(rejection('{"status":422}')),
+      expect(describeCalibrationActionError(en, rejection('{"status":422}')),
           contains('rejected the request'));
     });
 
     test('non-JSON string bodies and unknown types fall through to the neutral hint', () {
-      expect(describeCalibrationActionError(problem409('<html>teapot</html>')),
+      expect(describeCalibrationActionError(en, problem409('<html>teapot</html>')),
           contains('Tap Refresh'));
-      expect(describeCalibrationActionError(problem409('{"type":"something-else"}')),
+      expect(describeCalibrationActionError(en, problem409('{"type":"something-else"}')),
           contains('Tap Refresh'));
-      expect(describeCalibrationActionError(StateError('plain failure')),
+      expect(describeCalibrationActionError(en, StateError('plain failure')),
           contains('Tap Refresh'));
     });
   });

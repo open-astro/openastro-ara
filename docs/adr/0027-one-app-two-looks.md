@@ -14,7 +14,7 @@ Simple Mode stays simple. A rare expert feature gets a link in Simple Mode that 
 
 One list in the client, `lib/features/feature_list.dart`, names each feature with its way into each look. The features that one look lacked on that day are in it as gaps. Tests press through every way in, and the list of gaps may only get shorter.
 
-Two features stay in the full UI only, on purpose (2026-12-16, by the maintainer): the editor that builds, loads, saves, imports and exports a sequence step by step, because Simple Mode plans targets, and the detailed Stats charts with their export, because Simple Mode shows the totals.
+One feature stays in the full UI only, on purpose (2026-12-16, by the maintainer): the editor that builds, loads, saves, imports and exports a sequence step by step, because Simple Mode plans targets. The detailed Stats charts with their export were a second one until 2026-12-17, when the maintainer chose Simple Mode's Stats page for both looks and the app dropped them.
 
 ## Rules
 

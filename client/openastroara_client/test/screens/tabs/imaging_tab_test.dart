@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/screens/tabs/imaging_tab.dart';
@@ -13,6 +15,7 @@ import 'package:openastroara/widgets/imaging/guiding_strip.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/imaging/exposure_activity_state.dart';
+import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
@@ -138,6 +141,48 @@ void main() {
     rig.progress.beginExposing(const Duration(seconds: 30));
     await tester.pump();
     expect(find.byType(FlipTimerBanner), findsOneWidget);
+    await _teardown(tester, rig);
+  });
+
+  testWidgets('Standard: a tap on the picture hides the rail, the header and the guiding strip; the status stays in the corner, and another tap brings them back', (tester) async {
+    final rig = await _pumpTab(tester);
+    rig.container.read(lastCapturedFrameIdProvider.notifier).set('frame');
+    rig.ws.add(_started('seq-1', 300));
+    await tester.pump();
+    await tester.pump();
+    final picture = find.byKey(const Key('live-picture'));
+    expect(find.text('Take One'), findsOneWidget);
+    expect(find.byType(GuidingStrip), findsOneWidget);
+    expect(find.text('Imaging'), findsOneWidget);
+
+    await tester.tap(picture);
+    await tester.pump(kDoubleTapTimeout);
+    await tester.pump();
+    expect(find.text('Take One'), findsNothing);
+    expect(find.byType(GuidingStrip), findsNothing);
+    expect(find.text('Imaging'), findsNothing);
+    expect(find.byKey(const Key('live-clean-status')), findsOneWidget);
+    expect(find.text('300 s'), findsOneWidget);
+    expect(find.text('Tap the picture to bring the controls back'), findsOneWidget);
+    // Hidden, not gone: what was typed in them stays.
+    expect(find.byType(GuidingStrip, skipOffstage: false), findsOneWidget);
+
+    await tester.tap(picture);
+    await tester.pump(kDoubleTapTimeout);
+    await tester.pump();
+    expect(find.text('Take One'), findsOneWidget);
+    expect(find.byType(GuidingStrip), findsOneWidget);
+    expect(find.byKey(const Key('live-clean-status')), findsNothing);
+    await _teardown(tester, rig);
+  });
+
+  testWidgets('Standard: with no picture yet a tap keeps the controls', (tester) async {
+    final rig = await _pumpTab(tester);
+    await tester.tap(find.byKey(const Key('live-picture')));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.pump();
+    expect(find.text('Take One'), findsOneWidget);
+    expect(find.text('Tap the picture to bring the controls back'), findsNothing);
     await _teardown(tester, rig);
   });
 
@@ -286,6 +331,35 @@ void main() {
     expect(progress.phase, CapturePhase.failed);
     expect(progress.error, _noDisk);
     expect(find.text(_noDisk), findsOneWidget);
+
+    await _teardown(tester, rig);
+  });
+
+  testWidgets('Take One onto a full disk shows the words of the app', (tester) async {
+    final server = await _loopback(tester, (req) async {
+      req.response
+        ..statusCode = HttpStatus.conflict
+        ..headers.contentType =
+            ContentType('application', 'problem+json', charset: 'utf-8')
+        ..write(jsonEncode({
+          'title': 'The storage disk is full',
+          'status': 409,
+          'reason': 'storage-full',
+          'free_gb': 0.4,
+          'detail': 'THE DAEMON SENTENCE',
+        }));
+      await req.response.close();
+    });
+    final rig = await _pumpTab(
+      tester,
+      server: AraServer(hostname: '127.0.0.1', port: server.port),
+    );
+
+    await _takeOneUntilSettled(tester, rig);
+
+    final said = lookupAppLocalizations(const Locale('en')).refusalStorageFull('0.4');
+    expect(rig.container.read(captureProgressProvider).error, said);
+    expect(find.text(said), findsOneWidget);
 
     await _teardown(tester, rig);
   });

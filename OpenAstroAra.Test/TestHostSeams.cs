@@ -35,6 +35,7 @@ namespace OpenAstroAra.Test {
         public static void Replace(IServiceCollection services) {
             services.Replace(ServiceDescriptor.Singleton<IGuiderProcessSupervisor>(new FakeGuiderProcessSupervisor()));
             services.Replace(ServiceDescriptor.Singleton<IHostPoweroffStarter>(new FakeHostPoweroffStarter()));
+            services.Replace(ServiceDescriptor.Singleton<IHostRestartStarter>(new FakeHostRestartStarter()));
         }
 
         /// <summary>No systemd: the status is <see cref="GuiderProcessStatus.Unknown"/>, as on a host with no
@@ -49,9 +50,15 @@ namespace OpenAstroAra.Test {
 
             public Task<GuiderProcessStatus> QueryStatusAsync(CancellationToken ct) => Task.FromResult(GuiderProcessStatus.Unknown);
 
-            public void RequestRestart() => Interlocked.Increment(ref restarts);
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) {
+                Interlocked.Increment(ref restarts);
+                return Task.FromResult(default(GuiderUnitAnswer));
+            }
 
-            public void RequestStart() => Interlocked.Increment(ref starts);
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(default(GuiderUnitAnswer));
+            }
         }
 
         /// <summary>Never powers anything off; reports the refusal a host without the unit would give.</summary>
@@ -64,6 +71,12 @@ namespace OpenAstroAra.Test {
                 Interlocked.Increment(ref calls);
                 return Task.FromResult(new HostPoweroffResult(false, "test host: poweroff is faked"));
             }
+        }
+
+        /// <summary>Never restarts anything.</summary>
+        internal sealed class FakeHostRestartStarter : IHostRestartStarter {
+            public Task<HostPoweroffResult> StartAsync(CancellationToken ct) =>
+                Task.FromResult(new HostPoweroffResult(false, "test host: restart is faked"));
         }
     }
 }

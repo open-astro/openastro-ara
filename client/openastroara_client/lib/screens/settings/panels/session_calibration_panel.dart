@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../state/settings/panel_save_registry.dart';
 import '../../../state/settings/safety_policies_state.dart';
 import '../../../theme/ara_colors.dart';
+import '../../../util/sky_flats_note.dart';
 import '../../../widgets/settings/editable_field.dart';
 import '../../../widgets/settings/section_panel.dart';
 import '../../../widgets/settings/settings_row.dart';
@@ -54,12 +56,8 @@ class _SessionCalibrationPanelState
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
-            'When a sequence completes, Ara can generate matching flats from '
-            'that night\'s own session — every filter replaying the night\'s '
-            'focus, gain, and offset. "Ask" prompts once at each sequence '
-            'start; panel flats start automatically when the run ends (light '
-            'your panel when notified); sky flats are generated ready to run '
-            'at twilight.',
+            '${context.l10n.calibrationAfterRunAbout} '
+            '${skyFlatsMove(context.l10n, s)}',
             style: Theme.of(
               context,
             ).textTheme.bodyMedium?.copyWith(color: AraColors.textSecondary),
@@ -89,7 +87,7 @@ class _SessionCalibrationPanelState
           currentValue: _percent(s.flatTargetPercent),
           getCanonical: () => _percent(now().flatTargetPercent),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setFlatTargetPercent(v);
           },
         ),
@@ -99,7 +97,7 @@ class _SessionCalibrationPanelState
           currentValue: s.flatTargetAduTolerancePct.toString(),
           getCanonical: () => now().flatTargetAduTolerancePct.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setFlatTargetAduTolerancePct(v);
           },
         ),
@@ -149,7 +147,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatTargetAzimuth.toString(),
           getCanonical: () => now().skyFlatTargetAzimuth.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSkyFlatTargetAzimuth(v);
           },
         ),
@@ -159,7 +157,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatTargetAltitude.toString(),
           getCanonical: () => now().skyFlatTargetAltitude.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSkyFlatTargetAltitude(v);
           },
         ),
@@ -169,7 +167,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatStopAtMaxAdu.toString(),
           getCanonical: () => now().skyFlatStopAtMaxAdu.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str, thousands: true);
             if (v != null) n.setSkyFlatStopAtMaxAdu(v);
           },
         ),
@@ -179,7 +177,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatStopAtMinAdu.toString(),
           getCanonical: () => now().skyFlatStopAtMinAdu.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str, thousands: true);
             if (v != null) n.setSkyFlatStopAtMinAdu(v);
           },
         ),
@@ -189,7 +187,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatSunAltitude.toString(),
           getCanonical: () => now().skyFlatSunAltitude.toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSkyFlatSunAltitude(v);
           },
         ),

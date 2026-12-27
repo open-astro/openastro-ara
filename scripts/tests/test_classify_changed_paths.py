@@ -156,6 +156,15 @@ class ClassifyTest(unittest.TestCase):
         self.assertFalse(self.c(p)["docs_only"])
         self.assertTrue(self.c("docs/specs/sky-album-v1.md")["docs_only"])
 
+    def test_the_uploads_both_sides_are_tested_with_run_both_sets_of_jobs(self):
+        # nina_import_upload_test.dart (client) and NinaImportUploadTest (daemon).
+        folder = REPO_ROOT / self.m.SHARED_FIXTURES
+        self.assertTrue(any(folder.glob("*.json")))
+        r = self.c(f"{self.m.SHARED_FIXTURES}area_containers.json")
+        self.assertTrue(r["dotnet"])
+        self.assertTrue(r["client"])
+        self.assertFalse(r["docs_only"])
+
     # --- the closed bucket -------------------------------------------------
 
     def test_only_client_paths_reach_the_client_jobs(self):

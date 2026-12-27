@@ -31,11 +31,10 @@ namespace OpenAstroAra.Server.Services;
 /// and read health) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011); the timer reads every
 /// sensor every refresh while Connected so <see cref="GetAsync"/> serves the cached readings synchronously.
 ///
-/// REST-only: unlike SafetyMonitor, no sequence instruction consumes the weather mediator's live
-/// data (no instruction takes <c>IWeatherDataMediator</c> at all), so this does not
-/// unify with that mediator — it stays the headless stub.
+/// REST-only: unlike SafetyMonitor, no sequence instruction reads weather data, so this service has
+/// no Sequencer role (#1545).
 /// </summary>
-public sealed partial class ObservingConditionsService : IObservingConditionsService, IRetainedDeviceSource, IRecoverableDevice, IDisposable {
+public sealed partial class ObservingConditionsService : IObservingConditionsService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
     // Snapshot of the device's sensors. Each is nullable: an ObservingConditions device only
     // implements the sensors it has, and an unimplemented sensor throws (mapped to null here).
@@ -92,6 +91,8 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
 
     public bool TryRecover(DiscoveredDeviceDto device) => _lifecycle.TryRecover(device);
 
+    IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
+
     // ct is unused by design: the readings are served from the cache the background loop maintains
     // (§32.4), so there is no per-call HTTP read to cancel. Returns a Task to satisfy the async
     // interface without an await.
@@ -122,7 +123,8 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
                 // ObservingConditions has no intrinsic safe/unsafe state (that is SafetyMonitor's
                 // role); kept false here. WILMA can derive safety from thresholds if desired.
                 Safe: false,
-                CapturedAt: _capturedAt.ToString("O", CultureInfo.InvariantCulture));
+                CapturedAt: _capturedAt.ToString("O", CultureInfo.InvariantCulture),
+                WaitingForDevice: _lifecycle.IsWaitingForDevice);
             return Task.FromResult<ObservingConditionsDto?>(dto);
         }
     }

@@ -25,6 +25,7 @@ using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 
 namespace OpenAstroAra.Server.Services.Equipment;
 
@@ -33,8 +34,8 @@ namespace OpenAstroAra.Server.Services.Equipment;
 /// Same pattern as the §38k-9 … §38k-12 stubs. Used by the daemon's
 /// <see cref="HeadlessSequencerFactory"/> to construct the camera-control
 /// instruction prototypes (<c>CoolCamera</c>, <c>WarmCamera</c>,
-/// <c>SetUSBLimit</c>, <c>SetReadoutMode</c>, <c>DewHeater</c>) — all of
-/// which depend only on <see cref="ICameraMediator"/>.
+/// <c>SetReadoutMode</c>, <c>DewHeater</c>) — all of which depend only on
+/// <see cref="ICameraMediator"/>.
 ///
 /// Scope note: the exposure-producing members (<see cref="Capture"/>,
 /// <see cref="Download"/>, <see cref="LiveView(System.Threading.CancellationToken)"/>)
@@ -100,13 +101,12 @@ public sealed class HeadlessCameraMediator : ICameraMediator {
 
     public void AbortExposure() { }
 
-    // Camera-control no-ops — the registered prototypes call these (and GetInfo)
-    // and bail out cleanly off the "not connected" sentinel.
-    public void SetReadoutMode(short mode) { }
-    public void SetReadoutModeForNormalImages(short mode) { }
+    // Camera control — nothing is connected here, so a write is refused, never reported as done (ADR 0023).
+    public Task SetReadoutMode(short mode, CancellationToken ct) => NotConnected();
+    public Task SetDewHeater(bool onOff, CancellationToken ct) => NotConnected();
+    private static Task NotConnected() =>
+        Task.FromException(new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, CameraService.CameraNotConnectedMessage));
     public void SetBinning(short x, short y) { }
-    public void SetDewHeater(bool onOff) { }
-    public void SetUSBLimit(int usbLimit) { }
     public void SetSubSambleRectangle(ObservableRectangle observableRectangle) { }
 
     // No real cooler attached: not at any target, and no target temperature set.

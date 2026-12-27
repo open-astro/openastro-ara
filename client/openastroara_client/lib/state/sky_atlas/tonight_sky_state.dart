@@ -77,10 +77,26 @@ final tonightsBestProvider = FutureProvider.autoDispose<List<TonightSkyObject>>(
   },
 );
 
+/// [tonightsBestProvider]'s ranking before its cut, for [pick] to take its own
+/// list from: the same scores in the same order. [pick] goes to the ranking
+/// isolate: it may hold plain data only, no [Ref].
+Future<List<TonightSkyObject>> rankTonightsBest(
+  Ref ref,
+  DateTime atUtc, {
+  required List<TonightSkyObject> Function(List<TonightSkyObject>) pick,
+}) => _rankAt(ref, atUtc, restOfNight: true, pick: pick);
+
+/// The most targets a ranking lists. 30 (was the default 10): the panel
+/// scrolls, and a filter set that spans broadband + narrowband makes far more
+/// of the sky worth listing — a 10-row cap hid the variety the scoring
+/// surfaces.
+const kRankedTargets = 30;
+
 Future<List<TonightSkyObject>> _rankAt(
   Ref ref,
   DateTime atUtc, {
   bool restOfNight = false,
+  List<TonightSkyObject> Function(List<TonightSkyObject>)? pick,
 }) async {
   // The awaitable variant rather than collapsing a still-loading state to
   // null: that would resolve this provider to data([]) before the servers
@@ -136,8 +152,8 @@ Future<List<TonightSkyObject>> _rankAt(
       const <String, double>{};
   // Rank OFF the UI isolate: the mirrored catalog is thousands of rows × a
   // 289-sample window scan each — synchronous on the UI thread is jank.
-  return Isolate.run(
-    () => computeTonightSkyLocal(
+  return Isolate.run(() {
+    final ranked = computeTonightSkyLocal(
       site: site,
       optics: opticsFinal,
       filterSet: filterSet,
@@ -145,18 +161,17 @@ Future<List<TonightSkyObject>> _rankAt(
       catalog: catalog,
       customHorizon: horizonPoints,
       atUtc: atUtc,
-      // 30 (was the default 10): the panel scrolls, and a filter set that
-      // spans broadband + narrowband makes far more of the sky worth
-      // listing — a 10-row cap hid the variety the scoring surfaces.
-      limit: 30,
+      // 0 = no cut yet.
+      limit: pick == null ? kRankedTargets : 0,
       noiseTolerancePct: noiseTolerancePct,
       magnitudeFloor: magnitudeFloor,
       mosaicTilesX: mosaicTilesX,
       mosaicTilesY: mosaicTilesY,
       skyCalibrationK: skyCalibrationK,
       restOfNight: restOfNight,
-    ),
-  );
+    );
+    return pick == null ? ranked : pick(ranked);
+  });
 }
 
 /// The Tonight's Sky row the user last tapped (by [TonightSkyObject.id]), or

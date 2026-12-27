@@ -88,9 +88,7 @@ public static partial class ProfilesEndpoints {
                 // twin must stay put for the survivor). Read-only; the repository owns atomicity.
                 var before = repo.List().Profiles;
                 var oldName = before.FirstOrDefault(p => p.Id == id)?.Name;
-                // Case-insensitive + trimmed, the way the twin names are matched (AraGuiderDisplayProfileName
-                // trims; the daemon's name check ignores case).
-                var shared = oldName is not null && before.Count(p => string.Equals(p.Name?.Trim(), oldName.Trim(), StringComparison.OrdinalIgnoreCase)) > 1;
+                var shared = oldName is not null && before.Count(p => SameTwinName(p.Name, oldName)) > 1;
                 if (!repo.Rename(id, body.Name)) {
                     return Results.NotFound();
                 }
@@ -247,10 +245,10 @@ public static partial class ProfilesEndpoints {
     /// <summary>How long the delete response waits on the guider before the twin delete is queued instead.</summary>
     internal static readonly TimeSpan GuiderTwinDeleteBound = TimeSpan.FromSeconds(15);
 
-    /// <summary>Two ARA profile names map to one guider twin when they match trimmed and case-insensitively
-    /// (AraGuiderDisplayProfileName trims; the daemon's name check ignores case).</summary>
+    /// <summary>Two ARA profile names map to one guider twin when the guider stores both under the same name
+    /// (AraGuiderDisplayProfileName; the daemon's name check ignores case).</summary>
     private static bool SameTwinName(string? a, string? b) =>
-        string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+        GuiderService.SameTwin(PHD2Guider.AraGuiderDisplayProfileName(a), PHD2Guider.AraGuiderDisplayProfileName(b));
 
     private static string? ActiveProfileName(IProfileRepository repo) {
         var list = repo.List();

@@ -5,6 +5,7 @@ import 'package:openastroara/models/alpacabridge_setup.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/wizard/screens/screen_equipment_discovery.dart';
 import 'package:openastroara/services/saved_server_service.dart';
+import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/equipment/alpacabridge_setup_state.dart';
 import 'package:openastroara/state/guider/guider_choice_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -51,6 +52,7 @@ Future<FakeBridgeClient> _pump(
       alpacaBridgeSetupClientFactoryProvider.overrideWithValue(bridge.factory),
       alpacaDeviceNamesApiProvider.overrideWithValue(FakeNames()),
       bridgeAddressOverrideProvider.overrideWithValue(null),
+      profileApiProvider.overrideWithValue(null),
       equipmentDiscoveryApiFactoryProvider.overrideWithValue(
         (_) => daemon ?? FakeConfiguredApi(),
       ),

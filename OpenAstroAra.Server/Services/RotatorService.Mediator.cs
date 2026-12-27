@@ -1,7 +1,7 @@
 // The device-event members (Connected/Disconnected/Synced/Moved/MovedMechanical) satisfy the
 // equipment mediator interface but are never raised server-side (the Flutter client drives state over
 // REST/WS), so CS0067 "event is never used" is expected here and intentionally suppressed for the
-// whole file — same as SafetyMonitorService.Mediator.cs / HeadlessRotatorMediator.
+// whole file — same as HeadlessRotatorMediator.
 #pragma warning disable CS0067
 
 #region "copyright"
@@ -85,15 +85,21 @@ public sealed partial class RotatorService : IRotatorMediator {
 
     // Sky-angle move: drive to the offset-corrected sky angle and return the settled sky angle.
     public Task<float> Move(float position, CancellationToken ct) =>
-        MoveBlockingAsync(NormalizeAngle(position), useMechanical: false, ct);
+        LimitedRotator() is { } limited
+            ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Sky, ct)
+            : MoveBlockingAsync(NormalizeAngle(position), useMechanical: false, ct);
 
     // Mechanical-angle move: drive to the raw mechanical angle and return the settled mechanical angle.
     public Task<float> MoveMechanical(float position, CancellationToken ct) =>
-        MoveBlockingAsync(NormalizeAngle(position), useMechanical: true, ct);
+        LimitedRotator() is { } limited
+            ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Mechanical, ct)
+            : MoveBlockingAsync(NormalizeAngle(position), useMechanical: true, ct);
 
     // Relative move: current sky angle + signed offset, normalized.
     public Task<float> MoveRelative(float position, CancellationToken ct) =>
-        MoveBlockingAsync(NormalizeAngle(CurrentSkyAngle() + position), useMechanical: false, ct);
+        LimitedRotator() is { } limited
+            ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Relative, ct)
+            : MoveBlockingAsync(NormalizeAngle(CurrentSkyAngle() + position), useMechanical: false, ct);
 
     // Pure target helpers: ARA applies no extra offset model headless, so they just normalize the
     // requested angle into [0, 360).
@@ -106,7 +112,7 @@ public sealed partial class RotatorService : IRotatorMediator {
             return; // not connected: no-op (caller has already validated)
         }
         TrySync(client, NormalizeAngle(skyAngle));
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -165,12 +171,26 @@ public sealed partial class RotatorService : IRotatorMediator {
             ResetDriftIfLive(client);
             throw;
         }
-        _lifecycle.Refresh();
-        // Prefer a direct device read for the returned angle so a single-flight RefreshCacheOnce that
-        // no-op'd against a concurrent timer tick can't report a stale value. If neither the live read
-        // nor the cache is available, report 0 ("unknown") rather than the requested target.
-        var settled = ReadAngle(client, useMechanical);
-        return settled ?? CachedAngle(useMechanical);
+        return ReportSettled(client, useMechanical);
+    }
+
+    // A move has come to rest: where the rotator stands, read directly and shown from now on. A refresh cannot do it, as
+    // one from before may be under way. After a newer move the runtime is no longer this move's to write. An angle that
+    // cannot be read is unknown until the next refresh, as the one from before the move is wrong now: answers 0 then.
+    private float ReportSettled(IRotatorDevice client, bool useMechanical) {
+        int changes;
+        lock (_gate) {
+            changes = _moveChanges;
+        }
+        var settled = ReadRuntime(client, out _);
+        lock (_gate) {
+            if (changes == _moveChanges && _lifecycle.IsLive(client)) {
+                _moveChanges++;
+                _runtime = settled;
+            }
+        }
+        _lifecycle.RequestRefresh(); // the drift watch looks at refreshes only
+        return (float)((useMechanical ? settled.MechanicalAngleDeg : settled.SkyAngleDeg) ?? 0);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

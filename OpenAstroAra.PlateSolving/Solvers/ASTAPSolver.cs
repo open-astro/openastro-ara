@@ -82,6 +82,11 @@ namespace OpenAstroAra.PlateSolving.Solvers {
             _ => " (undocumented code — possible solver crash)",
         };
 
+        /// <summary>The picture did not match the sky, or had too few stars for it: nothing is wrong with the solver. Its
+        /// warning does not count: ASTAP adds advice about the image size to every photo of many cameras.</summary>
+        private static bool IsPlainlyUnsolved(string? solved, string? error) =>
+            solved?.Trim() == "F" && (string.IsNullOrWhiteSpace(error) || error.Trim() == "Not enough stars.");
+
         protected override PlateSolveResult ReadResult(
             string outputFilePath,
             PlateSolveParameter parameter,
@@ -102,20 +107,23 @@ namespace OpenAstroAra.PlateSolving.Solvers {
 
             dict.TryGetValue("WARNING", out var warning);
 
-            if (!dict.ContainsKey("PLTSOLVD") || dict["PLTSOLVD"] != "T") {
+            if (!dict.TryGetValue("PLTSOLVD", out var solved) || solved != "T") {
                 dict.TryGetValue("ERROR", out var error);
                 Logger.Error($"ASTAP - Plate solve failed.{Environment.NewLine}{warning}{Environment.NewLine}{error}");
+                // ASTAP's advice ("increase downsampling!!") is for its own window: it stays in the log.
                 if (!parameter.DisableNotifications) {
-                    Notifier.ShowError(String.Format(CultureInfo.CurrentCulture, Loc.Instance["LblASTAPSolveFailed"], warning, error));
+                    if (!IsPlainlyUnsolved(solved, error)) {
+                        Notifier.ShowError(String.Format(CultureInfo.CurrentCulture, Loc.Instance["LblASTAPSolveFailed"], error, "").TrimEnd());
+                    } else if (!parameter.QuietWhenUnsolved) {
+                        // A picture that does not match the sky is no equipment fault.
+                        Notifier.ShowExternalWarning("A picture could not be matched to the sky. The stars may be blurred, or there may be too few of them.", "Plate solving");
+                    }
                 }
                 return result;
             }
 
             if (!string.IsNullOrWhiteSpace(warning)) {
                 Logger.Warning($"ASTAP - {warning}");
-                if (!parameter.DisableNotifications) {
-                    Notifier.ShowExternalWarning($"{warning}", Loc.Instance["LblASTAPWarning"]);
-                }
             }
 
             var wcs = new WorldCoordinateSystem(

@@ -164,6 +164,31 @@ namespace OpenAstroAra.Test {
             await execute.WaitAsync(TimeSpan.FromSeconds(5));
         }
 
+        [TestCase("RA Calibration Failed: star did not move enough", "the calibration failed: the guide star did not move enough in RA")]
+        [TestCase("DEC Calibration Failed: star did not move enough", "the calibration failed: the guide star did not move enough in Dec")]
+        [TestCase("Backlash Clearing Failed: star did not move enough", "the calibration failed: the guide star did not move enough in Dec")]
+        public async Task A_calibration_that_failed_pauses_the_run_at_once_with_the_reason(string guiderSays, string told) {
+            // Rig night 2026-12-15: 203 s of calibration, 301 s of silence, and then a second try.
+            var guider = Guider();
+            var calls = 0;
+            guider.Setup(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ++calls >= 2);
+            guider.SetupGet(g => g.LastStartError).Returns(guiderSays);
+            guider.SetupGet(g => g.LastStartEndedForGood).Returns(true);
+            var (item, gate) = Rig(guider.Object);
+            string? status = null;
+
+            var execute = item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
+            await Task.Delay(50);
+
+            Assert.That(gate.IsPauseRequested, Is.True);
+            Assert.That(calls, Is.EqualTo(1));
+            Assert.That(status, Does.Contain(told));
+            gate.Resume();
+            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(calls, Is.EqualTo(2), "Resume tries again");
+        }
+
         [Test]
         public async Task An_abort_during_the_pause_propagates() {
             var guider = Guider();

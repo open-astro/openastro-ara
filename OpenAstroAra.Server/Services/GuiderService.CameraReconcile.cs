@@ -178,7 +178,8 @@ public sealed partial class GuiderService {
             var focal = now.GuideFocalLength > 0
                 ? now.GuideFocalLength
                 : (int)Math.Round(206.265 * pixel / optics.PixelScaleArcsec); // whole mm, as the profile keeps it
-            return filled = now with { GuidePixelSize = pixel, GuideFocalLength = focal };
+            // The minimum move follows the new guide image scale while it is still a default (PHD2's wizard).
+            return filled = GuidingDefaults.FollowGuideOptics(now, now with { GuidePixelSize = pixel, GuideFocalLength = focal });
         });
         if (filled is not null) {
             LogGuideOpticsFilled(filled.GuidePixelSize, filled.GuideFocalLength);

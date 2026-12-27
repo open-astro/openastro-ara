@@ -48,14 +48,15 @@ public sealed partial class PlaceholderSequenceTemplateService : ISequenceTempla
             ISequenceService sequences,
             string profileDir,
             ILogger<PlaceholderSequenceTemplateService>? logger = null,
-            bool seedStarterTemplates = true) {
+            bool seedStarterTemplates = true,
+            string? shippedTemplatesDir = null) {
         _sequences = sequences;
         _templatesDir = Path.Combine(profileDir, "sequences", FileSequenceService.TemplatesDirName);
         _logger = logger ?? NullLogger<PlaceholderSequenceTemplateService>.Instance;
         // Opt-out exists for tests that assert merge behavior against their own fixture files;
         // the daemon always seeds.
         if (seedStarterTemplates) {
-            SeedStarterTemplates();
+            SeedStarterTemplates(shippedTemplatesDir ?? Path.Combine(AppContext.BaseDirectory, "templates"));
         }
     }
 
@@ -67,17 +68,16 @@ public sealed partial class PlaceholderSequenceTemplateService : ISequenceTempla
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Startup seeding boundary: a missing/readonly templates dir or a copy failure must degrade to 'no starter templates' (built-ins still serve), never fail daemon construction. CA1031's log-and-recover boundary applies.")]
-    private void SeedStarterTemplates() {
+    private void SeedStarterTemplates(string shippedDir) {
         if (_templatesDir is null) {
             return;
         }
         try {
-            var shippedDir = Path.Combine(AppContext.BaseDirectory, "templates");
             if (!Directory.Exists(shippedDir)) {
                 return; // dev layouts without the Content output: built-ins still serve
             }
             Directory.CreateDirectory(_templatesDir);
-            foreach (var shipped in Directory.EnumerateFiles(shippedDir, "*.json")) {
+            foreach (var shipped in TemplateFiles(shippedDir)) {
                 var name = Path.GetFileName(shipped);
                 var target = Path.Combine(_templatesDir, name);
                 if (File.Exists(target)) {
@@ -181,9 +181,14 @@ public sealed partial class PlaceholderSequenceTemplateService : ISequenceTempla
         return Task.FromResult<IReadOnlyList<SequenceTemplateDto>>(byName.Values.ToList());
     }
 
+    /// <summary>The template files in a folder. macOS puts a <c>._name.json</c> companion (not JSON) beside each
+    /// file it copies to another system's disk or into a package; those are skipped, never deleted.</summary>
+    private static IEnumerable<string> TemplateFiles(string dir) =>
+        Directory.EnumerateFiles(dir, "*.json").Where(p => !Path.GetFileName(p).StartsWith("._", StringComparison.Ordinal));
+
     private IEnumerable<SequenceTemplateDto> LoadDiskTemplates() {
         if (_templatesDir is null || !Directory.Exists(_templatesDir)) yield break;
-        foreach (var path in Directory.EnumerateFiles(_templatesDir, "*.json")) {
+        foreach (var path in TemplateFiles(_templatesDir)) {
             SequenceTemplateDto? dto = null;
             try {
                 var json = File.ReadAllText(path);

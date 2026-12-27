@@ -124,7 +124,7 @@ class PreviewTest(FragmentTestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(
             r.stdout,
-            "## [1.0.0]\n\n"
+            "## [0.1.0]\n\n"
             "### Breaking changes\n- **c break**\n\n"
             "### Added\n- **a add**\n\n"
             "### Added (calibration)\n- **b cal**\n\n"
@@ -231,6 +231,25 @@ class ReleaseTest(FragmentTestCase):
     def test_an_invalid_fragment_stops_the_release(self):
         self.assertReleaseRefused("1.0.1", "2026-12-20", "fix the fragments first", body="### Fixes\n- x\n")
 
+    def test_a_first_release_below_1_0_may_hold_a_breaking_change(self):
+        self.t.changelog.write_text(HEADER + HISTORY)
+        self.t.fragment("a.md", "### Breaking changes\n- **x**\n")
+        r = self.t.run("--release", "0.9.0", "--date", "2026-12-01")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("## [0.9.0] - 2026-12-01\n", self.t.changelog.read_text())
+
+    def test_before_1_0_a_breaking_change_needs_a_new_minor(self):
+        before = HEADER + "## [0.9.0] - 2026-12-01\n\n### Fixed\n- **x**\n\n" + HISTORY
+        for version, refused in (("0.9.1", True), ("0.10.0", False), ("1.0.0", False)):
+            self.t.changelog.write_text(before)
+            self.t.fragment("a.md", "### Breaking changes\n- **y**\n")
+            r = self.t.run("--release", version, "--date", "2026-12-20")
+            if refused:
+                self.assertIn("%s is below the proposed bump 0.10.0" % version, r.stderr)
+                self.assertEqual(self.t.changelog.read_text(), before)
+            else:
+                self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_nothing_to_release_is_refused(self):
         self.t.changelog.write_text(HEADER + HISTORY)
         r = self.t.run("--release", "1.0.0", "--date", "2026-12-01")
@@ -268,7 +287,7 @@ class BumpTest(FragmentTestCase):
         self.t.fragment("a.md", "### Added\n- x\n")
         self.assertEqual(self.bump(), "0.1.0")
         self.t.fragment("a.md", "### Breaking changes\n- x\n")
-        self.assertEqual(self.bump(), "1.0.0")
+        self.assertEqual(self.bump(), "0.1.0")
 
     def test_a_malformed_version_is_a_usage_error(self):
         self.t.fragment("a.md", GOOD)

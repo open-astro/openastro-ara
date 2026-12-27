@@ -758,6 +758,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 DeepSkyObject = new DeepSkyObject("test-target", coords, null),
             };
             var container = new Mock<IDeepSkyObjectContainer>();
+            container.Setup(x => x.GetItemsSnapshot()).Returns([]);
             container.SetupGet(x => x.Target).Returns(target);
             return container;
         }

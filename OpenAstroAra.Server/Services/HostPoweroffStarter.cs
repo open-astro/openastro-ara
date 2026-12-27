@@ -14,6 +14,7 @@
 
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -29,21 +30,58 @@ public readonly record struct HostPoweroffResult(bool Started, string Message);
 /// that one unit and the <c>start</c> verb.
 /// </summary>
 public interface IHostPoweroffStarter {
+    /// <summary>The package's unit is on this host; a start without it can only fail.</summary>
+    bool IsInstalled => true;
+    Task<HostPoweroffResult> StartAsync(CancellationToken ct);
+}
+
+/// <summary>Restarts the host through the root-owned <c>openastroara-reboot.service</c> unit, in the shape of
+/// <see cref="IHostPoweroffStarter"/>.</summary>
+public interface IHostRestartStarter {
+    /// <inheritdoc cref="IHostPoweroffStarter.IsInstalled"/>
+    bool IsInstalled => true;
     Task<HostPoweroffResult> StartAsync(CancellationToken ct);
 }
 
 /// <summary><c>systemctl start</c>-backed <see cref="IHostPoweroffStarter"/>. No sudo, no pkexec.</summary>
 public sealed class SystemctlHostPoweroffStarter(
-    Func<string, string[], CancellationToken, Task<(int ExitCode, string Output)>> run) : IHostPoweroffStarter {
+    Func<string, string[], CancellationToken, Task<(int ExitCode, string Output)>> run,
+    Func<string, bool>? exists = null) : IHostPoweroffStarter {
 
     internal const string Unit = "openastroara-poweroff.service";
 
-    public async Task<HostPoweroffResult> StartAsync(CancellationToken ct) {
+    public bool IsInstalled => HostHelperUnit.IsInstalled(Unit, exists);
+
+    public Task<HostPoweroffResult> StartAsync(CancellationToken ct) => HostHelperUnit.StartAsync(run, Unit, "poweroff", ct);
+}
+
+/// <summary><c>systemctl start</c>-backed <see cref="IHostRestartStarter"/>. No sudo, no pkexec.</summary>
+public sealed class SystemctlHostRestartStarter(
+    Func<string, string[], CancellationToken, Task<(int ExitCode, string Output)>> run,
+    Func<string, bool>? exists = null) : IHostRestartStarter {
+
+    internal const string Unit = "openastroara-reboot.service";
+
+    public bool IsInstalled => HostHelperUnit.IsInstalled(Unit, exists);
+
+    public Task<HostPoweroffResult> StartAsync(CancellationToken ct) => HostHelperUnit.StartAsync(run, Unit, "restart", ct);
+}
+
+/// <summary>The one way the daemon starts a fixed helper unit with no parameters (ADR 0017).</summary>
+internal static class HostHelperUnit {
+
+    /// <summary>The unit file is where the package puts it. Its polkit rule ships in the same package, in a folder the
+    /// daemon's user may not be able to read, so it is not looked for.</summary>
+    public static bool IsInstalled(string unit, Func<string, bool>? exists) =>
+        (exists ?? File.Exists)("/etc/systemd/system/" + unit);
+
+    public static async Task<HostPoweroffResult> StartAsync(
+            Func<string, string[], CancellationToken, Task<(int ExitCode, string Output)>> run, string unit, string what, CancellationToken ct) {
         // --no-block: the host goes down while the job runs, so a blocking start may never return.
-        var (exitCode, output) = await run("systemctl", [Systemctl.NoAskPassword, "start", "--no-block", Unit], ct).ConfigureAwait(false);
+        var (exitCode, output) = await run("systemctl", [Systemctl.NoAskPassword, "start", "--no-block", unit], ct).ConfigureAwait(false);
         return exitCode == 0
             ? new HostPoweroffResult(true, string.Empty)
             : new HostPoweroffResult(false,
-                string.IsNullOrWhiteSpace(output) ? "systemd refused to start the poweroff helper." : output.Trim());
+                string.IsNullOrWhiteSpace(output) ? $"systemd refused to start the {what} helper." : output.Trim());
     }
 }

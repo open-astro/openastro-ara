@@ -36,6 +36,11 @@ const _allowed = <String, String>{
   'lib/screens/album/sky_album_screen.dart:radius:22': 'the search pill: round ends on a 44 px field',
   'lib/screens/album/sky_album_screen.dart:radius:16': 'the Album sheet: no documented role',
   'lib/screens/album/sky_album_screen.dart:fontSize:14': "kSimpleText's size on a button's own text style",
+  'lib/screens/simple/phone_page.dart:fontSize:24': "a phone page's title beside its back button",
+  'lib/screens/simple/phone_sheet.dart:fontSize:15': "a phone sheet's rows: between Simple's text (14) and heading",
+  'lib/screens/simple/phone_sheet.dart:fontSize:18': "a phone sheet's title",
+  'lib/screens/simple/phone_sheet.dart:radius:2': 'the steps of a phone sheet: round ends on a 4 px bar',
+  'lib/screens/simple/simple_shell.dart:radius:22': 'the phone strip: round ends on a 44 px button',
   'lib/screens/simple/simple_device_windows.dart:fontSize:26': 'the Dome and Safety readings: between reading (22) and large reading (30)',
   'lib/screens/simple/simple_focus_panel.dart:fontSize:40': "Manual focus's one hero number",
   'lib/screens/simple/simple_plan_panel.dart:radius:3': 'the progress bar: round ends on a 6 px bar',
@@ -51,6 +56,13 @@ const _allowed = <String, String>{
   'lib/screens/simple/simple_safety_alarm.dart:fontSize:20': "the alarm's button: large text passes 3:1 on Fault Red",
   'lib/screens/simple/simple_shell.dart:fontSize:20': "the guide preview's empty line and the time wheel's digits: no documented role",
   'lib/screens/simple/simple_shell.dart:fontSize:14': "kSimpleText's size on the Ara sheet's links",
+  'lib/screens/simple/simple_shell.dart:fontSize:15': "the banner's +N button: a phone sheet's row size",
+  'lib/screens/simple/simple_mount_controls.dart:fontSize:14': "kSimpleText's size on the mount's position, beside a phone row",
+  'lib/screens/simple/simple_device_windows.dart:fontSize:20': 'a weather reading, three to a row on a sideways phone',
+  'lib/screens/simple/simple_monitor_sideways.dart:radius:3': 'the progress bar: round ends on a 6 px bar',
+  'lib/screens/simple/phone_banner.dart:radius:0.9': "a gradient's reach, not a corner",
+  'lib/screens/simple/phone_banner.dart:fontSize:18': "a phone sheet's title, on a picture",
+  'lib/screens/simple/simple_polar_panel.dart:fontSize:52': "how far to turn a knob: read from the mount, the phone on the tripod's leg",
 };
 
 /// `Radius.circular(n)`, and a widget's own `radius: n` argument.

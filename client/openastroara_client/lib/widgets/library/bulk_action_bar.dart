@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/library/library_selection.dart';
 import '../../state/library/live_library_state.dart';
+import '../../screens/simple/phone_page.dart' show phonePageSideways;
 import '../../theme/ara_colors.dart';
 import '../adaptive_dialog.dart';
 
@@ -46,6 +47,7 @@ class LibraryBulkActionBar extends ConsumerWidget {
     if (selected.isEmpty) return const SizedBox.shrink();
     final ids = selected.toList(growable: false);
     final api = ref.watch(libraryApiProvider);
+    final sideways = phonePageSideways(context);
 
     return SafeArea(
       // `top: false` because this bar lives at the bottom; only the bottom
@@ -59,7 +61,10 @@ class LibraryBulkActionBar extends ConsumerWidget {
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: AraColors.selectionBg, width: 2)),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: EdgeInsets.symmetric(
+            horizontal: sideways ? 4 : 12,
+            vertical: sideways ? 0 : 8,
+          ),
           child: Row(
             children: [
               IconButton(
@@ -72,7 +77,7 @@ class LibraryBulkActionBar extends ConsumerWidget {
                 '${selected.length} selected',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              const SizedBox(width: 16),
+              SizedBox(width: sideways ? 8 : 16),
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -239,14 +244,18 @@ class _BulkAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Closer together on a phone held sideways, where all five then show.
+    final sideways = phonePageSideways(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: EdgeInsets.symmetric(horizontal: sideways ? 0 : 4),
       child: TextButton.icon(
         onPressed: onPressed,
         icon: Icon(icon, size: 16),
         label: Text(label),
         style: TextButton.styleFrom(
           foregroundColor: destructive ? AraColors.accentBusy : null,
+          minimumSize: sideways ? const Size(44, 44) : null,
+          padding: sideways ? const EdgeInsets.symmetric(horizontal: 8) : null,
         ),
       ),
     );

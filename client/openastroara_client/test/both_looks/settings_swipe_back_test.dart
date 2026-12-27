@@ -24,6 +24,7 @@ void main() {
         tester,
         Look.simple,
         FakeRig({'/api/v1/server/internal-state': <String, Object?>{}}),
+        platform: TargetPlatform.iOS,
       );
       Future<void> swipe() async {
         final finger = await tester.startGesture(const Offset(3, 450));
@@ -57,7 +58,7 @@ void main() {
       await type('77');
       await swipe();
       expect(find.byType(SettingsShell), findsOneWidget);
-      await tester.tap(find.byType(BackButtonIcon).hitTestable());
+      await tester.tap(find.byTooltip('Back').hitTestable().last);
       await settle(tester);
       expect(
         find.text('Your changes in Settings are not saved.'),

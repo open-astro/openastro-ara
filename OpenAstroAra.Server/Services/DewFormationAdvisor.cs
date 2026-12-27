@@ -49,6 +49,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     // Cancels the tick in flight when the host stops: a weather read that hangs (an Alpaca station
     // that stopped answering) must not hold the daemon's shutdown.
     private readonly CancellationTokenSource _ticks = new();
+    private readonly CancellationToken _stopping; // read once: a disposed source gives no token any more
     private Timer? _timer;
     private bool _episodeOpen;
     private bool _disposed;
@@ -56,6 +57,8 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     /// <summary>How often the pattern is re-read. Weather stations update every few seconds and
     /// the HFR trend moves per frame; a minute is plenty for an advisory.</summary>
     internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>How long a stop waits for a check that does not heed its token.</summary>
+    internal TimeSpan StopWait { get; set; } = TimeSpan.FromSeconds(3);
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
 
     public DewFormationAdvisor(
@@ -69,6 +72,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
         _diagnostics = diagnostics;
         _notifications = notifications;
         _logger = logger ?? NullLogger<DewFormationAdvisor>.Instance;
+        _stopping = _ticks.Token;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken) {
@@ -84,20 +88,31 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
             }
         }
         if (_weather is not null && _history is not null) {
-            _timer = new Timer(_ => _ = CheckOnceAsync(_ticks.Token), null, PollInterval, PollInterval);
+            _timer = new Timer(_ => OnTimer(), null, PollInterval, PollInterval);
         }
     }
+
+    // The timer's callback can run after Dispose (it was queued just before), and an exception out of it ends the
+    // daemon: it must throw nothing. CheckOnceAsync keeps its own exceptions in its task.
+    internal void OnTimer() => _ = CheckOnceAsync(_stopping);
 
     public async Task StopAsync(CancellationToken cancellationToken) {
         _timer?.Change(Timeout.Infinite, Timeout.Infinite);
         // Let a tick in flight finish before Dispose frees the gate it will release. The tick is told
-        // to stop first, and the host's own shutdown budget bounds the wait: on 2026-10-18 a check
-        // still held the gate when the 30 s limit ran out, the cancellation escaped as an unhandled
-        // TaskCanceledException and the old daemon process died with SIGABRT instead of exiting.
+        // to stop first, and StopWait or the host's own shutdown budget bounds the wait: on 2026-10-18 the
+        // cancellation escaped as an unhandled TaskCanceledException and the old daemon process died with
+        // SIGABRT instead of exiting. A free gate is taken first: this service stops near the end, and with the
+        // budget already spent by another one a wait on its token fails although no check runs.
         await _ticks.CancelAsync().ConfigureAwait(false);
-        try {
-            await _tick.WaitAsync(cancellationToken).ConfigureAwait(false);
-        } catch (OperationCanceledException) {
+        var ended = await _tick.WaitAsync(0, CancellationToken.None).ConfigureAwait(false);
+        if (!ended) {
+            try {
+                ended = await _tick.WaitAsync(StopWait, cancellationToken).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+                // the host's budget ran out first
+            }
+        }
+        if (!ended) {
             LogStopGaveUp();
             return;
         }
@@ -212,7 +227,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisor tick failed.")]
     private partial void LogTickFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisor: a check was still running when the host's shutdown budget ran out; stopping without it")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisor: a check did not end in time for the daemon's stop; stopping without it")]
     private partial void LogStopGaveUp();
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dew advisory notification could not be posted; the dew_formation diagnostic is open.")]
     private partial void LogNotifyFailed(Exception ex);

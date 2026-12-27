@@ -71,6 +71,16 @@ public static class MeridianFlipPolicy {
     /// <summary>How far (degrees) an axis may be from 0 or 180 and still count as "kept" or "turned round".</summary>
     private const double FlipAngleToleranceDeg = 30;
 
+    /// <summary>How far (degrees) an angle read again may be from the measured one and still be the same calibration.</summary>
+    private const double SameCalibrationToleranceDeg = 1;
+
+    /// <summary>True when the guider still holds the calibration Ara saw it measure, untouched.</summary>
+    public static bool IsStillThe(GuiderCalibrationData measured, GuiderCalibrationData? held) {
+        ArgumentNullException.ThrowIfNull(measured);
+        static bool Same(double? a, double? b) => a is { } x && b is { } y && Math.Abs(Math.IEEERemainder(x - y, 360)) <= SameCalibrationToleranceDeg;
+        return held is { Calibrated: true } && Same(measured.XAngleDeg, held.XAngleDeg) && Same(measured.YAngleDeg, held.YAngleDeg);
+    }
+
     /// <summary>
     /// #1589 — whether a meridian flip reverses Dec on this mount, from a calibration on each side of the
     /// pier. The flip turns the camera round, so RA must come out turned by 180°: anything else means the

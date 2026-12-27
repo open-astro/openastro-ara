@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/discovered_device.dart';
 import '../../models/server.dart';
 import '../../models/switch_device.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/switch_api.dart';
 import '../saved_server_state.dart';
 import 'equipment_discovery_provider.dart';
@@ -115,9 +116,9 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
     // the same transition.
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'equipment.state_changed') return;
+      if (event == null || event.type != WsEventTypes.equipmentStateChanged) return;
       final eventType = DiscoveredDevice.tryParseDeviceType(
-        event.payload['device_type'],
+        event.payloadAs(EquipmentStateChangedPayload.fromJson)?.deviceType,
       );
       if (eventType != EquipmentDeviceType.switchDevice) return;
       if (_refreshing) {
@@ -125,6 +126,10 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
       } else {
         refresh();
       }
+    });
+    // What changed while the link was lost was pushed to nobody.
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) refresh();
     });
     final api = ref.watch(switchApiProvider);
     if (api == null) return const <SwitchDevice>[];

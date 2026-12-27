@@ -117,7 +117,7 @@
   .ov-read .sub { color: var(--text2); }
   .bar { height: 6px; background: rgba(64,64,64,.9); border-radius: 3px; } .bar i { display: block; height: 100%; width: 39%; background: var(--ok); border-radius: 3px; }
 
-  /* ===== Simple Mode: two rails (feat/simple-mode, approved 2026-11-01) ===== */
+  /* ===== Simple Mode: two rails (feat/simple-mode, approved 2026-11-01; replaced 2026-12-24 by one bar, see DESIGN.md) ===== */
   .sm { --in: 16px; --bar: 56px; --rail: 72px; --stop: 60px; --top: calc(2 * var(--in) + var(--bar)); position: relative; height: 680px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 14px; }
   .sm [hidden] { display: none !important; }
   .sm > .sky, .sm > .atlas { position: absolute; inset: 0; cursor: pointer; }
@@ -687,7 +687,7 @@
       </div>
 
     </div>
-    <p class="note" style="margin-top:10px">Simple Mode, two rails (ALP-4810, the prototype on <code>feat/simple-mode</code>): the frame fills the screen; the strip on top shows connected gear, then Search, Night mode, Show all options and Settings; the camera status pill sits top-right (at most 300 px). The right rail holds the mode, the shutter and the settings chip, only as tall as its controls; Stop sits alone at the bottom right (2 s hold). The left rail holds Sky, Info and Library. Guiding and the histogram share the bottom row, each once it has data. Popovers and mode panels open left of the right rail and never move it; Plan's sheet and Night done are a sheet centred over the image. Click the mode name, the settings chip or a mode in the grid; click the image to close a popover, or with none open to switch the immersive view.</p>
+    <p class="note" style="margin-top:10px"><b>Replaced on 2026-12-24:</b> Simple Mode now has the phone's layout on every device, with one bar and no rails (<code>DESIGN.md</code>, "Simple Mode's layout: upright and sideways"). This is the first prototype, kept for its history. Simple Mode, two rails (ALP-4810, the prototype on <code>feat/simple-mode</code>): the frame fills the screen; the strip on top shows connected gear, then Search, Night mode, Show all options and Settings; the camera status pill sits top-right (at most 300 px). The right rail holds the mode, the shutter and the settings chip, only as tall as its controls; Stop sits alone at the bottom right (2 s hold). The left rail holds Sky, Info and Library. Guiding and the histogram share the bottom row, each once it has data. Popovers and mode panels open left of the right rail and never move it; Plan's sheet and Night done are a sheet centred over the image. Click the mode name, the settings chip or a mode in the grid; click the image to close a popover, or with none open to switch the immersive view.</p>
   </section>
 
   <section id="phone">

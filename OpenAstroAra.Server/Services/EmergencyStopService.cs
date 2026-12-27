@@ -26,9 +26,9 @@ namespace OpenAstroAra.Server.Services;
 /// start a fresh exposure or slew behind the stop), then stop the mount where it is, stop the Polar Aligner, halt the rotator
 /// where it is (aborting a run only stops the sequencer waiting on its move,
 /// #1671), abort the in-flight exposure, stop every routine in <see cref="RigOccupancy"/> (#2142, #2143: the mount's
-/// holders first — polar alignment, told to leave the mount to this ladder, Center and End Night — then filter-offset
-/// calibration, autofocus, the camera loops, Live View and a storage copy), stop guiding, stop the mount and the Polar Aligner
-/// again if a routine that holds the mount was running, switch the flat panel's light off, and switch the camera's cooler off. Every rung is best-effort — a
+/// holders first — polar alignment, told to leave the mount to this ladder, Center, End Night and the Guiding step — then
+/// filter-offset calibration, autofocus, the camera loops, Live View and a storage copy; a guide dark build has no stop and goes on), stop guiding,
+/// stop the mount and the Polar Aligner again if a routine that holds the mount was running, switch the flat panel's light off, and switch the camera's cooler off. Every rung is best-effort — a
 /// dead device must never block the remaining rungs — and the result reports honestly what each rung did.
 /// The <c>safety.emergency_stop</c> WS event fires up-front so WILMA can
 /// show the stop banner while the daemon works.
@@ -54,14 +54,19 @@ public sealed partial class EmergencyStopService {
     // pass (each rung is idempotent, but a second abort volley just adds
     // noise while the first is mid-flight). 0 = idle, 1 = a stop is running.
     private int _running;
+    private long _stops;
+
+    /// <summary>Counts the stops, each before its first rung: a routine whose last step must not run after a stop compares
+    /// it there (the host poweroff, #1901), for this ladder ends the routines only after the device rungs.</summary>
+    public long StopCount => Interlocked.Read(ref _stops);
 
     // A HUNG driver (as opposed to one that throws) must degrade to Failed
     // instead of stalling the ladder behind it and wedging the single-flight
     // gate for the rest of the session — abort_exposure in particular blocks
     // on the real Alpaca HTTP call, unlike the 202-style rungs. 10 s per rung
     // puts the worst-case ladder at 13 rungs plus one per Rig Occupancy routine
-    // (abort runs, 8 single rungs, two mount passes of two; 10 routines with a
-    // stop today, #2143), 230 s on a healthy pool.
+    // (abort runs, 8 single rungs, two mount passes of two; 12 routines with a
+    // stop today, #2143), 250 s on a healthy pool.
     // #1985 — the window covers the connected probe and the action's synchronous prefix too.
     // Both run on a dedicated thread, so a probe that never completes or a prefix that blocks
     // holds neither the caller nor the ladder, and a rung whose work completes synchronously
@@ -70,6 +75,12 @@ public sealed partial class EmergencyStopService {
     // thread-injection delay: the worst case is a rung reported Failed late, never a hang.
     // Internal knob so tests can compress it.
     internal TimeSpan RungTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Test seam: a limit for each rung by its name, so that a test about one hung rung ends that one alone. Never
+    /// set in the daemon: every rung has <see cref="RungTimeout"/>.</summary>
+    internal Func<string, TimeSpan>? RungTimeoutFor { get; set; }
+
+    private TimeSpan TimeoutOf(string rung) => RungTimeoutFor?.Invoke(rung) ?? RungTimeout;
 
     public EmergencyStopService(
             ICameraService? camera = null,
@@ -122,6 +133,7 @@ public sealed partial class EmergencyStopService {
     }
 
     private async Task<EmergencyStopResultDto> ExecuteCoreAsync() {
+        Interlocked.Increment(ref _stops);
         LogTriggered();
         // #2066 — step 0, before the event and every rung: latch the stop. A rung below can take up to 10 s (the dome, the
         // run abort); a polar alignment between two turns would otherwise start its next turn, or turn tracking on, meanwhile.
@@ -182,7 +194,7 @@ public sealed partial class EmergencyStopService {
             _guider is null ? null : async () => (await _guider.GetAsync(CancellationToken.None).ConfigureAwait(false))?.State == EquipmentConnectionState.Connected,
             _guider is null ? null : async ct => await _guider.StopGuidingAsync(null, ct).ConfigureAwait(false)).ConfigureAwait(false);
         if (guidingOutcome is RungOutcome.Failed) { failedRungs.Add("stop_guiding"); }
-        // A routine that holds the mount (polar alignment, Center) can move it and turn tracking on until its stop lands, and
+        // A routine that holds the mount (polar alignment, Center, the Guiding step) can move it and turn tracking on until its stop lands, and
         // polar alignment drives the Polar Aligner: both are stopped again (#2066 — the routine leaves the mount's stop to
         // this ladder).
         if (routineStops.Any(s => (s.Holds & RigHolding.Mount) != 0)) {
@@ -197,9 +209,10 @@ public sealed partial class EmergencyStopService {
             _flatDevice is null ? null : async () => (await _flatDevice.GetAsync(CancellationToken.None).ConfigureAwait(false))?.State == EquipmentConnectionState.Connected,
             _flatDevice is null ? null : async ct => await _flatDevice.ApplyFlatPanelAsync(new FlatPanelRequestDto(LightOn: false), null, ct).ConfigureAwait(false)).ConfigureAwait(false);
         if (flatOutcome is RungOutcome.Failed) { failedRungs.Add("flat_panel_light_off"); }
-        // A camera whose cooler is already off has nothing to switch off (not a failure).
+        // A camera whose cooler is already off has nothing to switch off (not a failure), unless Ara had it
+        // on and it stopped by itself: Ara would switch that one on again.
         var coolerOutcome = await RungAsync("cooler off",
-            _camera is null ? null : async () => (await _camera.GetAsync(CancellationToken.None).ConfigureAwait(false)) is { State: EquipmentConnectionState.Connected, Runtime.CoolerOn: true },
+            _camera is null ? null : async () => (await _camera.GetAsync(CancellationToken.None).ConfigureAwait(false)) is { State: EquipmentConnectionState.Connected } camera && (camera.Runtime is { CoolerOn: true } || _camera.CoolerCommandedOn),
             _camera is null ? null : ct => _camera.SetCoolerAsync(false, null, ct)).ConfigureAwait(false);
         if (coolerOutcome is RungOutcome.Failed) { failedRungs.Add("cooler_off"); }
         var coolerOff = coolerOutcome is RungOutcome.Done;
@@ -265,7 +278,7 @@ public sealed partial class EmergencyStopService {
             return [];
         }
         try {
-            return await _occupancy.StopAsync(RigHolding.Any, MountStopReasons.EmergencyStop, RungTimeout).ConfigureAwait(false);
+            return await _occupancy.StopAsync(RigHolding.Any, MountStopReasons.EmergencyStop, TimeoutOf("stop routines")).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("stop routines", ex);
             return [];
@@ -286,9 +299,10 @@ public sealed partial class EmergencyStopService {
             var work = RunOnOwnThread(() => sequencer.AbortActiveRunsAsync(CancellationToken.None));
             // WaitAsync, not WhenAny + Task.Delay: no 10 s timer left running (CA2027); a fault surfaces at `await work`.
             // The (Task) cast is required: SuppressThrowing throws ArgumentOutOfRangeException on a Task<T>.
-            await ((Task)work).WaitAsync(RungTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var timeout = TimeoutOf("abort runs");
+            await ((Task)work).WaitAsync(timeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!work.IsCompleted) {
-                LogRungTimedOut("abort runs", RungTimeout.TotalSeconds);
+                LogRungTimedOut("abort runs", timeout.TotalSeconds);
                 ObserveQuietly("abort runs", work);
                 return (0, RungOutcome.Failed);
             }
@@ -324,9 +338,10 @@ public sealed partial class EmergencyStopService {
                 await action(CancellationToken.None).ConfigureAwait(false);
                 return RungOutcome.Done;
             });
-            await ((Task)work).WaitAsync(RungTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var timeout = TimeoutOf(rung);
+            await ((Task)work).WaitAsync(timeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!work.IsCompleted) {
-                LogRungTimedOut(rung, RungTimeout.TotalSeconds);
+                LogRungTimedOut(rung, timeout.TotalSeconds);
                 ObserveQuietly(rung, work);
                 return RungOutcome.Failed;
             }

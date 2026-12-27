@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/fault_row.dart';
 import '../../models/server.dart';
 import '../../models/ws_event.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/faults_api.dart';
 import '../../widgets/status_indicator.dart';
 import '../saved_server_state.dart';
@@ -23,19 +24,6 @@ final faultsApiProvider = Provider.autoDispose<FaultsClient?>((ref) {
   ref.onDispose(api.close);
   return api;
 });
-
-/// §42 `equipment.*` fault WS event-type tokens (mirrors `WsEventCatalog` on
-/// the server). Routing is by these strings.
-abstract final class FaultWsEvents {
-  static const fault = 'equipment.fault';
-  static const actionTaken = 'equipment.fault_action_taken';
-
-  /// The §60.9 connect alias (`EquipmentEventPublisher`) — folded as the heal
-  /// signal: a device that reports connected again clears its standing fault,
-  /// covering the manual-reconnect path where no `recovered` action fires
-  /// (e.g. after the §42.3 ladder gave up).
-  static const connected = 'equipment.connected';
-}
 
 /// One device's currently-standing fault, folded from the live
 /// `equipment.fault` stream.
@@ -116,7 +104,7 @@ class ActiveFaultsSnapshot {
 int statusLevelRank(StatusLevel level) => switch (level) {
       StatusLevel.error => 4,
       StatusLevel.busy => 3,
-      StatusLevel.info || StatusLevel.changing => 2,
+      StatusLevel.info || StatusLevel.changing || StatusLevel.waiting => 2,
       StatusLevel.connected || StatusLevel.active => 1,
       StatusLevel.disconnected => 0,
     };
@@ -177,9 +165,9 @@ class ActiveFaultsAccumulator {
   /// skip a state write ([ActiveFaultsSnapshot] has reference identity).
   ActiveFaultsSnapshot? apply(WsEvent event) {
     final changed = switch (event.type) {
-      FaultWsEvents.fault => _applyFault(event),
-      FaultWsEvents.actionTaken => _applyAction(event),
-      FaultWsEvents.connected => _applyConnected(event),
+      WsEventTypes.equipmentFault => _applyFault(event),
+      WsEventTypes.equipmentFaultActionTaken => _applyAction(event),
+      WsEventTypes.equipmentConnected => _applyConnected(event),
       _ => false,
     };
     return changed ? snapshot : null;
@@ -189,10 +177,10 @@ class ActiveFaultsAccumulator {
       byDeviceType: Map<String, ActiveFault>.unmodifiable(_active));
 
   bool _applyFault(WsEvent event) {
-    final p = event.payload;
-    final deviceType = _string(p['device_type']);
-    final kind = _string(p['kind']);
-    if (deviceType == null || kind == null) return false;
+    final p = event.payloadAs(EquipmentFaultPayload.fromJson);
+    final deviceType = _string(p?.deviceType);
+    final kind = _string(p?.kind);
+    if (p == null || deviceType == null || kind == null) return false;
     final level = faultKindLevel(kind);
     final existing = _active[deviceType];
     // Worst-standing wins: an advisory arriving while a recovery-tracked red
@@ -210,9 +198,9 @@ class ActiveFaultsAccumulator {
     }
     _active[deviceType] = ActiveFault(
       deviceType: deviceType,
-      deviceName: _string(p['device_name']),
+      deviceName: _string(p.deviceName),
       kind: kind,
-      details: _string(p['details']),
+      details: _string(p.details),
       at: event.ts,
       level: level,
     );
@@ -245,11 +233,12 @@ class ActiveFaultsAccumulator {
   }
 
   /// A fresh successful connect is the heal for a standing fault whose episode
-  /// never recovered (manual user reconnect after `gave_up`, or a degraded
-  /// device the user reconnected). Advisory faults are left to their TTL —
+  /// never recovered (manual user reconnect after the §42.3 ladder `gave_up`,
+  /// or a degraded device the user reconnected). Advisory faults are left to their TTL —
   /// reconnecting a switch doesn't retract a port read-back mismatch.
   bool _applyConnected(WsEvent event) {
-    final deviceType = _string(event.payload['device_type']);
+    final deviceType = _string(
+        event.payloadAs(EquipmentConnectedPayload.fromJson)?.deviceType);
     if (deviceType == null) return false;
     _recordClear(deviceType, event.ts);
     final existing = _active[deviceType];

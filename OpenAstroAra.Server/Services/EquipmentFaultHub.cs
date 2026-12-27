@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -34,13 +35,17 @@ public interface IEquipmentFaultSink {
     /// <c>equipment.fault_action_taken { action: "recovered" }</c> the reaction ladder sends, so the
     /// chip clears either way. Default no-op keeps test fakes compiling.</summary>
     void Recovered(EquipmentFaultEvent fault) { }
+
+    /// <summary>#1901 — a lost device is connected again, or the person let it go or took another: a loss that is held
+    /// back while the host goes down (<see cref="HostGoingDown"/>) must not be published later. Says nothing to anyone.</summary>
+    void LossIsOver(DeviceType type, string? deviceId) { }
 }
 
 /// <summary>
 /// §42.2 — the one place detected equipment faults converge. On every publish it logs the fault,
 /// persists it to the §42.5 fault log (fire-and-forget — the store must never slow a device
-/// path), and broadcasts the <c>equipment.fault</c> WS event (the EquipmentEventPublisher
-/// pattern: JsonObject → AOT-safe element, best-effort, never propagates); the §42.3 reaction
+/// path), and broadcasts the <c>equipment.fault</c> WS event (<see cref="EquipmentFaultPayload"/>,
+/// best-effort, never propagates); the §42.3 reaction
 /// service subscribes via <see cref="Subscribe"/> and stamps its outcome onto the same
 /// fault-log row as the episode progresses.
 /// </summary>
@@ -49,12 +54,49 @@ public sealed partial class EquipmentFaultHub : IEquipmentFaultSink {
     private readonly IWsBroadcaster _broadcaster;
     private readonly ILogger<EquipmentFaultHub> _logger;
     private readonly IFaultLogService? _faultLog;
+    private readonly HostGoingDown? _goingDown;
+    // Faults published while the host goes down: nobody hears of them unless that is called off. Its own lock.
+    private readonly List<EquipmentFaultEvent> _held = [];
 
     public EquipmentFaultHub(IWsBroadcaster broadcaster, ILogger<EquipmentFaultHub>? logger = null,
-            IFaultLogService? faultLog = null) {
+            IFaultLogService? faultLog = null, HostGoingDown? goingDown = null) {
         _broadcaster = broadcaster ?? throw new ArgumentNullException(nameof(broadcaster));
         _logger = logger ?? NullLogger<EquipmentFaultHub>.Instance;
         _faultLog = faultLog;
+        _goingDown = goingDown;
+        if (goingDown is not null) {
+            goingDown.CalledOff += (_, _) => PublishHeld();
+        }
+    }
+
+    public void LossIsOver(DeviceType type, string? deviceId) {
+        lock (_held) {
+            // One device of each type, but for switches: another mount is the end of the lost one too.
+            _held.RemoveAll(f => f.Kind == EquipmentFaultKind.Disconnected && f.DeviceType.Canonical() == type.Canonical()
+                && (type != DeviceType.Switch || f.DeviceId == deviceId));
+        }
+    }
+
+    private bool HoldWhileGoingDown(EquipmentFaultEvent fault) {
+        lock (_held) {
+            if (_goingDown?.IsGoingDown != true) {
+                return false;
+            }
+            _held.Add(fault);
+            return true;
+        }
+    }
+
+    // The host stays up after all: a device lost meanwhile is a fault like any other.
+    private void PublishHeld() {
+        EquipmentFaultEvent[] held;
+        lock (_held) {
+            held = [.. _held];
+            _held.Clear();
+        }
+        foreach (var fault in held) {
+            Publish(fault);
+        }
     }
 
     // Invoked synchronously on each publish, AFTER the log line (so the reaction slice can never
@@ -93,21 +135,18 @@ public sealed partial class EquipmentFaultHub : IEquipmentFaultSink {
         Justification = "Fault publication is a detection-side, best-effort path invoked from device refresh ticks and op sites; serialization/channel/subscriber faults must be logged and dropped, never propagated back into a device path. CA1031's log-and-recover boundary applies.")]
     public void Publish(EquipmentFaultEvent fault) {
         ArgumentNullException.ThrowIfNull(fault);
+        if (HoldWhileGoingDown(fault)) {
+            return;
+        }
         LogFault(fault.DeviceType, fault.Kind, fault.DeviceName ?? fault.DeviceId ?? "?", fault.Details ?? "");
         if (_faultLog is not null) {
             _ = PersistQuietlyAsync(fault);
         }
         try {
-            var payload = new JsonObject {
-                ["device_type"] = fault.DeviceType.ToString().ToLowerInvariant(),
-                ["device_id"] = fault.DeviceId,
-                ["device_name"] = fault.DeviceName,
-                ["kind"] = WireToken(fault.Kind),
-                ["details"] = fault.Details,
-                ["detected_utc"] = fault.DetectedUtc.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            };
-            using var doc = JsonDocument.Parse(payload.ToJsonString());
-            var element = doc.RootElement.Clone();
+            var payload = new EquipmentFaultPayload(fault.DeviceType.ToString().ToLowerInvariant(), fault.DeviceId, fault.DeviceName,
+                WireToken(fault.Kind), fault.Details,
+                fault.DetectedUtc.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            var element = JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.EquipmentFaultPayload);
             _ = _broadcaster.PublishAsync(WsEventCatalog.EquipmentFault, element, System.Threading.CancellationToken.None);
         } catch (Exception ex) {
             LogPublishFailed(ex);
@@ -146,6 +185,11 @@ public sealed partial class EquipmentFaultHub : IEquipmentFaultSink {
         Justification = "Recovery publication is the same best-effort detection-side path as Publish: a serialization or channel fault is logged and dropped, never propagated into a device refresh tick. CA1031's log-and-recover boundary applies.")]
     public void Recovered(EquipmentFaultEvent fault) {
         ArgumentNullException.ThrowIfNull(fault);
+        lock (_held) {
+            if (_held.Remove(fault)) {
+                return; // nobody heard of it
+            }
+        }
         LogRecovered(fault.DeviceType, fault.Kind, fault.DeviceName ?? fault.DeviceId ?? "?");
         if (_faultLog is not null) {
             _ = ResolveQuietlyAsync(fault);

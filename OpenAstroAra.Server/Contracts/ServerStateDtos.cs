@@ -24,7 +24,7 @@ namespace OpenAstroAra.Server.Contracts;
 // ────────────────────────────────────────────────────────────────────────────
 
 /// <summary>§66.7 / #1175 — GET /api/v1/server/internal-state: the daemon's live process,
-/// GC, thread-pool, WebSocket and host figures for the Stats "Pi performance" panel.
+/// GC, thread-pool, WebSocket and host figures for the System panel of Simple's Preview.
 /// Sampled on read; <c>cpu_percent</c> is the share of one core's wall time consumed since
 /// the previous read (null on the first read after boot).</summary>
 public sealed record ServerInternalStateDto(
@@ -56,6 +56,12 @@ public sealed record HostStateDto(
     string Architecture,
     string RuntimeVersion);
 
+/// <summary>GET /api/v1/server/busy — may this computer be updated now? <c>reason</c> is null when <c>busy</c> is false, else
+/// one of <c>RigBusyReasons</c>: <c>plan</c> | <c>exposure</c> | <c>guiding</c> | <c>calibration</c> | <c>polar-align</c> |
+/// <c>slew</c> | <c>tracking</c> | <c>other</c>. AlpacaBridge's update helper is a shell script that goes on only when the body
+/// holds the exact text <c>"busy":false</c>: do not rename, reorder or indent it.</summary>
+public sealed record ServerBusyDto(bool Busy, string? Reason);
+
 /// <summary>Full server state snapshot per §60.4. Returned by /api/v1/server/state.</summary>
 public sealed record ServerStateDto(
     string ServerUuid,
@@ -80,8 +86,8 @@ public sealed record PendingRestartDto(
     DateTimeOffset? PlannedAtUtc,
     bool RestartOnIdle);
 
-/// <summary>202 body of POST /api/v1/server/restart-on-idle (#1951): <c>status</c> is <c>queued</c> while a run
-/// holds the restart and <c>restarting</c> when the 2 s notice starts at once.</summary>
+/// <summary>202 body of POST /api/v1/server/restart-on-idle (#1951): <c>status</c> is <c>queued</c> while something
+/// on the rig holds the restart and <c>restarting</c> when the 2 s notice starts at once.</summary>
 public sealed record RestartOnIdleAcceptedDto(
     Guid OperationId,
     string OperationType,
@@ -125,9 +131,11 @@ public sealed record ApiSurfaceVersionDto(
     bool IsDeprecated,
     DateTimeOffset? SunsetUtc);
 
-/// <summary>GET /api/v1/server/info — lightweight identity (already exists at Phase 4).</summary>
+/// <summary>GET /api/v1/server/info — lightweight identity (already exists at Phase 4).
+/// <c>server_uuid_saved</c> says the id is the same after a restart; an older daemon does not send it.</summary>
 public sealed record ServerInfoDto(
     string ServerUuid,
+    bool ServerUuidSaved,
     string Nickname,
     string Version,
     string Api,
@@ -176,7 +184,7 @@ public sealed record EmergencyStopResultDto(
     bool FlatPanelLightOff,
     // Rungs that were ATTEMPTED and faulted (tokens: abort_runs,
     // halt_rotator, abort_exposure, stop_guide_focus, stop_bahtinov, cancel_autofocus,
-    // stop_polar_align, stop_centering, stop_end_night, stop_filter_offset_calibration, stop_rotation_assist,
+    // stop_polar_align, stop_centering, stop_end_night, stop_guiding_step, stop_filter_offset_calibration, stop_rotation_assist,
     // stop_live_view, stop_storage_copy, stop_polar_aligner, stop_guiding, stop_mount, flat_panel_light_off, cooler_off). A device
     // that isn't connected at all reads false above but is NOT listed here —
     // a rig without a flat panel is not a failure.

@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/fault_row.dart';
 import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/models/ws_event_types.dart';
 import 'package:openastroara/state/faults/faults_state.dart';
 import 'package:openastroara/widgets/status_indicator.dart';
+
+import '../../support/equipment_events.dart';
 
 WsEvent _event(String type, Map<String, dynamic> payload,
         {int seq = 1, DateTime? ts}) =>
@@ -13,13 +16,7 @@ WsEvent _event(String type, Map<String, dynamic> payload,
         payload: payload);
 
 WsEvent _fault(String deviceType, String kind, {DateTime? ts}) =>
-    _event(FaultWsEvents.fault, {
-      'device_type': deviceType,
-      'device_id': 'dev-1',
-      'device_name': 'Test Device',
-      'kind': kind,
-      'details': '3 probes failed',
-    }, ts: ts);
+    _event(WsEventTypes.equipmentFault, equipmentFault(deviceType, kind), ts: ts);
 
 void main() {
   group('faultKindLevel', () {
@@ -48,7 +45,7 @@ void main() {
       expect(acc.snapshot.byDeviceType['filterwheel']!.level, StatusLevel.busy);
 
       // The device's own recovery (reads back) clears it...
-      final recovered = acc.apply(_event(FaultWsEvents.actionTaken, {
+      final recovered = acc.apply(_event(WsEventTypes.equipmentFaultActionTaken, {
         'device_type': 'filterwheel',
         'kind': 'degraded',
         'action': 'recovered',
@@ -67,17 +64,15 @@ void main() {
       // A worse fault still takes over, and a standing kind replaces a one-shot of equal rank.
       acc.apply(_fault('filterwheel', 'disconnected', ts: t0.add(const Duration(minutes: 2))));
       expect(acc.snapshot.byDeviceType['filterwheel']!.kind, 'disconnected');
-      acc.apply(_event(FaultWsEvents.actionTaken, {'device_type': 'filterwheel', 'action': 'recovered'}, ts: t0.add(const Duration(minutes: 3))));
+      acc.apply(_event(WsEventTypes.equipmentFaultActionTaken, {'device_type': 'filterwheel', 'action': 'recovered'}, ts: t0.add(const Duration(minutes: 3))));
       acc.apply(_fault('filterwheel', 'op_error', ts: t0.add(const Duration(minutes: 4))));
       expect(acc.apply(_fault('filterwheel', 'degraded', ts: t0.add(const Duration(minutes: 5)))), isNotNull);
       expect(acc.snapshot.byDeviceType['filterwheel']!.kind, 'degraded');
-      acc.apply(_event(FaultWsEvents.actionTaken, {'device_type': 'filterwheel', 'action': 'recovered'}, ts: t0.add(const Duration(minutes: 6))));
+      acc.apply(_event(WsEventTypes.equipmentFaultActionTaken, {'device_type': 'filterwheel', 'action': 'recovered'}, ts: t0.add(const Duration(minutes: 6))));
 
       // ...and so does a fresh connect (the user reconnected it by hand).
       acc.apply(_fault('camera', 'degraded', ts: t0));
-      final connected = acc.apply(_event(FaultWsEvents.connected, {
-        'device_type': 'camera',
-      }, ts: t0.add(const Duration(minutes: 1))));
+      final connected = acc.apply(_event(WsEventTypes.equipmentConnected, equipmentState('camera'), ts: t0.add(const Duration(minutes: 1))));
       expect(connected, isNotNull);
       expect(acc.snapshot.byDeviceType, isNot(contains('camera')));
     });
@@ -115,10 +110,17 @@ void main() {
     test('non-fault and malformed events do not fold', () {
       final acc = ActiveFaultsAccumulator();
       expect(acc.apply(_event('sequence.progress', {})), isNull);
-      expect(acc.apply(_event(FaultWsEvents.fault, {'kind': 'op_error'})),
+      expect(acc.apply(_event(WsEventTypes.equipmentFault, {'kind': 'op_error'})),
           isNull, reason: 'device_type-less fault is unattributable');
-      expect(acc.apply(_event(FaultWsEvents.fault, {'device_type': 'camera'})),
+      expect(acc.apply(_event(WsEventTypes.equipmentFault, {'device_type': 'camera'})),
           isNull, reason: 'kind-less fault is unclassifiable');
+    });
+
+    test('a fault or a connect with a field of a wrong type changes nothing', () {
+      final acc = ActiveFaultsAccumulator()..apply(_fault('camera', 'disconnected'));
+      expect(acc.apply(_event(WsEventTypes.equipmentFault, {...equipmentFault('dome', 'op_error'), 'details': 3})), isNull);
+      expect(acc.apply(_event(WsEventTypes.equipmentConnected, {'device_type': 'camera', 'state': 1})), isNull);
+      expect(acc.snapshot.byDeviceType.keys, ['camera']);
     });
 
     test('an advisory never softens a standing red fault', () {
@@ -140,12 +142,12 @@ void main() {
       acc.apply(_fault('camera', 'disconnected'));
       for (final action in ['sequence_paused', 'reconnecting', 'gave_up']) {
         expect(
-            acc.apply(_event(FaultWsEvents.actionTaken,
+            acc.apply(_event(WsEventTypes.equipmentFaultActionTaken,
                 {'device_type': 'camera', 'action': action})),
             isNull,
             reason: '$action must not clear the standing fault');
       }
-      final snap = acc.apply(_event(FaultWsEvents.actionTaken,
+      final snap = acc.apply(_event(WsEventTypes.equipmentFaultActionTaken,
           {'device_type': 'camera', 'action': 'recovered'}));
       expect(snap, isNotNull);
       expect(snap!.byDeviceType, isEmpty);
@@ -154,7 +156,7 @@ void main() {
     test('a released action clears like recovered (the server resolves the row)', () {
       final acc = ActiveFaultsAccumulator();
       acc.apply(_fault('telescope', 'disconnected'));
-      final snap = acc.apply(_event(FaultWsEvents.actionTaken,
+      final snap = acc.apply(_event(WsEventTypes.equipmentFaultActionTaken,
           {'device_type': 'telescope', 'action': 'released'}));
       expect(snap, isNotNull);
       expect(snap!.byDeviceType, isEmpty,
@@ -166,11 +168,11 @@ void main() {
       acc.apply(_fault('camera', 'disconnected'));
       acc.apply(_fault('switch', 'value_mismatch'));
       final snap = acc.apply(_event(
-          FaultWsEvents.connected, {'device_type': 'camera', 'state': 'connected'}));
+          WsEventTypes.equipmentConnected, {'device_type': 'camera', 'state': 'connected'}));
       expect(snap, isNotNull);
       expect(snap!.byDeviceType.containsKey('camera'), isFalse);
       expect(
-          acc.apply(_event(FaultWsEvents.connected,
+          acc.apply(_event(WsEventTypes.equipmentConnected,
               {'device_type': 'switch', 'state': 'connected'})),
           isNull,
           reason: 'a reconnect does not retract a port read-back mismatch');
@@ -238,7 +240,7 @@ void main() {
       final now = DateTime.utc(2026, 7, 10, 4);
       final acc = ActiveFaultsAccumulator();
       acc.apply(_fault('camera', 'disconnected', ts: now));
-      acc.apply(_event(FaultWsEvents.actionTaken,
+      acc.apply(_event(WsEventTypes.equipmentFaultActionTaken,
           {'device_type': 'camera', 'action': 'recovered'}));
       // The history read was in flight when `recovered` arrived — its stale
       // unresolved row lands afterwards and must not re-redden the chip.
@@ -264,7 +266,7 @@ void main() {
       final now = DateTime.utc(2026, 7, 10, 4);
       final acc = ActiveFaultsAccumulator();
       acc.apply(_fault('camera', 'disconnected', ts: now));
-      acc.apply(_event(FaultWsEvents.actionTaken,
+      acc.apply(_event(WsEventTypes.equipmentFaultActionTaken,
           {'device_type': 'camera', 'action': 'recovered'}, ts: now));
       // A NEW fault fired while the socket was down (event dropped) — the
       // link-up reseed must still surface it; the clear guard is scoped to

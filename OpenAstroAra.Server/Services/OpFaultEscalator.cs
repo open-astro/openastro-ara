@@ -54,8 +54,10 @@ public sealed class OpFaultEscalator {
 
     /// <summary>One call per published fault. Returns true when THIS fault tips the device
     /// over the persistence threshold — the caller escalates this fault's episode instead of
-    /// running the plain notify. Kinds that aren't definite op failures never count.</summary>
-    public bool Observe(DeviceType deviceType, EquipmentFaultKind kind, DateTimeOffset nowUtc) {
+    /// running the plain notify. Kinds that aren't definite op failures never count.
+    /// Faults up to <paramref name="userResumedUtc"/> do not count: the user saw them and pressed Resume,
+    /// and the try they asked for must not be the one that parks the rig.</summary>
+    public bool Observe(DeviceType deviceType, EquipmentFaultKind kind, DateTimeOffset nowUtc, DateTimeOffset? userResumedUtc = null) {
         if (kind is not (EquipmentFaultKind.StallTimeout or EquipmentFaultKind.OpError)) {
             return false;
         }
@@ -63,7 +65,7 @@ public sealed class OpFaultEscalator {
             stamps = [];
             _recent[deviceType] = stamps;
         }
-        stamps.RemoveAll(t => nowUtc - t >= _window);
+        stamps.RemoveAll(t => nowUtc - t >= _window || t <= userResumedUtc);
         stamps.Add(nowUtc);
         if (stamps.Count >= _threshold) {
             stamps.Clear(); // fired — a repeat escalation needs a full fresh streak

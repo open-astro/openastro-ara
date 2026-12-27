@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
 using System;
 using System.IO;
 using System.Net;
@@ -24,19 +25,23 @@ namespace OpenAstroAra.Server;
 /// Per PORT_PLAYBOOK.md §60.4 + §32.4. WILMA clients use this to verify the
 /// daemon they discovered via mDNS is the one they connected to.
 ///
-/// The <see cref="Uuid"/> is generated on first run and persisted under
-/// <c>/var/lib/openastroara/server.uuid</c> (Linux) or
-/// <c>%APPDATA%/OpenAstroAra/server.uuid</c> (Windows dev) so subsequent
-/// daemon restarts identify as the same install. Phase 4 scaffold stores
-/// it in-memory only; Phase 5+ promotes to persistent storage via
-/// <c>IServerIdentityService</c>.
+/// The <see cref="Uuid"/> is made on the first start and kept in the data folder
+/// (<see cref="ServerIdentityFile"/>), so the app knows its rig again after a restart or an update.
 /// </summary>
 public static class ServerIdentity {
 
-    private static readonly Guid _runtimeUuid = Guid.NewGuid();
+    private static (Guid Id, bool Saved) _id = (Guid.NewGuid(), false);
 
     /// <summary>Stable identifier for this daemon install.</summary>
-    public static string Uuid => _runtimeUuid.ToString();
+    public static string Uuid => _id.Id.ToString();
+
+    /// <summary>False when the next start can give another <see cref="Uuid"/>.</summary>
+    public static bool UuidSaved => _id.Saved;
+
+    /// <summary>Read the id from <paramref name="profileDir"/>, or make it. Call once at boot, before
+    /// the hosted services start: mDNS advertises it. Never throws.</summary>
+    internal static void Initialize(string profileDir, ILogger logger) =>
+        _id = ServerIdentityFile.LoadOrCreate(profileDir, ServerIdentityFile.ReadMachineMarks(), logger);
 
     /// <summary>
     /// User-friendly name. Defaults to the machine hostname; profile editor (Phase 12)

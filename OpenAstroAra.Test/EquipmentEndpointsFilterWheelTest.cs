@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 using System;
@@ -36,6 +37,10 @@ namespace OpenAstroAra.Test {
             _ => throw new InvalidOperationException(r.GetType().Name),
         };
 
+        /// <summary>The cause a handler refuses with; RefusalHandler makes the 409 of it (ADR 0022).</summary>
+        private static async Task<RefusalCause> RefusalOf(Func<Task<IResult>> endpoint) =>
+            (await Assert.ThrowsAsync<RefusalException>(() => endpoint()))!.Cause;
+
         private static (FilterWheelRouter Router, FilterWheelService Alpaca, ManualFilterWheelService Manual) NewRouter() {
             var store = new InMemoryProfileStore();
             store.PutFilterWheelLabels(new FilterWheelLabelsDto(["L", "Ha"]));
@@ -48,8 +53,8 @@ namespace OpenAstroAra.Test {
         public async Task Change_maps_bad_slot_to_400_and_not_connected_to_409() {
             var (router, alpaca, manual) = NewRouter();
             using (router) using (alpaca) using (manual) {
-                Assert.That(StatusOf(await EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(0), null, router, CancellationToken.None)),
-                    Is.EqualTo(StatusCodes.Status409Conflict), "Alpaca wheel not connected");
+                Assert.That(await RefusalOf(() => EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(0), null, router, CancellationToken.None)),
+                    Is.EqualTo(RefusalCatalog.FilterWheelNotConnected), "Alpaca wheel not connected");
                 Assert.That(StatusOf(await EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(-1), null, router, CancellationToken.None)),
                     Is.EqualTo(StatusCodes.Status400BadRequest));
 
@@ -65,8 +70,8 @@ namespace OpenAstroAra.Test {
         public async Task Installed_is_409_off_the_manual_wheel_400_for_a_bad_slot_204_otherwise() {
             var (router, alpaca, manual) = NewRouter();
             using (router) using (alpaca) using (manual) {
-                Assert.That(StatusOf(await EquipmentEndpoints.ReportFilterInstalledAsync(new FilterInstalledRequestDto(0), router, CancellationToken.None)),
-                    Is.EqualTo(StatusCodes.Status409Conflict), "the selected wheel is the Alpaca one");
+                Assert.That(await RefusalOf(() => EquipmentEndpoints.ReportFilterInstalledAsync(new FilterInstalledRequestDto(0), router, CancellationToken.None)),
+                    Is.EqualTo(RefusalCatalog.NotManualFilterWheel), "the selected wheel is the Alpaca one");
 
                 await router.ConnectAsync(new ConnectRequestDto(ManualFilterWheelService.Descriptor), null, CancellationToken.None);
                 Assert.That(StatusOf(await EquipmentEndpoints.ReportFilterInstalledAsync(new FilterInstalledRequestDto(9), router, CancellationToken.None)),
@@ -75,8 +80,8 @@ namespace OpenAstroAra.Test {
                     Is.EqualTo(StatusCodes.Status204NoContent));
 
                 await router.DisconnectAsync(null, CancellationToken.None);
-                Assert.That(StatusOf(await EquipmentEndpoints.ReportFilterInstalledAsync(new FilterInstalledRequestDto(0), router, CancellationToken.None)),
-                    Is.EqualTo(StatusCodes.Status409Conflict), "manual wheel disconnected");
+                Assert.That(await RefusalOf(() => EquipmentEndpoints.ReportFilterInstalledAsync(new FilterInstalledRequestDto(0), router, CancellationToken.None)),
+                    Is.EqualTo(RefusalCatalog.FilterWheelNotConnected), "manual wheel disconnected");
             }
         }
 
@@ -84,8 +89,8 @@ namespace OpenAstroAra.Test {
         public async Task Swap_cancel_is_409_off_the_manual_wheel_and_204_on_it() {
             var (router, alpaca, manual) = NewRouter();
             using (router) using (alpaca) using (manual) {
-                Assert.That(StatusOf(await EquipmentEndpoints.CancelManualSwapAsync(router, CancellationToken.None)),
-                    Is.EqualTo(StatusCodes.Status409Conflict));
+                Assert.That(await RefusalOf(() => EquipmentEndpoints.CancelManualSwapAsync(router, CancellationToken.None)),
+                    Is.EqualTo(RefusalCatalog.NotManualFilterWheel));
                 await router.ConnectAsync(new ConnectRequestDto(ManualFilterWheelService.Descriptor), null, CancellationToken.None);
                 await router.ChangeFilterAsync(new FilterChangeRequestDto(1), null, CancellationToken.None);
                 Assert.That(StatusOf(await EquipmentEndpoints.CancelManualSwapAsync(router, CancellationToken.None)),

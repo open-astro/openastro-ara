@@ -123,7 +123,8 @@ public sealed partial class TargetRecenter {
         bounded.CancelAfter(timeout);
         try {
             LogStarted(target.RADegrees, target.Dec);
-            var result = await centering.CenterOnTarget(target, solveProgress: null, progress: null, bounded.Token).ConfigureAwait(false);
+            // Blurred stars end it at the first picture: the same picture again cannot match the sky either.
+            var result = await centering.CenterOnTarget(target, new CenterOptions(StopWhenBlurred: true), solveProgress: null, progress: null, bounded.Token).ConfigureAwait(false);
             return TargetRecenterResult.Of(result?.Success == true ? TargetRecenterOutcome.Recentered : TargetRecenterOutcome.Failed);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             return TargetRecenterResult.Of(TargetRecenterOutcome.Cancelled);

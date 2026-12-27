@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import '../models/server.dart';
 import '../models/stats/server_internal_state.dart';
 
-/// The §66.7 internal-state read the Stats "Pi performance" section depends on.
+/// The §66.7 internal-state read Simple's System panel depends on.
 /// An interface so tests can supply a pure fake (no Dio).
 abstract interface class ServerInternalStateClient {
   Future<ServerInternalState> fetch();

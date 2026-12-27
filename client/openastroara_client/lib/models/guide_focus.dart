@@ -51,6 +51,13 @@ class GuideFocusSample {
 /// wanders and the target assumes a typical night.
 const double kGuideFocusTargetTolerance = 1.3;
 
+/// Frames in the median the guide-focus readout shows and judges.
+const int kGuideFocusSmoothFrames = 5;
+
+/// How far above the run's best single frame the smoothed HFR still reads
+/// "sharpest so far": the best frame is a lucky one, the median is not.
+const double kGuideFocusBestMargin = 1.08;
+
 /// The loop's snapshot.
 class GuideFocusStatus {
   final bool active;
@@ -127,6 +134,35 @@ class GuideFocusStatus {
 /// The in-focus verdict against the daemon's expected HFR (null target = no verdict).
 extension GuideFocusVerdict on GuideFocusStatus {
   bool get hasTarget => expectedHfr != null && expectedHfr! > 0;
+
+  /// The HFR shown and judged: the median of the last [kGuideFocusSmoothFrames]
+  /// measured frames, so a still focuser reads a still number (one frame
+  /// jumps ±5% with the seeing on a guide scope). Null before any star.
+  double? get smoothedHfr {
+    final hfrs = [
+      for (final s in recent)
+        if (s.hfr > 0 && s.stars > 0) s.hfr,
+    ];
+    if (hfrs.isEmpty) {
+      final l = latest;
+      return l != null && l.hfr > 0 && l.stars > 0 ? l.hfr : null;
+    }
+    final window = hfrs.sublist(
+      hfrs.length > kGuideFocusSmoothFrames
+          ? hfrs.length - kGuideFocusSmoothFrames
+          : 0,
+    )..sort();
+    final n = window.length;
+    return n.isOdd ? window[n ~/ 2] : (window[n ~/ 2 - 1] + window[n ~/ 2]) / 2;
+  }
+
+  /// The smoothed HFR is about as good as this run got: within
+  /// [kGuideFocusBestMargin] of the best single frame, which is a lucky one.
+  bool get atBest {
+    final h = smoothedHfr;
+    final b = bestHfr;
+    return h != null && b != null && h <= b * kGuideFocusBestMargin;
+  }
 
   /// [hfr] is at or under the target (× [kGuideFocusTargetTolerance]).
   bool hfrInFocus(double hfr) => hasTarget && hfr > 0 && hfr <= expectedHfr! * kGuideFocusTargetTolerance;

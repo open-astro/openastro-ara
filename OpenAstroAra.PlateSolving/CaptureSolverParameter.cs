@@ -16,8 +16,20 @@ using System;
 
 namespace OpenAstroAra.PlateSolving {
 
+    /// <summary>What the capture-and-solve loop does with the stars of a frame that did not solve.</summary>
+    public enum StarCheck {
+        /// <summary>Nothing: every try is used and the result names no cause.</summary>
+        None,
+        /// <summary>Every try is used; the last frame's stars go into <see cref="PlateSolveResult.Stars"/>.</summary>
+        NameTheCause,
+        /// <summary>As <see cref="NameTheCause"/>, and the loop ends at the first frame whose stars are blurred: the same
+        /// exposure again cannot solve either.</summary>
+        StopWhenBlurred,
+    }
+
     public class CaptureSolverParameter : PlateSolveParameter {
         public int Attempts { get; set; }
         public TimeSpan ReattemptDelay { get; set; }
+        public StarCheck StarCheck { get; set; }
     }
 }

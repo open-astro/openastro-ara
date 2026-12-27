@@ -8,6 +8,7 @@ import 'package:openastroara/widgets/notifications/notification_center.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 FakeRig _rig(int notices, {int faults = 0}) => FakeRig({
   '/api/v1/faults': {
@@ -54,7 +55,11 @@ void main() {
       expect(find.byType(NotificationList), findsOneWidget);
       expect(find.text('Mark all read').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Close notifications'));
+      await tester.tap(
+        look == Look.full
+            ? find.byTooltip('Close notifications')
+            : find.byKey(const Key('phone-sheet-close')),
+      );
       await settle(tester);
       expect(find.byType(NotificationList), findsNothing);
       await closeLook(tester, shell);
@@ -90,17 +95,38 @@ void main() {
       await settle(tester);
       await tester.tap(find.byTooltip('12 unread notifications'));
       await settle(tester);
-      expect(find.text('Warning 0').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('Faults: none standing'));
+      // Not the message about them, which is beside the list sideways.
+      final list = find.byType(NotificationList);
+      expect(
+        find.descendant(of: list, matching: find.text('Warning 0')).hitTestable(),
+        findsOneWidget,
+      );
+      // Sideways the all-clear lines follow the notices.
+      final faults = find.text('Faults: none standing');
+      if (size.width > size.height) {
+        await tester.dragUntilVisible(faults, find.byKey(const Key('simple-notices')), const Offset(0, -120));
+        await settle(tester);
+      }
+      await tester.tap(faults);
       await settle(tester);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Camera 0').hitTestable(), findsOneWidget);
+      final fault = find.textContaining('Camera 0');
+      if (size.width > size.height) {
+        await tester.ensureVisible(fault);
+        await settle(tester);
+      }
+      expect(fault.hitTestable(), findsOneWidget);
       await tester.drag(
         find.byTooltip('Refresh fault history'),
-        const Offset(0, -200),
+        Offset(0, size.width > size.height ? 200 : -200),
       );
+      // A list pulled past its end springs back, and a tap would only stop it.
+      await tester.pump(const Duration(seconds: 1));
       await settle(tester);
-      final notice = find.textContaining(RegExp(r'^Warning \d+$')).hitTestable();
+      final notice = find.descendant(
+        of: list,
+        matching: find.textContaining(RegExp(r'^Warning \d+$')),
+      ).hitTestable();
       expect(notice, findsWidgets);
       await tester.tap(notice.first);
       await settle(tester);
@@ -114,12 +140,14 @@ void main() {
     tester,
   ) async {
     final shell = await showLook(tester, Look.simple, _rig(5));
-    await tester.tap(find.byKey(const Key('simple-library')));
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-library');
     expect(
       shell.read(simpleMessagesProvider).single.title,
       '5 warnings from the rig',
     );
+    // The menu folded it to one line.
+    await tester.tap(find.byKey(const Key('simple-messages-folded')));
+    await settle(tester);
     await tester.tap(find.text('Review').hitTestable());
     await settle(tester);
     expect(find.byType(NotificationList).hitTestable(), findsOneWidget);

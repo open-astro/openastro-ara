@@ -53,9 +53,10 @@ namespace OpenAstroAra.Server.Services;
 /// as the focuser/rotator/dome mediators do. The tracking writes are prompt synchronous calls.
 /// The §28 centering loop also drives <see cref="Sync(Coordinates)"/> (a real
 /// <c>SyncToCoordinates</c>, epoch-transformed + capability/parked-guarded), and the §58.4
-/// <see cref="MeridianFlip"/> is the pier-side hint + goto the flip executor runs (#1238). Members no
-/// registered consumer reaches (MoveAxis, PulseGuide, the topocentric slews, custom tracking rates,
-/// snap port) stay no-op stubs — each is documented at its declaration.
+/// <see cref="MeridianFlip"/> is the pier-side hint + goto the flip executor runs (#1238).
+/// <see cref="SlewToTopocentricCoordinates"/> aims twilight sky flats (#1185): an ordinary goto to an
+/// altitude and azimuth. Members no registered consumer reaches (MoveAxis, PulseGuide, custom tracking
+/// rates, snap port) stay no-op stubs — each is documented at its declaration.
 /// </summary>
 public sealed partial class TelescopeService : ITelescopeMediator {
 
@@ -144,8 +145,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     && runtime.TargetRightAscensionHours is double targetRa && runtime.TargetDeclinationDegrees is double targetDec) {
                 info.TargetCoordinates = new Coordinates(Angle.ByHours(targetRa), Angle.ByDegree(targetDec), epoch);
             }
-            if (connected && caps is not null) {
-                PopulateTrackingModes(info.TrackingModes, caps);
+            if (connected) {
+                info.TrackingModesUnread = caps is null || _trackingModesUnread;
+                if (caps is not null) {
+                    PopulateTrackingModes(info.TrackingModes, caps);
+                }
             }
             // #1229 — the meridian bookkeeping. Every "can't say" lands as NaN (the TelescopeInfo
             // default of 0 read as "the flip window is NOW" to the trigger's side-of-pier-disabled
@@ -235,13 +239,18 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     }
 
     // TrackingModes drives SetTracking.Validate (it checks Contains(TrackingMode)). The cached
-    // capability strings are our own ReadSiderealRates output (DriveRate.ToString()), so exact
+    // capability strings are our own ReadCapabilities output (DriveRate.ToString()), so exact
     // enum-name matching is correct; Stopped is always reachable when the mount lets us stop tracking.
+    // An empty list means the mount didn't say which rates it has: every mount that tracks does so at the
+    // sidereal rate, so that one is offered and the driver decides (as SetTrackingRateAsync does).
     private static void PopulateTrackingModes(IList<TrackingMode> modes, TelescopeCapabilitiesDto caps) {
         foreach (var rate in caps.SupportedSiderealRates) {
             if (MapDriveRateName(rate) is { } mode && !modes.Contains(mode)) {
                 modes.Add(mode);
             }
+        }
+        if (caps.CanSetTracking && caps.SupportedSiderealRates.Count == 0) {
+            modes.Add(TrackingMode.Sidereal);
         }
         if (caps.CanSetTracking && !modes.Contains(TrackingMode.Stopped)) {
             modes.Add(TrackingMode.Stopped);
@@ -342,6 +351,39 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             }
             return arrived;
         }
+    }
+
+    // Test knob: the altitude and azimuth to RA/Dec conversion (a test stands in for a missing astronomy library).
+    internal Func<TopocentricCoordinates, Coordinates> ToEquatorial { get; set; } = coords => coords.Transform(Epoch.JNOW);
+
+    /// <summary>#1185 — a goto to an altitude and azimuth (SlewScopeToAltAz: twilight sky flats). The place becomes the RA/Dec
+    /// it has at this moment and goes the way of every goto, so the asker's Move Admission rules, the position limits, the
+    /// parked and clock checks and the settle apply. With nothing to work the place out from it is refused: never a guess.</summary>
+    public Task<bool> SlewToTopocentricCoordinates(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) {
+        ArgumentNullException.ThrowIfNull(coords);
+        if (ConnectedClientOrNull() is null) {
+            return Task.FromResult(false); // before the conversion, as in GotoAsync: it calls the native library
+        }
+        if (!HasSite(coords.Latitude.Degree, coords.Longitude.Degree)) {
+            throw AltAzRefused("The site has no location, so there is no way to tell where that part of the sky is. Set the location in Settings.");
+        }
+        Coordinates target;
+        try {
+            target = ToEquatorial(coords);
+        } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or TypeInitializationException) {
+            throw AltAzRefused("The astronomy library is missing on the server, so there is no way to tell where that part of the sky is. Install the server again.", ex);
+        }
+        return SlewToCoordinatesAsync(target, asker, token);
+    }
+
+    [Obsolete("Use SlewToTopocentricCoordinates instead.")]
+    public Task<bool> SlewToCoordinatesAsync(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
+        SlewToTopocentricCoordinates(coords, asker, token);
+
+    private SequenceEntityFailedException AltAzRefused(string reason, Exception? cause = null) {
+        LogSlewTargetRefused("telescope.slew", reason);
+        return cause is null ? new SequenceEntityFailedException(reason) : new SequenceEntityFailedException(reason, cause);
     }
 
     // The goto alone: drive the slew and wait for arrival, no settle. The flip goto uses it directly —
@@ -488,7 +530,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // !Slewing matters here too: a motorised unpark can clear AtPark the moment the command is
         // accepted while the mount is still moving to its unpark position — returning early would
         // let a back-to-back slew/tracking change land mid-motion.
-        RunMountCommandAsync(CommandPolicy, "telescope.unpark", move: null, c => c.Unpark(),
+        RunMountCommandAsync(CommandPolicy, "telescope.unpark", move: null, c => { c.Unpark(); NoteOtherMotionTaken(); },
             c => !ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> FindHome(IProgress<ApplicationStatus> progress, MoveAsker asker, CancellationToken token) =>
@@ -496,6 +538,12 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             c => ReadAtHome(c) && !ReadSlewing(c), token);
 
     public long TrackingWriteCount => Interlocked.Read(ref _trackingWrites);
+
+    // UTC ticks of the last tracking write the driver answered; 0 = none yet.
+    private long _trackingWrittenAt;
+
+    public DateTimeOffset? TrackingWrittenAt =>
+        Interlocked.Read(ref _trackingWrittenAt) is var ticks and not 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
     public bool SetTrackingEnabled(bool trackingEnabled) {
         Interlocked.Increment(ref _trackingWrites);
@@ -656,13 +704,17 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             : w => w.NoteMotionCommanded());
         // #2066 — the move's checks are done: from here a raced GoTo keeps its second abort back for it (SendMotion,
         // on the call's thread, waits first for one already on its way).
+        PendingMotion? noted = null;
         if (motion is long sending) {
             _ = NoteMotionOnTheWire(sending, client);
+            noted = PendingMotionOf(sending);
         }
         // #2173 — the move (its call and the wait for its end) is Ara's own: no change it makes reads as a jump,
         // however long a slew, park or Home runs, and the quiet window counts from its end. A GoTo's target Dec stays
         // its own after that too (a re-center after a resume that outlasts the window with no Slewing read).
         var poseMove = BeginPoseMove(gotoTargetDecDeg);
+        // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
+        DeviceCommandStop? LeftStop(bool there) => noted is not null && (!there || op == "telescope.slew") ? LeftMotionStop(noted, there) : null;
         var arrived = false;
         try {
             await Command(policy).RunAsync(MountRequest(client, op, () => {
@@ -672,7 +724,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
                     throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
                 }
-            }, isDone), ct).ConfigureAwait(false);
+            }, isDone, LeftStop), ct).ConfigureAwait(false);
             arrived = true;
         } finally {
             // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
@@ -685,7 +737,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // stays current. The module waits one poll interval before the first read: ASCOM does not require
     // Slewing to be asserted before SlewToCoordinatesAsync returns, so an immediate check could read
     // !Slewing + near-target and declare a slew settled before the mount ever moved.
-    private DeviceCommandRequest MountRequest(ITelescopeDevice client, string op, Action call, Func<ITelescopeDevice, bool>? isDone) {
+    // leftStop: DeviceCommandRequest.LeftStop. A mount is never waited for, so a command without one says "nothing to stop".
+    private DeviceCommandRequest MountRequest(ITelescopeDevice client, string op, Action call, Func<ITelescopeDevice, bool>? isDone,
+            Func<bool, DeviceCommandStop?>? leftStop = null) {
         var loggedReadFailure = false; // per command, never a field
         return new DeviceCommandRequest(op, call,
             IsLive: () => _lifecycle.IsLive(client),
@@ -701,7 +755,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 }
                 return done;
             },
-            Polled: RefreshCacheOnce);
+            Polled: RefreshCacheOnce,
+            LeftStop: leftStop ?? (_ => null));
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -734,6 +789,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     private bool TrySetTracking(ITelescopeDevice client, bool enabled) {
         try {
             client.Tracking = enabled;
+            Interlocked.Exchange(ref _trackingWrittenAt, DateTimeOffset.UtcNow.UtcTicks);
             RefreshCacheOnce();
             return true;
         } catch (Exception ex) {
@@ -749,7 +805,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             if (trackingMode == TrackingMode.Stopped) {
                 client.Tracking = false;
             } else {
-                client.TrackingRate = MapDriveRate(trackingMode);
+                try {
+                    client.TrackingRate = MapDriveRate(trackingMode);
+                } catch (ASCOM.NotImplementedException) when (trackingMode == TrackingMode.Sidereal) {
+                    // A mount with no rate to choose tracks at the sidereal one.
+                }
                 client.Tracking = true;
             }
             RefreshCacheOnce();
@@ -1084,7 +1144,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         }
         LogSlewTargetRefused(op, limit.Message);
         await NotifyLimitRefusedQuietlyAsync(limit).ConfigureAwait(false);
-        throw new SequenceEntityFailedException(limit.Message, limit);
+        // Its own type: a run skips a target under the horizon, and pauses for the other limits.
+        throw limit.Cause == RefusalCatalog.BelowHorizonLimit
+            ? new TargetBelowHorizonException(limit.Message, limit)
+            : new SequenceEntityFailedException(limit.Message, limit);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -1121,19 +1184,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
 
     // ── Unconsumed mediator surface — documented no-op stubs ─────────────────────────────────────
     // No registered headless instruction reaches these: MoveAxis/PulseGuide are interactive-GUI /
-    // guider-calibration aids; the topocentric slews back SlewScopeToAltAz (not registered); custom
-    // tracking rates and the snap port have no headless consumer. Each reports "didn't succeed"
-    // like the stub.
+    // guider-calibration aids; custom tracking rates and the snap port have no headless consumer.
+    // Each reports "didn't succeed" like the stub.
 
     public void MoveAxis(TelescopeAxes axis, double rate) { }
     public void PulseGuide(GuideDirections direction, int duration) { }
-
-    [Obsolete("Use SlewToTopocentricCoordinates instead.")]
-    public Task<bool> SlewToCoordinatesAsync(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
-        Task.FromResult(false);
-
-    public Task<bool> SlewToTopocentricCoordinates(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
-        Task.FromResult(false);
 
     public bool SetCustomTrackingRate(SiderealShiftTrackingRate rate) => false;
     public bool SendToSnapPort(bool start) => false;
