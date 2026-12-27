@@ -78,12 +78,12 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                       const SizedBox(width: 8),
                       // Don't interpolate the raw error — a DioException can carry URLs/
                       // headers/stack excerpts into a user-visible string.
-                      const Expanded(
-                        child: Text('Could not reach the guider. Check the connection and try again.'),
+                      Expanded(
+                        child: Text(context.l10n.guiderCardUnreachable),
                       ),
                       TextButton(
                         onPressed: actionsLocked ? null : _refresh,
-                        child: _refreshing ? const _BusySpinner() : const Text('Retry'),
+                        child: _refreshing ? const _BusySpinner() : Text(context.l10n.settingsSectionRetry),
                       ),
                     ],
                   )
@@ -93,18 +93,18 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                       Row(
                         children: [
                           Expanded(
-                            child: Text(status?.name ?? 'OpenAstro Guider', style: text.titleMedium),
+                            child: Text(status?.name ?? 'OpenAstro Guider', style: text.titleMedium), // l10n-ok
                           ),
                           EquipmentStateChip(state: _chipState(status?.connectionState)),
                           if (connected)
                             IconButton(
-                              tooltip: 'Disconnect',
+                              tooltip: context.l10n.shellDisconnect,
                               icon: busy ? const _BusySpinner() : const Icon(Icons.link_off, size: 18),
                               onPressed: actionsLocked ? null : () => notifier.disconnect(),
                             )
                           else ...[
                             IconButton(
-                              tooltip: 'Connect',
+                              tooltip: context.l10n.shellConnect,
                               icon: busy ? const _BusySpinner() : const Icon(Icons.link, size: 18),
                               onPressed: actionsLocked ? null : () => _connect(notifier),
                             ),
@@ -119,12 +119,12 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                       ),
                       const Divider(height: 20, color: AraColors.border),
                       if (status == null)
-                        Text('No guider configured on this server.',
+                        Text(context.l10n.guiderCardNone,
                             style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
                       else if (waiting)
                         const EquipmentWaitingNote(EquipmentDeviceType.guider)
                       else if (!connected)
-                        Text('Not connected.',
+                        Text(context.l10n.equipmentNotConnected,
                             style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
                       else ...[
                         if (guideCameraLostText(context.l10n, status, next: context.l10n.guideCameraLostStartAgain) case final lost?)
@@ -167,9 +167,9 @@ class _StatusBody extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _row(context, 'State', status.phaseText(context.l10n)),
-        if (status.currentProfile != null) _row(context, 'Profile', status.currentProfile!),
-        if (rms != null) _row(context, 'RMS', '${rms.toStringAsFixed(2)}"'),
+        _row(context, context.l10n.guiderCardState, status.phaseText(context.l10n)),
+        if (status.currentProfile != null) _row(context, context.l10n.guiderCardProfile, status.currentProfile!),
+        if (rms != null) _row(context, 'RMS', '${context.l10n.decimal(rms, 2)}"'),
       ],
     );
   }

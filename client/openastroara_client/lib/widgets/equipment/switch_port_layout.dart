@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../../l10n/l10n.dart';
 import '../../models/switch_device.dart';
 
 /// How a [SwitchPort] should be presented. ASCOM's Switch interface is
@@ -71,12 +72,12 @@ String switchPortUnit(SwitchPort port) {
 
 /// Formats [value] for display: at most two decimals, with trailing zeros
 /// trimmed, so 12.6 reads "12.6" (not "12.60") and 1.0 reads "1" (not "1.00").
-String formatSwitchValue(double value) {
+String formatSwitchValue(AppLocalizations l10n, double value) {
   if (value == value.roundToDouble()) return value.toInt().toString();
-  final fixed = value.toStringAsFixed(2);
-  return fixed.contains('.')
-      ? fixed.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
-      : fixed;
+  final fixed = value.toStringAsFixed(2); // l10n-ok: its sign is set below
+  return l10n.decimalSign(
+    fixed.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), ''),
+  );
 }
 
 /// The leading word of a port name, used to group sibling ports ("USB A",
@@ -184,7 +185,11 @@ SwitchPort? findModePort(SwitchPort port, List<SwitchPort> all) {
 /// Labels for a 0..2 mode port. ASCOM carries no enum names, so this is a
 /// convention shared by the power boxes we support (Gemini, WandererBox):
 /// 0 = automatic regulation, 1 = manual duty, 2 = plain on/off.
-const List<String> kDewModeLabels = ['Auto', 'Manual', 'Switch'];
+List<String> dewModeLabels(AppLocalizations l10n) => [
+  l10n.deviceAuto,
+  l10n.deviceModeManual,
+  l10n.deviceModeSwitch,
+];
 
 /// Whether [mode] follows the 0 Auto / 1 Manual / 2 Switch dew convention, as
 /// opposed to some other small enumeration (a 0..3 fan speed, say). The single
@@ -202,8 +207,8 @@ bool isAutoRegulating(SwitchPort? mode) =>
 
 /// Display labels for [mode], falling back to raw numbers when the range
 /// doesn't match a convention we know.
-List<String> switchModeLabels(SwitchPort mode) {
-  if (isDewModePort(mode)) return kDewModeLabels;
+List<String> switchModeLabels(AppLocalizations l10n, SwitchPort mode) {
+  if (isDewModePort(mode)) return dewModeLabels(l10n);
   return [
     for (var i = mode.min.round(); i <= mode.max.round(); i++) i.toString(),
   ];
@@ -247,7 +252,7 @@ double? snapToSwitchStep(SwitchPort port, double value) {
   final k = ((value - port.min) / step).round().clamp(0, last);
   // To the step's decimals: 0.1 * 85 is 8.500000000000002.
   final places = max(_decimals(step), _decimals(port.min));
-  return double.parse((port.min + k * step).toStringAsFixed(places))
+  return double.parse((port.min + k * step).toStringAsFixed(places)) // l10n-ok: sent
       .clamp(port.min, port.max);
 }
 

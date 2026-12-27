@@ -294,8 +294,8 @@ RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
       RotateAdvice.confirmed,
       l.rotateHintApproved,
       l.rotateHintApprovedDetail(
-        status.confirmation!.solvedPositionAngleDeg.toStringAsFixed(1),
-        status.toleranceDeg.toStringAsFixed(1),
+        l.decimal(status.confirmation!.solvedPositionAngleDeg, 1),
+        l.decimal(status.toleranceDeg, 1),
       ),
     );
   }
@@ -305,7 +305,7 @@ RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
     return RotationHint(
       RotateAdvice.notConfirmed,
       l.rotateHintNotQuite,
-      l.rotateHintNotQuiteDetail(off.abs().toStringAsFixed(1)),
+      l.rotateHintNotQuiteDetail(l.decimal(off.abs(), 1)),
     );
   }
   if (status.state == RotationAssistStates.error && status.cameraLost) {
@@ -329,7 +329,7 @@ RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
       l.rotateHintSolvingDetail,
     );
   }
-  final size = '${latest.deltaDeg.abs().toStringAsFixed(1)}°';
+  final size = '${l.decimal(latest.deltaDeg.abs(), 1)}°';
   if (status.withinTolerance || latest.deltaDeg.abs() <= status.toleranceDeg) {
     return RotationHint(
       RotateAdvice.onTarget,

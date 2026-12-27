@@ -1101,7 +1101,7 @@ List<Widget> _messageActions(
         MonitorDevice.safetyMonitor => l10n.shellSafetyMonitor,
         MonitorDevice.weather => l10n.shellWeather,
       };
-  String c(double v) => '${v.toStringAsFixed(1)} °C';
+  String c(double v) => '${l10n.decimal(v, 1)} °C';
   return switch (v.kind) {
     MonitorVerdictKind.stopping => (l10n.estopLabel, l10n.estopUnderWay),
     MonitorVerdictKind.linkLost => (
@@ -1166,7 +1166,8 @@ String _age(Duration d) {
   return simpleRunDuration(sec.toDouble());
 }
 
-String _n(double? v, [int digits = 1]) => v == null ? '—' : v.toStringAsFixed(digits);
+String _n(AppLocalizations l10n, double? v, [int digits = 1]) =>
+    v == null ? '—' : l10n.decimal(v, digits);
 
 /// A filter name worth showing: a camera with no filter wheel has none.
 bool _named(String? f) => f != null && f.trim().isNotEmpty;
@@ -1193,7 +1194,7 @@ class _NowTile extends StatelessWidget {
     };
     final task = n.target == null
         ? l10n.monitorNothingRunning
-        : [n.target!, if (_named(n.filter)) n.filter!, if (n.subSeconds != null) '${_n(n.subSeconds, 0)} s'].join(' · ');
+        : [n.target!, if (_named(n.filter)) n.filter!, if (n.subSeconds != null) '${_n(l10n, n.subSeconds, 0)} s'].join(' · ');
     // The frame in hand, else a wait counted down, else the state in words.
     final end = n.frameEndsAt ?? n.countdownTo;
     final left = end?.difference(s.asOf).inSeconds;
@@ -1599,7 +1600,7 @@ class _TargetTile extends StatelessWidget {
     }
     final lines = [
       if (t.imagingTo != null) l10n.monitorImagingTo(simpleClockTime(t.imagingTo!)),
-      if (t.maxAltitudeDeg != null) l10n.monitorMaxAltitude(_n(t.maxAltitudeDeg, 0)),
+      if (t.maxAltitudeDeg != null) l10n.monitorMaxAltitude(_n(l10n, t.maxAltitudeDeg, 0)),
     ].join(' · ');
     final lines2 = [
       if (t.transit != null) l10n.monitorTransits(simpleClockTime(t.transit!)),
@@ -1817,29 +1818,29 @@ class _ConditionsTile extends StatelessWidget {
     (String, String, String) cell(
       ({MonitorWeatherCell cell, double value, double? overLimit}) c,
     ) => switch (c.cell) {
-      MonitorWeatherCell.cloud => (_n(c.value, 0), '%', l10n.monitorCloud),
+      MonitorWeatherCell.cloud => (_n(l10n, c.value, 0), '%', l10n.monitorCloud),
       MonitorWeatherCell.skyQuality => (
-        _n(c.value, 2),
+        _n(l10n, c.value, 2),
         '',
         l10n.monitorSkyQuality,
       ),
-      MonitorWeatherCell.air => (_n(c.value), '°C', l10n.monitorAir),
-      MonitorWeatherCell.dewMargin => (_n(c.value), '°', l10n.monitorDewMargin),
+      MonitorWeatherCell.air => (_n(l10n, c.value), '°C', l10n.monitorAir),
+      MonitorWeatherCell.dewMargin => (_n(l10n, c.value), '°', l10n.monitorDewMargin),
       MonitorWeatherCell.humidity => (
-        _n(c.value, 0),
+        _n(l10n, c.value, 0),
         '%',
         l10n.monitorHumidity,
       ),
-      MonitorWeatherCell.rain => (_n(c.value), 'mm/h', l10n.monitorRain),
+      MonitorWeatherCell.rain => (_n(l10n, c.value), 'mm/h', l10n.monitorRain),
       MonitorWeatherCell.wind => (
-        _n(c.value, 0),
+        _n(l10n, c.value, 0),
         'km/h',
         [
           l10n.monitorWind,
           if (w?.windDeg != null)
             compass[((w!.windDeg! % 360) / 45).round() % 8],
-          if (c.overLimit != null) l10n.monitorLimit(_n(c.overLimit, 0)),
-          if (w?.gustKmh != null) l10n.monitorGusts(_n(w!.gustKmh, 0)),
+          if (c.overLimit != null) l10n.monitorLimit(_n(l10n, c.overLimit, 0)),
+          if (w?.gustKmh != null) l10n.monitorGusts(_n(l10n, w!.gustKmh, 0)),
         ].join(' · '),
       ),
     };
@@ -1847,21 +1848,21 @@ class _ConditionsTile extends StatelessWidget {
     final gear = <(String, String, String)>[
       if (rig?.sensorC != null)
         (
-          _n(rig!.sensorC),
+          _n(l10n, rig!.sensorC),
           '°C',
           rig.sensorTargetC == null
               ? l10n.monitorSensor
-              : '${l10n.monitorSensor} · ${_n(rig.sensorTargetC, 0)}',
+              : '${l10n.monitorSensor} · ${_n(l10n, rig.sensorTargetC, 0)}',
         ),
       if (rig?.coolerPowerPct != null)
-        (_n(rig!.coolerPowerPct, 0), '%', l10n.monitorCoolerPower),
+        (_n(l10n, rig!.coolerPowerPct, 0), '%', l10n.monitorCoolerPower),
       if (rig?.focuserC != null)
-        (_n(rig!.focuserC), '°C', l10n.monitorFocuserTemp),
+        (_n(l10n, rig!.focuserC), '°C', l10n.monitorFocuserTemp),
       if (rig?.autofocusAt case final at?)
         rig!.tempSinceAutofocus == null
             ? ('—', '', l10n.monitorAutofocusAt(simpleClockTime(at)))
             : (
-                '${rig.tempSinceAutofocus! >= 0 ? '+' : '−'}${rig.tempSinceAutofocus!.abs().toStringAsFixed(1)}',
+                '${rig.tempSinceAutofocus! >= 0 ? '+' : '−'}${l10n.decimal(rig.tempSinceAutofocus!.abs(), 1)}',
                 '°C',
                 l10n.monitorAutofocusAt(simpleClockTime(at)),
               ),
@@ -2008,7 +2009,7 @@ class _GuiderTile extends StatelessWidget {
       children: [
         Text.rich(
           TextSpan(
-            text: _n(v, 2),
+            text: _n(l10n, v, 2),
             style: _big,
             children: [TextSpan(text: ' ″', style: kSimpleUnit)],
           ),
@@ -2029,7 +2030,7 @@ class _GuiderTile extends StatelessWidget {
         MonitorGuiderWord.working => l10n.monitorRunning,
         MonitorGuiderWord.idle => l10n.monitorIdle,
       },
-      value: 'RMS ${_n(g.rms, 2)}″, RA ${_n(g.ra, 2)}″, Dec ${_n(g.dec, 2)}″',
+      value: 'RMS ${_n(l10n, g.rms, 2)}″, RA ${_n(l10n, g.ra, 2)}″, Dec ${_n(l10n, g.dec, 2)}″',
       frozen: s.frozen,
       ctl: ctl,
       children: [
@@ -2068,6 +2069,7 @@ class _GuiderTile extends StatelessWidget {
             child: CustomPaint(
               key: const Key('simple-monitor-rms-chart'),
               painter: _SeriesPainter(
+                l10n: l10n,
                 scaler: MediaQuery.textScalerOf(context),
                 values: g.rmsPerFrame,
                 lo: 0,
@@ -2165,7 +2167,7 @@ class _HfrTile extends StatelessWidget {
       status: flagged ? MonitorStatus.warning : MonitorStatus.normal,
       word: flagged ? l10n.monitorDrifting : null,
       value: [
-        '${l10n.monitorHfr} ${_n(f.last?.hfr, 2)}',
+        '${l10n.monitorHfr} ${_n(l10n, f.last?.hfr, 2)}',
         if (flagged) _flagText(l10n, l10n.monitorHfr, dev!),
       ].join(', '),
       frozen: s.frozen,
@@ -2175,9 +2177,9 @@ class _HfrTile extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: AraSpace.s8,
           children: [
-            Text(_n(f.last?.hfr, 2), style: _big),
+            Text(_n(l10n, f.last?.hfr, 2), style: _big),
             if (dev != null)
-              Text(l10n.monitorStartedAt(_n(dev.start, 2)), style: kSimpleUnit),
+              Text(l10n.monitorStartedAt(_n(l10n, dev.start, 2)), style: kSimpleUnit),
             if (flagged) _Flag(_flagText(l10n, l10n.monitorHfr, dev!)),
           ],
         ),
@@ -2186,6 +2188,7 @@ class _HfrTile extends StatelessWidget {
             child: CustomPaint(
               key: const Key('simple-monitor-hfr-chart'),
               painter: _SeriesPainter(
+                l10n: l10n,
                 scaler: MediaQuery.textScalerOf(context),
                 values: values,
                 guide: dev == null
@@ -2224,8 +2227,8 @@ class _StarsTile extends StatelessWidget {
     final stars = [for (final x in f.frames) ?x.stars?.toDouble()];
     final sky = [for (final x in f.frames) ?x.background];
     final detail = [
-      if (last?.background != null) '${l10n.monitorSkyBackground} ${_n(last!.background, 0)}',
-      if (last?.clippedShare != null) '${l10n.monitorClippedStars} ${_n(last!.clippedShare! * 100)} %',
+      if (last?.background != null) '${l10n.monitorSkyBackground} ${_n(l10n, last!.background, 0)}',
+      if (last?.clippedShare != null) '${l10n.monitorClippedStars} ${_n(l10n, last!.clippedShare! * 100)} %',
     ].join(' · ');
     return _Tile(
       tileKey: 'stars',
@@ -2259,6 +2262,7 @@ class _StarsTile extends StatelessWidget {
             child: CustomPaint(
               key: const Key('simple-monitor-stars-chart'),
               painter: _SeriesPainter(
+                l10n: l10n,
                 scaler: MediaQuery.textScalerOf(context),
                 values: stars,
                 own: sky.length == stars.length ? sky : null,
@@ -2478,6 +2482,7 @@ class _NightPainter extends CustomPainter {
 /// dot.
 class _SeriesPainter extends CustomPainter {
   _SeriesPainter({
+    required this.l10n,
     required this.scaler,
     required this.values,
     this.lo,
@@ -2489,6 +2494,7 @@ class _SeriesPainter extends CustomPainter {
     this.lastLabel,
   });
 
+  final AppLocalizations l10n;
   final TextScaler scaler;
   final List<double> values;
   final double? lo, guide;
@@ -2504,7 +2510,7 @@ class _SeriesPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (values.length < 2 || size.isEmpty) return;
     final axis = lastLabel == null ? 0.0 : _textSize('1', scaler).height;
-    final left = [30.0, for (final t in ticks) _textSize(t.toStringAsFixed(decimals), scaler).width + 6].reduce(math.max);
+    final left = [30.0, for (final t in ticks) _textSize(l10n.decimal(t, decimals), scaler).width + 6].reduce(math.max);
     final ph = size.height - axis, pw = size.width - left;
     if (ph <= 0) return;
     final all = [...values, ?guide];
@@ -2517,7 +2523,7 @@ class _SeriesPainter extends CustomPainter {
     final grid = Paint()..color = AraColors.border;
     for (final t in ticks.where((t) => t > l && t < h)) {
       canvas.drawLine(Offset(left, y(t)), Offset(size.width, y(t)), grid);
-      _text(canvas, size, t.toStringAsFixed(decimals), Offset(left - 4, y(t)), scaler, align: TextAlign.right, middle: true);
+      _text(canvas, size, l10n.decimal(t, decimals), Offset(left - 4, y(t)), scaler, align: TextAlign.right, middle: true);
     }
     if (guide != null) {
       _line(

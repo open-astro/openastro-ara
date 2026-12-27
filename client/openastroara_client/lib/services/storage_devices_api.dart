@@ -1,4 +1,4 @@
-import '../l10n/app_localizations.dart';
+import '../l10n/l10n.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -97,7 +97,7 @@ class StorageDevice {
   /// detail that only matters when something is wrong.
   String detailLine(AppLocalizations l) {
     final bits = <String>[
-      if (sizeText.isNotEmpty) sizeText,
+      if (sizeText(l) case final size when size.isNotEmpty) size,
       if (isInternal && (label ?? '').isNotEmpty) l.storageInternalBit,
       if ((model ?? '').isNotEmpty && ((label ?? '').isNotEmpty || isInternal))
         model!,
@@ -113,15 +113,15 @@ class StorageDevice {
     return bits.join(' · ');
   }
 
-  String get sizeText {
+  String sizeText(AppLocalizations l) {
     final bytes = sizeBytes;
     if (bytes == null) {
       return '';
     }
     final gb = bytes / (1000 * 1000 * 1000);
     return gb >= 1000
-        ? '${(gb / 1000).toStringAsFixed(1)} TB'
-        : '${gb.toStringAsFixed(gb >= 10 ? 0 : 1)} GB';
+        ? '${l.decimal(gb / 1000, 1)} TB'
+        : '${l.decimal(gb, gb >= 10 ? 0 : 1)} GB';
   }
 
   factory StorageDevice.fromJson(Map<String, dynamic> json) => StorageDevice(

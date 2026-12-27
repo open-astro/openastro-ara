@@ -106,7 +106,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       l.refusalCaptureSettingsUnsupported,
     RefusalCause.storageUnavailable => l.refusalStorageUnavailable,
     RefusalCause.storageFull => l.refusalStorageFull(
-      _gigabytes(r.parameters['free_gb']),
+      _gigabytes(l, r.parameters['free_gb']),
     ),
     RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
     RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
@@ -133,15 +133,15 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       l.refusalOffsetCalibrationNoResults,
     RefusalCause.autofocusNotRunning => l.refusalAutofocusNotRunning,
     RefusalCause.belowHorizonLimit => l.refusalBelowHorizonLimit(
-      _degrees(r.parameters['altitude_deg']),
-      _degrees(r.parameters['limit_deg']),
+      _degrees(l, r.parameters['altitude_deg']),
+      _degrees(l, r.parameters['limit_deg']),
     ),
     RefusalCause.aboveClearanceLimit => l.refusalAboveClearanceLimit(
-      _degrees(r.parameters['altitude_deg']),
-      _degrees(r.parameters['limit_deg']),
+      _degrees(l, r.parameters['altitude_deg']),
+      _degrees(l, r.parameters['limit_deg']),
     ),
     RefusalCause.counterweightLimit => l.refusalCounterweightLimit(
-      _hours(r.parameters['hour_angle_hours']),
+      _hours(l, r.parameters['hour_angle_hours']),
       _wholeDegrees(r.parameters['counterweight_angle_deg']),
       _wholeDegrees(r.parameters['limit_deg']),
     ),
@@ -170,9 +170,9 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.hostActionUnavailable => l.refusalHostActionUnavailable,
     RefusalCause.hostBusy => l.refusalHostBusy,
     RefusalCause.rotatorOutOfRange => l.refusalRotatorOutOfRange(
-      _degrees(r.parameters['target_deg']),
-      _degrees(r.parameters['min_deg']),
-      _degrees(r.parameters['max_deg']),
+      _degrees(l, r.parameters['target_deg']),
+      _degrees(l, r.parameters['min_deg']),
+      _degrees(l, r.parameters['max_deg']),
     ),
     RefusalCause.rotatorAngleUnreadable => l.refusalRotatorAngleUnreadable,
     null => _firstLine(r.detail),
@@ -200,18 +200,18 @@ String _notSafeHere(AppLocalizations l, Object? risks) {
 }
 
 /// A refusal's altitude or limit in degrees, one decimal; "?" when absent.
-String _degrees(Object? value) => value is num ? value.toStringAsFixed(1) : '?';
+String _degrees(AppLocalizations l, Object? value) => value is num ? l.decimal(value, 1) : '?';
 
 /// A refusal's free space in GB, one decimal; "?" when absent.
-String _gigabytes(Object? value) =>
-    value is num ? value.toStringAsFixed(1) : '?';
+String _gigabytes(AppLocalizations l, Object? value) =>
+    value is num ? l.decimal(value, 1) : '?';
 
 /// A refusal's counterweight angle or limit in whole degrees; "?" when absent.
 String _wholeDegrees(Object? value) =>
     value is num ? value.toStringAsFixed(0) : '?';
 
 /// A refusal's hour angle in hours, one decimal; "?" when absent.
-String _hours(Object? value) => value is num ? value.toStringAsFixed(1) : '?';
+String _hours(AppLocalizations l, Object? value) => value is num ? l.decimal(value, 1) : '?';
 
 String? _firstLine(String? text) {
   final line = text?.trim().split('\n').first.trim();

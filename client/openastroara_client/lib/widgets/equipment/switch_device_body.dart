@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSlidingSegmentedControl;
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/switch_device.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -95,7 +96,7 @@ class SwitchDeviceBody extends StatelessWidget {
           p,
     ];
 
-    const looseTitle = 'Switches';
+    final looseTitle = context.l10n.shellSwitches;
     final groups = groupSwitchPorts(booleans, fallbackTitle: looseTitle);
     // A read-only boolean that didn't join a prefix group isn't a rail — it's a
     // status bit (sensor attached), which reads better as a pill than as a row
@@ -140,7 +141,7 @@ class SwitchDeviceBody extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _GroupHeader('Unavailable'),
+            _GroupHeader(context.l10n.switchUnavailable),
             _InsetGroup(
               children: [for (final p in stuck) _ValueRow(port: p)],
             ),
@@ -235,7 +236,7 @@ class _GaugeStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _GroupHeader('Readings', helpKey: 'eq.switch.readings'),
+        _GroupHeader(context.l10n.switchReadings, helpKey: 'eq.switch.readings'),
         Wrap(
           spacing: AraSpace.s8,
           runSpacing: AraSpace.s8,
@@ -280,7 +281,7 @@ class _MetricTile extends StatelessWidget {
             children: [
               Flexible(
                 child: Text(
-                  formatSwitchValue(port.value),
+                  formatSwitchValue(context.l10n, port.value),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -329,7 +330,7 @@ class _SensorStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _GroupHeader('Sensors'),
+        _GroupHeader(context.l10n.deviceSensors),
         Wrap(
           spacing: AraSpace.s8,
           runSpacing: AraSpace.s8,
@@ -370,7 +371,10 @@ class _SensorStrip extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Text(on ? 'Attached' : 'Absent',
+                      Text(
+                          on
+                              ? context.l10n.switchAttached
+                              : context.l10n.switchAbsent,
                           style: AraText.caption.copyWith(color: color)),
                     ],
                   ),
@@ -427,7 +431,7 @@ class _ToggleRow extends StatelessWidget {
             Expanded(child: Text(port.label, style: AraText.body)),
             if (!port.canWrite)
               Text(
-                on ? 'Always on' : 'Off',
+                on ? context.l10n.switchAlwaysOn : context.l10n.deviceOff,
                 style: AraText.caption,
               )
             else
@@ -486,8 +490,8 @@ class _ValueRow extends StatelessWidget {
           Text(
             overrideValue ??
                 (unit.isEmpty
-                    ? formatSwitchValue(port.value)
-                    : '${formatSwitchValue(port.value)} $unit'),
+                    ? formatSwitchValue(context.l10n, port.value)
+                    : '${formatSwitchValue(context.l10n, port.value)} $unit'),
             style: AraText.numeric,
           ),
         ],
@@ -574,12 +578,14 @@ class _LevelCardState extends State<_LevelCard> {
             if (port != null && isAutoRegulating(mode))
               _ValueRow(
                 port: port,
-                caption: 'Set automatically',
+                caption: context.l10n.deviceSetAutomatically,
                 // In Auto the device reports the output as a plain on/off, so a
                 // bare "1" would be meaningless where the help promises a
                 // readout of what the controller chose.
                 overrideValue: port.isBoolean
-                    ? (port.value >= 0.5 ? 'On' : 'Off')
+                    ? (port.value >= 0.5
+                          ? context.l10n.deviceOn
+                          : context.l10n.deviceOff)
                     : null,
               )
             // In Switch mode the device reports the output as 0..1, so the
@@ -599,12 +605,12 @@ class _LevelCardState extends State<_LevelCard> {
                   children: [
                     Row(
                       children: [
-                        Text('Output', style: AraText.caption),
+                        Text(context.l10n.switchOutput, style: AraText.caption),
                         const Spacer(),
                         Text(
                           unit.isEmpty
-                              ? formatSwitchValue(value.toDouble())
-                              : '${formatSwitchValue(value.toDouble())} $unit',
+                              ? formatSwitchValue(context.l10n, value.toDouble())
+                              : '${formatSwitchValue(context.l10n, value.toDouble())} $unit',
                           style: AraText.numeric,
                         ),
                       ],
@@ -651,7 +657,7 @@ class _LevelCardState extends State<_LevelCard> {
                 ),
                 child: Row(
                   children: [
-                    Text('Mode', style: AraText.caption),
+                    Text(context.l10n.switchMode, style: AraText.caption),
                     // Only a dew channel gets the dew help; a 0..3 fan speed
                     // also classifies as a mode and must not be annotated with
                     // text about dew points.
@@ -678,7 +684,7 @@ class _ModePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final labels = switchModeLabels(mode);
+    final labels = switchModeLabels(context.l10n, mode);
     final base = mode.min.round();
     final selected = mode.value.round().clamp(base, mode.max.round());
     return CupertinoSlidingSegmentedControl<int>(

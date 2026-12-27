@@ -21,7 +21,7 @@ import '../equipment/mount_home_question.dart';
 /// An unsigned error with its 1σ: `0.3′ ± 0.8′`, or the value with "accuracy
 /// unknown" when there is no σ. Pure — unit-tested.
 String polarUnsignedWithSigma(AppLocalizations l, double arcmin, double? sigma) =>
-    polarErrorWithSigmaText(l, '${arcmin.abs().toStringAsFixed(1)}′', sigma);
+    polarErrorWithSigmaText(l, '${l.decimal(arcmin.abs(), 1)}′', sigma);
 
 /// "2026-12-17 21:04" in local time.
 String polarShortDate(DateTime utc) {
@@ -83,8 +83,8 @@ String? polarPrecisionResultText(AppLocalizations l, PolarAlignPrecision p) {
   if (spread == null) return null;
   final stated = p.statedSigmaArcmin;
   return stated == null
-      ? l.paPrecisionResultNoStated(formatSigmaArcmin(spread))
-      : l.paPrecisionResult(formatSigmaArcmin(spread), formatSigmaArcmin(stated));
+      ? l.paPrecisionResultNoStated(formatSigmaArcmin(l, spread))
+      : l.paPrecisionResult(formatSigmaArcmin(l, spread), formatSigmaArcmin(l, stated));
 }
 
 /// P4 whether the stated ± held up: the real spread over half again the
@@ -100,20 +100,20 @@ String? polarPrecisionVerdictText(AppLocalizations l, PolarAlignPrecision p) {
 /// P4 an earlier test, for before/after. Pure — unit-tested.
 String polarPrecisionPreviousText(AppLocalizations l, PolarAlignPrecisionSummary s) {
   final date = polarShortDate(s.finishedUtc);
-  final mean = '${s.meanTotalArcmin.abs().toStringAsFixed(1)}′';
+  final mean = '${l.decimal(s.meanTotalArcmin.abs(), 1)}′';
   final spread = s.spreadTotalArcmin;
   return spread == null
       ? l.paPrecisionPreviousNoSpread(date, mean)
-      : l.paPrecisionPrevious(date, formatSigmaArcmin(spread), mean);
+      : l.paPrecisionPrevious(date, formatSigmaArcmin(l, spread), mean);
 }
 
 /// P5 the drift figure: "at least 2.4′", or "about 2.4′ ± 0.7′ (rough)".
 /// Pure — unit-tested.
 String polarDriftText(AppLocalizations l, PolarAlignDriftCheck d) {
-  final value = '${d.errorArcmin.abs().toStringAsFixed(1)}′';
+  final value = '${l.decimal(d.errorArcmin.abs(), 1)}′';
   if (d.lowerBound) return l.paDriftAtLeast(value);
   final sigma = d.sigmaArcmin;
-  return sigma == null ? l.paDriftAboutRough(value) : l.paDriftAbout(value, formatSigmaArcmin(sigma));
+  return sigma == null ? l.paDriftAboutRough(value) : l.paDriftAbout(value, formatSigmaArcmin(l, sigma));
 }
 
 /// P5 what the drift says next to Polar Align, in plain words: older than the

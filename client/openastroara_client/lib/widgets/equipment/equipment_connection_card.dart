@@ -146,7 +146,7 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
             TextButton.icon(
               onPressed: () => _connect(context),
               icon: const Icon(Icons.search, size: 16),
-              label: const Text('Connect…'),
+              label: Text(context.l10n.equipmentConnect),
             ),
           ],
         ),
@@ -249,7 +249,7 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
             child: TextButton.icon(
               onPressed: () => _connect(context),
               icon: const Icon(Icons.search, size: 16),
-              label: const Text('Connect…'),
+              label: Text(context.l10n.equipmentConnect),
             ),
           ),
       ],

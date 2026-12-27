@@ -68,7 +68,7 @@ String _withPrecision(AppLocalizations l, PolarAlignLive live, String line) =>
     };
 
 String _axisWithSigma(AppLocalizations l, double value, double? sigma) =>
-    sigma == null ? formatArcmin(value) : polarErrorWithSigmaText(l, formatArcmin(value), sigma);
+    sigma == null ? formatArcmin(l, value) : polarErrorWithSigmaText(l, formatArcmin(l, value), sigma);
 
 /// A verdict token's word (`excellent` … `far_off`).
 String polarVerdictLabel(AppLocalizations l, String token) => switch (token) {
@@ -92,7 +92,7 @@ String polarVerdictMeaning(AppLocalizations l, String token) => switch (token) {
 String polarVerdictTotal(AppLocalizations l, PolarAlignCheckResult r) =>
     polarErrorWithSigmaText(
       l,
-      '${r.totalErrorArcmin.abs().toStringAsFixed(1)}′',
+      '${l.decimal(r.totalErrorArcmin.abs(), 1)}′',
       r.totalSigmaArcmin,
     );
 
