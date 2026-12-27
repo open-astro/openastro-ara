@@ -88,12 +88,22 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_routine_that_does_not_stop_is_reported_and_the_next_one_still_stops() {
             var otherRuns = true;
-            var occupancy = new RigOccupancy()
-                .Register("hung", RigHolding.Mount, () => true, (_, _) => new TaskCompletionSource().Task)
+            // The bound runs out for the hung stop alone: the clock moves once the ladder waits for that one, and then
+            // stands, however long this machine takes to start the next two.
+            var clock = new PolarAlign.ManualMountClock();
+            var bound = TimeSpan.FromMilliseconds(100);
+            var occupancy = new RigOccupancy { Clock = clock }
+                .Register("hung", RigHolding.Mount, () => true, async (_, _) => {
+                    while (clock.PendingTimers == 0) {
+                        await Task.Delay(1, CancellationToken.None);
+                    }
+                    clock.Advance(bound);
+                    await new TaskCompletionSource().Task;
+                })
                 .Register("deaf", RigHolding.Mount, () => true, (_, _) => throw new InvalidOperationException("driver refused"), failedRung: "stop_deaf")
                 .Register("other", RigHolding.Mount, () => otherRuns, (_, _) => { otherRuns = false; return Task.CompletedTask; });
 
-            var stops = await occupancy.StopAsync(RigHolding.Mount, MountStopReasons.SafetyPark, TimeSpan.FromMilliseconds(100))
+            var stops = await occupancy.StopAsync(RigHolding.Mount, MountStopReasons.SafetyPark, bound)
                 .WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.Multiple(() => {

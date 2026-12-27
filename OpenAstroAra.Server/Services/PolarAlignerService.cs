@@ -104,6 +104,8 @@ internal sealed class PolarAlignerService(IDriverActionsCarriers switches, IDriv
     /// <summary>#2069 (ARA-19) — the verified stop's bounds (<see cref="PolarAlignerVerifiedStop"/>); tests shrink them.</summary>
     internal TimeSpan StopWindow { get; set; } = PolarAlignerVerifiedStop.DefaultWindow;
     internal TimeSpan StopPoll { get; set; } = PolarAlignerVerifiedStop.DefaultPoll;
+    /// <summary>The clock of one verified stop; each stop asks for its own.</summary>
+    internal Func<TimeProvider> StopClock { get; set; } = static () => TimeProvider.System;
 
     // #2069 — the devices (carrier and UniqueId) whose last verified Stop was not confirmed. A plain reconnect of the same
     // device keeps its owed Stop; a different Polar Aligner that connects in its place is not held by it. Guarded by _gate.
@@ -151,7 +153,7 @@ internal sealed class PolarAlignerService(IDriverActionsCarriers switches, IDriv
         var aligner = Current() ?? throw new InvalidOperationException("no Polar Aligner is connected");
         // #2069 — a verified stop: the caller (Emergency Stop's rung, a park, the Stop route) hears 409 when the
         // device does not report both axes still, and the Stop is owed until one is confirmed.
-        var outcome = await Task.Run(() => PolarAlignerVerifiedStop.StopAsync(aligner, StopWindow, StopPoll, logger), CancellationToken.None)
+        var outcome = await Task.Run(() => PolarAlignerVerifiedStop.StopAsync(aligner, StopWindow, StopPoll, logger, StopClock()), CancellationToken.None)
             .ConfigureAwait(false);
         NoteStopOutcome(aligner, outcome.Confirmed);
         if (!outcome.Confirmed) {

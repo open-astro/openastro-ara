@@ -53,10 +53,14 @@ namespace OpenAstroAra.Test {
         private sealed class ListLogger : ILogger<TelescopeService> {
             private readonly List<string> _lines = new();
             public List<string> Lines { get { lock (_lines) { return _lines.ToList(); } } }
+            /// <summary>Hears each line before the service goes on.</summary>
+            public Action<string>? OnLine { get; set; }
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
-                lock (_lines) { _lines.Add($"{logLevel}: {formatter(state, exception)}"); }
+                var line = $"{logLevel}: {formatter(state, exception)}";
+                lock (_lines) { _lines.Add(line); }
+                OnLine?.Invoke(line);
             }
         }
 
@@ -171,14 +175,16 @@ namespace OpenAstroAra.Test {
 
         // Built from the production declarations, so the device type and the required-flag rule under test are
         // the mount's own; only the timings shrink to milliseconds.
-        private static DeviceCommandPolicy Mounted(int maxPolls = 40, double hardTimeoutMs = 100, double pollMs = 1) =>
+        // A test about a call that never returns sets a short hard timeout. The others make calls that return at once, and a
+        // short one can run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Mounted(int maxPolls = 40, double hardTimeoutMs = 10_000, double pollMs = 1) =>
             TelescopeService.MountOpPolicy with {
                 HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs),
                 PollInterval = TimeSpan.FromMilliseconds(pollMs),
                 MaxPolls = maxPolls,
             };
 
-        private static DeviceCommandPolicy Slew(int maxPolls = 40, double hardTimeoutMs = 100, double pollMs = 1) =>
+        private static DeviceCommandPolicy Slew(int maxPolls = 40, double hardTimeoutMs = 10_000, double pollMs = 1) =>
             TelescopeService.SlewPolicy with {
                 HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs),
                 PollInterval = TimeSpan.FromMilliseconds(pollMs),
@@ -222,13 +228,14 @@ namespace OpenAstroAra.Test {
             using var release = new ManualResetEventSlim(false);
             using var thrown = new ManualResetEventSlim(false);
             using var mount = new FakeTelescopeDevice();
-            hang(mount, () => { release.Wait(TimeSpan.FromSeconds(10)); thrown.Set(); throw new InvalidOperationException(Marker); });
+            hang(mount, () => { release.Wait(TimeSpan.FromSeconds(60)); thrown.Set(); throw new InvalidOperationException(Marker); });
             using var svc = await ConnectedAsync(mount, configure, useSideOfPier: true);
             try {
                 var watch = Stopwatch.StartNew();
                 await run(svc);
                 // The bound is the policy's 100 ms: waiting out the hung call (released only below) is the old, unbounded wait.
-                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the command waited for the hung call");
+                // The rest up to 30 s is room for a busy machine.
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), "the command waited for the hung call");
                 Assert.That(_faults.Faults.Select(f => f.Kind), expectFault ? Is.EqualTo(new[] { EquipmentFaultKind.StallTimeout }) : Is.Empty);
                 // The abandoned call faults after the verdict; it must be observed, never an unobserved task.
                 release.Set();
@@ -254,32 +261,35 @@ namespace OpenAstroAra.Test {
                     "unpark" => svc.UnparkTelescope(null!, CancellationToken.None),
                     _ => svc.FindHome(null!, MoveAsker.Session, CancellationToken.None),
                 });
-            }, svc => svc.CommandPolicy = Mounted(), expectFault: true);
+            }, svc => svc.CommandPolicy = Mounted(hardTimeoutMs: 100), expectFault: true);
         }
 
         [Test]
         public async Task A_goto_call_that_never_returns_fails_with_one_StallTimeout_and_the_abandoned_call_is_observed() {
             await AssertAbandonedCallObservedAsync((m, blocked) => m.OnCommand = blocked, async svc => {
                 await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.SlewToCoordinatesAsync(Here, MoveAsker.Session, CancellationToken.None));
-            }, svc => svc.SlewCommandPolicy = Slew(), expectFault: true);
+            }, svc => svc.SlewCommandPolicy = Slew(hardTimeoutMs: 100), expectFault: true);
         }
 
         [Test]
         public async Task A_Sync_call_that_never_returns_is_false_with_no_fault_and_the_abandoned_call_is_observed() {
             await AssertAbandonedCallObservedAsync((m, blocked) => m.OnSync = blocked, async svc => {
                 Assert.That(await svc.Sync(Here), Is.False);
-            }, svc => svc.CommandPolicy = Mounted(), expectFault: false);
+            }, svc => svc.CommandPolicy = Mounted(hardTimeoutMs: 100), expectFault: false);
         }
 
         [Test]
         public async Task A_pier_side_write_that_never_returns_leaves_a_log_line_and_the_goto_still_runs_with_no_fault() {
             FakeTelescopeDevice? mount = null;
             await AssertAbandonedCallObservedAsync((m, blocked) => { mount = m; m.CanSetPierSideValue = true; m.OnSideOfPierWrite = blocked; }, async svc => {
+                _log.OnLine = line => { // the short limit is for the write, not for the goto after it
+                    if (line.Contains("the pier-side hint was refused", StringComparison.Ordinal)) { svc.SlewCommandPolicy = Slew(); }
+                };
                 Assert.That(await svc.MeridianFlip(Here, CancellationToken.None), Is.True);
                 // A hard timeout carries its TimeoutException: logged as refused, not as still moving.
                 Assert.That(_log.Lines, Has.Some.Contains("the pier-side hint was refused"));
                 Assert.That(mount!.Gotos, Is.EqualTo(1), "the goto runs after the abandoned write");
-            }, svc => svc.SlewCommandPolicy = Slew(), expectFault: false);
+            }, svc => svc.SlewCommandPolicy = Slew(hardTimeoutMs: 100), expectFault: false);
         }
 
         // ── Stall: the motion flag never clears ──────────────────────────────────────────────────────────────

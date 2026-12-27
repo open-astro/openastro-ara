@@ -295,16 +295,18 @@ internal sealed partial class DeviceCommand {
 
     /// <summary>Makes a call that starts a motion, with <paramref name="watch"/> on it from before it starts until the
     /// device is at rest. Returns when the call does: the watch does not need anybody to wait.</summary>
-    public void CallWatched(Action call, DeviceCommandWatch watch) {
+    /// <returns>The watch, done when it has ended.</returns>
+    public Task CallWatched(Action call, DeviceCommandWatch watch) {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(watch);
         var sent = false;
-        _ = Task.Run(() => WatchAsync(watch, () => Volatile.Read(ref sent)), CancellationToken.None);
+        var watching = Task.Run(() => WatchAsync(watch, () => Volatile.Read(ref sent)), CancellationToken.None);
         try {
             call();
         } finally {
             Volatile.Write(ref sent, true); // or its answer was lost: the device may be moving
         }
+        return watching;
     }
 
     private async Task WatchAsync(DeviceCommandWatch watch, Func<bool> sent) {
