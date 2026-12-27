@@ -80,6 +80,7 @@ namespace OpenAstroAra.Test {
         public void The_scan_is_cached_until_the_directory_changes() {
             Touch("d80_0101.1476");
             Touch("d80_0102.1476");
+            Directory.SetLastWriteTimeUtc(dir, DateTime.UtcNow.AddMinutes(-1)); // only the scan of a directory at rest is kept
             var first = AstapStarDatabase.Scan(dir);
             Assert.That(ReferenceEquals(AstapStarDatabase.Scan(dir), first), Is.True, "same directory state → the cached scan instance");
 
@@ -90,6 +91,19 @@ namespace OpenAstroAra.Test {
             Assert.That(ReferenceEquals(second, first), Is.False, "a changed directory is re-scanned");
             Assert.That(second.Partial, Is.EqualTo(H18Only));
             Assert.That(second.FileCount, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void A_file_that_lands_in_the_same_clock_tick_as_a_scan_is_seen() {
+            var tick = new DateTime(2026, 12, 25, 4, 0, 0, DateTimeKind.Utc);
+            Directory.SetLastWriteTimeUtc(dir, tick);
+            Assert.That(AstapStarDatabase.Scan(dir, tick.AddMilliseconds(1)).FileCount, Is.Zero);
+
+            Touch("d80_0101.1476");
+            Directory.SetLastWriteTimeUtc(dir, tick); // the file system's clock had not moved on yet
+
+            Assert.That(AstapStarDatabase.Scan(dir, tick.AddMilliseconds(2)).FileCount, Is.EqualTo(1));
+            Assert.That(AstapStarDatabase.Scan(dir, tick.AddMinutes(1)).FileCount, Is.EqualTo(1), "nor does the first scan come back later");
         }
 
         [Test]

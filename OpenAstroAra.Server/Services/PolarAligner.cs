@@ -159,8 +159,10 @@ internal static partial class PolarAlignerVerifiedStop {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A driver may throw anything (a socket error, a disposed client, a bug); an exception out of a Stop would skip the caller's own clean-up (the run's end, Emergency Stop's rung). Any failure is no answer: the stop is not confirmed and stays owed.")]
     public static async Task<PolarAlignerStopOutcome> StopAsync(IPolarAligner device, TimeSpan window, TimeSpan poll,
-            ILogger? logger = null) {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+            ILogger? logger = null, TimeProvider? clock = null) {
+        clock ??= TimeProvider.System;
+        var started = clock.GetTimestamp();
+        TimeSpan Left() => window - clock.GetElapsedTime(started);
         var resendEvery = window / Sends;
         var sends = 0;
         var delivered = false;
@@ -170,7 +172,7 @@ internal static partial class PolarAlignerVerifiedStop {
         // The window is over once a call used up what was left of it (it was abandoned), or under a millisecond is left.
         // A wait's timer counts whole milliseconds and may end a hair before the window by the stopwatch; a pass started
         // in that hair would start a device call with no time to answer, a thread and an abandoned call more.
-        bool Over() => abandoned > 0 || window - clock.Elapsed < MinCallTime;
+        bool Over() => abandoned > 0 || Left() < MinCallTime;
         PolarAlignerStopOutcome Done(bool confirmed) {
             if (abandoned > 0 && logger is not null) {
                 LogCallsAbandoned(logger, abandoned, window.TotalSeconds, StillRunning);
@@ -179,10 +181,10 @@ internal static partial class PolarAlignerVerifiedStop {
         }
         while (true) {
             // The first Stop always goes out; a resend only inside the window.
-            if (sends == 0 || (sends < Sends && clock.Elapsed >= resendEvery * sends && !Over())) {
+            if (sends == 0 || (sends < Sends && clock.GetElapsedTime(started) >= resendEvery * sends && !Over())) {
                 sends++;
                 try {
-                    await WithinAsync(() => { device.Stop(); return true; }, window - clock.Elapsed, Abandon).ConfigureAwait(false);
+                    await WithinAsync(() => { device.Stop(); return true; }, Left(), Abandon, clock).ConfigureAwait(false);
                     delivered = true;
                     error = null; // an earlier send's failure is not this outcome's
                 } catch (PolarAlignerException ex) {
@@ -202,7 +204,7 @@ internal static partial class PolarAlignerVerifiedStop {
             }
             try {
                 if (delivered) {
-                    if (!(await WithinAsync(device.Status, window - clock.Elapsed, Abandon).ConfigureAwait(false)).Moving) {
+                    if (!(await WithinAsync(device.Status, Left(), Abandon, clock).ConfigureAwait(false)).Moving) {
                         return Done(true);
                     }
                     error = StillMoving; // the latest outcome: the device answered, and an axis still moves
@@ -215,11 +217,13 @@ internal static partial class PolarAlignerVerifiedStop {
             } catch (Exception ex) {
                 error = ex.Message;
             }
-            if (Over()) {
+            // One look at the clock for both the end and the wait: with two, the window could end between them, and a wait
+            // of less than nothing throws, or (at -1 ms) never ends.
+            var left = Left();
+            if (abandoned > 0 || left < MinCallTime) {
                 return Done(false);
             }
-            var left = window - clock.Elapsed;
-            await Task.Delay(poll < left ? poll : left).ConfigureAwait(false);
+            await Task.Delay(poll < left ? poll : left, clock).ConfigureAwait(false);
         }
     }
 
@@ -233,12 +237,12 @@ internal static partial class PolarAlignerVerifiedStop {
     // itself cannot be cut short: it finishes on its own thread, and its failure is observed there. A thread of its own,
     // not the pool's: on a starved pool (Emergency Stop's ladder, #1985) a queued call would not even start in the window.
     // A call still running when the wait ends is abandoned: counted (onAbandoned, StillRunning) until it finishes.
-    private static async Task<T> WithinAsync<T>(Func<T> call, TimeSpan left, Action onAbandoned) {
+    private static async Task<T> WithinAsync<T>(Func<T> call, TimeSpan left, Action onAbandoned, TimeProvider clock) {
         var running = Task.Factory.StartNew(call, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         _ = running.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try {
-            return await running.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero).ConfigureAwait(false);
+            return await running.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, clock).ConfigureAwait(false);
         } catch (TimeoutException) when (!running.IsCompleted) {
             onAbandoned();
             Interlocked.Increment(ref _stillRunning);

@@ -90,7 +90,8 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         EquipmentEventPublisher? events = null,
         IEquipmentFaultSink? faults = null,
         IProfileStore? profileStore = null,
-        FilterFocusOffset? focusOffset = null) {
+        FilterFocusOffset? focusOffset = null,
+        TimeProvider? clock = null) {
         _focusOffset = focusOffset;
         _logger = logger ?? NullLogger<FilterWheelService>.Instance;
         _profileStore = profileStore;
@@ -102,7 +103,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         }
         _lifecycle = new DeviceLifecycle<IFilterWheelDevice>(this, DeviceType.FilterWheel, "filter wheel",
             d => _createDevice(d), ReadRuntime, ResetSessionLocked,
-            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession);
+            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession, clock: clock);
     }
 
     private object _gate => _lifecycle.Gate;

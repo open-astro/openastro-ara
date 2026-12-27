@@ -101,6 +101,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_timer_tick_that_runs_after_the_shutdown_throws_nothing() {
+            // On a busy machine the last tick can run when the advisor is disposed already. An exception out of a timer
+            // ends the process: the daemon died with SIGABRT at its shutdown.
+            var advisor = new DewFormationAdvisor(Mock.Of<IObservingConditionsService>(), new ImageHistoryService(), null, null);
+            await advisor.StartAsync(CancellationToken.None);
+            await advisor.StopAsync(CancellationToken.None);
+            advisor.Dispose();
+
+            Assert.DoesNotThrow(advisor.OnTimer);
+        }
+
+        [Test]
         public async Task A_check_that_ignores_its_token_holds_the_stop_only_for_the_stop_wait() {
             var hang = new TaskCompletionSource<ObservingConditionsDto?>();
             var weather = new Mock<IObservingConditionsService>();

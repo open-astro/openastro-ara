@@ -606,6 +606,8 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     /// <summary>§42.3 — declare the device lost: Connected → Error (keeps _device so a reconnect can find
     /// it), desired state Faulted, and publish the §42.2 fault. Re-checks the probed client under the gate:
     /// a reconnect between the read and this trip must never flip the NEW, healthy session to Error.
+    /// The fault goes out under the same gate, as a degraded one does: a reconnect needs the gate too, so nobody
+    /// hears "lost" after the device is connected again.
     /// <paramref name="reason"/> is the user-facing fault text (the probe, a class's own detector).</summary>
     public bool TripConnectionLost(TDevice probed, string reason) {
         DiscoveredDeviceDto? device;
@@ -619,10 +621,10 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
             _probe.Reset();
             _health.Reset();
             _resetSessionLocked();
+            _faults?.Publish(new EquipmentFaultEvent(_type, device?.UniqueId, device?.Name,
+                EquipmentFaultKind.Disconnected, reason, DateTimeOffset.UtcNow));
         }
         DeviceLifecycleLog.ConnectionLost(_logger, _type, device?.Name ?? "?");
-        _faults?.Publish(new EquipmentFaultEvent(_type, device?.UniqueId, device?.Name,
-            EquipmentFaultKind.Disconnected, reason, DateTimeOffset.UtcNow));
         return true;
     }
 

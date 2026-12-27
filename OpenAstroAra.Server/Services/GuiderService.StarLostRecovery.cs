@@ -16,6 +16,7 @@ using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -57,6 +58,9 @@ public sealed partial class GuiderService {
     /// <summary>Bound on the re-center (capture → solve → slew iterates for minutes on a slow rig).
     /// The Dither's long-gap re-center shares the default.</summary>
     internal TimeSpan StarLostRecenterTimeout { get; set; } = DefaultStarLostRecenterTimeout;
+
+    /// <summary>How long an attempt waits for the guider's event about the stop it just made.</summary>
+    internal TimeSpan StarLostStopMarkerWait { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>A guide frame counts as clear when one detected star reaches this SNR; a cloud bank's
     /// noise peaks sit well under it, a real star well over.</summary>
@@ -137,11 +141,13 @@ public sealed partial class GuiderService {
             var state = _guider.AppState?.State;
             var ownStop = _recoveryStoppedGuiding && (state == PhdAppState.LOOPING || state == PhdAppState.STOPPED);
             if (state != PhdAppState.LOSTLOCK && !ownStop) {
-                if (_recoveryStoppedGuiding && state != PhdAppState.GUIDING) {
+                if (_recoveryStoppedGuiding || state == PhdAppState.GUIDING) {
+                    // Guiding: the settled-guiding resume owns it now, and it disarms this probe. Until then the
+                    // star can be lost again, and a second loss inside the episode arms nothing: keep looking.
                     // Selected or Calibrating after a partial restart: ask again rather than fall silent.
                     ArmStarLostRecoveryLocked(StarLostProbeInterval);
                 }
-                return; // Guiding: the settled-guiding resume owns it now
+                return;
             }
             if (safetyHolds) {
                 LogStarLostRecoveryDeferredToSafety();
@@ -285,6 +291,7 @@ public sealed partial class GuiderService {
             // mid-slew and issue guide to a guider that may already be guiding.
             return await OnAttemptFailedAsync(guider, "the guider did not stop").ConfigureAwait(false);
         }
+        await WaitForOwnStopMarkerAsync(ct).ConfigureAwait(false);
         // The stop takes seconds and the user may have pressed Resume meanwhile: never slew under a
         // run that is imaging again.
         still = await StillDaemonPausedAsync(sequencer, ct).ConfigureAwait(false);
@@ -342,6 +349,21 @@ public sealed partial class GuiderService {
         }
         LogStarLostRecovered(lostMinutes);
         return null;
+    }
+
+    // The guider's answer ("Stopped") and its event (guiding_stopped) come on two connections, so the event can land
+    // later. An attempt that failed before it did (a re-center refused at once) forgot its own stop, read the late
+    // event as the user's, and never tried again. An event that does not come at all holds nothing up for longer.
+    private async Task WaitForOwnStopMarkerAsync(CancellationToken ct) {
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < StarLostStopMarkerWait) {
+            lock (_gate) {
+                if (!_recoveryStopPending) {
+                    return;
+                }
+            }
+            await Task.Delay(50, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task<bool> WaitForGuidingSettledAsync(TimeSpan timeout, CancellationToken ct) {

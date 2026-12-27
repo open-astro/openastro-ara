@@ -19,10 +19,12 @@ using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PhdEvents;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -404,8 +406,17 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         return Task.FromResult(Accepted("guider.disconnect", idempotencyKey));
     }
 
+    /// <summary>What runs on the rig (ADR 0025); null in benches.</summary>
+    internal Func<RigOccupancy?>? Occupancy { get; set; }
+
     public Task<OperationAcceptedDto> StartGuidingAsync(string? idempotencyKey, CancellationToken ct) {
         var guider = RequireConnectedGuider();
+        // The Checklist's Guiding step moves the mount, calibrates and starts guiding itself: a start from a panel would
+        // guide against its slew. Other routines stay as they are: a paused plan takes guiding from the panel.
+        if (Occupancy?.Invoke()?.Holders(RigHolding.Mount).Contains(RigOccupancy.GuidingStep) == true) {
+            throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Guiding can't be started while {RigOccupancy.GuidingStep} is running.",
+                new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuidingStepToken });
+        }
         var accepted = Accepted("guider.start", idempotencyKey);
         // Guide pressed by hand gets the same preparation as a run's Start Guiding: the custody module
         // takes the guide camera from any setup holder and clears a stale lease, so the guider does not
@@ -590,6 +601,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 }
             }
             if (ok) {
+                await TakeLinkFailureBackAsync().ConfigureAwait(false);
                 // #1362 — after the state is Connected and outside this try's failure path: the reconcile
                 // contains its own errors and can never turn a good connect into Error.
                 ReconcileTask = ReconcileGuideCameraAsync(guider, ct);

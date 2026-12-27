@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:ui' show Locale;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/services/profile_share_file.dart';
 
 void main() {
@@ -65,33 +67,43 @@ void main() {
 
   group('shareExpiryNote', () {
     final now = DateTime.utc(2026, 6, 18, 4, 0, 0);
+    final en = l10nFor(const Locale('en'));
 
     test('returns null when there is no expiry', () {
-      expect(shareExpiryNote(null, now: now), isNull);
+      expect(shareExpiryNote(en, null, now: now), isNull);
     });
 
     test('shows minutes remaining for a future expiry', () {
       final note =
-          shareExpiryNote(now.add(const Duration(minutes: 14)), now: now);
+          shareExpiryNote(en, now.add(const Duration(minutes: 14)), now: now);
       expect(note, contains('about 14 minutes'));
     });
 
     test('under a minute remaining reads "less than a minute"', () {
       final note =
-          shareExpiryNote(now.add(const Duration(seconds: 30)), now: now);
+          shareExpiryNote(en, now.add(const Duration(seconds: 30)), now: now);
       expect(note, contains('less than a minute'));
     });
 
     test('says expired once the deadline has passed', () {
       final note =
-          shareExpiryNote(now.subtract(const Duration(seconds: 1)), now: now);
+          shareExpiryNote(en, now.subtract(const Duration(seconds: 1)), now: now);
       expect(note, contains('expired'));
+    });
+
+    test('is in Brazilian Portuguese (#1751)', () {
+      final pt = l10nFor(const Locale('pt', 'BR'));
+      String? note(Duration left) => shareExpiryNote(pt, now.add(left), now: now);
+      expect(note(const Duration(minutes: 14)), 'Importe em cerca de 14 minutos — depois disso esta prévia expira.');
+      expect(note(const Duration(seconds: 90)), 'Importe em cerca de um minuto — depois disso esta prévia expira.');
+      expect(note(const Duration(seconds: 30)), 'Importe em menos de um minuto — depois disso esta prévia expira.');
+      expect(note(const Duration(seconds: -1)), 'Esta prévia expirou — escolha o arquivo de novo para importar.');
     });
 
     test('normalizes a local-time expiry to UTC before comparing', () {
       // A non-UTC DateTime must still compare correctly (both sides → UTC).
       final localExpiry = now.add(const Duration(minutes: 10)).toLocal();
-      expect(shareExpiryNote(localExpiry, now: now), contains('about 10'));
+      expect(shareExpiryNote(en, localExpiry, now: now), contains('about 10'));
     });
   });
 }

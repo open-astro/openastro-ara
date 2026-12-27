@@ -48,7 +48,9 @@ namespace OpenAstroAra.Test {
 
         // Built from the production declaration, so the device type and the required-flag rule under test
         // are the FilterWheel's own; only the timings shrink to milliseconds.
-        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 100, double pollMs = 1) =>
+        // A test about a call that never returns sets a short hard timeout. The others make calls that return at once, and a
+        // short one can run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 10_000, double pollMs = 1) =>
             FilterWheelService.ChangePolicy with {
                 HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs),
                 PollInterval = TimeSpan.FromMilliseconds(pollMs),
@@ -66,11 +68,28 @@ namespace OpenAstroAra.Test {
             var svc = new FilterWheelService(faults: _faults) { DeviceFactory = _ => wheel, CommandPolicy = policy };
             await svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-            while ((await svc.GetAsync(CancellationToken.None))?.State != EquipmentConnectionState.Connected) {
+            // The filters come a moment after the connection. A change sent before them waits for them, and a disconnect in that
+            // wait ends it as a change that was never sent.
+            while (await svc.GetAsync(CancellationToken.None) is not { State: EquipmentConnectionState.Connected, Slots.Count: > 0 }) {
                 Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "timed out waiting for the connect");
                 await Task.Delay(5);
             }
             return svc;
+        }
+
+        // Starts a change on a wheel that stays where it is, and returns in the middle of the wait for it: the wheel has the
+        // change and its position was read three times since (the service's own regular reading can be one of them).
+        private static async Task<Task<FilterInfo>> ChangeUnderWayAsync(FilterWheelService svc, FakeFilterWheelDevice wheel, CancellationToken ct = default) {
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reads = int.MinValue;
+            wheel.OnSetPosition = _ => Volatile.Write(ref reads, 0);
+            wheel.PositionScript = () => {
+                if (Interlocked.Increment(ref reads) == 3) { waiting.SetResult(); }
+                return 1;
+            };
+            var change = Run(svc, ct);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            return change;
         }
 
         // The wheel reads position 1 until a test scripts it, so slot 0 is a real change.
@@ -91,7 +110,7 @@ namespace OpenAstroAra.Test {
             using var release = new ManualResetEventSlim(false);
             using var thrown = new ManualResetEventSlim(false);
             using var device = new FakeFilterWheelDevice();
-            using var svc = await ConnectedAsync(device, Policy());
+            using var svc = await ConnectedAsync(device, Policy(hardTimeoutMs: 100));
             device.OnSetPosition = _ => { release.Wait(TimeSpan.FromSeconds(10)); thrown.Set(); throw new InvalidOperationException(Marker); };
             try {
                 await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
@@ -155,8 +174,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
             await Assert.ThrowsAsync<TaskCanceledException>(async () => {
                 using var cts = new CancellationTokenSource();
-                var change = Run(svc, cts.Token);
-                await Task.Delay(30);
+                var change = await ChangeUnderWayAsync(svc, wheel, cts.Token);
                 await cts.CancelAsync();
                 await change;
             });
@@ -168,8 +186,7 @@ namespace OpenAstroAra.Test {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
             await Assert.ThrowsAsync<SequenceEntityFailedException>(async () => {
-                var change = Run(svc);
-                await Task.Delay(30);
+                var change = await ChangeUnderWayAsync(svc, wheel);
                 await svc.DisconnectAsync(null, CancellationToken.None);
                 await change;
             });
