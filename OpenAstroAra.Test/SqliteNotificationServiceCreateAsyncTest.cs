@@ -186,6 +186,21 @@ namespace OpenAstroAra.Test {
             Assert.That(hit.Message, Does.Not.Contain("unattended hours"));
         }
 
+        // #2321 — Ara has already done the right thing, and guiding goes on.
+        [Test]
+        public async Task At_night_the_notice_of_a_replaced_guide_exposure_stays_a_warning_and_keeps_its_values() {
+            var svc = UnattendedAwareService(WinterMidnightUtc);
+            var id = Guid.NewGuid();
+            await svc.CreateAsync(Sample(id, NotificationSeverity.Warning, "Guide exposure changed") with {
+                RelatedEntityType = "condition", RelatedEntityId = "guider.exposure_replaced",
+                Payload = System.Text.Json.JsonElement.Parse("""{"asked_ms":250,"used_ms":200}"""),
+            }, CancellationToken.None);
+
+            var hit = (await svc.ListAsync(50, null, null, CancellationToken.None)).Items.First(x => x.Id == id);
+            Assert.That(hit.Severity, Is.EqualTo(NotificationSeverity.Warning));
+            Assert.That(hit.Payload?.GetProperty("used_ms").GetInt32(), Is.EqualTo(200));
+        }
+
         [Test]
         public async Task At_noon_the_same_warning_lands_untouched() {
             var svc = UnattendedAwareService(WinterNoonUtc);

@@ -135,7 +135,8 @@ public sealed partial class GuiderService {
         }
         static string Seconds(int ms) => (ms / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
         _ = NotifyQuietlyAsync(NotificationSeverity.Warning, "Guide exposure changed",
-            $"The guider has no {Seconds(askedMs)} s guide exposure. Ara uses {Seconds(usedMs)} s.");
+            $"The guider has no {Seconds(askedMs)} s guide exposure. Ara uses {Seconds(usedMs)} s.",
+            NotificationConditions.GuideExposureReplaced, new JsonObject { ["asked_ms"] = askedMs, ["used_ms"] = usedMs });
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The guide exposure in use ({UsedMs} ms) could not be kept in the profile")]

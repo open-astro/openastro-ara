@@ -3024,6 +3024,8 @@
   "noticesCategoryStorage": "Armazenamento",
   "noticesCategorySafety": "Segurança",
   "noticesCategoryAlarm": "Alarme",
+  "noticeGuideExposureReplaced": "Exposição de guiagem alterada",
+  "noticeGuideExposureReplacedDetail": "O guia não tem exposição de guiagem de {asked} s. O Ara usa {used} s.",
   "noticeSkyFlatsTooLate": "Tarde demais para os flats de crepúsculo desta manhã",
   "noticeSkyFlatsTooLateDetail": "O sol já nasceu: o Ara não fez os flats e o telescópio não se moveu. Você pode começá-los em Calibração ao anoitecer.",
   "noticeSkyFlatsNoDawn": "Hoje não há amanhecer para os flats de céu",

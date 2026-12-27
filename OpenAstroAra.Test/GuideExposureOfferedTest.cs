@@ -93,6 +93,9 @@ namespace OpenAstroAra.Test {
             Assert.That(b.Exposure, Is.EqualTo(200));
             Assert.That(b.Store.GetPhd2Settings().GuideExposureMs, Is.EqualTo(200), "the profile says what the guider uses");
             Assert.That(b.Told.Select(n => n.Message), Is.EqualTo(ToldOnce));
+            var told = b.Told.Single();
+            Assert.That((told.RelatedEntityType, told.RelatedEntityId, told.Payload?.GetRawText()),
+                Is.EqualTo(("condition", "guider.exposure_replaced", """{"asked_ms":250,"used_ms":200}""")), "the app says it in its own language");
 
             // Halfway between two: the longer one keeps more stars.
             b.Store.PutPhd2Settings(b.Store.GetPhd2Settings() with { GuideExposureMs = 350 });

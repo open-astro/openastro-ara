@@ -835,7 +835,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the recovery itself (the §58.7 precedent). Log-and-recover boundary.")]
-    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null) {
+    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null, JsonObject? payload = null) {
         if (_notifications is null) {
             return;
         }
@@ -850,7 +850,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,
-                Payload: null,
+                Payload: payload is null ? null : JsonElement.Parse(payload.ToJsonString()),
                 RelatedEntityType: condition is null ? null : NotificationConditions.RelatedEntityType,
                 RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {

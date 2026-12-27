@@ -11311,6 +11311,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String get noticesCategoryAlarm => 'Alarm';
 
   @override
+  String get noticeGuideExposureReplaced => 'Guide exposure changed';
+
+  @override
+  String noticeGuideExposureReplacedDetail(String asked, String used) {
+    return 'The guider has no $asked s guide exposure. Ara uses $used s.';
+  }
+
+  @override
   String get noticeSkyFlatsTooLate =>
       'Too late for twilight flats this morning';
 
@@ -26224,6 +26232,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticesCategoryAlarm => 'Alarme';
+
+  @override
+  String get noticeGuideExposureReplaced => 'Exposição de guiagem alterada';
+
+  @override
+  String noticeGuideExposureReplacedDetail(String asked, String used) {
+    return 'O guia não tem exposição de guiagem de $asked s. O Ara usa $used s.';
+  }
 
   @override
   String get noticeSkyFlatsTooLate =>

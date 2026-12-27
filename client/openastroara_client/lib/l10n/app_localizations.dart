@@ -18258,6 +18258,18 @@ abstract class AppLocalizations {
   /// **'Alarm'**
   String get noticesCategoryAlarm;
 
+  /// Notification: the guider does not have the guide exposure in the profile, so Ara set the closest one it has and saved that in the profile
+  ///
+  /// In en, this message translates to:
+  /// **'Guide exposure changed'**
+  String get noticeGuideExposureReplaced;
+
+  /// The text under noticeGuideExposureReplaced; both are seconds, such as 0.25
+  ///
+  /// In en, this message translates to:
+  /// **'The guider has no {asked} s guide exposure. Ara uses {used} s.'**
+  String noticeGuideExposureReplacedDetail(String asked, String used);
+
   /// Notification: the run ended after sunrise, or a paused sky-flats run was resumed then. Ara starts such flats by itself only at dawn
   ///
   /// In en, this message translates to:
