@@ -213,6 +213,17 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Posted[0].Message, Does.Contain("toward 12 o'clock in the picture"));
         }
 
+        // Star fields where one picture of the sweep looks good and another shows rings that are brighter on one side.
+        [TestCase(0.25, 2, 15)]
+        [TestCase(0.35, 2, 15)]
+        [TestCase(0.45, 2, 15)]
+        [TestCase(0.35, 1.5, 24)]
+        public async Task A_sweep_with_a_slightly_tilted_mirror_does_not_say_good(double obstruction, double coma, int seed) {
+            var night = await Sweep(new DonutSky { Obstruction = obstruction, TiltComa = Toward(90, coma), StarCount = 120, Seed = seed });
+            Assert.That(night.Focused, Is.True);
+            Assert.That(night.Verdict, Is.Null);
+        }
+
         [Test]
         public async Task A_sweep_on_a_good_telescope_says_good_and_posts_nothing() {
             var night = await Sweep(new DonutSky { StarCount = 150, CornerComa = 4, CornerDefocus = 2, Gradient = 100, Vignetting = 0.1 });

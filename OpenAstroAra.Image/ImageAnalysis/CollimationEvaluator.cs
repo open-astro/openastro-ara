@@ -37,11 +37,14 @@ namespace OpenAstroAra.Image.ImageAnalysis {
     /// insufficient. A direction in that one picture: a shadow off the axis changes sides when the focuser crosses
     /// focus, so it means nothing without the focuser position the picture was taken at.</param>
     /// <param name="StarsUsed">How many near-centre donut stars fed the average.</param>
+    /// <param name="Lopsided">No verdict, and one side of the rings is brighter than <see cref="CollimationSeverity.Good"/>
+    /// allows: a mirror may be tilted. Another picture of the same sweep must not overrule this with "good".</param>
     public readonly record struct CollimationVerdict(
         CollimationSeverity Severity,
         double OffsetPercent,
         double DirectionDegrees,
-        int StarsUsed);
+        int StarsUsed,
+        bool Lopsided = false);
 
     /// <summary>
     /// §59.10 collimation health — a free byproduct of a Smart Focus calibration (PORT_PLAYBOOK.md §59.10). A
@@ -135,7 +138,8 @@ namespace OpenAstroAra.Image.ImageAnalysis {
             bool clear = shadow.Percent < SlightThresholdPercent
                 ? light.Percent < LopsidedLimitPercent
                 : shadow.IsAtLeast(SlightThresholdPercent);
-            return clear ? Verdict(shadow.Percent, shadow, used) : Insufficient(used);
+            return clear ? Verdict(shadow.Percent, shadow, used)
+                : Insufficient(used, lopsided: light.Percent >= LopsidedLimitPercent);
         }
 
         /// <summary>The average of the stars' vectors, in percent of the donut diameter.</summary>
@@ -172,7 +176,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
             return (dx * dx) + (dy * dy) <= NearCentreRadiusFraction * NearCentreRadiusFraction * ((cx * cx) + (cy * cy));
         }
 
-        private static CollimationVerdict Insufficient(int used) =>
-            new(CollimationSeverity.Insufficient, 0.0, double.NaN, used);
+        private static CollimationVerdict Insufficient(int used, bool lopsided = false) =>
+            new(CollimationSeverity.Insufficient, 0.0, double.NaN, used, lopsided);
     }
 }

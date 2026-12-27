@@ -837,11 +837,13 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             // crosses focus: the direction must mean the same after every run.
             var outwardIn = probeStars.OrderByDescending(p => p.Position > bestPosition)
                 .ThenByDescending(p => Math.Abs(p.Position - bestPosition));
-            var (at, verdict) = outwardIn
-                .Select(p => (p.Position, Verdict: CollimationEvaluator.Evaluate(p.Stars, width, height)))
-                .FirstOrDefault(r => r.Verdict.Severity != CollimationSeverity.Insufficient);
+            var reads = outwardIn.Select(p => (p.Position, Verdict: CollimationEvaluator.Evaluate(p.Stars, width, height))).ToList();
+            // Rings that are brighter on one side in any picture can come from a tilted mirror: then only an alarm counts,
+            // and a picture that looks good does not take that back.
+            var least = reads.Exists(r => r.Verdict.Lopsided) ? CollimationSeverity.Slight : CollimationSeverity.Good;
+            var (at, verdict) = reads.Find(r => r.Verdict.Severity >= least);
             if (verdict.Severity == CollimationSeverity.Insufficient) {
-                return; // no confident read (in-focus, too few near-centre donut stars, or stars that do not agree)
+                return; // no confident read (in-focus, too few near-centre donut stars, stars that do not agree, or lopsided rings)
             }
             LogCollimation(verdict.Severity, verdict.OffsetPercent, verdict.DirectionDegrees, verdict.StarsUsed);
             await PublishCollimationAsync(verdict, at).ConfigureAwait(false);

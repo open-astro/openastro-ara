@@ -143,7 +143,9 @@ namespace OpenAstroAra.Test {
             foreach (var star in stars) {
                 star.DonutLopsidedY = lopsided;
             }
-            Assert.That(CollimationEvaluator.Evaluate(stars, W, H).Severity, Is.EqualTo(expected));
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.EqualTo(expected));
+            Assert.That(verdict.Lopsided, Is.EqualTo(expected == CollimationSeverity.Insufficient), "the sweep must know why there is no verdict");
         }
 
         [Test]

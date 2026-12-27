@@ -806,7 +806,7 @@ namespace OpenAstroAra.Test {
 
         // A cluster of near-centre donut stars each carrying the same shadow-centroid offset (a coherent tilt).
         private static List<DetectedStar> DonutStars(int count, int width, int cx, int cy,
-                double offsetX, double offsetY, double outer = 20.0) {
+                double offsetX, double offsetY, double outer = 20.0, double lopsidedX = 0.0) {
             var list = new List<DetectedStar>(count);
             for (int i = 0; i < count; i++) {
                 int x = cx + ((i % 3) - 1) * 15;
@@ -816,6 +816,7 @@ namespace OpenAstroAra.Test {
                     DonutOutlineDiameter = outer,
                     DonutCentroidOffsetX = offsetX,
                     DonutCentroidOffsetY = offsetY,
+                    DonutLopsidedX = lopsidedX,
                 });
             }
             return list;
@@ -976,8 +977,11 @@ namespace OpenAstroAra.Test {
                 "the verdict must come from the most-defocused probe, not the near-focus concentric ones");
         }
 
-        /// <summary>The verdict of a sweep whose probes see the stars that <paramref name="starsAt"/> gives for a position.</summary>
-        private static async Task<JsonElement> VerdictOf(int bestPosition, Func<int, IReadOnlyList<DetectedStar>> starsAt) {
+        private static async Task<JsonElement> VerdictOf(int bestPosition, Func<int, IReadOnlyList<DetectedStar>> starsAt) =>
+            (await VerdictsOf(bestPosition, starsAt)).Single();
+
+        /// <summary>What a sweep publishes whose probes see the stars that <paramref name="starsAt"/> gives for a position.</summary>
+        private static async Task<IReadOnlyList<JsonElement>> VerdictsOf(int bestPosition, Func<int, IReadOnlyList<DetectedStar>> starsAt) {
             var (focuser, moves) = Focuser();
             var (ws, events) = CapturingWs();
             using var svc = new AutofocusSweepService(
@@ -989,7 +993,7 @@ namespace OpenAstroAra.Test {
                 },
                 ws: ws.Object);
             Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
-            return events.Single(e => e.Type == WsEventCatalog.AutofocusCollimationVerdict).Payload;
+            return [.. events.Where(e => e.Type == WsEventCatalog.AutofocusCollimationVerdict).Select(e => e.Payload)];
         }
 
         [Test]
@@ -1007,6 +1011,27 @@ namespace OpenAstroAra.Test {
                 pos => DonutStars(pos == StartPosition + 400 ? 3 : 8, 200, 100, 100, offsetX: 4.0, offsetY: 0.0));
             Assert.That(verdict.GetProperty("severity").GetString(), Is.EqualTo("significant"));
             Assert.That(verdict.GetProperty("focuser_position").GetInt32(), Is.EqualTo(StartPosition + 300));
+        }
+
+        // The light lies 3 % to one side: too much for "good", too little for an alarm.
+        private static List<DetectedStar> LopsidedStars() => DonutStars(8, 200, 100, 100, offsetX: 0.0, offsetY: 0.0, lopsidedX: 0.6);
+
+        [TestCase(400)]
+        [TestCase(300)]
+        public async Task A_sweep_does_not_say_good_when_one_picture_has_rings_that_are_brighter_on_one_side(int lopsidedAt) {
+            var verdicts = await VerdictsOf(StartPosition - 150,
+                pos => pos == StartPosition + lopsidedAt ? LopsidedStars() : DonutStars(8, 200, 100, 100, offsetX: 0.0, offsetY: 0.0));
+            Assert.That(verdicts, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_smaller_doughnut_still_raises_the_alarm_after_a_wider_one_that_is_brighter_on_one_side() {
+            // Good at +300, off centre at +200: the alarm is read, and the good one before it does not hide it.
+            var verdict = await VerdictOf(StartPosition - 150, pos => pos == StartPosition + 400
+                ? LopsidedStars()
+                : DonutStars(8, 200, 100, 100, offsetX: pos == StartPosition + 200 ? 2.0 : 0.0, offsetY: 0.0));
+            Assert.That(verdict.GetProperty("severity").GetString(), Is.EqualTo("slight"));
+            Assert.That(verdict.GetProperty("focuser_position").GetInt32(), Is.EqualTo(StartPosition + 200));
         }
 
         [TestCase(0, 3)]

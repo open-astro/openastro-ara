@@ -13,8 +13,8 @@ import '../help_icon.dart';
 /// sweep saw it, with the obstruction shadow drawn where the daemon measured
 /// it (offset exaggerated so a 5 % shift is visible), the headline, the
 /// numbers, and what it usually means for this optical design. Rendered in
-/// the IMAGE frame, as displayed — the eyepiece view needs the train's mirror
-/// flips, which the client cannot know, and the caption says so.
+/// the IMAGE frame, as displayed: the text names the picture. The eyepiece view
+/// needs the train's mirror flips, which the client cannot know; the help says so.
 class CollimationCard extends ConsumerWidget {
   final CollimationVerdict verdict;
 
