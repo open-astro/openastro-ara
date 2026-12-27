@@ -469,6 +469,26 @@ ARA_ALPACA_URL=http://openastro.lan:6800 dotnet test OpenAstroAra.Test \
 `--filter TestCategory=Integration` runs every fixture; the ones the rig lacks skip.
 `AlpacaDiscoveryIntegrationTest` stays an OmniSim-only UDP check.
 
+### Running the tests against the real guider program
+
+`LiveGuiderContractTest` runs Ara against the real openastro-guider. It needs no gear and no
+OmniSim: its guide camera, mount and main camera are simulated inside the test. It skips unless
+`ARA_GUIDER_BIN` names the program: a built `phd2.bin`, or the one in an unpacked package.
+
+```bash
+# Debian 13 (trixie), arm64; the package is unpacked, not installed. Its libraries must be there.
+dpkg-deb -x openastro-guider_3.1.0_arm64.deb /tmp/guider
+ARA_GUIDER_BIN=/tmp/guider/usr/bin/openastro-guider dotnet test OpenAstroAra.Test \
+  --filter FullyQualifiedName~LiveGuiderContractTest
+```
+
+The test starts the program itself, in a temporary home folder and on free ports (JSON-RPC 4599
+to 4998), and always stops it. It never touches a guider that runs already. Nine cases, about 5
+minutes: connect, darks, calibrate and guide, dither, change the exposure, and a guided run whose
+guider is killed, stopped cleanly or stays away, or whose guide camera is unplugged. A case that
+fails prints the end of the guider's log. The test plays systemd's part (a killed guider starts
+again after 3 s), so the real service unit still needs a rig.
+
 ---
 
 ## 4. Troubleshooting (client builds)

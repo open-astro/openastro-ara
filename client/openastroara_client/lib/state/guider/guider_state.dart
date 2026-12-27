@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/guider_status.dart';
 import '../../models/server.dart';
 import '../../models/ws_event.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/guider_api.dart';
 import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
@@ -73,10 +74,26 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     _generation++;
     ref.onDispose(() => _followBootConnect(null));
     listenSelf((_, next) => _followBootConnect(next.value));
+    // #1871 — the guide camera went, came back or did not reconnect: read it now,
+    // also where nothing polls the guider.
+    ref.listen(wsEventsProvider, (_, next) {
+      final event = next.asData?.value;
+      if (event != null && _tellsOfTheCamera(event)) {
+        // The client itself, so that a read under way does not swallow this one.
+        unawaited(refresh(ref.read(guiderApiProvider)));
+      }
+    });
     final api = ref.watch(guiderApiProvider);
     if (api == null) return null;
     return api.getStatus();
   }
+
+  static bool _tellsOfTheCamera(WsEvent event) => switch (event.type) {
+    WsEventTypes.equipmentFault || WsEventTypes.equipmentFaultActionTaken =>
+      event.payload['device_type'] == 'guider',
+    WsEventTypes.guiderEvent => event.payload['kind'] == 'camera_reconnect_failed',
+    _ => false,
+  };
 
   /// How often [connect] re-reads while the guider is connecting.
   @visibleForTesting

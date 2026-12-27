@@ -27,6 +27,8 @@ namespace OpenAstroAra.Server.Services;
 /// <summary>What the Guiding step needs from the rig. The daemon's own <see cref="GuidingTuneRig"/> drives the real
 /// mount and guider through their existing paths; tests hand in a fake.</summary>
 public interface IGuidingTuneRig {
+    /// <summary>#1871 — why the guider has no guide camera now (a <see cref="GuideCameraLoss"/> code); null while it is there.</summary>
+    string? GuideCameraLost => null;
     /// <summary>The tuning spot now, or the reason there is none.</summary>
     (GuidingTuneSpotDto? Spot, string? Refusal) PickSpot(DateTimeOffset atUtc);
     GuidingTuneRecordDto? CalibrationTonight();
@@ -798,6 +800,10 @@ public sealed partial class GuidingTuneService : IDisposable {
     }
 
     private void End(string state, string? error, List<GuidingTuneCheckDto> checks) {
+        // #1871 — the camera went: that is why, whatever the guider called the calibration or the assistant it ended.
+        if (state == Failed && _rig.GuideCameraLost is { } lost) {
+            error = GuideCameraLoss.Sentence(lost) + " Run the step again once it is back.";
+        }
         lock (_gate) {
             _state = state;
             _error = error;
@@ -924,6 +930,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
             c => HorizonGuard.TargetBelowHorizon(_store, c, null, atUtc) is null);
     }
 
+    public string? GuideCameraLost => ((IGuideCapture)_guider).CameraLost;
     public GuidingTuneRecordDto? CalibrationTonight() => _guider.CalibrationTonight();
     public string? CalibrationTonightStale() => _guider.CalibrationTonightStale();
     public string RigKey() => _guider.CurrentRigKey();

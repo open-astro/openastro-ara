@@ -147,6 +147,12 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
             InlineNotice.info(blocker),
             const SizedBox(height: 16),
           ],
+          // #1871 — the readout waits, and goes on with the camera.
+          if (active)
+            if (guideCameraLostText(l10n, guider, next: l10n.guideCameraLostGoesOn) case final lost?) ...[
+              InlineNotice.error(lost, key: const Key('guide-focus-camera-lost')),
+              const SizedBox(height: 16),
+            ],
           // #1364 item 4 — once focused, calibrated and guiding-ready, the
           // Guiding Assistant tunes min-move, exposure and Dec backlash.
           if (guiderConnected)
@@ -395,7 +401,7 @@ class GuideFocusHint {
 String? guideFocusBlocker(AppLocalizations l, GuiderStatus? guider, {required bool active}) {
   if (active) return null;
   if (guider?.connectionState != GuiderConnectionState.connected) return l.guideFocusConnectGuider;
-  return guideFocusBusy(guider!) ? l.guideFocusStopGuider : null;
+  return guideCameraLostText(l, guider) ?? (guideFocusBusy(guider!) ? l.guideFocusStopGuider : null);
 }
 
 /// Whether the guider holds its camera, so the guide-camera frames can't start.

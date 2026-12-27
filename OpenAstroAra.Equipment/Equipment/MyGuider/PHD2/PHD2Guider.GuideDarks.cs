@@ -55,5 +55,26 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
             return status.Setpoint ?? status.Temperature;
         }
+
+        /// <summary>The guider's own name for no noise reduction.</summary>
+        public const string NoNoiseReduction = "None";
+
+        /// <summary>The filter the guider runs over every frame ("None", "2x2 Mean" or "3x3 Median"), or null when it does
+        /// not say (an older build).</summary>
+        public async Task<string?> GetNoiseReductionAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return null;
+            }
+            var response = await SendMessage<GenericPhdMethodResponse>(new Phd2NamedGetter("get_noise_reduction"), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            return response.error == null ? response.result as string : null;
+        }
+
+        /// <summary>Set that filter; false when the guider did not take it.</summary>
+        public async Task<bool> SetNoiseReductionAsync(string method) {
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2NamedSetter("set_noise_reduction", new() { ["method"] = method }), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            return response.error == null;
+        }
     }
 }

@@ -96,6 +96,26 @@ GuiderRuntimeState _runtimeFromWire(String? token) {
   }
 }
 
+/// #1871 — why the guide camera is gone, in the one wording of every screen;
+/// null while the guider has its camera. [next] is the sentence after it: what
+/// happens once the camera is back is not the same everywhere, so only the
+/// screen knows it.
+String? guideCameraLostText(AppLocalizations l, GuiderStatus? status, {String? next}) {
+  if (status == null || !status.cameraGone) return null;
+  final why = guideCameraLostWhy(l, status.guideCameraLost);
+  return next == null ? why : '$why $next';
+}
+
+/// The sentence for the daemon's token; one this app does not know reads as the
+/// plain "disconnected".
+String guideCameraLostWhy(AppLocalizations l, String? token) => switch (token) {
+  'not_connected' => l.guideCameraLostNotConnected,
+  'no_pictures' => l.guideCameraLostNoPictures,
+  'bridge_silent' => l.guideCameraLostBridgeSilent,
+  'keeps_dropping' => l.guideCameraLostKeepsDropping,
+  _ => l.guideCameraLostUnknown,
+};
+
 /// Snapshot of the guider's link + runtime state, with the latest guiding RMS
 /// (total/RA/Dec, arcsec) and the active OpenAstro Guider profile name when connected.
 class GuiderStatus {
@@ -132,6 +152,9 @@ class GuiderStatus {
   /// Why the guider does not hold the active profile's guider settings, and
   /// how to fix it; null when it does or that is not known yet (#1665).
   final String? outOfStepReason;
+  /// #1871 — the guider runs without its camera (`runtime.guide_camera_lost`):
+  /// why, as the daemon's token; null while it has it.
+  final String? guideCameraLost;
   /// The guider's profiles, id → name (`runtime.profiles`), for the Settings
   /// profile picker. Empty until a guider has connected.
   final Map<int, String> profiles;
@@ -154,6 +177,7 @@ class GuiderStatus {
     this.calibrationDistancePx,
     this.calibrationTargetPx,
     this.outOfStepReason,
+    this.guideCameraLost,
     this.profiles = const {},
   });
 
@@ -180,15 +204,22 @@ class GuiderStatus {
     return parts.join(' · ');
   }
 
+  /// The phase, or that the guide camera is gone: without it there is no phase.
+  String phaseText(AppLocalizations l) =>
+      cameraGone ? l.guiderStateCameraGone : guiderRuntimeText(l, runtimeState);
+
   /// "Calibrating · North step 7 · 11.9 of 25 px", "Guiding", "Not connected".
   String runtimeSummary(AppLocalizations l) {
     if (!isConnected) return l.guiderStateNotConnected;
-    final base = guiderRuntimeText(l, runtimeState);
-    final leg = runtimeState == GuiderRuntimeState.calibrating ? calibrationText(l) : null;
+    final base = phaseText(l);
+    final leg = runtimeState == GuiderRuntimeState.calibrating && !cameraGone ? calibrationText(l) : null;
     return leg == null ? base : '$base · $leg';
   }
 
   bool get isConnected => connectionState == GuiderConnectionState.connected;
+
+  /// The guider is there and its camera is not (#1871).
+  bool get cameraGone => isConnected && guideCameraLost != null;
 
   /// Correcting the mount now, or about to be back at it (a dither's settle):
   /// the RMS means something, and Preflight's Guide step is done.
@@ -248,6 +279,7 @@ class GuiderStatus {
       calibrationDistancePx: _asDouble(runtimeMap['calibration_distance_px']),
       calibrationTargetPx: _asDouble(runtimeMap['calibration_target_px']),
       outOfStepReason: _str(runtimeMap['out_of_step_reason']),
+      guideCameraLost: _str(runtimeMap['guide_camera_lost']),
       profiles: _profiles(runtimeMap['profiles']),
     );
   }
@@ -301,10 +333,11 @@ class GuiderStatus {
       other.currentProfile == currentProfile &&
       other.paResidual == paResidual &&
       other.outOfStepReason == outOfStepReason &&
+      other.guideCameraLost == guideCameraLost &&
       mapEquals(other.profiles, profiles);
 
   @override
   int get hashCode => Object.hash(deviceId, name, connectionState, runtimeState,
       rmsTotal, rmsRa, rmsDec, rmsTotalArcsec, rmsRaArcsec, rmsDecArcsec,
-      currentProfile, paResidual, outOfStepReason, Object.hashAll(profiles.entries.map((e) => Object.hash(e.key, e.value))));
+      currentProfile, paResidual, outOfStepReason, guideCameraLost, Object.hashAll(profiles.entries.map((e) => Object.hash(e.key, e.value))));
 }

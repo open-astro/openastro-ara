@@ -41,9 +41,9 @@ public interface IGuideDarksRig {
     string CoverKind();
     /// <summary>Close (false) or open (true) that cover and wait until it is there; false when it did not get there.</summary>
     Task<bool> SetCoverAsync(bool open, CancellationToken ct);
-    /// <summary>Two test frames at the current binning, a short one and a long one: their mean levels (ADU) and
-    /// the stars found in the long one.</summary>
-    Task<GuideDarksLightSample> LightSampleAsync(int shortMs, int longMs, CancellationToken ct);
+    /// <summary>Two test frames at the current binning, a short one and a long one, for the light check
+    /// (<see cref="GuideDarksLightCheck"/>).</summary>
+    Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct);
     /// <summary>Build the guider's dark library over the exposures from <paramref name="minMs"/> to
     /// <paramref name="maxMs"/>, then load it. Returns the guider's dark file.</summary>
     Task<string?> BuildAsync(int minMs, int maxMs, int frames, CancellationToken ct);
@@ -53,9 +53,6 @@ public interface IGuideDarksRig {
     /// <summary>Put the kept copy for <paramref name="binning"/> in place of the guider's dark file; false when it cannot.</summary>
     Task<bool> PutCopyInPlaceAsync(string libraryPath, int binning);
 }
-
-/// <summary>Two test frames of a dark build's light check.</summary>
-public sealed record GuideDarksLightSample(double ShortMean, double LongMean, int Stars);
 
 /// <summary>Guide darks rules. Pure.</summary>
 public static class GuideDarksRules {
@@ -77,14 +74,6 @@ public static class GuideDarksRules {
 
     /// <summary>Test frames of the light check (ms).</summary>
     public const int LightCheckShortMs = 500, LightCheckLongMs = 4000;
-
-    /// <summary>Stars in a capped test frame that say the scope is not covered.</summary>
-    public const int LightCheckMaxStars = 3;
-
-    /// <summary>How much brighter the long test frame may be than the short one before it reads as light: a quarter of
-    /// the short frame's level (its bias), and never less than <see cref="LightCheckMinRise"/> ADU. Dark current over
-    /// 3.5 s is a few ADU; light through a guide scope adds far more.</summary>
-    public const double LightCheckRiseFraction = 0.25, LightCheckMinRise = 50;
 
     /// <summary>The guider's exposure list (ms), as PHD2 offers it: a build captures each one between its bounds.</summary>
     public static readonly IReadOnlyList<int> GuiderExposuresMs =
@@ -161,16 +150,6 @@ public static class GuideDarksRules {
             return "not_kept";
         }
         return null;
-    }
-
-    /// <summary>The light check: null when the test frames look dark, else "stars" or "light".</summary>
-    public static string? Light(GuideDarksLightSample sample) {
-        ArgumentNullException.ThrowIfNull(sample);
-        if (sample.Stars >= LightCheckMaxStars) {
-            return "stars";
-        }
-        var allowed = Math.Max(LightCheckMinRise, LightCheckRiseFraction * Math.Max(0, sample.ShortMean));
-        return sample.LongMean - sample.ShortMean > allowed ? "light" : null;
     }
 }
 
@@ -418,10 +397,11 @@ public sealed partial class GuideDarksService : IDisposable {
                 closedCover = true;
             }
             SetState(Checking);
-            var light = GuideDarksRules.Light(await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct)
+            var light = GuideDarksLightCheck.Judge(await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct)
                 .ConfigureAwait(false));
-            if (light is not null) {
-                Fail(light == "stars"
+            LogLightCheck(light.Seen ?? "nothing", light.Stars, light.SoftStars, light.ShortMedian, light.LongMedian, light.RegionRise);
+            if (light.Seen is not null) {
+                Fail(light.Seen == "stars"
                     ? "The guide camera sees stars. Cover the guide scope fully, then try again."
                     : "The guide camera sees light. Cover the guide scope fully, then try again.");
                 return;
@@ -601,6 +581,9 @@ public sealed partial class GuideDarksService : IDisposable {
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the camera answered {Got}x{Got} when asked for {Binning}x{Binning}; that binning is skipped")]
     private partial void LogBinningRefused(int binning, int got);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the light check sees {Seen}: {Stars} sharp and {SoftStars} soft star(s), median {ShortMedian} then {LongMedian}, largest rise of a region {RegionRise}")]
+    private partial void LogLightCheck(string seen, int stars, int softStars, int shortMedian, int longMedian, int regionRise);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks built for {Binnings} binning(s), {MinMs}-{MaxMs} ms")]
     private partial void LogBuilt(int binnings, int minMs, int maxMs);
