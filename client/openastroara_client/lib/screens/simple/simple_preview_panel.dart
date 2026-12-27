@@ -82,7 +82,7 @@ import 'simple_guide_panel.dart'
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
-import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunProvider;
+import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunErrorWords, simpleRunProvider, simpleStartAhead;
 import 'simple_device_windows.dart'
     show
         SimpleGainSlider,
@@ -2050,8 +2050,13 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final looping = ref.watch(liveViewControllerProvider);
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
-    final startAt = ref.watch(simpleRunProvider.select((r) => r.startAt));
-    final waitsToStart = startAt != null && startAt.isAfter(DateTime.now());
+    final startAt = simpleStartAhead(
+      ref.watch(simpleRunProvider.select((r) => r.sequenceId)),
+      ref.watch(simpleRunProvider.select((r) => r.startAt)),
+      run,
+      DateTime.now(),
+    );
+    final waitsToStart = startAt != null;
     final planFrame = waitsToStart ? null : ref.watch(planFrameProvider);
     final l10n = context.l10n;
     final step = waitsToStart
@@ -2066,7 +2071,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // A failed step or a failed run: the short line in the app's words;
         // the red end-of-run pill and Night done carry the rig's reason.
         : simpleRunEndedWithErrors(run)
-        ? l10n.planSomeStepsFailed
+        ? simpleRunErrorWords(l10n, run)
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))

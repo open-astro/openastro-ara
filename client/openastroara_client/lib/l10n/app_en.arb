@@ -3384,6 +3384,10 @@
   "@planSomeStepsFailed": {
     "description": "Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line."
   },
+  "planNeverBegan": "The rig was not free in time, so the plan did not start.",
+  "@planNeverBegan": {
+    "description": "The Plan error pill and Monitor's top line: the plan gave up before its first step, because the run before it did not let go of the gear in time. The daemon's reason follows on its own line; the list stays and can be started again."
+  },
   "planStoppedAt": "Stopped at: {step}",
   "@planStoppedAt": {
     "description": "Night done: the step where the run stopped",
@@ -8973,6 +8977,10 @@
   "@calibrationStartQueueNow": {
     "description": "Question pill action: start the queue (targets first, then the calibration frames)"
   },
+  "calibrationQueueWaits": "The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.",
+  "@calibrationQueueWaits": {
+    "description": "Result pill (#1185): calibration was added to a queue whose targets haven't started, while another plan is not over; the rig runs one plan at a time"
+  },
   "imagingMosaicHelp": "Ranks Tonight's Sky framing for a mosaic of this many tiles ({min}–{max} each way). 1×1 is a single frame.",
   "@imagingMosaicHelp": {
     "description": "Settings, Imaging defaults: caption above the two Tonight's Sky mosaic size rows; min and max are the allowed tiles per side",
@@ -12253,6 +12261,16 @@
   },
   "refusalEndNightInProgress": "End Night is already running. Wait for it to finish, or cancel it, before starting it again.",
   "@refusalEndNightInProgress": {"description": "Refusal (end-night-in-progress): End Night was started while it is already running"},
+  "refusalAnotherPlanRunning": "{which, select, named{Not started: the plan \"{name}\" is not over yet. Stop it first.} other{Not started: another plan is not over yet. Stop it first.}}",
+  "@refusalAnotherPlanRunning": {
+    "description": "Refusal (another-plan-running, #1185): a plan was started while another one runs, is paused or waits for the person; which is named, or other when the rig could not say the plan's name",
+    "placeholders": {"which": {"type": "String"}, "name": {"type": "String"}}
+  },
+  "refusalAnotherPlanStopping": "{which, select, named{Not started: the plan \"{name}\" is still stopping. Try again in a moment.} other{Not started: another plan is still stopping. Try again in a moment.}}",
+  "@refusalAnotherPlanStopping": {
+    "description": "Refusal (another-plan-running, #1185): a plan was started while another one was stopped but its last step has not ended; which is named, or other when the rig could not say the plan's name",
+    "placeholders": {"which": {"type": "String"}, "name": {"type": "String"}}
+  },
   "refusalMountPositionUnverified": "The mount's position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.",
   "@refusalMountPositionUnverified": {"description": "Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss"},
   "refusalMountPositionNotReadYet": "The mount's position is not confirmed yet: it was just connected, or a reading is being checked against the next one. Try again in a few seconds.",
@@ -13067,8 +13085,8 @@
   "@noticeSkyFlatsNoDawn": {"description": "Notification: in a polar night the sun does not get high enough for twilight flats within a day, so Ara did not start them"},
   "noticeSkyFlatsNoDawnDetail": "The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.",
   "@noticeSkyFlatsNoDawnDetail": {"description": "The text under noticeSkyFlatsNoDawn"},
-  "noticeSkyFlatsOtherPlan": "Twilight flats canceled: another plan is running",
-  "@noticeSkyFlatsOtherPlan": {"description": "Notification: twilight flats that Ara starts by itself after a night were not started, or were ended, because another plan runs"},
+  "noticeSkyFlatsOtherPlan": "Flats canceled: another plan is running",
+  "@noticeSkyFlatsOtherPlan": {"description": "Notification: flats that Ara starts by itself after a night (twilight sky or panel) were not started, or were ended, because another plan runs"},
   "noticeSkyFlatsOtherPlanDetail": "You can start them from Calibration when the other plan is over.",
   "@noticeSkyFlatsOtherPlanDetail": {"description": "The text under noticeSkyFlatsOtherPlan"},
   "rigNoticesReview": "Review",

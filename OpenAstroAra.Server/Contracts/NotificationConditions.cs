@@ -50,7 +50,7 @@ public static class NotificationConditions {
     /// <summary>The same flats were not taken because no dawn bright enough for them comes within a day (a polar night).</summary>
     public const string SkyFlatsNoDawn = "flats.sky_no_dawn";
 
-    /// <summary>The same flats were not started, or were ended, because another plan runs.</summary>
+    /// <summary>Flats that Ara starts by itself after a night, twilight or panel, were not started, or were ended, because another plan runs.</summary>
     public const string SkyFlatsOtherPlan = "flats.sky_other_plan";
 
     /// <summary>A device fault and what Ara did about it, per device type: <c>fault.camera</c>, <c>fault.guider</c>.

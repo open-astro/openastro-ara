@@ -108,7 +108,8 @@ public static class SequenceEndpoints {
     /// mounted, or the disk is full under an abort/pause policy — 2026-10-16 a run started without its
     /// drive and failed every frame), as <c>mount-position-unverified</c> when the plan moves the mount
     /// and the mount's position is unverified and no run of it is under way (2026-12-03 a run started, its go-to was refused, the only target
-    /// was skipped and the run read "Completed"; the refusal says to press Home), else the run starts (202).</summary>
+    /// was skipped and the run read "Completed"; the refusal says to press Home), as <c>another-plan-running</c> while the
+    /// run of another plan is not over (#1185, decided by <c>StartAsync</c> itself), else the run starts (202).</summary>
     internal static async Task<IResult> StartSequenceAsync(Guid id, SequenceStartRequestDto request, string? key,
             ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, CancellationToken ct,
             IEquipmentIdentityReconciler? identity = null, ITelescopeService? telescope = null, GuideDarksService? darks = null) {
@@ -117,28 +118,26 @@ public static class SequenceEndpoints {
         if (camera.StoreRefusal() is { } noStore) {
             throw noStore;
         }
+        // #1362 — a swap made since the devices connected is caught before the first frame: the profile's
+        // driver-reported facts and the derived calibrations are current when the run reads them. It can take
+        // seconds, so it comes before the checks: another plan's run may end meanwhile (#1185).
+        if (identity is not null) {
+            await identity.ReconcileConnectedAsync(ct).ConfigureAwait(false);
+        }
         // A Start on a run that is already under way (a second press, or a retry with the same Idempotency-Key whose
         // first reply was lost) gets StartAsync's 202 replay: the pose check below is for a run that would begin now.
+        // While another plan's run is, StartAsync refuses by that plan's name: "press Home" would move the mount under it.
+        // Flats that Ara started by itself hold nothing back: this run would end them and begin, so the pose is checked.
         // Then the pose: a trusted or disconnected mount never loads the plan. NINA asks "start anyway?" over its
         // validation issues; here every go-to, park and Find Home of the run would be refused, so Start refuses
         // instead, with the go-to's own answer (as the no-disk check above and Polar Align's start do).
-        if (telescope is not null && !await RunIsLiveAsync(svc, id, ct).ConfigureAwait(false)
+        if (telescope is not null && !svc.StartBeginsNothing(id)
                 && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified
                 && await svc.PlanMovesMountAsync(id, ct).ConfigureAwait(false)) {
             throw unverified;
         }
-        // #1362 — a swap made since the devices connected is caught before the first frame: the profile's
-        // driver-reported facts and the derived calibrations are current when the run reads them.
-        if (identity is not null) {
-            await identity.ReconcileConnectedAsync(ct).ConfigureAwait(false);
-        }
         return Results.Accepted(value: await svc.StartAsync(id, request, key, ct));
     }
-
-    /// <summary>A run of <paramref name="id"/> holds the run slot (not completed, stopped or failed): Start then answers
-    /// 202 for it without starting another.</summary>
-    private static async Task<bool> RunIsLiveAsync(ISequencerService svc, Guid id, CancellationToken ct) =>
-        await svc.GetRunStateAsync(id, ct).ConfigureAwait(false) is { } run && !SequencerService.IsTerminal(run.State);
 
     public static IEndpointRouteBuilder MapSequenceEndpoints(this IEndpointRouteBuilder app) {
         var seq = app.MapGroup("/api/v1/sequences").WithTags("Sequences");
@@ -238,7 +237,7 @@ public static class SequenceEndpoints {
            .Accepts<SequenceStartRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
-           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `another-routine-running` (with `routine` `guide_darks`), `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`.")
+           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `another-routine-running` (with `routine` `guide_darks`), `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.")
            .WithName("StartSequence");
 
         // #2172 — the body is optional: absent = pause now (the exposure in progress stops and is taken

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/guider_status.dart';
@@ -59,6 +60,17 @@ const _m42 = PlanetariumSelection(
   maxAltDeg: 45,
 );
 
+const _m45 = PlanetariumSelection(
+  name: 'M45',
+  kind: 'Cluster',
+  raHours: 3.81,
+  decDeg: 24.19,
+  raJ2000Hours: 3.79,
+  decJ2000Deg: 24.12,
+  altDeg: 60,
+  maxAltDeg: 70,
+);
+
 const _m42Framed = PlanFraming(
   on: true,
   raDeg: 84.1,
@@ -76,10 +88,12 @@ class _Sel extends PlanetariumSelectionNotifier {
 class _Rig implements SequenceClient {
   final bodies = <String, Map<String, dynamic>>{};
   final descriptions = <String, String?>{};
+  final names = <String, String>{};
   final changed = <String, DateTime>{};
   final runs = <String, SequenceRunState>{};
   final began = <String, DateTime>{};
   final places = <String, (String, int)>{};
+  final reasons = <String, (String, String)>{};
   final planFrames = <String, Map<String, List<int>>>{};
   DateTime now = DateTime.utc(2026, 12, 16, 20);
 
@@ -106,7 +120,7 @@ class _Rig implements SequenceClient {
   Future<SequenceDetail> getSequenceDetail(String id) async {
     final body = bodies[id]!;
     whileReading?.call();
-    return SequenceDetail(id: id, body: body);
+    return SequenceDetail(id: id, name: names[id] ?? '', body: body);
   }
 
   @override
@@ -143,6 +157,9 @@ class _Rig implements SequenceClient {
       : SequenceRunStateInfo(
           sequenceId: id,
           state: runs[id],
+          reasonCode: reasons[id]?.$1,
+          reasonText: reasons[id]?.$2,
+          givesWay: ownFlats == id,
           startedUtc: began[id],
           currentBlockName: places[id]?.$1,
           planFramesDone: places[id]?.$2 ?? 0,
@@ -154,11 +171,93 @@ class _Rig implements SequenceClient {
 
   @override
   Future<bool> deleteSequence(String id) async => bodies.remove(id) != null;
+  final starts = <String>[];
+
+  /// Flats that Ara started by itself after a night: a plan ends them.
+  String? ownFlats;
+
+  /// One plan at a time, as the rig has it (#1185). A plan that runs already is
+  /// answered as if it had just started. False: a rig from before that.
+  bool onePlan = true;
   @override
   Future<String> start(String id) async {
+    starts.add(id);
+    for (final MapEntry(key: other, value: state) in runs.entries) {
+      if (onePlan && other != id && other != ownFlats && state.isActive) {
+        final request = RequestOptions(path: '/api/v1/sequences/$id/start');
+        throw DioException.badResponse(
+          statusCode: 409,
+          requestOptions: request,
+          response: Response(
+            requestOptions: request,
+            statusCode: 409,
+            data: {
+              'reason': 'another-plan-running',
+              'running_sequence_id': other,
+              'running_sequence_name': names[other],
+              'running_state': state.name,
+            },
+          ),
+        );
+      }
+    }
     runs[id] = SequenceRunState.running;
+    reasons.remove(id);
     return 'op';
   }
+
+  /// The live edits sent. The rig takes them for a plan that runs only.
+  final live = <String>[];
+  SequenceDetail _live(
+    String edit,
+    String id,
+    void Function(List<Map<String, dynamic>> blocks) apply,
+  ) {
+    live.add('$edit $id');
+    if (!(runs[id]?.isActive ?? false)) {
+      final request = RequestOptions(path: '/api/v1/sequences/$id/run/items');
+      throw DioException.badResponse(
+        statusCode: 409,
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 409,
+          data: {'detail': 'Sequence $id: no active run for this sequence'},
+        ),
+      );
+    }
+    final blocks = childrenOf(bodies[id]!);
+    apply(blocks);
+    return SequenceDetail(
+      id: id,
+      body: bodies[id] = withChildren(bodies[id]!, blocks),
+    );
+  }
+
+  @override
+  Future<SequenceDetail> addRunItem(
+    String id, {
+    required List<int> parentPath,
+    int? index,
+    required Map<String, dynamic> item,
+  }) async => _live('add', id, (b) => b.insert(index ?? b.length, item));
+
+  @override
+  Future<SequenceDetail> removeRunItem(String id, List<int> path) async =>
+      _live('remove', id, (b) => b.removeAt(path.single));
+
+  @override
+  Future<SequenceDetail> moveRunItem(
+    String id,
+    List<int> path,
+    int newIndex,
+  ) async =>
+      _live('move', id, (b) => b.insert(newIndex, b.removeAt(path.single)));
+
+  /// The target blocks of a plan, in its order.
+  List<String> blocks(String id) => [
+    for (final b in queuedBlocksOf(bodies[id]!)) b.name,
+  ];
 
   @override
   void close() {}
@@ -735,6 +834,503 @@ void main() {
     await _queue(phone, _m42, _oiii);
     await _open(tablet);
     expect(tablet.read(planEditLostProvider), isNull);
+  });
+
+  group('while another plan runs on the rig', () {
+    const says = 'Not started: the plan "M31 night" is not over yet. Stop it first.';
+    List<String> pills() => [
+      for (final m in phone.read(simpleMessagesProvider)) m.title,
+    ];
+    SimpleRunPhase phase() => simpleRunPhase(
+      phone.read(simpleRunProvider),
+      phone.read(sequenceRunStateProvider).value,
+    );
+
+    Map<String, dynamic> calibrationBlock() => {
+      ...instructionForType(sequentialContainerType)!.build(),
+      'Name': kCalibrationBlockName,
+    };
+
+    /// The plan another device made and started, open on this one or not.
+    Future<void> otherRuns({required bool open}) async {
+      await pumpEventQueue(); // this device has looked for a run, and found none
+      rig.bodies['other'] = rig.bodies['seq-1'] ?? const {};
+      rig.names['other'] = 'M31 night';
+      rig.runs['other'] = SequenceRunState.running;
+      if (open) phone.read(selectedSequenceIdProvider.notifier).select('other');
+      await pumpEventQueue();
+    }
+
+    test('Start says so, leaves the list to start later and shows the plan that runs', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: false);
+      expect(phase(), SimpleRunPhase.ready, reason: 'precondition');
+
+      expect(await phone.read(simpleRunProvider.notifier).start(), isFalse);
+      await pumpEventQueue();
+      expect(pills(), [says]);
+      final list = phone.read(simpleRunProvider);
+      expect((list.sequenceId, list.started, list.busy), ('seq-1', false, false));
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+      expect(phase(), SimpleRunPhase.imaging, reason: 'its Pause and Stop are on the screen');
+    });
+
+    test('with that plan open, Start now still means the list, and is refused', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+
+      expect(await phone.read(simpleRunProvider.notifier).startQueue(), isFalse);
+      await pumpEventQueue();
+      expect(pills(), [says]);
+      expect(phone.read(simpleRunProvider).started, isFalse);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('a rig that would start the list beside it gets no Start', () async {
+      rig.onePlan = false;
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      final list = phone.read(simpleRunProvider.notifier);
+
+      expect(await list.startQueue(), isFalse);
+      await pumpEventQueue();
+      expect(rig.starts, isEmpty);
+      expect(pills(), [says]);
+      expect(phone.read(simpleRunProvider).started, isFalse);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+
+      rig.runs['other'] = SequenceRunState.aborting;
+      expect(await list.start(), isFalse);
+      expect(rig.starts, isEmpty);
+      expect(pills().first, 'Not started: the plan "M31 night" is still stopping. Try again in a moment.');
+    });
+
+    test('calibration frames wait in a list that is not started', () async {
+      await otherRuns(open: false);
+      expect(phone.read(sequenceRunStateProvider).value, isNull, reason: 'precondition: not heard of it');
+
+      final id = await phone
+          .read(simpleRunProvider.notifier)
+          .runCalibration(calibrationBlock());
+      await pumpEventQueue();
+      expect(id, isNull);
+      expect(pills(), [says]);
+      final list = phone.read(simpleRunProvider);
+      expect((list.targets.single.calibration, list.started), (true, false));
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('calibration frames do not go into a list that is over', () async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = SequenceRunState.completed;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+      await otherRuns(open: true);
+
+      expect(await list.addCalibration(calibrationBlock()), isFalse);
+      expect(pills(), ['Queue a target first: the darks and bias run after it.']);
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+
+      expect(await list.runCalibration(calibrationBlock()), isNull);
+      await pumpEventQueue();
+      expect(pills().first, says);
+      final own = phone.read(simpleRunProvider);
+      expect(own.sequenceId, isNot('seq-1'), reason: 'a list of their own');
+      expect((own.targets.single.calibration, own.started), (true, false));
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('calibration frames join the waiting list, which says that it waits', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+
+      expect(await phone.read(simpleRunProvider.notifier).runCalibration(calibrationBlock()), isNull);
+      await pumpEventQueue();
+      final said = phone.read(simpleMessagesProvider).single;
+      expect(
+        said.title,
+        'The calibration frames are in the queue after your targets. '
+        'Start the queue when the plan that runs now is over.',
+      );
+      expect(said.actions, isEmpty, reason: 'the rig would refuse the start');
+      expect(phone.read(simpleRunProvider).targets.last.calibration, isTrue);
+      expect(rig.live, isEmpty);
+      expect(rig.starts, isEmpty);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('a new list does not take its place on the screen', () async {
+      await otherRuns(open: true);
+      await _queue(phone, _m31, _oiii);
+      expect(phone.read(simpleRunProvider).targets.single.name, 'Andromeda Galaxy');
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+      expect(phase(), SimpleRunPhase.imaging);
+    });
+
+    test('once it is over, Start starts the list and shows it', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      rig.runs['other'] = SequenceRunState.stopped;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+
+      expect(await phone.read(simpleRunProvider.notifier).start(), isTrue);
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1']);
+      expect(phone.read(selectedSequenceIdProvider), 'seq-1');
+      expect(phase(), SimpleRunPhase.imaging);
+    });
+
+    test('its end not heard of yet, the list still gets its start time', () async {
+      rig.now = DateTime(2026, 12, 16, 18).toUtc();
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      rig.runs['other'] = SequenceRunState.stopped;
+
+      final started = await phone
+          .read(simpleRunProvider.notifier)
+          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      expect(started, isTrue);
+      expect(
+        [
+          for (final c in childrenOf(rig.bodies['seq-1']!))
+            if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+        ],
+        contains('21:0'),
+      );
+    });
+
+    test('a target added when the list is over makes a new list', () async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = SequenceRunState.completed;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+      await otherRuns(open: true);
+
+      await _queue(phone, _m42, _lrgb);
+      final own = phone.read(simpleRunProvider);
+      expect([for (final t in own.targets) t.name], ['M42']);
+      expect(rig.blocks(own.sequenceId!), ['M42'], reason: 'a Start does not run the old list again');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('a mosaic added when the list is over makes a new list', () async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      rig.runs['seq-1'] = SequenceRunState.stopped;
+      await otherRuns(open: true);
+
+      expect(
+        await list.addMosaic(
+          const SimpleMosaic(
+            name: 'M 33',
+            raDeg: 23.46,
+            decDeg: 30.66,
+            rotationDeg: 0,
+            panels: [(raDeg: 23, decDeg: 30.66), (raDeg: 24, decDeg: 30.66)],
+          ),
+        ),
+        isTrue,
+      );
+      final own = phone.read(simpleRunProvider);
+      expect(rig.blocks(own.sequenceId!), ['M 33 1/2', 'M 33 2/2']);
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+    });
+
+    // They wait for the dawn, or shoot on the panel: the rig ends them for a plan.
+    test('that is only the flats Ara started, Start starts the list and never the flats', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      rig.ownFlats = 'other';
+
+      expect(await phone.read(simpleRunProvider.notifier).startQueue(), isTrue);
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1']);
+      expect(pills(), isEmpty);
+      expect(phone.read(selectedSequenceIdProvider), 'seq-1');
+      expect(phase(), SimpleRunPhase.imaging);
+    });
+
+    test('that is only the flats Ara started, calibration frames ask to start the list', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      rig.ownFlats = 'other';
+
+      await phone.read(simpleRunProvider.notifier).runCalibration(calibrationBlock());
+      await pumpEventQueue();
+      expect(phone.read(simpleMessagesProvider).single.actions, hasLength(2));
+    });
+
+    // The refused Start opens the plan that runs. The list here still waits, and
+    // its changes go into the plan the rig keeps, not to the one that runs.
+    group('and Start was refused, the waiting list', () {
+      Future<SimpleRunNotifier> refused({
+        SimpleTargetFlats flats = SimpleTargetFlats.none,
+      }) async {
+        await _queue(phone, _m31, _oiii, flats: flats);
+        await _queue(phone, _m42, _lrgb, flats: flats);
+        await otherRuns(open: false);
+        final list = phone.read(simpleRunProvider.notifier);
+        expect(await list.start(), isFalse, reason: 'precondition');
+        await pumpEventQueue();
+        expect(phone.read(selectedSequenceIdProvider), 'other');
+        return list;
+      }
+
+      List<String> shown() => [
+        for (final t in phone.read(simpleRunProvider).targets) t.name,
+      ];
+
+      void onRigToo(List<String> names) {
+        expect(shown(), names);
+        expect(rig.blocks('seq-1'), names);
+        expect(rig.live, isEmpty);
+        expect(pills(), [says], reason: 'nothing failed after the refusal');
+        expect(phone.read(selectedSequenceIdProvider), 'other');
+        expect(phase(), SimpleRunPhase.imaging, reason: 'its Pause and Stop stay on the screen');
+      }
+
+      test('lets a target go', () async {
+        final list = await refused();
+        expect(await list.remove(0), isTrue);
+        onRigToo(['M42']);
+      });
+
+      test('takes another order', () async {
+        final list = await refused();
+        expect(await list.reorder(1, 0), isTrue);
+        onRigToo(['M42', 'Andromeda Galaxy']);
+      });
+
+      test('takes new rows for a target', () async {
+        final list = await refused();
+        expect(await list.edit(0, _colour), isTrue);
+        onRigToo(['Andromeda Galaxy', 'M42']);
+        expect(_rows(phone.read(simpleRunProvider).targets.first), [('', 60, 200)]);
+      });
+
+      test('takes a target back with Undo', () async {
+        final list = await refused();
+        final gone = phone.read(simpleRunProvider).targets.first;
+        await list.remove(0);
+        expect(await list.restore(gone, 0), isTrue);
+        onRigToo(['Andromeda Galaxy', 'M42']);
+      });
+
+      test('takes one more target, and a mosaic', () async {
+        final list = await refused();
+        await _queue(phone, _m45, _oiii);
+        onRigToo(['Andromeda Galaxy', 'M42', 'M45']);
+        expect(
+          await list.addMosaic(
+            const SimpleMosaic(
+              name: 'M 33',
+              raDeg: 23.46,
+              decDeg: 30.66,
+              rotationDeg: 0,
+              panels: [(raDeg: 23, decDeg: 30.66), (raDeg: 24, decDeg: 30.66)],
+            ),
+          ),
+          isTrue,
+        );
+        expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42', 'M45', 'M 33 1/2', 'M 33 2/2']);
+        expect(phone.read(selectedSequenceIdProvider), 'other');
+        expect(phase(), SimpleRunPhase.imaging);
+      });
+
+      test('takes calibration frames', () async {
+        final list = await refused();
+        expect(await list.addCalibration(calibrationBlock()), isTrue);
+        expect(shown(), ['Andromeda Galaxy', 'M42', kCalibrationBlockName]);
+        expect(indexOfTargetBlock(rig.bodies['seq-1']!, kCalibrationBlockName), greaterThan(0));
+        expect(rig.live, isEmpty);
+        expect(pills(), [says]);
+      });
+
+      test('keeps its end-of-night flats in step with its targets', () async {
+        final list = await refused(flats: SimpleTargetFlats.endOfNight);
+        expect(shown(), ['Andromeda Galaxy', 'M42', kEndFlatsBlockName], reason: 'precondition');
+        expect(await list.remove(0), isTrue);
+        onRigToo(['M42', kEndFlatsBlockName]);
+        expect(
+          [for (final s in phone.read(simpleRunProvider).targets.last.steps) s.filterName],
+          ['L', 'Ha'],
+        );
+      });
+    });
+  });
+
+  group('a list that is over takes nothing more, so a Start does not run it again,', () {
+    /// This device's list, started and at its end, still the open plan.
+    Future<SimpleRunNotifier> over([
+      SequenceRunState end = SequenceRunState.completed,
+    ]) async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = end;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+      return list;
+    }
+
+    /// The next Start runs only [names], in a plan of their own.
+    Future<void> startsOnly(List<String> names) async {
+      final own = phone.read(simpleRunProvider);
+      expect([for (final t in own.targets) t.name], names);
+      expect(rig.blocks(own.sequenceId!), names);
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+      rig.starts.clear();
+      expect(await phone.read(simpleRunProvider.notifier).start(), isTrue);
+      expect(rig.starts, [own.sequenceId]);
+      expect(own.sequenceId, isNot('seq-1'));
+    }
+
+    test('also when it is the open plan', () async {
+      await over();
+      expect(
+        simpleRunPhase(
+          phone.read(simpleRunProvider),
+          phone.read(sequenceRunStateProvider).value,
+        ),
+        SimpleRunPhase.done,
+        reason: 'precondition',
+      );
+      await _queue(phone, _m42, _lrgb);
+      expect(phone.read(selectedSequenceIdProvider), isNot('seq-1'));
+      await startsOnly(['M42']);
+    });
+
+    test('also when the plan that is open is over too', () async {
+      await over();
+      rig.bodies['other'] = const {};
+      rig.runs['other'] = SequenceRunState.completed;
+      phone.read(selectedSequenceIdProvider.notifier).select('other');
+      await pumpEventQueue();
+      await _queue(phone, _m42, _lrgb);
+      await startsOnly(['M42']);
+    });
+
+    test('also when this app has not heard of its end', () async {
+      await over(SequenceRunState.running);
+      rig.runs['seq-1'] = SequenceRunState.stopped;
+      await _queue(phone, _m42, _lrgb);
+      await startsOnly(['M42']);
+    });
+
+    test('a mosaic too', () async {
+      final list = await over();
+      const mosaic = SimpleMosaic(
+        name: 'M 33',
+        raDeg: 23.46,
+        decDeg: 30.66,
+        rotationDeg: 0,
+        panels: [(raDeg: 23, decDeg: 30.66), (raDeg: 24, decDeg: 30.66)],
+      );
+      expect(await list.addMosaic(mosaic), isTrue);
+      await startsOnly(['M 33 1/2', 'M 33 2/2']);
+    });
+
+    test('but it stays when there is nothing to plan the new target with', () async {
+      final list = await over();
+      phone.read(planetariumSelectionProvider.notifier).set(_m42);
+      phone.read(simpleRunPlanProvider.notifier).load(const []);
+      expect(await list.create(), isFalse);
+      final own = phone.read(simpleRunProvider);
+      expect((own.sequenceId, own.targets.single.name), ('seq-1', 'Andromeda Galaxy'));
+      expect(own.error, isNotNull);
+    });
+
+    test('and the same target can be shot once more', () async {
+      await over();
+      await _queue(phone, _m31, _lrgb);
+      await startsOnly(['Andromeda Galaxy']);
+    });
+  });
+
+  group('a list that never began, as the rig was not free in time,', () {
+    const why = 'The plan did not start: the last step of the stopped plan did not end in time. Wait a moment, then start the plan again.';
+
+    /// This device's list, started, and given up by the rig before its first step.
+    Future<SimpleRunNotifier> gaveUp() async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = SequenceRunState.failed;
+      rig.reasons['seq-1'] = ('rig_not_free', why);
+      return list;
+    }
+
+    Future<void> heard() => phone.read(sequenceRunStateProvider.notifier).refresh();
+    SimpleRunPhase phase() => simpleRunPhase(
+      phone.read(simpleRunProvider),
+      phone.read(sequenceRunStateProvider).value,
+    );
+
+    test('says why, stays ready, and Start runs it', () async {
+      final list = await gaveUp();
+      await heard();
+      final said = phone.read(simpleMessagesProvider).single;
+      expect((said.title, said.detail), ('The rig was not free in time, so the plan did not start.', why));
+      final own = phone.read(simpleRunProvider);
+      expect((own.sequenceId, own.targets.single.name, own.started), ('seq-1', 'Andromeda Galaxy', false));
+      expect(phase(), SimpleRunPhase.ready);
+      expect(
+        simpleRunPhase(own.copyWith(started: true), phone.read(sequenceRunStateProvider).value),
+        SimpleRunPhase.ready,
+        reason: 'also while the next Start is on its way',
+      );
+
+      expect(await list.start(), isTrue);
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1', 'seq-1']);
+      expect((phone.read(simpleRunProvider).started, phase()), (true, SimpleRunPhase.imaging));
+    });
+
+    test('takes one more target', () async {
+      await gaveUp();
+      await _queue(phone, _m42, _lrgb);
+      expect(phone.read(simpleRunProvider).sequenceId, 'seq-1');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42']);
+    });
+
+    test('takes calibration frames after its targets', () async {
+      final list = await gaveUp();
+      final block = {
+        ...instructionForType(sequentialContainerType)!.build(),
+        'Name': kCalibrationBlockName,
+      };
+      expect(await list.runCalibration(block), isNull);
+      expect(phone.read(simpleRunProvider).sequenceId, 'seq-1');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy', kCalibrationBlockName]);
+      expect(rig.starts, ['seq-1'], reason: 'it asks first');
+    });
+
+    test('is there after a restart of the app too', () async {
+      await gaveUp();
+      final again = await _open(_device(rig));
+      expect((again.sequenceId, again.targets.single.name, again.started), ('seq-1', 'Andromeda Galaxy', false));
+
+      // This device did not hear of the end: the read says it.
+      expect((await _open(phone)).started, isFalse);
+    });
+  });
+
+  test('with another plan open, a change to the list that runs goes to the run', () async {
+    await _queue(phone, _m31, _oiii);
+    await _queue(phone, _m42, _lrgb);
+    rig.bodies['other'] = const {};
+    rig.runs['seq-1'] = SequenceRunState.running;
+    phone.read(selectedSequenceIdProvider.notifier).select('other');
+    await pumpEventQueue();
+
+    rig.writes = 0;
+    expect(await phone.read(simpleRunProvider.notifier).remove(1), isTrue);
+    expect(rig.live, ['remove seq-1']);
+    expect(rig.writes, 0, reason: 'the stored plan is not what runs');
+    expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
   });
 
   test('a change made here while the rig answers is kept', () async {

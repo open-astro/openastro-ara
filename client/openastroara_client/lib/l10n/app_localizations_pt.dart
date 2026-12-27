@@ -2758,6 +2758,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Something failed, so not all of the plan ran.';
 
   @override
+  String get planNeverBegan =>
+      'The rig was not free in time, so the plan did not start.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Stopped at: $step';
   }
@@ -7541,6 +7545,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get calibrationStartQueueNow => 'Start queue';
 
   @override
+  String get calibrationQueueWaits =>
+      'The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.';
+
+  @override
   String imagingMosaicHelp(int min, int max) {
     return 'Ranks Tonight\'s Sky framing for a mosaic of this many tiles ($min–$max each way). 1×1 is a single frame.';
   }
@@ -10268,6 +10276,27 @@ class AppLocalizationsPt extends AppLocalizations {
       'End Night is already running. Wait for it to finish, or cancel it, before starting it again.';
 
   @override
+  String refusalAnotherPlanRunning(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is not over yet. Stop it first.',
+      'other': 'Not started: another plan is not over yet. Stop it first.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String refusalAnotherPlanStopping(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is still stopping. Try again in a moment.',
+      'other':
+          'Not started: another plan is still stopping. Try again in a moment.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get refusalMountPositionUnverified =>
       'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
@@ -11228,7 +11257,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get noticeSkyFlatsOtherPlan =>
-      'Twilight flats canceled: another plan is running';
+      'Flats canceled: another plan is running';
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
@@ -17475,6 +17504,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Algo falhou, então nem todo o plano rodou.';
 
   @override
+  String get planNeverBegan =>
+      'O setup não ficou livre a tempo, então o plano não começou.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Parou em: $step';
   }
@@ -22312,6 +22345,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationStartQueueNow => 'Iniciar fila';
 
   @override
+  String get calibrationQueueWaits =>
+      'Os quadros de calibração estão na fila após os seus alvos. Inicie a fila quando o plano em andamento terminar.';
+
+  @override
   String imagingMosaicHelp(int min, int max) {
     return 'Classifica o enquadramento do Céu desta noite para um mosaico com esta quantidade de painéis ($min–$max em cada direção). 1×1 é um único quadro.';
   }
@@ -25063,6 +25100,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O Encerrar noite já está em andamento. Espere terminar, ou cancele, antes de iniciar de novo.';
 
   @override
+  String refusalAnotherPlanRunning(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Não iniciado: o plano \"$name\" ainda não terminou. Pare-o primeiro.',
+      'other': 'Não iniciado: outro plano ainda não terminou. Pare-o primeiro.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String refusalAnotherPlanStopping(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Não iniciado: o plano \"$name\" ainda está parando. Tente de novo em instantes.',
+      'other': 'Não iniciado: outro plano ainda está parando. Tente de novo em instantes.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get refusalMountPositionUnverified =>
       'A posição da montagem não está verificada: ela pode ter perdido energia e diz estar em Home para onde quer que aponte. Toque em Home (pare antes um plano em execução ou pausado) e, depois do Home, confirme com os próprios olhos que a montagem está mesmo em Home: a posição dela pode estar errada, então só o Home não a torna confiável. Se a montagem não tiver Home no Ara, rode a busca de zero pelo controle de mão ou app dela e depois confirme Home.';
 
@@ -26036,7 +26093,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticeSkyFlatsOtherPlan =>
-      'Flats de crepúsculo cancelados: outro plano está em execução';
+      'Flats cancelados: outro plano está em execução';
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>

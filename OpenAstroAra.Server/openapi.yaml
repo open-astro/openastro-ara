@@ -3497,7 +3497,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `another-routine-running` (with `routine` `guide_darks`), `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `another-routine-running` (with `routine` `guide_darks`), `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.'
       operationId: StartSequence
       parameters:
         - name: id
@@ -16912,6 +16912,7 @@ components:
         - capture-settings-unsupported
         - storage-unavailable
         - end-night-in-progress
+        - another-plan-running
         - below-horizon-limit
         - mount-position-unverified
         - counterweight-limit
@@ -18104,6 +18105,9 @@ components:
           type:
             - 'null'
             - string
+        gives_way:
+          type: boolean
+          default: false
     SequenceShareDto:
       required:
         - sequence_id

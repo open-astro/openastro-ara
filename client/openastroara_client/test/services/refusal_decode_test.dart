@@ -172,6 +172,44 @@ void main() {
     );
   });
 
+  test('a Start refused for another plan says which plan that is, and whether it stops already', () {
+    final request = RequestOptions(path: '/start');
+    DioException answer(Map<String, Object?> body) => DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: body),
+    );
+    final r = Refusal.anotherPlanOf(
+      answer({
+        'reason': 'another-plan-running',
+        'running_sequence_id': 'plan-a',
+        'running_sequence_name': 'Plan A',
+        'running_state': 'running',
+      }),
+    );
+    expect(r?.runningPlanId, 'plan-a');
+    expect(r?.runningPlanName, 'Plan A');
+    expect(r?.runningPlanStops, isFalse);
+
+    final stops = Refusal.anotherPlanOf(
+      answer({
+        'reason': 'another-plan-running',
+        'running_sequence_id': 'plan-a',
+        'running_sequence_name': null,
+        'running_state': 'aborting',
+      }),
+    );
+    expect(stops?.runningPlanName, isNull);
+    expect(stops?.runningPlanStops, isTrue);
+    expect(
+      Refusal.anotherPlanOf(
+        answer({'reason': 'camera-busy', 'running_sequence_id': 'plan-a'}),
+      ),
+      isNull,
+    );
+    expect(Refusal.anotherPlanOf(StateError('no')), isNull);
+  });
+
   // Item L — a raw 409 from a mount command reads as the mount-position-
   // unverified refusal with its reason; any other answer is not one.
   test('a raw 409 decodes as the unverified-position refusal with its reason', () {
