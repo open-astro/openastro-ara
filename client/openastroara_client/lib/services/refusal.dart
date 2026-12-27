@@ -40,6 +40,7 @@ enum RefusalCause {
   storageFull('storage-full'),
   bahtinovFocusActive('bahtinov-focus-active'),
   noTargetInHand('no-target-in-hand'),
+  cameraTurnNotAsked('camera-turn-not-asked'),
   frameCatalogUnavailable('frame-catalog-unavailable'),
   offsetCalibrationActive('offset-calibration-active'),
   anotherRoutineRunning('another-routine-running'),
@@ -54,8 +55,7 @@ enum RefusalCause {
   notManualFilterWheel('not-manual-filter-wheel'),
   manualWheelNoFilters('manual-wheel-no-filters'),
   guideCameraInUse('guide-camera-in-use'),
-  domeNotOpen('dome-not-open'),
-  cameraTurnNotAsked('camera-turn-not-asked');
+  domeNotOpen('dome-not-open');
 
   const RefusalCause(this.token);
 
