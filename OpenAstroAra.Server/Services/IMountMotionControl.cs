@@ -46,6 +46,12 @@ public interface IMountMotionControl {
     /// re-homed or swapped meanwhile.</summary>
     long SessionEpoch => 0;
 
+    /// <summary>#2067 — how long ago the daemon connected to the mount (the present <see cref="SessionEpoch"/> began); null while
+    /// it is not connected. The driver may have connected to the mount earlier, never later: its answer to the connect is waited
+    /// for. The daemon does not see a driver that connects to its mount anew without it, for another program. No default body: one
+    /// that says nothing would quietly drop the wait of a routine for a young connection.</summary>
+    TimeSpan? ConnectedFor { get; }
+
     /// <summary>#2066 — what raised the first count after <paramref name="abortEpoch"/> other than
     /// <paramref name="except"/>: <c>user_request</c> (Stop Mount), <c>emergency_stop</c>, <c>watchdog</c>, <c>park</c>,
     /// <c>findhome</c>, <c>polar_align</c>. Null when there is none, or it is no longer known.</summary>

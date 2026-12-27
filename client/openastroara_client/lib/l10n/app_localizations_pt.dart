@@ -11144,6 +11144,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get polarMeasuring => 'Measuring the mount\'s axis…';
 
   @override
+  String get polarWaitingForMount =>
+      'The mount has just connected. Waiting half a minute before it moves…';
+
+  @override
   String polarMeasuringPoint(int point, int total) {
     return 'Measuring — point $point of $total';
   }
@@ -11221,7 +11225,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarAlignErrorMountMoved =>
-      'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.';
+      'The mount may have been moved while Polar Align waited, so Ara did not turn it. Start Polar Align again.';
 
   @override
   String liveFlipImagingStops(String time) {
@@ -26077,6 +26081,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get polarMeasuring => 'Medindo o eixo da montagem…';
 
   @override
+  String get polarWaitingForMount =>
+      'A montagem acabou de se conectar. Aguardando meio minuto antes de movê-la…';
+
+  @override
   String polarMeasuringPoint(int point, int total) {
     return 'Medindo — ponto $point de $total';
   }
@@ -26155,7 +26163,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarAlignErrorMountMoved =>
-      'A montagem pode ter sido movida enquanto o alinhamento polar esperava a câmera de guiagem, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
+      'A montagem pode ter sido movida enquanto o alinhamento polar aguardava, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
 
   @override
   String liveFlipImagingStops(String time) {

@@ -82,6 +82,7 @@ namespace OpenAstroAra.Server.Services {
             var movedOn = 0; // new samples in a row, asked for after the last round, that found the mount somewhere else
             var slewing = true; // what the last reading said; none does not say that it stands
             var stood = false; // still, but for a command on its way
+            var notSure = false; // still by the readings, on a connection too young to believe them
             TimeSpan lastNew = default; // when the last new sample came in
             var failed = 0; // readings in a row that failed
             var askedClear = true; // no command was on its way when the reading was asked for
@@ -98,6 +99,12 @@ namespace OpenAstroAra.Server.Services {
                 if (reading is { IsCompleted: true }) {
                     var proof = ReadingEnded(await reading.ConfigureAwait(false), now);
                     reading = null;
+                    if (proof && atExit && sends < StopSends && CurrentMotion != MountMotion.None && PositionMayBeOld()) {
+                        // The link came back a moment ago, in the middle of a move. Nobody can see a lost stop yet, and the exit
+                        // cannot wait for it: the mount gets all its stops.
+                        (proof, notSure) = (false, true);
+                        LogStopOnYoungConnection(sends);
+                    }
                     if (proof) {
                         stood |= !askedClear;
                         if (askedClear) {
@@ -112,7 +119,7 @@ namespace OpenAstroAra.Server.Services {
                 }
                 // Another stop for a mount that stands would only put one more command on its way.
                 var blind = failed >= 2 || now - lastNew >= StopUnseenFor;
-                var sendWanted = stop is null && now < deadline && (sends == 0 || moving || (!stood && (blind || !taken.All)));
+                var sendWanted = stop is null && now < deadline && (sends == 0 || moving || notSure || (!stood && (blind || !taken.All)));
                 if (sendWanted && now >= nextSend) {
                     if (moving && sends >= StopSends && (!atExit || LateCommandNames().Length == 0)) {
                         if (movedOn >= 2) {
@@ -126,7 +133,7 @@ namespace OpenAstroAra.Server.Services {
                     }
                 }
                 if (sendWanted && now >= nextSend) {
-                    moving = false;
+                    moving = notSure = false;
                     stop = send(taken, sends > 0);
                     sendWanted = false;
                     if (stop.IsCompleted) {
@@ -266,7 +273,7 @@ namespace OpenAstroAra.Server.Services {
         /// of it, three times that for a driver that does not say when it sampled the mount. That one may answer from an old
         /// poll, and its answers must lie further apart than a slow poll or the stalls seen (4 s). A stamp is taken at its word:
         /// an AlpacaBridge before 7.0 stamps each answer with the time it was asked, and may serve one position for up to 30 s
-        /// after it connected to the mount: a lost stop is not seen in that time (a known gap).</summary>
+        /// after it connected to the mount. So nothing is moved in that time (<see cref="MovesMountConnectedFor"/>).</summary>
         private TimeSpan StillTime(StillReading? reading) => reading is { SampledAt: null } ? 3 * StopVerifyStillFor : StopVerifyStillFor;
 
         /// <summary>Two reads closer than this in RA and in Dec (degrees) count as standing still.</summary>

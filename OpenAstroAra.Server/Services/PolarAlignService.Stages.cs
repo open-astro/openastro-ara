@@ -589,6 +589,7 @@ namespace OpenAstroAra.Server.Services {
                     ["state"] = _state,
                     ["check_solves_done"] = _checkSolvesDone,
                     ["check_solves_total"] = _checkSolvesTotal,
+                    ["waiting_for_mount"] = _waitingForMount,
                 };
                 if (_checkResult is { } verdict) {
                     payload["check_result"] = CheckResultJson(verdict);

@@ -136,6 +136,9 @@ class PolarAlignLive {
   /// did not see begin ends with one.
   final bool? waitingForCapture;
 
+  /// The mount connected a moment ago: the run waits before it moves it.
+  final bool waitingForMount;
+
   /// P1 the spread this run measures with, and the daemon's sentence when it
   /// cut it below the setting.
   final double? turnSpreadDeg;
@@ -187,6 +190,7 @@ class PolarAlignLive {
     this.steady = false,
     this.readingConfirmed = true,
     this.waitingForCapture,
+    this.waitingForMount = false,
     this.turnSpreadDeg,
     this.turnSpreadNote,
     this.precisionRun = false,
@@ -254,6 +258,7 @@ class PolarAlignLive {
     bool? steady,
     bool? readingConfirmed,
     bool clearWaitingForCapture = false,
+    bool? waitingForMount,
     double? turnSpreadDeg,
     String? turnSpreadNote,
     PolarAlignPrecision? precision,
@@ -302,6 +307,7 @@ class PolarAlignLive {
         steady: clearReadout ? false : steady ?? this.steady,
         readingConfirmed: clearReadout || (readingConfirmed ?? this.readingConfirmed),
         waitingForCapture: clearWaitingForCapture ? null : waitingForCapture,
+        waitingForMount: waitingForMount ?? this.waitingForMount,
         turnSpreadDeg: turnSpreadDeg ?? this.turnSpreadDeg,
         turnSpreadNote: turnSpreadNote ?? this.turnSpreadNote,
         precisionRun: precisionRun,
@@ -387,6 +393,7 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
       final result = verdict is Map<String, dynamic> ? PolarAlignCheckResult.fromJson(verdict) : null;
       return current.copyWith(
         stage: nextStage,
+        waitingForMount: event.payload['waiting_for_mount'] == true,
         phase: event.payload['state'] is String
             ? event.payload['state'] as String
             : current.phase,
@@ -656,6 +663,7 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       liveSamples: status.liveSamples,
       steady: status.steady,
       waitingForCapture: status.waitingForCapture,
+      waitingForMount: status.waitingForMount,
       turnSpreadDeg: status.turnSpreadDeg,
       turnSpreadNote: status.turnSpreadNote,
       precisionRun: status.precision != null,

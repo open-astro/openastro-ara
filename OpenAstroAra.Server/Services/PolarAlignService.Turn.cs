@@ -116,7 +116,7 @@ namespace OpenAstroAra.Server.Services {
             Justification = "A refused motor command is this routine's slew_failed with a recovery sentence, never internal_error.")]
         private async Task TurnRaAsync(double signedDeltaDeg, int gen, CancellationToken ct) {
             // A mount fault's recovery may have dropped tracking since the measurement turned it on.
-            await KeepTrackingOnForTurnAsync(gen, ct).ConfigureAwait(false);
+            var session = await ReadyToMoveAsync(() => KeepTrackingOnForTurnAsync(gen, ct), gen, ct).ConfigureAwait(false);
             var degrees = Math.Abs(signedDeltaDeg);
             var rate = Math.CopySign(MatchTurnRate(), signedDeltaDeg);
             var runFor = TimeSpan.FromSeconds(degrees / Math.Abs(rate));
@@ -124,11 +124,7 @@ namespace OpenAstroAra.Server.Services {
             // a stop too, and the telescope service refuses a motor command that would start under a count read before it.
             var abortEpoch = RunAbortEpoch(gen);
             var stopped = false;
-            if (!await MayMoveAfterLateCommandsAsync(gen, ct).ConfigureAwait(false)) {
-                throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage, cause: CauseMountNotAnswering);
-            }
             LogTurn(degrees, rate, runFor.TotalSeconds);
-            var session = _motionControl.SessionEpoch;
             BeginMotion(MountMotion.AxisMove, gen, ct);
             try {
                 // A lease lasts at least AxisMoveLease from before its command was sent.

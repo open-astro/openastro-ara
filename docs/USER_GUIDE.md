@@ -416,6 +416,12 @@ framing/focus loop when you need to point or focus by eye.
   1/cos(latitude) (1.5× at 48°); Standard shows NINA's figure beside Ara's so the two compare.
   A measurement that starts more than 2° from the pole warns that the correction is less reliable (get
   closer, then run again); over 10°, check the site location and that the mount turned only in RA.
+- **A mount that has just connected.** Polar Align does not move the mount in the first 35 seconds
+  after Ara connects to it, because some mount drivers repeat an old position in that time. It says
+  that it waits and goes on by itself, also when the mount connects again in the middle of a run;
+  **Stop** works meanwhile. When the mount is not where it was at the start, the run ends and nothing
+  turns: start again. Do not disconnect and connect the mount in another program while Polar Align
+  runs: Ara may not notice.
 - **Polar Align does not steer by the mount's readings.** A turn is timed: the RA motor runs at the
   fastest speed the mount offers at or below 3°/s (never faster) for as long as the turn takes at
   that speed, then stops. Before the next frame Ara watches the mount until it stands still, and

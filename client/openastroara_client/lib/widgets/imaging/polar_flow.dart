@@ -31,6 +31,9 @@ import '../equipment/mount_home_question.dart';
 /// Home…"); null on Ready and on the result. Pure — unit-tested.
 String? polarFlowLine(AppLocalizations l, PolarAlignLive live) =>
     switch (polarFlowStep(live)) {
+      PolarFlowStep.measuring || PolarFlowStep.goingHome || PolarFlowStep.checking || PolarFlowStep.returningHome
+          when live.waitingForMount =>
+        l.polarWaitingForMount,
       PolarFlowStep.measuring when live.phase == PolarAlignStates.homing =>
         l.polarPhaseHoming,
       PolarFlowStep.measuring => switch (live.measuringPoint) {

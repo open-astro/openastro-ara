@@ -1076,7 +1076,10 @@ public sealed record PolarAlignStateDto(
     string? StartMode = null,
     // The points of the verify measurement: 4 (the fourth shows whether the mount turned cleanly), or 3 where there is no safe
     // room or not enough time for a fourth, and in a repeat test. Set when the measurement begins.
-    int CheckSolvesTotal = 3);
+    int CheckSolvesTotal = 3,
+    // #2067 — the run waits before it moves the mount: the mount connected less than 35 s ago, and its driver may still answer with an
+    // old position. Also on each polar_align.stage event.
+    bool WaitingForMount = false);
 
 /// <summary>One measurement of a repeat test: the verify measurement's errors and its stated 1σ (arcmin).</summary>
 public sealed record PolarAlignPrecisionMeasurementDto(

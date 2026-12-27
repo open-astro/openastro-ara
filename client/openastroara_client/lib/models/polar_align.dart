@@ -537,6 +537,9 @@ class PolarAlignStatus {
   /// Single-frame mode: the adjust loop is parked until a capture request.
   /// Null when the rig does not say.
   final bool? waitingForCapture;
+
+  /// The mount connected a moment ago: the run waits before it moves it.
+  final bool waitingForMount;
   final PolarAlignFrameInfo? lastFrame;
 
   /// [PolarAlignStages]; null when idle before any run.
@@ -613,6 +616,7 @@ class PolarAlignStatus {
     this.framesCaptured = 0,
     this.lastFrameId,
     this.waitingForCapture,
+    this.waitingForMount = false,
     this.lastFrame,
     this.stage,
     this.checkSolvesDone = 0,
@@ -645,6 +649,7 @@ class PolarAlignStatus {
         framesCaptured: (json['frames_captured'] as num?)?.toInt() ?? 0,
         lastFrameId: json['last_frame_id'] as String?,
         waitingForCapture: json['waiting_for_capture'] is bool ? json['waiting_for_capture'] as bool : null,
+        waitingForMount: json['waiting_for_mount'] == true,
         lastFrame: json['last_frame'] is Map<String, dynamic>
             ? PolarAlignFrameInfo.fromJson(json['last_frame'] as Map<String, dynamic>)
             : null,

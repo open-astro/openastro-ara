@@ -54,6 +54,7 @@ namespace OpenAstroAra.Test {
             var clock = new ManualMountClock();
             var svc = new TelescopeService(log) {
                 DeviceFactory = _ => device, LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan, RefreshPeriod = TimeSpan.FromMilliseconds(refreshMs),
+                SessionClock = clock,
             };
             await ConnectAsync(svc);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.Capabilities?.MoveAxisRateBandsDegPerSec is { Count: > 0 }, "never ready");
@@ -1360,6 +1361,24 @@ namespace OpenAstroAra.Test {
             Assert.That(await svc.ReadAtHomeNowAsync(CancellationToken.None).WaitAsync(Limit), Is.True);
             device.AtHomeReadFails = true;
             Assert.That(await svc.ReadAtHomeNowAsync(CancellationToken.None).WaitAsync(Limit), Is.Null, "a failed read is unknown");
+        }
+
+        [Test]
+        public async Task ConnectedFor_counts_from_the_newest_connect_and_is_null_without_a_mount() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var __ = svc;
+            clock.Advance(TimeSpan.FromSeconds(40));
+            Assert.That(svc.ConnectedFor, Is.EqualTo(TimeSpan.FromSeconds(40)));
+
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => svc.ConnectedFor is null, "still connected");
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await ConnectAsync(svc);
+            await WaitForAsync(() => svc.ConnectedFor is not null, "never connected again");
+            clock.Advance(TimeSpan.FromSeconds(3));
+
+            Assert.That(svc.ConnectedFor, Is.EqualTo(TimeSpan.FromSeconds(3)), "a new connection");
         }
 
         // A driver with no DeviceState is asked for each property by itself. On a slow link four answers one after the other

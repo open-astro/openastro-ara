@@ -388,6 +388,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                 }
                 _tracking = false;
                 _sessionEpoch++;
+                _connectedAt = _t;
                 if (reportsHome) {
                     var home = GemGeometry.Home(South);
                     _zeroErrHaDeg = GemGeometry.Wrap180(home.MechHaDeg - _true.MechHaDeg);
@@ -402,8 +403,8 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>The mount disconnects and connects again: a new mount session (#2089), nothing moves.</summary>
         public void Reconnect() {
             lock (_lock) {
-                _sessionEpoch++;
-                _sample = null;
+                IntegrateLocked();
+                NewSessionLocked();
             }
         }
 
@@ -506,6 +507,42 @@ namespace OpenAstroAra.Test.PolarAlign {
         public long AbortEpoch => Interlocked.Read(ref _abortEpoch);
 
         public long SessionEpoch => Interlocked.Read(ref _sessionEpoch);
+
+        // When the present session began, on the fake's clock: an hour before a test begins.
+        private TimeSpan _connectedAt = TimeSpan.FromHours(-1);
+
+        /// <summary>How long the mount has been connected; set it to say how long before now that was.</summary>
+        public TimeSpan? ConnectedFor {
+            get {
+                lock (_lock) {
+                    IntegrateLocked();
+                    return ConnectedForOver is { } over ? over() : _connected ? _t - _connectedAt : null;
+                }
+            }
+            set {
+                lock (_lock) {
+                    IntegrateLocked();
+                    _connectedAt = _t - (value ?? TimeSpan.Zero);
+                    _sample = null;
+                    SampleLocked();
+                }
+            }
+        }
+
+        /// <summary>Answers <see cref="ConnectedFor"/> instead of the fake.</summary>
+        public Func<TimeSpan?>? ConnectedForOver { get; set; }
+
+        /// <summary>For this long after it connected the driver answers with the position it connected with, each time as if it had
+        /// just read it (the iOptron driver of AlpacaBridge 5 and 6: 30 s).</summary>
+        public TimeSpan OnePositionAfterConnect { get; set; }
+
+        private void NewSessionLocked() {
+            _sessionEpoch++;
+            (_connectedAt, _sample) = (_t, null);
+            SampleLocked();
+        }
+
+        private bool ServesConnectPositionLocked() => _t - _connectedAt < OnePositionAfterConnect;
 
         public ASCOM.Common.DeviceInterfaces.AlignmentMode? MountAlignmentMode { get; set; } = ASCOM.Common.DeviceInterfaces.AlignmentMode.GermanPolar;
 
@@ -803,11 +840,11 @@ namespace OpenAstroAra.Test.PolarAlign {
             if (StampsReadings) {
                 // A driver that polls its mount: the request is answered now, from a sample that says itself how old it is.
                 return new MountReading(position.RA, position.Dec, slewing, side, _t0 + _t, _sessionEpoch, frame) {
-                    SampledAtUtc = _t0 + s.At + DriverClockOffset,
+                    SampledAtUtc = _t0 + (ServesConnectPositionLocked() ? _t : s.At) + DriverClockOffset,
                 };
             }
             // A stalled driver with no stamp answers as if its sample were new.
-            return new MountReading(position.RA, position.Dec, slewing, side, _t0 + (_t < _readingsStalledUntil ? _t : s.At) - age, _sessionEpoch, frame);
+            return new MountReading(position.RA, position.Dec, slewing, side, _t0 + (_t < _readingsStalledUntil || ServesConnectPositionLocked() ? _t : s.At) - age, _sessionEpoch, frame);
         }
 
         public Task<string?> PositionUnverifiedReasonAsync(CancellationToken ct) => Task.FromResult(PositionUnverifiedReason);
@@ -1148,9 +1185,9 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public Task<bool> Connect() {
             lock (_lock) {
+                IntegrateLocked();
                 _connected = true;
-                _sessionEpoch++;
-                _sample = null;
+                NewSessionLocked();
             }
             return Task.FromResult(true);
         }
@@ -1526,7 +1563,10 @@ namespace OpenAstroAra.Test.PolarAlign {
                 if (_linkBackAt is TimeSpan back && back <= _t) {
                     _linkBackAt = null;
                     _connected = true;
-                    _sessionEpoch += LinkBackIsANewSession ? 1 : 0;
+                    if (LinkBackIsANewSession) {
+                        _sessionEpoch++;
+                        (_connectedAt, _sample) = (_t, null);
+                    }
                 }
                 ExpireLeasesLocked();
                 if (_t >= now) {
@@ -1694,7 +1734,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>The driver's answer: live, or its cache when that is younger than <see cref="DriverCache"/>.</summary>
         private DriverSample SampleLocked() {
             IntegrateLocked();
-            if (_sample is { } cached && ((DriverCache > TimeSpan.Zero && _t - cached.At < DriverCache) || _t < _readingsStalledUntil)) {
+            if (_sample is { } cached && ((DriverCache > TimeSpan.Zero && _t - cached.At < DriverCache) || _t < _readingsStalledUntil || ServesConnectPositionLocked())) {
                 return cached;
             }
             var (ra, dec) = ReportedLiveLocked();

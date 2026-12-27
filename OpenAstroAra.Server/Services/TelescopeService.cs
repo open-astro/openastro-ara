@@ -340,6 +340,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     // Caller holds the gate (adopt, disconnect and trip): a fresh, ended or tripped session forgets the last one's reads.
     private void ResetSessionLocked() {
+        Interlocked.Exchange(ref _sessionBegan, SessionClock.GetTimestamp()); // before the count: a new session is never read as an old one
         Interlocked.Increment(ref _sessionEpoch); // #2089 — a pose kept across this boundary is stale
         _capabilities = null;       // re-read for the new device
         _capabilitiesProvisional = false;
@@ -1177,6 +1178,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private long _sessionEpoch;
 
     public long SessionEpoch => Interlocked.Read(ref _sessionEpoch);
+
+    // #2067 — when that session began, on SessionClock.
+    private long _sessionBegan;
+    internal TimeProvider SessionClock { get; init; } = TimeProvider.System;
+
+    /// <inheritdoc />
+    public TimeSpan? ConnectedFor => _lifecycle.Live is null ? null : SessionClock.GetElapsedTime(Interlocked.Read(ref _sessionBegan));
 
     /// <summary>#2067 — a motor command that takes this long or longer is named in the log, with the seconds until the
     /// driver took it apart from the seconds the read-back of the mount's state took.</summary>

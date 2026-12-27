@@ -242,6 +242,7 @@ namespace OpenAstroAra.Server.Services {
                     FramesCaptured: _framesCaptured,
                     LastFrameId: _lastFrameId,
                     WaitingForCapture: _waitingForCapture,
+                    WaitingForMount: _waitingForMount && _active,
                     LastFrame: _lastFrame,
                     Stage: _stage,
                     CheckSolvesDone: _checkSolvesDone,
@@ -567,6 +568,7 @@ namespace OpenAstroAra.Server.Services {
                         _startedAt = DateTimeOffset.UtcNow;
                         _captureRequested = false;
                         _waitingForCapture = false;
+                        _waitingForMount = false;
                         _lastFrame = null;
                         _runFrameSize = null; // read afresh per run — the guide camera may have changed since the last one
                         gen = ++_generation;
@@ -1002,6 +1004,7 @@ namespace OpenAstroAra.Server.Services {
                 Func<Task> renew = () => RenewLeaseAsync(ct);
 
                 ThrowIfStoppedFromOutside(gen); // a stop from outside since the Start
+                await WaitBeforeRunAsync(site, settings, gen, ct).ConfigureAwait(false);
                 // StartAsync refused a main-camera start without the main camera's solver.
                 var main = camera == PolarAlignCameras.Main
                     ? mainCamera ?? throw new InvalidOperationException("a main-camera measurement started without a main-camera solver")
@@ -1292,7 +1295,8 @@ namespace OpenAstroAra.Server.Services {
         internal static readonly TimeSpan MaxMeasurementCameraWait = TimeSpan.FromSeconds(MinTrackingAllowanceDeg / SiderealDegPerSecond);
 
         /// <summary>The <c>polar_align.error</c> reason when the mount did not stand where it stood before a measurement
-        /// waited for its guide camera, or did not say where it points: nothing turned after the wait.</summary>
+        /// waited for its guide camera, or a run for a mount that had just connected (<see cref="WaitBeforeRunAsync"/>), or did
+        /// not say where it points: nothing turned after the wait.</summary>
         internal const string MountMoved = "mount_moved";
 
         /// <summary>#1871 — how far the mount's own reading of a standing mount may differ after the wait, on each axis: what
@@ -1340,7 +1344,7 @@ namespace OpenAstroAra.Server.Services {
             if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
                 LogMovedInCameraWait(stood?.HaHours, stood?.DecDeg, stood?.Side, stands?.HaHours, stands?.DecDeg, stands?.Side);
                 throw new RoutineFailedException(MountMoved,
-                    "The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.");
+                    MountMovedMessage);
             }
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
             return true;

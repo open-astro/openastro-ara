@@ -101,6 +101,20 @@ void main() {
     );
   });
 
+  test('polarFlowLine: a run that waits for a mount that just connected says so in every step that moves it, in en and pt-BR', () {
+    const moves = [
+      PolarAlignLive(phase: PolarAlignStates.seeding, measuringPoint: 2, waitingForMount: true),
+      PolarAlignLive(phase: PolarAlignStates.homing, waitingForMount: true),
+      PolarAlignLive(phase: PolarAlignStates.checking, waitingForMount: true),
+      PolarAlignLive(phase: PolarAlignStates.homing, checkResult: _result, waitingForMount: true),
+    ];
+    for (final live in moves) {
+      expect(polarFlowLine(en, live), 'The mount has just connected. Waiting half a minute before it moves…');
+      expect(polarFlowLine(pt, live), 'A montagem acabou de se conectar. Aguardando meio minuto antes de movê-la…');
+    }
+    expect(polarFlowLine(en, const PolarAlignLive(phase: PolarAlignStates.stopped, waitingForMount: true)), isNull);
+  });
+
   test(
     'polarReadyNote: what the last run left to say, or nothing before any run',
     () {
