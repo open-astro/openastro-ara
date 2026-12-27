@@ -42,18 +42,18 @@ public static class GuideDarksLightCheck {
     public const int MaxStars = 3;
 
     /// <summary>How far the frame's median may rise from the short to the long test frame (ADU, for a camera that uses the
-    /// whole 16 bits). Dark current of a warm camera stays well below it.</summary>
-    internal const double FrameRise = 400;
+    /// whole 16 bits). A covered camera with four times the hot pixels of a real warm one, binned, rises by about 400.</summary>
+    internal const double FrameRise = 800;
 
     /// <summary>The same for one region of the frame (1/64 of it): more, because amplifier glow lights one side.</summary>
-    internal const double RegionRise = 1000;
+    internal const double RegionRise = 1200;
 
     /// <summary>A median above this is light (ADU): a frame that is full in the short exposure already does not rise. Far
     /// above any camera's black level.</summary>
     internal const double LitLevel = 0.2 * 65535;
 
     /// <summary>At most this part of a neighbourhood's pixels counts as lit. With one in ten lit, nine together by
-    /// chance do not happen in a frame of any size.</summary>
+    /// chance hardly ever happen, however hot the camera is.</summary>
     private const double LitPart = 0.10;
 
     /// <summary>The same when the guider sends the mean of every 2 × 2 pixels (a colour camera): each hot pixel is four
@@ -65,7 +65,7 @@ public static class GuideDarksLightCheck {
     private const double SmoothedPairs = 0.35;
 
     private const int RegionsAcross = 8;
-    private const int SharpBlock = 64, SoftCell = 4, SoftBlock = 32, SoftReach = 8;
+    private const int SharpBlock = 64, SoftCell = 4, SoftBlock = 32, Reach = 8;
     private const double LitSigma = 5, PeakSigma = 8;
 
     public static GuideDarksLightReading Judge(GuideDarksTestFrames frames) {
@@ -84,8 +84,8 @@ public static class GuideDarksLightCheck {
 
         var stars = CountSharp(longPixels, width, height, step);
         var soft = CountSoft(longPixels, width, height, step);
-        var light = longMedian - shortMedian > Allowed(FrameRise, range, step)
-            || regionRise > Allowed(RegionRise, range, step)
+        var light = longMedian - shortMedian > Allowed(FrameRise, range)
+            || regionRise > Allowed(RegionRise, range)
             || regionLevel > LitLevel || regionLevel >= 0.98 * range;
         return new GuideDarksLightReading(
             stars >= MaxStars || soft >= MaxStars ? "stars" : light ? "light" : null,
@@ -95,11 +95,9 @@ public static class GuideDarksLightCheck {
     /// <summary>A camera that sends its own 8, 10 or 12 bits, not scaled to 16, never goes above that range.</summary>
     private static int Range(int max) => max <= 255 ? 255 : max <= 1023 ? 1023 : max <= 4095 ? 4095 : 65535;
 
-    /// <summary>The allowed rise for this range (ADU). Never less than an eighth of the limit (a sixteenth on an 8-bit camera),
-    /// because a cooled camera with no hot pixel above 4095 looks like a 12-bit one. One step of the camera's scale is on top:
-    /// an 8-bit camera scaled to 16 bits goes up by 256 at a time.</summary>
-    private static double Allowed(double rise, int range, int step) =>
-        Math.Max(rise / (range == 255 ? 16 : 8), rise * range / 65535) + (step > 1 ? step : 0);
+    /// <summary>The allowed rise for this range (ADU). Never less than 50 (25 on an 8-bit camera): a cooled camera with no hot
+    /// pixel looks like one with a small range.</summary>
+    private static double Allowed(double rise, int range) => Math.Max(range == 255 ? 25 : 50, rise * range / 65535);
 
     /// <summary>The step between two levels of the frame: 16 for a 12-bit camera scaled to 16 bits.</summary>
     private static int Step(ReadOnlySpan<ushort> pixels) {
@@ -169,7 +167,7 @@ public static class GuideDarksLightCheck {
         if (over.LitPairs() > SmoothedPairs) {
             over.SetLit(LitPartSmoothed, step);
         }
-        return CountPeaks(over, hill: false);
+        return CountPeaks(over);
     }
 
     /// <summary>Stars far out of focus: the same on cells of 4 × 4 pixels. A cell is the mean of its lower half, so hot
@@ -196,10 +194,10 @@ public static class GuideDarksLightCheck {
         }
         var over = new Plane(cells, w, h, SoftBlock);
         over.SetLit(LitPart, step);
-        return CountPeaks(over, hill: true);
+        return CountPeaks(over);
     }
 
-    private static int CountPeaks(Plane plane, bool hill) {
+    private static int CountPeaks(Plane plane) {
         var count = 0;
         var (w, h, over) = (plane.Width, plane.Height, plane.Over);
         for (var y = 2; y < h - 2; y++) {
@@ -207,7 +205,7 @@ public static class GuideDarksLightCheck {
                 var i = y * w + x;
                 var peak = over[i];
                 if (peak > plane.PeakAt(x, y) && IsHighest(over, w, i) && NeighboursLit(over, w, i, plane.LitAt(x, y))
-                    && (!hill || IsHill(over, w, h, x, y, plane.LitAt(x, y)))) {
+                    && StandsAlone(over, w, h, x, y)) {
                     count++;
                 }
             }
@@ -241,13 +239,14 @@ public static class GuideDarksLightCheck {
         return corners >= 3;
     }
 
-    /// <summary>It stands out on six of eight sides: amplifier glow, or a leak at an edge, goes up to one side only.</summary>
-    private static bool IsHill(float[] v, int w, int h, int x, int y, float lit) {
+    /// <summary>On six of eight sides the frame falls to less than half of the peak: a strip of amplifier glow, or a leak
+    /// at an edge, stays as high along the edge. A star's trail does too, on two sides.</summary>
+    private static bool StandsAlone(float[] v, int w, int h, int x, int y) {
         var lower = 0;
         for (var side = 0; side < 8; side++) {
             var (sin, cos) = Math.SinCos(side * Math.PI / 4);
-            int sx = x + (int)Math.Round(SoftReach * cos), sy = y + (int)Math.Round(SoftReach * sin);
-            if (sx >= 0 && sy >= 0 && sx < w && sy < h && v[sy * w + sx] < v[y * w + x] - lit) {
+            int sx = x + (int)Math.Round(Reach * cos), sy = y + (int)Math.Round(Reach * sin);
+            if (sx >= 0 && sy >= 0 && sx < w && sy < h && v[sy * w + sx] < v[y * w + x] / 2) {
                 lower++;
             }
         }

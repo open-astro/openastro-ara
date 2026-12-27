@@ -44,6 +44,8 @@ namespace OpenAstroAra.Test {
         public double AfterOldDarks { get; init; } = 1;
         /// <summary>Amplifier glow at the right edge after 4 s (ADU).</summary>
         public double Glow { get; init; } = 90;
+        /// <summary>How far the glow reaches in (part of the width).</summary>
+        public double GlowReach { get; init; } = 0.15;
 
         /// <summary>Stars in the field, from bright to faint.</summary>
         public int Stars { get; init; }
@@ -91,7 +93,7 @@ namespace OpenAstroAra.Test {
                 }
             }
             for (var i = 0; i < dark.Length; i++) {
-                dark[i] += part * Warm * Glow * Math.Exp(-(Width - 1 - i % Width) / (0.15 * Width));
+                dark[i] += part * Warm * Glow * Math.Exp(-(Width - 1 - i % Width) / (GlowReach * Width));
             }
 
             var light = new double[Width * Height];
