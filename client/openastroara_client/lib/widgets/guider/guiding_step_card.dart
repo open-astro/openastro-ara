@@ -21,7 +21,7 @@ import '../imaging/guiding_strip.dart'
     show GuideGraphArea, GuidingStrip, watchGuideGraphModel;
 import '../../state/guider/live_guiding_state.dart';
 import '../../state/guider/guider_live_state.dart';
-import 'guide_darks_view.dart' show showGuideDarksDialog;
+import 'guide_darks_view.dart' show guideDarksMissingNow, showGuideDarksDialog;
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
 enum GuidingStepShow {
@@ -105,7 +105,7 @@ class GuidingStepCard extends ConsumerWidget {
       }
       // A skipped or failed guide dark build is offered again here.
       if (connected && tune.darksMissing) {
-        body.add(_Line(l10n.darksMissingLine, warn: true));
+        body.add(_Line(guideDarksMissingNow(l10n, ref), warn: true));
         body.add(
           Align(
             alignment: Alignment.centerLeft,

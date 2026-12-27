@@ -201,6 +201,8 @@ void main() {
       'center': ('Centering', 'centramento'),
       'end_night': ('End Night', 'Encerrar noite'),
       'guiding_step': ('Guiding step', 'etapa de Guiagem'),
+      // Not a routine of the rig's: guide darks are refused while it guides.
+      'guiding': ('Guiding is running', 'A guiagem está em andamento'),
       'position_check': ("mount's position", 'posição da montagem'),
       'offset_calibration': ('focus offset calibration', 'calibração dos offsets de foco'),
       'autofocus': ('Autofocus', 'foco automático'),

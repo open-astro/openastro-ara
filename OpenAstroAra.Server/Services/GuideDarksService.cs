@@ -12,12 +12,16 @@
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,31 +32,82 @@ namespace OpenAstroAra.Server.Services;
 public interface IGuideDarksRig {
     /// <summary>The profile's guider settings (guide camera, gain, guide optics, guide exposure).</summary>
     Phd2SettingsDto? Settings();
+    /// <summary>The active profile: a record belongs to the profile its build started under.</summary>
+    Guid? ProfileId();
     bool GuiderConnected();
     /// <summary>Guiding, calibrating, paused or star lost: no dark build then.</summary>
     bool GuiderBusy();
+    /// <summary>Throws <see cref="GuiderOutOfStepException"/> while the guider does not hold the profile's settings.</summary>
+    void ThrowIfOutOfStep();
+    /// <summary>The guide camera sees through the main optics (off-axis guider): a cap or cover on it covers the main
+    /// camera too.</summary>
+    bool SharesMainOptics();
     /// <summary>The guide camera's cooler setpoint while its cooler is on, else null.</summary>
     Task<double?> CoolerSetpointAsync(CancellationToken ct);
-    /// <summary>The binning the guider runs its camera at now (1 when it cannot say).</summary>
-    Task<int> BinningAsync(CancellationToken ct);
+    /// <summary>What the connected guider says about its camera and its darks; null without a guider that answers.</summary>
+    Task<GuideDarksFacts?> FactsAsync(CancellationToken ct);
     /// <summary>Set the guide camera's binning; returns the binning the guider runs at afterwards.</summary>
     Task<int> SetBinningAsync(int binning, CancellationToken ct);
+    /// <summary>The guide exposure the guider uses now (ms), or null when it does not say.</summary>
+    Task<int?> ExposureAsync(CancellationToken ct);
+    Task SetExposureAsync(int exposureMs, CancellationToken ct);
     /// <summary>"device" when Ara can close a cover in front of the guide camera's optics, else "ask".</summary>
     string CoverKind();
+    /// <summary>Is that cover open now? Waits for one that moves.</summary>
+    Task<bool> CoverOpenAsync(CancellationToken ct);
     /// <summary>Close (false) or open (true) that cover and wait until it is there; false when it did not get there.</summary>
     Task<bool> SetCoverAsync(bool open, CancellationToken ct);
     /// <summary>Two test frames at the current binning, a short one and a long one, for the light check
     /// (<see cref="GuideDarksLightCheck"/>).</summary>
     Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct);
-    /// <summary>Build the guider's dark library over the exposures from <paramref name="minMs"/> to
-    /// <paramref name="maxMs"/>, then load it. Returns the guider's dark file.</summary>
-    Task<string?> BuildAsync(int minMs, int maxMs, int frames, CancellationToken ct);
-    /// <summary>Keep a copy of the guider's dark file for <paramref name="binning"/>; false when Ara cannot (the guider runs
-    /// on another computer, or the file cannot be read).</summary>
-    Task<bool> KeepCopyAsync(string libraryPath, int binning);
-    /// <summary>Put the kept copy for <paramref name="binning"/> in place of the guider's dark file; false when it cannot.</summary>
-    Task<bool> PutCopyInPlaceAsync(string libraryPath, int binning);
+    /// <summary>Hold the guider's one calibration build (dark library or defect map) until disposed. Throws
+    /// <see cref="CalibrationBuildInProgressException"/> while another holds it.</summary>
+    IDisposable ClaimBuild();
+    /// <summary>Does the guider know <c>cancel_dark_build</c>?</summary>
+    Task<bool> CanCancelBuildAsync(CancellationToken ct);
+    /// <summary>The guider answers, it is in no dark build and no setup activity has the guide camera. A guider whose link
+    /// dropped in a build finishes it.</summary>
+    Task<bool> GuiderFreeAsync(CancellationToken ct);
+    /// <summary>One dark library call to the guider, its progress told as it goes. With
+    /// <see cref="GuideDarksCall.CanCancel"/>, <paramref name="ct"/> ends it (<see cref="OperationCanceledException"/>);
+    /// a guider without the command finishes the call.</summary>
+    Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct);
+    /// <summary>What the guider corrects its frames with: its dark file, its defect map, or (neither) nothing.</summary>
+    Task SetLoadedAsync(bool darks, bool defectMap, CancellationToken ct);
+    /// <summary>Delete the guider's dark file.</summary>
+    Task DeleteLibraryAsync(CancellationToken ct);
+    /// <summary>Copy between the guider's dark file (<see cref="GuideDarksRules.GuiderFile"/>) and a named copy beside it;
+    /// false when Ara cannot. It works without a link to the guider; whether the guider's files are on this computer is
+    /// <see cref="GuideDarksFacts.KeepsCopies"/>.</summary>
+    Task<bool> CopyAsync(string libraryPath, string source, string target);
+    bool HasCopy(string libraryPath, string name);
+    /// <summary>The names of the copies beside the guider's dark file.</summary>
+    IReadOnlyList<string> Copies(string libraryPath);
+    /// <summary>Remove a named copy; nothing when there is none.</summary>
+    Task RemoveCopyAsync(string libraryPath, string name);
+    /// <summary>Send one of the <c>guider.dark_library.*</c> events.</summary>
+    Task PublishAsync(WsEvent type, JsonObject payload);
 }
+
+/// <summary>What the connected guider says: its camera's binning now (null: it does not say, as while the camera is not
+/// connected), the exposures it offers (empty: it does not say), its dark file, and whether Ara can keep copies of that file
+/// beside it.</summary>
+public sealed record GuideDarksFacts(int? Binning, IReadOnlyList<int> ExposuresMs, GuideDarksLibrary? Library, bool KeepsCopies);
+
+/// <summary>The guider's dark file. <c>Compatible</c>: its frame size is the camera's now. The guider says nothing of the
+/// gain, temperature or day it was taken.</summary>
+public sealed record GuideDarksLibrary(string? Path, bool Exists, bool Compatible, bool Loaded, bool DefectMapLoaded,
+    int Count = 0, int MinExposureMs = 0, int MaxExposureMs = 0);
+
+/// <summary>One dark library call: every exposure the guider offers from <c>MinMs</c> to <c>MaxMs</c>.
+/// <c>Clear</c>: the new darks replace the guider's; else they join them.</summary>
+public sealed record GuideDarksCall(int MinMs, int MaxMs, int Frames, bool Clear, string? Notes, bool LoadAfter, bool CanCancel);
+
+/// <summary>The guider's progress within one call.</summary>
+public sealed record GuideDarksFrame(int ExposureIndex, int ExposureMs, int Frame, int FrameCount);
+
+/// <summary>What one call built.</summary>
+public sealed record GuideDarksBuilt(string? Path, int GuiderProfileId, IReadOnlyList<int> ExposuresMs);
 
 /// <summary>Guide darks rules. Pure.</summary>
 public static class GuideDarksRules {
@@ -78,6 +133,9 @@ public static class GuideDarksRules {
     /// <summary>The guider's exposure list (ms), as PHD2 offers it: a build captures each one between its bounds.</summary>
     public static readonly IReadOnlyList<int> GuiderExposuresMs =
         [10, 20, 50, 100, 200, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000, 10000, 15000];
+
+    /// <summary>The longest exposure the guider's dark library takes (ms).</summary>
+    public const int MaxExposureMs = 600_000;
 
     /// <summary>Extra time per binning for the binning change and loading the darks (s).</summary>
     public const int PerBinningOverheadSec = 20;
@@ -112,11 +170,60 @@ public static class GuideDarksRules {
         return chosen > 0 ? (Math.Min(SelfTuneMinMs, chosen), Math.Max(SelfTuneMaxMs, chosen)) : (SelfTuneMinMs, SelfTuneMaxMs);
     }
 
+    /// <summary>The two test frames' time (s).</summary>
+    public const int LightCheckSec = (LightCheckShortMs + LightCheckLongMs + 999) / 1000;
+
     /// <summary>The build's time (s): frames × the exposures it captures, per binning, plus the binning change.</summary>
-    public static int EstimateSeconds(int binnings, int minMs, int maxMs, int frames = FramesPerExposure) {
-        var perBinningMs = GuiderExposuresMs.Where(ms => ms >= minMs && ms <= maxMs).Sum() * (long)frames;
-        return (int)Math.Ceiling(binnings * (perBinningMs / 1000.0 + PerBinningOverheadSec))
-            + (int)Math.Ceiling((LightCheckShortMs + LightCheckLongMs) / 1000.0);
+    public static int EstimateSeconds(int binnings, int minMs, int maxMs, int frames = FramesPerExposure, IReadOnlyList<int>? offered = null) {
+        var perBinningMs = Exposures(offered, minMs, maxMs).Sum(ms => (long)ms) * frames;
+        return (int)Math.Ceiling(binnings * (perBinningMs / 1000.0 + PerBinningOverheadSec)) + LightCheckSec;
+    }
+
+    /// <summary>The exposures the guider builds from <paramref name="minMs"/> to <paramref name="maxMs"/>, rising.
+    /// <paramref name="offered"/>: its own list; null or empty when it does not say.</summary>
+    public static IReadOnlyList<int> Exposures(IReadOnlyList<int>? offered, int minMs, int maxMs) =>
+        Offered(offered).Where(ms => ms >= minMs && ms <= maxMs).ToList();
+
+    public static IReadOnlyList<int> Offered(IReadOnlyList<int>? offered) => offered is { Count: > 0 } ? offered : GuiderExposuresMs;
+
+    /// <summary>The binnings a person may choose: 1×1, 2×2 unless this camera refused it, and the one in use.</summary>
+    public static IReadOnlyList<int> BinningChoices(Phd2SettingsDto? s, GuideDarksRecordDto? record, int? live) {
+        var refused = record is { BinTwoUnsupported: true } && record.CameraKey == CameraKey(s);
+        IEnumerable<int> all = refused ? [1] : [1, 2];
+        return (live is int now ? all.Union([now]) : all).Order().ToList();
+    }
+
+    /// <summary>What a build covers when nobody chose: the binnings Ara may guide with and the one in use. Where darks for
+    /// one binning exist at a time (<paramref name="oneBinning"/>), the binning Ara waits to switch to, else the one in use.</summary>
+    public static IReadOnlyList<int> DefaultBinnings(Phd2SettingsDto? s, GuideDarksRecordDto? record, int? live, bool oneBinning) {
+        var choices = BinningChoices(s, record, live);
+        if (oneBinning) {
+            var pending = (record?.PendingBinnings ?? []).Intersect(choices).ToList();
+            return [pending.Count > 0 ? pending.Max() : live ?? record?.LiveBinning ?? 1];
+        }
+        var may = Binnings(s, record);
+        return (live is int now ? may.Union([now]) : may).Order().ToList();
+    }
+
+    /// <summary>The names <see cref="IGuideDarksRig.CopyAsync"/> takes: the guider's own dark file, what it held before a
+    /// build that began at this binning, and the copy for a binning, which a build first makes under its new name.</summary>
+    public const string GuiderFile = "guider";
+    private const string BeforePrefix = "before_bin";
+    public static string BeforeBuild(int binning) => string.Create(CultureInfo.InvariantCulture, $"{BeforePrefix}{binning}");
+    /// <summary>The binning of a <see cref="BeforeBuild"/> name; null for any other name.</summary>
+    public static int? BeforeBuildBinning(string name) {
+        ArgumentNullException.ThrowIfNull(name);
+        return name.StartsWith(BeforePrefix, StringComparison.Ordinal)
+            && int.TryParse(name.AsSpan(BeforePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var binning) ? binning : null;
+    }
+    public static string BinningCopy(int binning, bool isNew = false) =>
+        string.Create(CultureInfo.InvariantCulture, $"bin{binning}{(isNew ? "_new" : "")}");
+
+    /// <summary>Were the record's darks taken with this camera, gain and setpoint? (Not: are they there, or too old.)</summary>
+    public static bool SameCamera(GuideDarksRecordDto record, string cameraKey, int gain, double? setpointC) {
+        ArgumentNullException.ThrowIfNull(record);
+        return Mismatch(record with { Sets = [new GuideDarkSetDto(0, 0, 0, DateTimeOffset.MaxValue)], LiveBinning = 0 },
+            cameraKey, gain, setpointC, DateTimeOffset.MinValue, 0, 0) is null;
     }
 
     /// <summary>Do the darks match this binning and exposure, on this camera, gain and cooler setpoint now? Null when
@@ -153,38 +260,77 @@ public static class GuideDarksRules {
     }
 }
 
+/// <summary>Builds the guider's dark library for <c>POST /equipment/guider/darklibrary/build</c>.</summary>
+public interface IGuideDarkLibraryBuilder {
+    Task<OperationAcceptedDto> BuildLibraryAsync(BuildDarkLibraryRequestDto request, string? idempotencyKey, CancellationToken ct);
+}
+
 /// <summary>
 /// Guide darks (the Checklist's Guiding step, item J): the guide camera's darks always match what Ara guides with.
 /// One build covers every binning Ara may pick (<see cref="GuideDarksRules.Binnings"/>) over the whole self-tune
 /// exposure range, behind a cover Ara closes itself or a cap the person puts on; a light check stops a build that
 /// sees light or stars. Ara switches binning or exposure only to a combination with matching darks
 /// (<see cref="BeforeSwitchAsync"/>); otherwise it keeps the current one and a build waits.
+/// #2321 — every dark library is built here, whichever page or route asks for it, and one record says what it holds.
 /// </summary>
-public sealed partial class GuideDarksService : IDisposable {
+public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDisposable {
 
     public const string Idle = "idle", WaitingCap = "waiting_cap", ClosingCover = "closing_cover", Checking = "checking",
         Building = "building", OpeningCover = "opening_cover", Done = "done", Failed = "failed", Stopped = "stopped";
 
+    /// <summary>What a build covers. <c>OneBinning</c>: only the guider's own file holds darks. <c>Chosen</c>: the person
+    /// asked for less than Ara may guide with. <c>KeepOthers</c>, <c>Notes</c>, <c>LoadAfter</c> and <c>Key</c> come from
+    /// the darklibrary route.</summary>
+    private sealed record BuildPlan(IReadOnlyList<int> Binnings, int MinMs, int MaxMs, IReadOnlyList<int> ExposuresMs, int Frames,
+        bool OneBinning, bool Chosen, bool KeepOthers = false, string? Notes = null, bool LoadAfter = true, string? Key = null);
+
     private readonly IGuideDarksRig _rig;
     private readonly IProfileStore? _store;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Func<RigHolding, RunningRoutine?>? _running;
     private readonly ILogger _logger;
     private readonly object _gate = new();
     private string _state = Idle;
     private string? _message;
+    private string? _messageReason;
     private int _step;
     private int _steps;
+    private BuildPlan? _plan;
+    private GuideDarksProgressDto? _progress;
+    private bool _stopWaitsForSet;
+    private GuideDarksFacts? _facts;
+    private long _factsAt = long.MinValue;
     private DateTimeOffset? _startedAt;
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
-    private bool _disposed;
+    private volatile bool _disposed;
+    /// <summary>What earlier builds could not put back yet, each on the guider profile it belongs to.</summary>
+    private readonly List<Waiting> _waiting = [];
+    /// <summary>The one of them that the message speaks of.</summary>
+    private Waiting? _messageOf;
+    private bool _putBackLoops;
+    private volatile bool _puttingBack;
+    private readonly SemaphoreSlim _putBack = new(1, 1);
 
-    public GuideDarksService(IGuideDarksRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuideDarksService>? logger = null) {
+    /// <param name="running">The routine that holds any of these (<see cref="RigOccupancy.Running"/>); null in tests.</param>
+    public GuideDarksService(IGuideDarksRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuideDarksService>? logger = null,
+            Func<RigHolding, RunningRoutine?>? running = null) {
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
         _store = store;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _running = running;
     }
+
+    /// <summary>How long an answer of the guider about its darks is used again (the app reads the state often).</summary>
+    internal TimeSpan FactsAge { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long Stop waits for the build to end before it answers; the state tells the rest. Well under the 10 s
+    /// that an app waits for an answer.</summary>
+    internal TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often Ara tries again to put back what a build could not.</summary>
+    internal TimeSpan PutBackRetry { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The build in flight (completed when none); tests wait on it.</summary>
     internal Task RunTask {
@@ -195,11 +341,30 @@ public sealed partial class GuideDarksService : IDisposable {
         }
     }
 
-    private bool RunningLocked => _state is WaitingCap or ClosingCover or Checking or Building or OpeningCover;
+    private bool RunningLocked => _state is ClosingCover or Checking or Building or OpeningCover || !_run.IsCompleted;
 
-    /// <summary>A build runs, its last steps included (the binning put back, the cover opened again). A build that only waits
-    /// for the person's cap does not run: nothing is using the guide camera.</summary>
-    public bool IsRunning => !RunTask.IsCompleted;
+    /// <summary>A build runs, its last steps included (the binning put back, the cover opened again), or Ara puts back now what
+    /// an earlier one could not. A build that only waits for the person's cap does not run: nothing is using the guide
+    /// camera.</summary>
+    public bool IsRunning => _puttingBack || !RunTask.IsCompleted;
+
+    /// <summary>A build runs with a cap or cover on the main optics (off-axis guider): the main camera sees nothing.</summary>
+    public bool CoversMainOptics => !RunTask.IsCompleted && _rig.SharesMainOptics();
+
+    /// <summary>Refuses (ADR 0022, <c>another-routine-running</c>) what needs the guide camera while a build runs.</summary>
+    /// <param name="what">The start of the sentence: "A plan can't start".</param>
+    public void ThrowIfBuilding(string what) {
+        if (IsRunning) {
+            throw Refused(what);
+        }
+    }
+
+    internal static RefusalException Refused(string what) => InUseBy(RigOccupancy.GuideDarksToken, $"{what} while the guide dark build is running.");
+
+    private static RefusalException InUseBy(string routine, string detail) =>
+        new(RefusalCatalog.AnotherRoutineRunning, detail, new Dictionary<string, object?> { ["routine"] = routine });
+
+    private static RefusalException AlreadyBuilding() => InUseBy(RigOccupancy.GuideDarksToken, "Guide darks are already being built.");
 
     public GuideDarksRecordDto? Record() => ReadQuietly(() => _store?.GetCalibrationState().GuideDarks);
 
@@ -207,36 +372,59 @@ public sealed partial class GuideDarksService : IDisposable {
     /// Are there guide darks for this binning and exposure, on the guide camera, gain and cooler setpoint now?
     /// </summary>
     public async Task<GuideDarksMatchDto> MatchAsync(int binning, int exposureMs, CancellationToken ct) {
+        var record = Record();
+        var reason = await RecordMismatchAsync(record, binning, exposureMs, ct).ConfigureAwait(false);
+        if (reason is null && binning == record!.LiveBinning) {
+            // The guider's own file has the last word on what is in it.
+            var facts = IsRunning ? _facts : await FactsQuietlyAsync(ct).ConfigureAwait(false);
+            reason = facts is { Library.Exists: false } ? "none" : facts?.Binning == binning && FileOfOtherSize(facts) ? "binning" : null;
+        }
+        return new GuideDarksMatchDto(reason is null, reason, binning, exposureMs);
+    }
+
+    private async Task<string?> RecordMismatchAsync(GuideDarksRecordDto? record, int binning, int exposureMs, CancellationToken ct) {
         var settings = _rig.Settings();
         var setpoint = await SetpointQuietlyAsync(ct).ConfigureAwait(false);
-        var reason = GuideDarksRules.Mismatch(Record(), GuideDarksRules.CameraKey(settings), settings?.GuideCameraGain ?? 0,
+        return GuideDarksRules.Mismatch(record, GuideDarksRules.CameraKey(settings), settings?.GuideCameraGain ?? 0,
             setpoint, _clock(), binning, exposureMs);
-        return new GuideDarksMatchDto(reason is null, reason, binning, exposureMs);
     }
 
     /// <summary>
     /// The rule for every guide binning or exposure switch Ara makes by itself: call this first. Allowed when guide
     /// darks match the new binning and exposure; for another binning, the kept dark file for it is put in place of the
     /// guider's first (the caller then changes the binning, which makes the guider load it). Not allowed: keep the
-    /// current binning and exposure; a dark build for the new one now waits (<see cref="GuideDarksDto.Missing"/>).
+    /// current binning and exposure; a dark build for the new one now waits (<see cref="GuideDarksDto.Missing"/>), unless
+    /// the person chose what the darks cover (Ara then stays within it), or the darks are only not put back yet.
     /// </summary>
     public async Task<GuideDarksSwitchDto> BeforeSwitchAsync(int binning, int exposureMs, CancellationToken ct) {
         var match = await MatchAsync(binning, exposureMs, ct).ConfigureAwait(false);
         var record = Record();
+        var waits = false;
         if (match.Matching && record is not null) {
             if (binning == record.LiveBinning) {
                 return new GuideDarksSwitchDto(true, null, false);
             }
-            if (record.LibraryPath is { } path && await _rig.PutCopyInPlaceAsync(path, binning).ConfigureAwait(false)) {
+            var facts = await FactsQuietlyAsync(ct).ConfigureAwait(false);
+            waits = WaitsForThisProfile();
+            if (record.LibraryPath is { } path && !waits && facts is { KeepsCopies: true }
+                    && await _rig.CopyAsync(path, GuideDarksRules.BinningCopy(binning), GuideDarksRules.GuiderFile).ConfigureAwait(false)) {
                 Save(record with { LiveBinning = binning });
+                _facts = null; // what the guider said of the file before it
                 LogSwitchAllowed(binning, exposureMs);
                 return new GuideDarksSwitchDto(true, null, false);
             }
             match = match with { Matching = false, Reason = "not_kept" };
+        } else if (WaitsForThisProfile()) {
+            // The guider's file is not what the record says until the darks are put back.
+            waits = WaitsToLeave(binning) || await RecordMismatchAsync(record, binning, exposureMs, ct).ConfigureAwait(false) is null;
         }
-        ScheduleBuild(binning);
+        var chosen = match.Reason is "binning" or "exposure" && record is not null && record.Sets.Any(s => s.Chosen);
+        var build = !chosen && !waits;
+        if (build) {
+            ScheduleBuild(binning);
+        }
         LogSwitchRefused(binning, exposureMs, match.Reason ?? "none");
-        return new GuideDarksSwitchDto(false, match.Reason, true);
+        return new GuideDarksSwitchDto(false, match.Reason, build);
     }
 
     /// <summary>A build for <paramref name="binning"/> waits: the Guiding step and Rig setup offer it.</summary>
@@ -248,96 +436,153 @@ public sealed partial class GuideDarksService : IDisposable {
     }
 
     public async Task<GuideDarksDto> GetAsync(CancellationToken ct) {
-        string state;
-        string? message;
-        int step, steps;
-        DateTimeOffset? started;
+        bool running;
         lock (_gate) {
-            state = _state;
-            message = _message;
-            step = _step;
-            steps = _steps;
-            started = _startedAt;
+            running = RunningLocked;
         }
+        // A build that runs has the guider's one connection busy: what the guider said before it stands.
+        var facts = running ? _facts : await FactsQuietlyAsync(ct).ConfigureAwait(false);
         var settings = _rig.Settings();
         var record = Record();
-        var binnings = GuideDarksRules.Binnings(settings, record);
+        var reason = running ? null : await MissingReasonAsync(settings, record, facts, ct).ConfigureAwait(false);
+        return Compose(settings, record, facts, reason);
+    }
+
+    private GuideDarksDto Compose(Phd2SettingsDto? settings, GuideDarksRecordDto? record, GuideDarksFacts? facts, string? missingReason) {
+        var oneBinning = OneBinning(facts, record);
+        var cover = CoverKindQuietly();
+        lock (_gate) {
+            var plan = _state == WaitingCap || RunningLocked ? _plan : null;
+            var binnings = plan?.Binnings ?? GuideDarksRules.DefaultBinnings(settings, record, facts?.Binning, oneBinning);
+            var (min, max) = plan is null ? DefaultRange(settings, facts) : (plan.MinMs, plan.MaxMs);
+            var frames = plan?.Frames ?? GuideDarksRules.FramesPerExposure;
+            var stopping = _cts is { IsCancellationRequested: true } && !_run.IsCompleted;
+            return new GuideDarksDto(
+                State: _state,
+                Cover: cover,
+                Binnings: binnings,
+                ExposureMinMs: min,
+                ExposureMaxMs: max,
+                EstimateSec: GuideDarksRules.EstimateSeconds(binnings.Count, min, max, frames, facts?.ExposuresMs),
+                Missing: missingReason is not null,
+                MissingReason: missingReason,
+                Record: record,
+                Step: _step,
+                Steps: _steps,
+                StartedAtUtc: _startedAt,
+                Message: _message,
+                Choices: new GuideDarksChoicesDto(
+                    GuideDarksRules.Offered(facts?.ExposuresMs),
+                    GuideDarksRules.BinningChoices(settings, record, facts?.Binning),
+                    oneBinning,
+                    GuideDarksRules.FramesPerExposure,
+                    GuideDarksRules.PerBinningOverheadSec,
+                    GuideDarksRules.LightCheckSec),
+                Progress: _state == Building ? _progress : null,
+                Stopping: !stopping ? null : _state == Building && _stopWaitsForSet ? "after_frame_set" : "soon",
+                MessageReason: _messageReason,
+                Loaded: facts?.Library is { Loaded: true, Count: > 0 } l
+                    ? new GuideDarksLoadedDto(l.Count, l.MinExposureMs, l.MaxExposureMs)
+                    : null);
+        }
+    }
+
+    /// <summary>Only the guider's own file can hold darks. A guider that is not connected cannot be asked: a record none of
+    /// whose sets has a copy says so too.</summary>
+    private static bool OneBinning(GuideDarksFacts? facts, GuideDarksRecordDto? record) =>
+        facts is not null ? !facts.KeepsCopies : record is { Sets.Count: > 0 } && !record.Sets.Any(s => s.Kept);
+
+    /// <summary>The self-tune range and the profile's guide exposure. An exposure between two the guider offers needs the
+    /// longer one's dark: that is the one the guider uses for it.</summary>
+    private static (int MinMs, int MaxMs) DefaultRange(Phd2SettingsDto? settings, GuideDarksFacts? facts) {
         var (min, max) = GuideDarksRules.ExposureRange(settings);
-        var missingReason = await MissingReasonAsync(settings, record, binnings, min, max, ct).ConfigureAwait(false);
-        return new GuideDarksDto(
-            State: state,
-            Cover: CoverKindQuietly(),
-            Binnings: binnings,
-            ExposureMinMs: min,
-            ExposureMaxMs: max,
-            EstimateSec: GuideDarksRules.EstimateSeconds(binnings.Count, min, max),
-            Missing: missingReason is not null,
-            MissingReason: missingReason,
-            Record: record,
-            Step: step,
-            Steps: steps,
-            StartedAtUtc: started,
-            Message: message);
+        var longer = GuideDarksRules.Offered(facts?.ExposuresMs).Where(ms => ms >= max).DefaultIfEmpty(max).Min();
+        return (min, longer);
     }
 
     /// <summary>Darks missing: null when every binning Ara may guide with has darks over the whole range and no
     /// switch waits for a build; else the first reason.</summary>
     public async Task<string?> MissingReasonAsync(CancellationToken ct) {
-        var settings = _rig.Settings();
-        var record = Record();
-        var (min, max) = GuideDarksRules.ExposureRange(settings);
-        return await MissingReasonAsync(settings, record, GuideDarksRules.Binnings(settings, record), min, max, ct).ConfigureAwait(false);
+        var facts = IsRunning ? _facts : await FactsQuietlyAsync(ct).ConfigureAwait(false);
+        return await MissingReasonAsync(_rig.Settings(), Record(), facts, ct).ConfigureAwait(false);
     }
 
-    private async Task<string?> MissingReasonAsync(Phd2SettingsDto? settings, GuideDarksRecordDto? record,
-            IReadOnlyList<int> binnings, int min, int max, CancellationToken ct) {
+    private async Task<string?> MissingReasonAsync(Phd2SettingsDto? settings, GuideDarksRecordDto? record, GuideDarksFacts? facts, CancellationToken ct) {
         if (string.IsNullOrWhiteSpace(settings?.GuiderCamera) && string.IsNullOrWhiteSpace(settings?.GuiderCameraAlpacaUniqueId)) {
             return null; // no guide camera in the profile: nothing to build darks for
         }
-        if (record?.PendingBinnings is { Count: > 0 }) {
+        if ((record?.PendingBinnings ?? []).Intersect(GuideDarksRules.BinningChoices(settings, record, facts?.Binning)).Any()) {
             return "pending";
+        }
+        var library = facts?.Library;
+        if (library is { Exists: false }) {
+            return "none"; // the guider's file is gone, whatever the record says
         }
         var setpoint = await SetpointQuietlyAsync(ct).ConfigureAwait(false);
         var camera = GuideDarksRules.CameraKey(settings);
         var gain = settings?.GuideCameraGain ?? 0;
         var now = _clock();
+        // Darks the person chose are enough when they cover the exposure in use; Ara's own choice covers all it may pick.
+        var chosen = record is not null && record.Sets.Any(s => s.Chosen);
+        IEnumerable<int> binnings = chosen
+            ? [facts?.Binning ?? record!.LiveBinning]
+            : GuideDarksRules.DefaultBinnings(settings, record, facts?.Binning, OneBinning(facts, record));
+        var (min, max) = GuideDarksRules.ExposureRange(settings);
+        int[] exposures = !chosen ? [min, max]
+            : settings!.GuideExposureMs > 0 ? [settings.GuideExposureMs]
+            : [record!.Sets.First(s => s.Chosen).MinExposureMs];
         foreach (var binning in binnings) {
-            foreach (var ms in new[] { min, max }) {
+            foreach (var ms in exposures) {
                 var reason = GuideDarksRules.Mismatch(record, camera, gain, setpoint, now, binning, ms);
+                if (reason == "none" && library is { Exists: true, Compatible: true }) {
+                    return "unrecorded";
+                }
                 if (reason is not null and not "not_kept") {
                     return reason;
                 }
             }
         }
-        return null;
+        // A build that Ara lost sight of can have left darks of another binning in the file, whatever the record says.
+        return FileOfOtherSize(facts) ? "binning" : OtherDarksLoaded(record, facts) ? "unrecorded" : null;
     }
 
-    /// <summary>Start a build. With a cover Ara can close it starts at once; else it waits for the person's cap
-    /// (<see cref="Continue"/>). Refused (409) without a connected guider, while guiding, or while one runs.</summary>
-    public GuideDarksDto Start() {
-        if (!_rig.GuiderConnected()) {
-            throw new InvalidOperationException("Connect the guider first: guide darks are taken with the guide camera.");
+    /// <summary>The guider cannot use its own dark file at the binning in use: it holds frames of another size.</summary>
+    private static bool FileOfOtherSize(GuideDarksFacts? facts) => facts?.Library is { Exists: true, Compatible: false };
+
+    /// <summary>The guider's loaded darks do not reach over what the record says is in its file: something else built
+    /// them.</summary>
+    private static bool OtherDarksLoaded(GuideDarksRecordDto? record, GuideDarksFacts? facts) {
+        if (facts?.Library is not { Loaded: true, Count: > 0 } loaded || record is null || record.LiveBinning != facts.Binning
+                || record.Sets.FirstOrDefault(s => s.Binning == record.LiveBinning) is not { } set) {
+            return false;
         }
-        if (_rig.GuiderBusy()) {
-            throw new InvalidOperationException("Stop guiding first: guide darks need the guide camera.");
-        }
+        var built = GuideDarksRules.Exposures(facts.ExposuresMs, set.MinExposureMs, set.MaxExposureMs);
+        return built.Count > 0 && (loaded.MinExposureMs > built[0] || loaded.MaxExposureMs < built[^1]);
+    }
+
+    /// <summary>Start a build of <paramref name="request"/>, or of what Ara guides with. With a cover Ara can close it starts
+    /// at once; else it waits for the person's cap (<see cref="Continue"/>). Refused (409) without a connected guider, and
+    /// (ADR 0022) while the guide camera's binning is not known, while one runs, while guiding and while a routine uses the
+    /// guide camera.</summary>
+    public async Task<GuideDarksDto> StartAsync(GuideDarksBuildRequestDto? request, CancellationToken ct) {
+        ThrowIfNotFree();
+        var (facts, _) = await FactsForBuildAsync(ct).ConfigureAwait(false);
+        var settings = _rig.Settings();
+        var plan = Plan(request, settings, Record(), facts);
         var device = CoverKindQuietly() == "device";
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (RunningLocked) {
-                throw new InvalidOperationException("Guide darks are already being built.");
+                throw AlreadyBuilding();
             }
-            _message = null;
-            _step = 0;
-            _steps = 0;
-            _startedAt = null;
             if (device) {
-                BeginLocked(useCover: true);
+                BeginLocked(useCover: true, plan);
             } else {
+                ResetLocked(plan);
                 _state = WaitingCap;
             }
         }
-        return Snapshot();
+        return Compose(settings, Record(), facts, null);
     }
 
     /// <summary>The person capped the guide scope: the build goes on.</summary>
@@ -346,22 +591,152 @@ public sealed partial class GuideDarksService : IDisposable {
             if (_state != WaitingCap) {
                 throw new InvalidOperationException("No guide dark build is waiting for the cap.");
             }
+        }
+        // The rig can have changed while the build waited.
+        ThrowIfNotFree();
+        lock (_gate) {
+            if (_state != WaitingCap) {
+                throw new InvalidOperationException("No guide dark build is waiting for the cap.");
+            }
             BeginLocked(useCover: false);
         }
-        return Snapshot();
+        return Compose(_rig.Settings(), Record(), _facts, null);
     }
 
-    private void BeginLocked(bool useCover) {
+    /// <summary>The darklibrary route: the same build, started at once (a person of an older app has no Continue; the light
+    /// check stops an uncovered scope). Exposures left out are Ara's, as in the app's own build. The binning in use only:
+    /// this request cannot name one.</summary>
+    public async Task<OperationAcceptedDto> BuildLibraryAsync(BuildDarkLibraryRequestDto request, string? idempotencyKey, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(request);
+        // A bad request is refused now (ArgumentException, 400), also while the guider is not connected.
+        var valid = PHD2Guider.BuildDarkLibraryRequest(request.FrameCount, request.MinExposureMs, request.MaxExposureMs,
+            request.ClearExisting, request.Notes, request.LoadAfter).Parameters!;
+        const string op = "guider.dark_library.build";
+        var accepted = new OperationAcceptedDto(OperationId: Guid.NewGuid(), OperationType: op, AcceptedUtc: DateTimeOffset.UtcNow, IdempotencyKey: idempotencyKey);
+        if (!_rig.GuiderConnected()) {
+            throw new InvalidOperationException("guider is not connected");
+        }
+        lock (_gate) {
+            if (RunningLocked) {
+                // The retry of the request that runs is accepted again; anything else waits for its end.
+                return idempotencyKey is not null && _plan?.Key == idempotencyKey ? accepted : throw new CalibrationBuildInProgressException();
+            }
+        }
+        ThrowIfNotFree();
+        var (facts, binning) = await FactsForBuildAsync(ct).ConfigureAwait(false);
+        var settings = _rig.Settings();
+        var range = DefaultRange(settings, facts);
+        var min = valid.MinExposureMs ?? Math.Min(range.MinMs, valid.MaxExposureMs ?? range.MinMs);
+        var max = valid.MaxExposureMs ?? Math.Max(range.MaxMs, min);
+        var plan = new BuildPlan([binning], min, max, GuideDarksRules.Exposures(facts.ExposuresMs, min, max), valid.FrameCount,
+            OneBinning(facts, Record()), Chosen: min > range.MinMs || max < range.MaxMs, KeepOthers: !valid.ClearExisting,
+            Notes: valid.Notes, LoadAfter: valid.LoadAfter, Key: idempotencyKey);
+        var device = CoverKindQuietly() == "device";
+        lock (_gate) {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (RunningLocked) {
+                throw new CalibrationBuildInProgressException();
+            }
+            BeginLocked(useCover: device, plan);
+        }
+        return accepted;
+    }
+
+    /// <summary>What the guider says now. A build that does not know the binning in use could change it.</summary>
+    private async Task<(GuideDarksFacts Facts, int Binning)> FactsForBuildAsync(CancellationToken ct) =>
+        await FactsQuietlyAsync(ct, fresh: true).ConfigureAwait(false) is { Binning: int binning } facts
+            ? (facts, binning)
+            : throw new RefusalException(RefusalCatalog.GuideBinningUnknown,
+                "The guider does not say the guide camera's binning, so no guide darks are built. Check that the guide camera is connected, then try again.");
+
+    private void ThrowIfNotFree() {
+        if (!_rig.GuiderConnected()) {
+            throw new InvalidOperationException("Connect the guider first: guide darks are taken with the guide camera.");
+        }
+        _rig.ThrowIfOutOfStep();
+        lock (_gate) {
+            if (RunningLocked) {
+                throw AlreadyBuilding();
+            }
+            ThrowIfPuttingBackLocked();
+        }
+        // A cap or cover over an off-axis guider covers the main camera too.
+        var needs = RigHolding.GuideCamera | (_rig.SharesMainOptics() ? RigHolding.MainCamera : RigHolding.None);
+        if (_running?.Invoke(needs) is { } holder) {
+            throw InUseBy(holder.Token, $"Guide darks can't be built while {holder.Name} is running.");
+        }
+        if (_rig.GuiderBusy()) {
+            throw InUseBy(RigOccupancy.GuidingToken, "Stop guiding first: guide darks need the guide camera.");
+        }
+    }
+
+    private void ThrowIfPuttingBackLocked() {
+        if (_puttingBack) {
+            throw InUseBy(RigOccupancy.GuideDarksToken, "Ara is putting the darks from before back. Try again in a moment.");
+        }
+    }
+
+    private static BuildPlan Plan(GuideDarksBuildRequestDto? request, Phd2SettingsDto? settings, GuideDarksRecordDto? record, GuideDarksFacts? facts) {
+        var one = OneBinning(facts, record);
+        var defaults = GuideDarksRules.DefaultBinnings(settings, record, facts?.Binning, one);
+        var range = DefaultRange(settings, facts);
+        var min = request?.MinExposureMs ?? range.MinMs;
+        var max = request?.MaxExposureMs ?? range.MaxMs;
+        if (min < 1 || max > GuideDarksRules.MaxExposureMs || min > max) {
+            throw new ArgumentOutOfRangeException(nameof(request), "The shortest exposure must not be longer than the longest one, and both must be 1 ms to 10 min.");
+        }
+        var exposures = GuideDarksRules.Exposures(facts?.ExposuresMs, min, max);
+        if (exposures.Count == 0) {
+            throw new ArgumentOutOfRangeException(nameof(request), "The guider offers no exposure in this range.");
+        }
+        var binnings = request?.Binnings is { Count: > 0 } asked ? asked.Distinct().Order().ToList() : defaults;
+        if (binnings.Except(GuideDarksRules.BinningChoices(settings, record, facts?.Binning)).Any()) {
+            throw new ArgumentOutOfRangeException(nameof(request), "The guide camera does not offer this binning.");
+        }
+        if (one && binnings.Count > 1) {
+            throw new ArgumentOutOfRangeException(nameof(request), "This guider keeps darks for one binning at a time. Choose one.");
+        }
+        // One binning at a time: another one than Ara waits for is a choice, another one than the one in use is not (Ara
+        // guides at it afterwards).
+        var wanted = one ? (record?.PendingBinnings ?? []).Intersect(defaults) : defaults;
+        return new BuildPlan(binnings, min, max, exposures, GuideDarksRules.FramesPerExposure, one,
+            Chosen: min > range.MinMs || max < range.MaxMs || wanted.Except(binnings).Any(), Notes: "Ara guide darks");
+    }
+
+    private void ResetLocked(BuildPlan plan) {
+        _plan = plan;
+        _message = null;
+        _messageReason = null;
+        _messageOf = null;
+        _progress = null;
+        _stopWaitsForSet = false;
+        _step = 0;
+        _steps = 0;
+        _startedAt = null;
+    }
+
+    /// <param name="plan">The build's plan; null for the one that waited for the cap.</param>
+    private void BeginLocked(bool useCover, BuildPlan? plan = null) {
+        ThrowIfPuttingBackLocked();
+        var claim = _rig.ClaimBuild();
+        // Only now: a claim that is refused leaves what the page shows of the last build.
+        if (plan is not null) {
+            ResetLocked(plan);
+        }
         _cts?.Dispose();
         _cts = new CancellationTokenSource();
         _startedAt = _clock();
         _state = useCover ? ClosingCover : Checking;
         var token = _cts.Token;
-        _run = Task.Run(() => RunAsync(useCover, token), CancellationToken.None);
+        var begun = _plan!;
+        // The darks belong to the profile that is open now, also when another one is opened during the build.
+        var profile = _rig.ProfileId();
+        _run = Task.Run(() => RunAsync(begun, profile, useCover, claim, token), CancellationToken.None);
     }
 
-    /// <summary>Stop a build (or the wait for the cap). A cover Ara closed is opened again. The guider has no cancel for the
-    /// library it shoots: that one finishes first, then the cover opens and this returns.</summary>
+    /// <summary>Stop a build (or the wait for the cap): what it took so far is thrown away and the guider has the darks,
+    /// binning and exposure it had before. A cover Ara closed is opened again. A guider without a cancel command finishes
+    /// the exposures it takes now first: this then returns before the end (<see cref="GuideDarksDto.Stopping"/>).</summary>
     public async Task StopAsync() {
         Task run;
         CancellationTokenSource? cts;
@@ -379,155 +754,79 @@ public sealed partial class GuideDarksService : IDisposable {
         if (cts is not null) {
             await cts.CancelAsync().ConfigureAwait(false);
         }
-        await run.ConfigureAwait(false);
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Background build boundary: the guider, the cover and the frame fetch can throw anything; the build ends failed with the reason, never an unobserved task fault.")]
-    private async Task RunAsync(bool useCover, CancellationToken ct) {
-        var closedCover = false;
-        int? startBinning = null;
-        int? current = null;
         try {
-            if (useCover) {
-                if (!await _rig.SetCoverAsync(open: false, ct).ConfigureAwait(false)) {
-                    Fail("The cover did not close. Close it, or put the cap on the guide scope, then try again.");
-                    return;
-                }
-                closedCover = true;
-            }
-            SetState(Checking);
-            var light = GuideDarksLightCheck.Judge(await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct)
-                .ConfigureAwait(false));
-            LogLightCheck(light.Seen ?? "nothing", light.Stars, light.SoftStars, light.ShortMedian, light.LongMedian, light.RegionRise);
-            if (light.Seen is not null) {
-                Fail(light.Seen == "stars"
-                    ? "The guide camera sees stars. Cover the guide scope fully, then try again."
-                    : "The guide camera sees light. Cover the guide scope fully, then try again.");
-                return;
-            }
-            var settings = _rig.Settings();
-            var record = Record();
-            var binnings = GuideDarksRules.Binnings(settings, record);
-            var (min, max) = GuideDarksRules.ExposureRange(settings);
-            startBinning = await _rig.BinningAsync(ct).ConfigureAwait(false);
-            // The binning in use is built last, so the guider ends with darks for what it guides with.
-            var order = binnings.Where(b => b != startBinning).Append(startBinning.Value).Distinct().ToList();
-            lock (_gate) {
-                _steps = order.Count;
-            }
-            var setpoint = await SetpointQuietlyAsync(ct).ConfigureAwait(false);
-            var sets = new List<GuideDarkSetDto>();
-            var binTwoUnsupported = false;
-            string? path = null;
-            current = startBinning.Value;
-            for (var i = 0; i < order.Count; i++) {
-                var binning = order[i];
-                lock (_gate) {
-                    _step = i + 1;
-                    _state = Building;
-                }
-                if (binning != current) {
-                    current = await _rig.SetBinningAsync(binning, ct).ConfigureAwait(false);
-                    if (current != binning) {
-                        // The camera cannot bin this way: Ara never picks it.
-                        binTwoUnsupported |= binning == 2;
-                        LogBinningRefused(binning, current.Value);
-                        continue;
-                    }
-                }
-                path = await _rig.BuildAsync(min, max, GuideDarksRules.FramesPerExposure, ct).ConfigureAwait(false) ?? path;
-                var kept = path is not null && await _rig.KeepCopyAsync(path, binning).ConfigureAwait(false);
-                sets.Add(new GuideDarkSetDto(binning, min, max, _clock(), kept));
-            }
-            if (current != startBinning.Value) {
-                current = await _rig.SetBinningAsync(startBinning.Value, ct).ConfigureAwait(false);
-            }
-            var cameraKey = GuideDarksRules.CameraKey(settings);
-            Save(new GuideDarksRecordDto(cameraKey, settings?.GuideCameraGain ?? 0, setpoint, sets,
-                LiveBinning: startBinning.Value, LibraryPath: path, BinTwoUnsupported: binTwoUnsupported, PendingBinnings: []));
-            LogBuilt(sets.Count, min, max);
-            SetState(Done);
-        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
-            SetState(Stopped);
-        } catch (Exception ex) {
-            LogBuildFailed(ex);
-            Fail("The guide darks could not be built: " + ex.Message);
-        } finally {
-            // A build that ended at another binning puts the guider back on the one it guided with.
-            if (startBinning is int start && current is int now && now != start) {
-                await RestoreBinningQuietlyAsync(start).ConfigureAwait(false);
-            }
-            if (closedCover) {
-                lock (_gate) {
-                    if (_state == Done) {
-                        _state = OpeningCover;
-                    }
-                }
-                var opened = await OpenCoverQuietlyAsync().ConfigureAwait(false);
-                lock (_gate) {
-                    if (_state == OpeningCover) {
-                        _state = Done;
-                    }
-                    if (!opened && _message is null) {
-                        _message = "The cover did not open again. Open it before you image.";
-                    }
-                }
-            }
+            await run.WaitAsync(StopWait).ConfigureAwait(false);
+        } catch (TimeoutException) {
+            // it ends later: Stopping says so
         }
     }
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Putting the binning back after a failed or stopped build is best-effort; a fault is logged.")]
-    private async Task RestoreBinningQuietlyAsync(int binning) {
-        try {
-            await _rig.SetBinningAsync(binning, CancellationToken.None).ConfigureAwait(false);
-        } catch (Exception ex) {
-            LogBinningNotRestored(binning, ex);
-        }
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Opening the cover after a build is best-effort: a fault is told to the person, never a daemon fault.")]
-    private async Task<bool> OpenCoverQuietlyAsync() {
-        try {
-            return await _rig.SetCoverAsync(open: true, CancellationToken.None).ConfigureAwait(false);
-        } catch (Exception ex) {
-            LogCoverOpenFailed(ex);
-            return false;
-        }
-    }
-
-    private void Fail(string message) {
-        lock (_gate) {
-            _state = Failed;
-            _message = message;
-        }
-    }
-
-    private void SetState(string state) {
-        lock (_gate) {
-            _state = state;
-        }
-    }
-
-    private GuideDarksDto Snapshot() {
-        var settings = _rig.Settings();
+    /// <summary>The guider's darks were deleted: the record and the kept copies go too.</summary>
+    public async Task ForgetAsync() {
         var record = Record();
-        var binnings = GuideDarksRules.Binnings(settings, record);
-        var (min, max) = GuideDarksRules.ExposureRange(settings);
-        lock (_gate) {
-            return new GuideDarksDto(_state, CoverKindQuietly(), binnings, min, max,
-                GuideDarksRules.EstimateSeconds(binnings.Count, min, max), false, null, record, _step, _steps, _startedAt, _message);
+        await _putBack.WaitAsync().ConfigureAwait(false);
+        try {
+            // Nothing from before a build comes back after this either. What waits for another profile stays.
+            List<Waiting> here;
+            lock (_gate) {
+                here = _waiting.Where(MayBeHere).ToList();
+            }
+            var paths = here.Where(w => !w.Found).Select(w => w.Changes.Path).Append(_facts?.Library?.Path).Append(record?.LibraryPath)
+                .OfType<string>().Distinct().ToList();
+            foreach (var path in paths) {
+                foreach (var name in _rig.Copies(path).Where(n => GuideDarksRules.BeforeBuildBinning(n) is not null)) {
+                    await _rig.RemoveCopyAsync(path, name).ConfigureAwait(false);
+                }
+            }
+            lock (_gate) {
+                _waiting.RemoveAll(w => here.Contains(w) && (!w.Found || paths.Contains(w.Changes.Path!)));
+                if (_messageOf is { } gone && !_waiting.Contains(gone)) {
+                    (_message, _messageReason, _messageOf) = (gone.Message, gone.Reason, null);
+                }
+            }
+            _facts = null;
+        } finally {
+            _putBack.Release();
         }
+        if (record is null) {
+            return;
+        }
+        if (record.LibraryPath is { } library) {
+            foreach (var set in record.Sets) {
+                await _rig.RemoveCopyAsync(library, GuideDarksRules.BinningCopy(set.Binning)).ConfigureAwait(false);
+            }
+        }
+        // What the camera cannot do stays true.
+        Save(record.BinTwoUnsupported ? record with { Sets = [], PendingBinnings = [], LibraryPath = null } : null);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "What the guider says is advisory here: no answer reads as not known.")]
+    private async Task<GuideDarksFacts?> FactsQuietlyAsync(CancellationToken ct, bool fresh = false) {
+        if (!_rig.GuiderConnected()) {
+            return _facts = null;
+        }
+        if (!fresh && _facts is { } known && Environment.TickCount64 - Volatile.Read(ref _factsAt) < FactsAge.TotalMilliseconds) {
+            return known;
+        }
+        try {
+            _facts = await _rig.FactsAsync(ct).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
+            LogFactsUnread(ex);
+            _facts = null;
+        }
+        Volatile.Write(ref _factsAt, Environment.TickCount64);
+        NoteCopyLeftBehind(_facts);
+        return _facts;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store fault only loses the note; the darks themselves are on the guider.")]
-    private void Save(GuideDarksRecordDto record) {
+    private void Save(GuideDarksRecordDto? record, GuiderCalibrationEntryDto? stamp = null) {
         try {
             if (_store is not null) {
-                _store.PutCalibrationState(_store.GetCalibrationState() with { GuideDarks = record });
+                var state = _store.GetCalibrationState();
+                _store.PutCalibrationState(state with { GuideDarks = record, DarkLibrary = stamp ?? state.DarkLibrary });
             }
         } catch (Exception ex) {
             LogRecordNotKept(ex);
@@ -571,31 +870,17 @@ public sealed partial class GuideDarksService : IDisposable {
             _cts?.Dispose();
             _cts = null;
         }
+        _putBack.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: switch to {Binning}x{Binning} at {ExposureMs} ms allowed, its darks put in place")]
     private partial void LogSwitchAllowed(int binning, int exposureMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: switch to {Binning}x{Binning} at {ExposureMs} ms refused ({Reason}); the current binning and exposure stay, a dark build waits")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: switch to {Binning}x{Binning} at {ExposureMs} ms refused ({Reason}); the current binning and exposure stay")]
     private partial void LogSwitchRefused(int binning, int exposureMs, string reason);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the camera answered {Got}x{Got} when asked for {Binning}x{Binning}; that binning is skipped")]
-    private partial void LogBinningRefused(int binning, int got);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the light check sees {Seen}: {Stars} sharp and {SoftStars} soft star(s), median {ShortMedian} then {LongMedian}, largest rise of a region {RegionRise}")]
-    private partial void LogLightCheck(string seen, int stars, int softStars, int shortMedian, int longMedian, int regionRise);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks built for {Binnings} binning(s), {MinMs}-{MaxMs} ms")]
-    private partial void LogBuilt(int binnings, int minMs, int maxMs);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Guide darks: the build failed")]
-    private partial void LogBuildFailed(Exception ex);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Guide darks: the cover did not open after the build")]
-    private partial void LogCoverOpenFailed(Exception ex);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Guide darks: the guider's binning could not be put back to {Binning}x{Binning}")]
-    private partial void LogBinningNotRestored(int binning, Exception ex);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Guide darks: the guider did not say what darks it has")]
+    private partial void LogFactsUnread(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Guide darks: the record could not be kept in the profile")]
     private partial void LogRecordNotKept(Exception ex);

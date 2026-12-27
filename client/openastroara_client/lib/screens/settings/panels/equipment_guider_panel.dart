@@ -965,7 +965,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           ],
         ),
       ),
-      // What guide darks exist, and their build while any are missing.
+      // What guide darks exist, and their build.
       const Padding(
         padding: EdgeInsets.only(top: 8),
         child: GuideDarksLine(),

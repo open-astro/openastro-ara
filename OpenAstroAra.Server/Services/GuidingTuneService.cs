@@ -152,12 +152,15 @@ public sealed partial class GuidingTuneService : IDisposable {
     internal TimeSpan AssistantTimeout { get; set; } = TimeSpan.FromMinutes(25);
 
     private readonly Func<CancellationToken, Task<string?>>? _guideDarksMissing;
+    private readonly Action? _throwIfDarkBuild;
 
     /// <param name="guideDarksMissing">Why guide darks are missing (<see cref="GuideDarksService.MissingReasonAsync(CancellationToken)"/>),
     /// null when they are there; the step's card offers the build.</param>
+    /// <param name="throwIfDarkBuild">Throws the refusal while a guide dark build has the guide camera.</param>
     public GuidingTuneService(IGuidingTuneRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuidingTuneService>? logger = null,
-            Func<CancellationToken, Task<string?>>? guideDarksMissing = null) {
+            Func<CancellationToken, Task<string?>>? guideDarksMissing = null, Action? throwIfDarkBuild = null) {
         _guideDarksMissing = guideDarksMissing;
+        _throwIfDarkBuild = throwIfDarkBuild;
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
         _store = store;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -260,6 +263,7 @@ public sealed partial class GuidingTuneService : IDisposable {
         if (mode is not ("auto" or "always" or "skip")) {
             throw new ArgumentOutOfRangeException(nameof(request), $"assistant must be auto, always or skip, not '{request.Assistant}'.");
         }
+        _throwIfDarkBuild?.Invoke();
         var (spot, refusal) = _rig.PickSpot(_clock());
         if (spot is null) {
             throw new InvalidOperationException(refusal ?? "There is no tuning spot above your horizon now.");
