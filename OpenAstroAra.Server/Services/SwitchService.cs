@@ -816,18 +816,10 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
             return;
         }
         try {
-            var payload = new System.Text.Json.Nodes.JsonObject {
-                ["device_id"] = conn.Device.UniqueId,
-                ["device_name"] = conn.Device.Name,
-                ["port_id"] = port.Id,
-                ["port_name"] = port.Name,
-                ["commanded"] = commanded,
-                ["read_back"] = port.Value,
-                ["tolerance_pct"] = tolerancePct,
-            };
-            // ToJsonString()+Parse is the AOT-safe JsonElement construction (EquipmentFaultHub pattern).
-            using var doc = System.Text.Json.JsonDocument.Parse(payload.ToJsonString());
-            _ = _ws.PublishAsync(WsEventCatalog.SwitchValueMismatch, doc.RootElement.Clone(), CancellationToken.None);
+            var payload = new SwitchValueMismatchPayload(
+                conn.Device.UniqueId, conn.Device.Name, port.Id, port.Name, commanded, port.Value, tolerancePct);
+            _ = _ws.PublishAsync(WsEventCatalog.SwitchValueMismatch, System.Text.Json.JsonSerializer.SerializeToElement(
+                payload, AraJsonSerializerContext.Default.SwitchValueMismatchPayload), CancellationToken.None);
         } catch (Exception ex) {
             LogMismatchPublishFailed(ex);
         }

@@ -51,6 +51,8 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
+
         private FaultSink _faults = null!;
         private CapturingLogger _log = null!;
 
@@ -60,7 +62,9 @@ namespace OpenAstroAra.Test {
             _log = new CapturingLogger();
         }
 
-        private static DeviceCommandPolicy Policy(bool optional = false, int unreadable = 0, int maxPolls = 20, int hardMs = 50) =>
+        // A test about the hard timeout sets a short one. The others make calls that return at once, and a short one can
+        // run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Policy(bool optional = false, int unreadable = 0, int maxPolls = 20, int hardMs = 10_000) =>
             new(DeviceType.Rotator, TimeSpan.FromMilliseconds(hardMs), TimeSpan.FromMilliseconds(1), maxPolls, optional, unreadable);
 
         private Task Run(DeviceCommandPolicy policy, Action call, Func<bool?>? terminal = null, bool live = true, bool current = true,
@@ -93,10 +97,12 @@ namespace OpenAstroAra.Test {
             TaskScheduler.UnobservedTaskException += OnUnobserved;
             using var release = new ManualResetEventSlim(false);
             try {
+                var back = false;
                 var sw = Stopwatch.StartNew();
                 var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                    Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(10)); throw new InvalidOperationException(Marker); }));
-                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+                    Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(60)); Volatile.Write(ref back, true); throw new InvalidOperationException(Marker); }));
+                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), "the limit is 50 ms; the rest is room for a busy machine");
+                Assert.That(Volatile.Read(ref back), Is.False, "the command does not wait for the call to come back");
                 Assert.That(ex!.Message, Does.Contain("did not complete within"));
                 var fault = _faults.Faults.Single();
                 Assert.That((fault.DeviceType, fault.Kind), Is.EqualTo((DeviceType.Rotator, EquipmentFaultKind.StallTimeout)));
@@ -162,8 +168,14 @@ namespace OpenAstroAra.Test {
             Assert.That(reads, Has.Count.EqualTo(2), "over at the third still read in a row");
         }
 
-        /// <summary>A device whose left move is stopped: who owns it, what its reads say, and the stops it got.</summary>
+        /// <summary>A device whose left move is stopped: who owns it, what its reads say, and the stops it got. Its clock goes
+        /// on by <see cref="LookEvery"/> with each look at it and not otherwise, so a slow machine changes no count.</summary>
         private sealed class LeftMoving {
+            public static readonly TimeSpan NotBefore = TimeSpan.FromMilliseconds(150);
+            private static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(50);
+            private readonly DeviceHealthTrackerTest.ManualClock _clock = new();
+            /// <summary>On the device's clock, since the first stop.</summary>
+            public TimeSpan Elapsed => _clock.GetElapsedTime(0);
             public volatile bool CallIsOpen;
             public volatile bool Taken;
             public volatile bool NewerOnItsWay;
@@ -182,13 +194,17 @@ namespace OpenAstroAra.Test {
 
             public DeviceCommandStop Stop() => new(
                 HasDevice: () => !Gone,
-                Turn: isDue => new DeviceCommandStopTurn(Taken, !CallIsOpen, isDue(!CallIsOpen) && !NewerOnItsWay ? StopAsync : null),
+                Turn: isDue => {
+                    var callIsOver = !CallIsOpen; // read once: the test changes it meanwhile
+                    return new DeviceCommandStopTurn(Taken, callIsOver, isDue(callIsOver) && !NewerOnItsWay ? StopAsync : null);
+                },
                 Place: (after, _) => {
                     ReadForAnEarlierStop |= after < _stopUtc;
+                    _clock.Advance(LookEvery);
                     return Task.FromResult(Place(Stops));
                 },
-                HasMoved: (a, b) => a != b, Clock: TimeProvider.System,
-                Poll: TimeSpan.FromMilliseconds(5), StillFor: TimeSpan.FromMilliseconds(10), NotBefore: TimeSpan.FromMilliseconds(150), Sends: 3);
+                HasMoved: (a, b) => a != b, Clock: _clock,
+                Poll: TimeSpan.FromMilliseconds(5), StillFor: TimeSpan.FromMilliseconds(10), NotBefore: NotBefore, Sends: 3);
         }
 
         /// <summary>Lets go of a command to <paramref name="device"/>, as the flats do, and begins the wait of the plan after them.</summary>
@@ -208,12 +224,11 @@ namespace OpenAstroAra.Test {
         public async Task A_device_left_moving_gets_a_stop_until_it_stands_still(int stopsItNeeds) {
             var moves = 0.0;
             var device = new LeftMoving { Place = stops => stops < stopsItNeeds ? (++moves, 20) : (10, 20) };
-            var sw = Stopwatch.StartNew();
 
             await (await EndLeftAsync(device)).WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.That((device.Stops, device.ReadForAnEarlierStop, _faults.Faults.Count), Is.EqualTo((stopsItNeeds, false, 0)));
-            Assert.That(sw.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(150 * stopsItNeeds)), "never at rest, nor stopped again, this soon after a stop");
+            Assert.That(device.Elapsed, Is.GreaterThanOrEqualTo(LeftMoving.NotBefore * stopsItNeeds), "never at rest, nor stopped again, this soon after a stop");
         }
 
         [TestCase("somebody has moved it since", 0)]
@@ -235,7 +250,7 @@ namespace OpenAstroAra.Test {
         public async Task A_left_move_whose_call_is_open_is_not_over_and_gets_one_more_stop_when_the_call_is_back() {
             var device = new LeftMoving { CallIsOpen = true };
             var over = await EndLeftAsync(device);
-            await Task.Delay(300);
+            await WaitForAsync(() => device.Elapsed >= LeftMoving.NotBefore * 2, "looks at the device past the time of a second stop");
             var early = (over.IsCompleted, device.Stops);
 
             device.CallIsOpen = false;
@@ -247,11 +262,18 @@ namespace OpenAstroAra.Test {
         // Rule 6: a read that fails or cannot be trusted is never "at rest". Only the limit ends the wait.
         [Test]
         public async Task A_device_left_moving_that_cannot_be_read_gets_its_stops_and_is_never_at_rest() {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
-            var device = new LeftMoving { Place = _ => null };
+            // The limit comes long after the time of a fourth stop, or of an end.
+            using var limit = new CancellationTokenSource();
+            var device = new LeftMoving();
+            device.Place = _ => {
+                if (device.Elapsed >= LeftMoving.NotBefore * 6) {
+                    limit.Cancel();
+                }
+                return null;
+            };
             var over = await EndLeftAsync(device, limit.Token);
 
-            await Assert.CatchAsync<OperationCanceledException>(() => over.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.CatchAsync<OperationCanceledException>(() => over.WaitAsync(TimeSpan.FromMinutes(1)));
 
             Assert.That(device.Stops, Is.EqualTo(3));
         }
@@ -420,29 +442,28 @@ namespace OpenAstroAra.Test {
             private readonly List<string> _done = new();
             public string Done { get { lock (_done) { return string.Join(", ", _done); } } }
             private void Note(string what) { lock (_done) { _done.Add(what); } }
-            public DeviceCommandWatch Watch(int unreadableMs = 10_000, int limitMs = 10_000) => new(
+            // The watch's own limit is far longer than any wait of a test: a watch that misses the end must not pass by running out.
+            public DeviceCommandWatch Watch(int unreadableMs = 10_000) => new(
                 IsOver: () => Over, Position: () => { Interlocked.Increment(ref Reads); return Position(); },
                 Objection: at => at > 10 ? $"{at} is too far" : null, IsMoving: () => Moving(),
                 HasMoved: (before, now) => before != now, CurrentDevice: () => Device, UnreadableReason: "no position",
-                UnreadableLimit: TimeSpan.FromMilliseconds(unreadableMs), Limit: TimeSpan.FromMilliseconds(limitMs),
+                UnreadableLimit: TimeSpan.FromMilliseconds(unreadableMs), Limit: Soon * 60,
                 Stopping: reason => Note(reason),
                 Stop: () => { Note("stop"); if (Interlocked.Decrement(ref StopFailures) >= 0) { throw new InvalidOperationException("no answer"); } },
                 Stopped: () => Note("stopped"));
         }
 
-        // The watch has ended when it no longer reads.
-        private static async Task<bool> EndedAsync(Watched device) {
-            await Task.Delay(50);
-            var reads = Volatile.Read(ref device.Reads);
-            await Task.Delay(100);
-            return Volatile.Read(ref device.Reads) == reads;
+        // A watch that should have ended reads the device no more: these are the reads it makes after that point.
+        private static Task MoreReadsAsync(Watched device, int count) {
+            var goal = Volatile.Read(ref device.Reads) + count;
+            return WaitForAsync(() => Volatile.Read(ref device.Reads) >= goal, "the watch to go on");
         }
 
         [TestCase(0, "20 is too far, stop, stopped")]
         [TestCase(1, "20 is too far, stop, stop, stopped")] // a lost stop is sent again
         public async Task A_device_that_leaves_its_way_is_stopped_although_nobody_waits(int stopFailures, string done) {
             var device = new Watched { Position = () => 20, StopFailures = stopFailures };
-            new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch());
+            _ = new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch());
             await WaitForAsync(() => _faults.Faults.Count == 1, "the fault");
             Assert.That(device.Done, Is.EqualTo(done));
             Assert.That((_faults.Faults[0].Kind, _faults.Faults[0].Details), Is.EqualTo((EquipmentFaultKind.OpError, "20 is too far")));
@@ -451,7 +472,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_device_that_moves_and_does_not_say_where_it_is_is_stopped() {
             var device = new Watched { Position = () => null };
-            new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch(unreadableMs: 20));
+            _ = new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch(unreadableMs: 20));
             await WaitForAsync(() => _faults.Faults.Count == 1, "the fault");
             Assert.That(device.Done, Is.EqualTo("no position, stop, stopped"));
         }
@@ -461,8 +482,7 @@ namespace OpenAstroAra.Test {
             var device = new Watched();
             // It ends while the position is read: that read says nothing about this command.
             device.Position = () => { device.Over = true; return 20; };
-            new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch());
-            Assert.That(await EndedAsync(device), Is.True);
+            await new DeviceCommand(Policy(), _faults, _log).CallWatched(() => { }, device.Watch()).WaitAsync(Soon);
             Assert.That((device.Done, _faults.Faults.Count), Is.EqualTo(("", 0)));
         }
 
@@ -471,10 +491,9 @@ namespace OpenAstroAra.Test {
             using var release = new ManualResetEventSlim(false);
             var device = new Watched { Moving = () => false };
             var call = Task.Run(() => new DeviceCommand(Policy(), _faults, _log).CallWatched(() => release.Wait(TimeSpan.FromSeconds(10)), device.Watch()));
-            Assert.That(await EndedAsync(device), Is.False, "the call is not back yet");
+            await MoreReadsAsync(device, 10); // it stands still at each of them, but the call is not back yet
             release.Set();
-            await call;
-            Assert.That(await EndedAsync(device), Is.True);
+            await call.WaitAsync(Soon); // the call, then the watch
             Assert.That(device.Done, Is.Empty);
         }
 
@@ -482,9 +501,14 @@ namespace OpenAstroAra.Test {
         [TestCase(false, false)] // rule 6: an unreadable flag is not "at rest"
         public async Task A_device_without_a_motion_flag_rests_when_its_position_stays(bool optional, bool ends) {
             var device = new Watched { Moving = () => null };
-            new DeviceCommand(Policy(optional: optional, unreadable: 5), _faults, _log).CallWatched(() => { }, device.Watch(unreadableMs: 20));
-            Assert.That(await EndedAsync(device), Is.EqualTo(ends));
-            device.Over = true;
+            var watch = new DeviceCommand(Policy(optional: optional, unreadable: 5), _faults, _log).CallWatched(() => { }, device.Watch(unreadableMs: 20));
+            if (!ends) {
+                await WaitForAsync(() => Volatile.Read(ref device.Reads) > 0, "the first read");
+                await Task.Delay(30); // the position has stayed for longer than the limit now
+                await MoreReadsAsync(device, 3);
+                device.Over = true;
+            }
+            await watch.WaitAsync(Soon);
         }
     }
 }

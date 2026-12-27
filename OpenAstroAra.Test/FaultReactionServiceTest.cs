@@ -72,15 +72,16 @@ namespace OpenAstroAra.Test {
             telescope = new Mock<ITelescopeService>();
             notifications = new Mock<INotificationService>();
             ws = new Mock<IWsBroadcaster>();
-            published = new List<(string, JsonElement)>();
-            posted = new List<NotificationDto>();
+            // The fakes keep the lists of their own test: a late call of the test before lands in that one's lists.
+            var events = published = new List<(string, JsonElement)>();
+            var notices = posted = new List<NotificationDto>();
             lock (heldTexts) { heldTexts.Clear(); } // the fixture instance is shared across tests
 
             ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
-                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => { lock (published) { published.Add((t, p)); } })
+                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, JsonElement, CancellationToken>((t, p, _) => { lock (events) { events.Add((t, p)); } })
                 .Returns(Task.CompletedTask);
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
-                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (posted) { posted.Add(n); } })
+                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (notices) { notices.Add(n); } })
                 .Returns(Task.CompletedTask);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid>());
             sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
@@ -1330,7 +1331,8 @@ namespace OpenAstroAra.Test {
             lock (published) {
                 Assert.That(published.Select(e => e.Type), Does.Contain(WsEventCatalog.EquipmentFault.Token));
             }
-            Assert.That(posted.Select(n => n.Title), Does.Contain("Guide star lost — sequence paused"));
+            // The action goes out first, the notification follows.
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Any(n => n.Title == "Guide star lost — sequence paused"); } }), Is.True);
         }
 
         [Test]
@@ -1497,9 +1499,10 @@ namespace OpenAstroAra.Test {
             hub.Publish(fault);
             pausing.SetResult(new List<Guid>());
             Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
-            hub.Recovered(fault); // the guider reopened its camera, as after an AlpacaBridge restart
+            // The guider reopened its camera, as after an AlpacaBridge restart. "Guide camera back" would be posted inside
+            // this call, or by an episode that is not over yet.
+            hub.Recovered(fault);
             await guiderService.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            await Task.Delay(50);
 
             Assert.That(posted, Is.Empty, "nothing was running and the camera is back: nothing to tell");
             log.Verify(l => l.RecordActionAsync(fault, "notify_only", null, It.IsAny<CancellationToken>()), Times.Once, "the drop stays in the fault log");
@@ -1537,7 +1540,7 @@ namespace OpenAstroAra.Test {
 
             hub.Publish(GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected"));
             Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
-            await Task.Delay(50); // the drop's first episode is over; its wait goes on
+            Assert.That(await WaitUntilAsync(() => !guiderService.HasEpisode(DeviceType.Guider)), Is.True, "the drop's first episode is over; its wait goes on");
             Volatile.Write(ref active, true);
             hub.Publish(GuiderFault(EquipmentFaultKind.Disconnected, "link_down")); // the guider program died
 

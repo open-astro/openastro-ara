@@ -1865,6 +1865,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planWaitsForRise(String time) {
+    return 'The target rises at $time. You can start the plan then.';
+  }
+
+  @override
   String get planStartImaging => 'Start imaging';
 
   @override
@@ -1981,6 +1986,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get planFramingClear => 'Clear framing';
+
+  @override
+  String get tonightSkyTitle => 'Tonight\'s Sky';
 
   @override
   String get planRotateCamera => 'Rotate camera';
@@ -5942,6 +5950,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get actionResumeSequence => 'resume the sequence';
+
+  @override
+  String get actionChangeRunningPlan => 'change the running plan';
 
   @override
   String get actionSave => 'save that';
@@ -12679,6 +12690,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
+  String get rotatorReverseDirection => 'Reverse direction';
+
+  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override
@@ -13579,6 +13593,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String versionTestBuild(String server, String app) {
     return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
+
+  @override
+  String get helpGroup => 'Help';
+
+  @override
+  String helpForDevice(String device) {
+    return 'For your $device';
+  }
+
+  @override
+  String get helpRelatedSettings => 'Related settings:';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -15469,6 +15494,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planTapShutter => 'Toque no obturador para iniciar o plano';
 
   @override
+  String planWaitsForRise(String time) {
+    return 'O alvo nasce às $time. Você pode iniciar o plano nessa hora.';
+  }
+
+  @override
   String get planStartImaging => 'Começar a fotografar';
 
   @override
@@ -15585,6 +15615,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planFramingClear => 'Remover enquadramento';
+
+  @override
+  String get tonightSkyTitle => 'Céu desta noite';
 
   @override
   String get planRotateCamera => 'Girar câmera';
@@ -19587,6 +19620,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get actionResumeSequence => 'retomar a sequência';
+
+  @override
+  String get actionChangeRunningPlan => 'alterar o plano em andamento';
 
   @override
   String get actionSave => 'salvar isso';
@@ -26405,6 +26441,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceReverse => 'Inverter';
 
   @override
+  String get rotatorReverseDirection => 'Inverter direção';
+
+  @override
   String get padStopGuidingShort => 'Pare o guiamento para mover';
 
   @override
@@ -27313,4 +27352,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String versionTestBuild(String server, String app) {
     return 'O Ara no SBC ($server) e este app ($app) têm versões diferentes, e um deles é uma versão de teste.';
   }
+
+  @override
+  String get helpGroup => 'Ajuda';
+
+  @override
+  String helpForDevice(String device) {
+    return 'Para o seu $device';
+  }
+
+  @override
+  String get helpRelatedSettings => 'Configurações relacionadas:';
 }

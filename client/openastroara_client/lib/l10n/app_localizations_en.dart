@@ -1865,6 +1865,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planWaitsForRise(String time) {
+    return 'The target rises at $time. You can start the plan then.';
+  }
+
+  @override
   String get planStartImaging => 'Start imaging';
 
   @override
@@ -1981,6 +1986,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planFramingClear => 'Clear framing';
+
+  @override
+  String get tonightSkyTitle => 'Tonight\'s Sky';
 
   @override
   String get planRotateCamera => 'Rotate camera';
@@ -5942,6 +5950,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionResumeSequence => 'resume the sequence';
+
+  @override
+  String get actionChangeRunningPlan => 'change the running plan';
 
   @override
   String get actionSave => 'save that';
@@ -12679,6 +12690,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
+  String get rotatorReverseDirection => 'Reverse direction';
+
+  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override
@@ -13579,4 +13593,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String versionTestBuild(String server, String app) {
     return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
+
+  @override
+  String get helpGroup => 'Help';
+
+  @override
+  String helpForDevice(String device) {
+    return 'For your $device';
+  }
+
+  @override
+  String get helpRelatedSettings => 'Related settings:';
 }

@@ -6,6 +6,18 @@ import '../../theme/ara_metrics.dart';
 import '../fit_pane.dart';
 import '../help_icon.dart';
 
+/// A focus picker that is locked while its readout runs. M3 gives a disabled
+/// picked segment no fill: it would no longer show what runs.
+final ButtonStyle kLockedPickStyle = ButtonStyle(
+  visualDensity: VisualDensity.compact,
+  backgroundColor: WidgetStateProperty.resolveWith(
+    (states) =>
+        states.containsAll({WidgetState.selected, WidgetState.disabled})
+        ? AraColors.textSecondary.withValues(alpha: 0.24)
+        : null,
+  ),
+);
+
 /// One instrument on the Smart Focus pane: a flat, borderless group (rounded
 /// panel fill, generous padding) with a headline row — title + ⓘ on the left,
 /// the one primary action on the right — and a body. The headline carries the

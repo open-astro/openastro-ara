@@ -35,7 +35,8 @@ class SimpleMessageFold {
   /// Whether the messages show in full. [foldedTo]: the newest one the person
   /// folded away. [quiet]: nothing the person opened is up (the Rig setup sheet
   /// came by itself), so only an urgent message opens over it. [lineHidden]: a
-  /// window has the line's place, so a refusal opens too, or nobody sees it.
+  /// window has the line's place, so a refusal and a result open too, or nobody
+  /// sees them.
   /// [side]: a phone held sideways. [whole]: its panel's header shows them
   /// whole, so none has to open over the panel; a turn that ends this opens
   /// them, for nobody folded them.
@@ -64,8 +65,9 @@ class SimpleMessageFold {
         messages.any(
           (m) =>
               m.raised > math.max(m.urgent ? _began : _seen!, foldedTo) &&
-              (m.kind != SimpleMessageKind.refused || lineHidden) &&
-              m.kind != SimpleMessageKind.result,
+              (lineHidden ||
+                  (m.kind != SimpleMessageKind.refused &&
+                      m.kind != SimpleMessageKind.result)),
         );
   }
 

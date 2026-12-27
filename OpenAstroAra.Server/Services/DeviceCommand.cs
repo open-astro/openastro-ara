@@ -17,7 +17,6 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Server.Contracts;
 using System;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -90,7 +89,8 @@ internal sealed record DeviceCommandWatch(
 /// due?" (asked with <see cref="DeviceCommandStopTurn.CallIsOver"/>), so that both are decided in one step under its lock.
 /// <see cref="Place"/>: where the device stands (its axes, in degrees) by a reading taken after the time given, or null: it
 /// moves, or the reading is missing or not to be trusted. Null is never "at rest" (rule 6).
-/// <see cref="HasMoved"/>: whether two places differ by more than noise. <see cref="Clock"/> stamps the readings.
+/// <see cref="HasMoved"/>: whether two places differ by more than noise. <see cref="Clock"/> stamps the readings
+/// and measures the two times below.
 /// At rest: the same place for <see cref="StillFor"/>, and never within <see cref="NotBefore"/> of the last stop. A stop is
 /// sent again after <see cref="NotBefore"/>, <see cref="Sends"/> times in all, and once more when the move's own call
 /// comes back only after them.</summary>
@@ -211,8 +211,8 @@ internal sealed partial class DeviceCommand {
         if (!stop.HasDevice()) {
             return; // nothing to stop, and nothing that the plan could move
         }
-        bool SentLongAgo() => Stopwatch.GetElapsedTime(sentAt) >= stop.NotBefore;
-        bool HasStoodStill() => anchor is { } a && Stopwatch.GetElapsedTime(a.At) >= stop.StillFor;
+        bool SentLongAgo() => stop.Clock.GetElapsedTime(sentAt) >= stop.NotBefore;
+        bool HasStoodStill() => anchor is { } a && stop.Clock.GetElapsedTime(a.At) >= stop.StillFor;
         // A stop that went out while the move's own call was still open may have reached the device first: once more.
         bool IsDue(bool callIsOver) => sends == 0 || (callIsOver && !callWasOver)
             || (sends < stop.Sends && SentLongAgo() && !HasStoodStill());
@@ -227,7 +227,7 @@ internal sealed partial class DeviceCommand {
                     return;
                 }
                 callWasOver = turn.CallIsOver;
-                (sends, sentAt, sentUtc, anchor) = (sends + 1, Stopwatch.GetTimestamp(), stop.Clock.GetUtcNow(), null);
+                (sends, sentAt, sentUtc, anchor) = (sends + 1, stop.Clock.GetTimestamp(), stop.Clock.GetUtcNow(), null);
             }
             await Task.Delay(stop.Poll, ct).ConfigureAwait(false);
             if (sends == 0) {
@@ -236,7 +236,7 @@ internal sealed partial class DeviceCommand {
             if (await stop.Place(sentUtc, ct).WaitAsync(ct).ConfigureAwait(false) is not { } place) {
                 anchor = null;
             } else if (anchor is not { } still || stop.HasMoved(still.Place, place)) {
-                anchor = (place, Stopwatch.GetTimestamp());
+                anchor = (place, stop.Clock.GetTimestamp());
             } else if (callWasOver && HasStoodStill() && SentLongAgo()) {
                 LogLeftMoveStopped(description, sends);
                 return;
@@ -295,16 +295,18 @@ internal sealed partial class DeviceCommand {
 
     /// <summary>Makes a call that starts a motion, with <paramref name="watch"/> on it from before it starts until the
     /// device is at rest. Returns when the call does: the watch does not need anybody to wait.</summary>
-    public void CallWatched(Action call, DeviceCommandWatch watch) {
+    /// <returns>The watch, done when it has ended.</returns>
+    public Task CallWatched(Action call, DeviceCommandWatch watch) {
         ArgumentNullException.ThrowIfNull(call);
         ArgumentNullException.ThrowIfNull(watch);
         var sent = false;
-        _ = Task.Run(() => WatchAsync(watch, () => Volatile.Read(ref sent)), CancellationToken.None);
+        var watching = Task.Run(() => WatchAsync(watch, () => Volatile.Read(ref sent)), CancellationToken.None);
         try {
             call();
         } finally {
             Volatile.Write(ref sent, true); // or its answer was lost: the device may be moving
         }
+        return watching;
     }
 
     private async Task WatchAsync(DeviceCommandWatch watch, Func<bool> sent) {

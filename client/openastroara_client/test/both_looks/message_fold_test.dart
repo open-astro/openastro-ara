@@ -264,6 +264,23 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final size in _phones) {
+    testWidgets('on a phone (${size.width.toInt()}x${size.height.toInt()}) a result shows over open Settings, then goes by itself', (tester) async {
+      final shell = await _phone(tester, size: size);
+      await tester.tap(find.byIcon(Icons.settings_outlined).hitTestable());
+      await settle(tester);
+      expect(find.byKey(const Key('simple-menu')), findsOneWidget);
+      _messages(shell).show(SimpleMessageKind.result, 'Safe to unplug the drive');
+      await settle(tester);
+      expect(find.textContaining('Safe to unplug the drive').hitTestable(), findsOneWidget);
+      await tester.pump(kSimpleResultLife);
+      await settle(tester);
+      expect(find.textContaining('Safe to unplug the drive'), findsNothing);
+      expect(find.byKey(const Key('simple-menu')), findsOneWidget);
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets('on a phone a question asked again opens again, and an urgent one opens over the Rig setup sheet', (tester) async {
     final shell = await _phone(tester, rigSetup: true);
     final id = _ask(shell);

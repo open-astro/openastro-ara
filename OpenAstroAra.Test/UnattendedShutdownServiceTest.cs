@@ -92,13 +92,14 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
 
-            coolerCalls = new List<(bool, double?)>();
+            // The lists are the test's own: a shutdown that its test left behind is abandoned, and still says so later.
+            var calls = coolerCalls = new List<(bool, double?)>();
             camera = new Mock<ICameraService>();
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Camera(coolerOn: true, temperature: -10));
             camera.Setup(c => c.SetCoolerAsync(It.IsAny<bool>(), It.IsAny<double?>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, double?, CancellationToken>((on, t, _) => {
-                    lock (coolerCalls) coolerCalls.Add((on, t));
+                    lock (calls) calls.Add((on, t));
                 })
                 .Returns(Task.CompletedTask);
             camera.Setup(c => c.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -121,13 +122,13 @@ namespace OpenAstroAra.Test {
             flatDevice.Setup(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new OperationAcceptedDto(Guid.NewGuid(), "flatpanel.disconnect", DateTimeOffset.UtcNow, null));
 
-            published = new List<NotificationDto>();
-            announced = new List<NotificationDto>();
+            var ended = published = new List<NotificationDto>();
+            var begun = announced = new List<NotificationDto>();
             notifications = new Mock<INotificationService>();
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
                 .Callback<NotificationDto, CancellationToken>((n, _) => {
                     var scheduled = n.Title == "Unattended shutdown scheduled";
-                    lock (published) (scheduled ? announced : published).Add(n);
+                    lock (ended) (scheduled ? begun : ended).Add(n);
                 })
                 .Returns(Task.CompletedTask);
         }

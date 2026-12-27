@@ -16,6 +16,8 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
+import '../../support/equipment_events.dart';
+
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
   final List<AraServer> _stored;
@@ -447,6 +449,27 @@ void main() {
     final state = c.read(switchListProvider);
     expect(state.hasError, isFalse);
     expect(state.value!.single.alpacaDeviceNumber, 0);
+  });
+
+  test('a switch change on the rig reads the list again; one that cannot be read does not',
+      () async {
+    final events = StreamController<WsEvent>.broadcast();
+    addTearDown(events.close);
+    final api = _FakeSwitchApi();
+    final c = _container(const [server], api, events: events.stream);
+    await c.read(savedServersProvider.future);
+    c.listen(switchListProvider, (_, _) {});
+    await c.read(switchListProvider.future);
+    for (final (state, calls) in [(1, 1), ('connected', 2)]) {
+      events.add(WsEvent(
+        type: 'equipment.state_changed',
+        ts: DateTime.utc(2026, 10, 22),
+        seq: 1,
+        payload: {...equipmentState('switch'), 'state': state},
+      ));
+      await pumpEventQueue();
+      expect(api.getAllCalls, calls);
+    }
   });
 
   test('a state_changed push during a manual read is replayed when it ends',

@@ -496,6 +496,12 @@ namespace OpenAstroAra.Test {
             Assert.That(guider.Custody, Is.SameAs(app.Services.GetRequiredService<GuideCameraCustody>()));
             Assert.That(guider.Custody.Holder, Is.Null, "nothing holds the camera in a fresh daemon");
         }
+
+        [Test]
+        public void The_guider_asks_the_one_rig_occupancy_before_a_panel_starts_guiding() {
+            Assert.That(app.Services.GetRequiredService<GuiderService>().Occupancy?.Invoke(), Is.SameAs(app.Services.GetRequiredService<RigOccupancy>()));
+        }
+
         [Test] public void Focuser_mediator_is_the_live_service() => AssertLive<IFocuserMediator, FocuserService>();
         [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();

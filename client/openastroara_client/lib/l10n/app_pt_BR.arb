@@ -534,6 +534,7 @@
   "planSquareLabel": "Plano: {name}",
   "planPickTargetFirst": "Escolha um alvo primeiro",
   "planTapShutter": "Toque no obturador para iniciar o plano",
+  "planWaitsForRise": "O alvo nasce às {time}. Você pode iniciar o plano nessa hora.",
   "planStartImaging": "Começar a fotografar",
   "planPauseAfterFrame": "Pausar após este quadro",
   "planPauseNow": "Pausar",
@@ -569,6 +570,7 @@
   "planFraming": "Enquadramento {angle}°",
   "planFramingOffCenter": "Enquadramento {angle}° · fora do centro",
   "planFramingClear": "Remover enquadramento",
+  "tonightSkyTitle": "Céu desta noite",
   "planRotateCamera": "Girar câmera",
   "rotateTitle": "Girar a câmera à mão",
   "rotateClose": "Fechar",
@@ -1647,6 +1649,7 @@
   "serverRestartNowBody": "Qualquer sequência, captura ou guiagem em andamento para na hora. O Ara se reconecta sozinho quando o servidor volta (em geral, em alguns segundos).",
   "serverRestartNowConfirm": "Reiniciar agora",
   "actionResumeSequence": "retomar a sequência",
+  "actionChangeRunningPlan": "alterar o plano em andamento",
   "actionSave": "salvar isso",
   "actionSaveHorizon": "salvar o horizonte",
   "actionSaveSlotLabels": "salvar os nomes das posições",
@@ -3384,6 +3387,7 @@
   "deviceKeepSharp": "Manter nítido",
   "deviceTurnToLabel": "Girar até",
   "deviceReverse": "Inverter",
+  "rotatorReverseDirection": "Inverter direção",
   "padStopGuidingShort": "Pare o guiamento para mover",
   "limitsAndUp": "{deg}° para cima",
   "limitsBetween": "{low}° a {high}°",
@@ -3626,5 +3630,8 @@
   "boxProblemNotStarted": "O SBC não recebeu o início. Tente de novo.",
   "versionAppOlder": "Este app ({app}) é mais antigo que o Ara no SBC ({server}). Atualize o app.",
   "versionServerOlder": "O Ara no SBC ({server}) é mais antigo que este app ({app}). Atualize o SBC em Ajustes, em Software e atualizações.",
-  "versionTestBuild": "O Ara no SBC ({server}) e este app ({app}) têm versões diferentes, e um deles é uma versão de teste."
+  "versionTestBuild": "O Ara no SBC ({server}) e este app ({app}) têm versões diferentes, e um deles é uma versão de teste.",
+  "helpGroup": "Ajuda",
+  "helpForDevice": "Para o seu {device}",
+  "helpRelatedSettings": "Configurações relacionadas:"
 }

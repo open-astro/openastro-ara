@@ -141,6 +141,11 @@ class SimpleGuideShutter extends ConsumerWidget {
     // An ask in flight shows as done already, and takes no second tap.
     final active = pending ?? (g?.isBusy ?? false);
     final cameraBusy = ref.watch(mainCameraTakingFramesProvider);
+    // The Guiding step moves the mount and starts guiding itself; the rig
+    // refuses a start under it.
+    final stepRuns = ref.watch(
+      guidingTuneProvider.select((s) => s.tune.isRunning),
+    );
     final l10n = context.l10n;
     return SimpleShutterButton(
       start: true,
@@ -154,13 +159,15 @@ class SimpleGuideShutter extends ConsumerWidget {
           ? null
           : g == null || !g.isConnected
           ? l10n.guideConnectFirst
+          : stepRuns
+          ? l10n.refusalAnotherRoutineRunning('guiding_step')
           : l10n.shellMainCameraBusy,
       // Calibration turns the mount: no start under a main-camera frame.
       onPressed:
           g == null ||
               !g.isConnected ||
               pending != null ||
-              (!active && cameraBusy)
+              (!active && (cameraBusy || stepRuns))
           ? null
           : () => simpleGuideRun(context, start: !active),
     );
@@ -1001,6 +1008,11 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
         (s) => (s.value?.state?.isActive ?? false) && !s.value!.waitsForResume,
       ),
     );
+    // Recalibrate forgets the calibration first, and the rig then refuses the
+    // start: it would be lost for nothing.
+    final stepRuns = ref.watch(
+      guidingTuneProvider.select((s) => s.tune.isRunning),
+    );
     final assistant = ref.watch(guidingAssistantProvider);
     final notifier = ref.read(guidingAssistantProvider.notifier);
     final status = assistant.status;
@@ -1021,6 +1033,8 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
     // One reason that blocks both tools shows once, above the rows.
     final shared = planRunning
         ? l10n.guideStopPlanFirst
+        : stepRuns
+        ? l10n.refusalAnotherRoutineRunning('guiding_step')
         : cameraBusy
         ? l10n.shellMainCameraBusy
         : guiding
@@ -1073,6 +1087,8 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
               color: AraColors.accentWarning,
               text: shared,
               warning: true,
+              // Its end says what to do.
+              whole: true,
             ),
           ),
         SimpleToolRow(
@@ -1323,7 +1339,8 @@ Widget simpleToolButton({
 
 /// A status line: a dot (a ring for blue, blinking while a tool works) and the
 /// words, two lines at most so Tools keeps Guide's height. [expandable] shows
-/// the rest in place on a tap; [warning] writes the words in amber.
+/// the rest in place on a tap; [whole] shows all of them from the start;
+/// [warning] writes the words in amber.
 class SimpleToolStatus extends StatefulWidget {
   const SimpleToolStatus({
     super.key,
@@ -1333,6 +1350,7 @@ class SimpleToolStatus extends StatefulWidget {
     this.blink = false,
     this.warning = false,
     this.expandable = false,
+    this.whole = false,
   });
 
   final Color color;
@@ -1341,16 +1359,18 @@ class SimpleToolStatus extends StatefulWidget {
   final bool blink;
   final bool warning;
   final bool expandable;
+  final bool whole;
 
   @override
   State<SimpleToolStatus> createState() => _ToolStatusState();
 }
 
 class _ToolStatusState extends State<SimpleToolStatus> {
-  bool _whole = false;
+  bool _opened = false;
 
   @override
   Widget build(BuildContext context) {
+    final whole = widget.whole || _opened;
     final line = Row(
       spacing: AraSpace.s8,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1365,8 +1385,8 @@ class _ToolStatusState extends State<SimpleToolStatus> {
         Expanded(
           child: Text(
             widget.text,
-            maxLines: _whole ? null : 2,
-            overflow: _whole ? null : TextOverflow.ellipsis,
+            maxLines: whole ? null : 2,
+            overflow: whole ? null : TextOverflow.ellipsis,
             style: AraText.caption.copyWith(
               color: widget.warning ? widget.color : AraColors.textPrimary,
             ),
@@ -1379,7 +1399,7 @@ class _ToolStatusState extends State<SimpleToolStatus> {
     return InkWell(
       key: const Key('simple-guider-assistant-failed'),
       borderRadius: BorderRadius.circular(AraRadius.container),
-      onTap: () => setState(() => _whole = !_whole),
+      onTap: () => setState(() => _opened = !_opened),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: line,

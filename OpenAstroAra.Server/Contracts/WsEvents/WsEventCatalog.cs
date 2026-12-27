@@ -325,6 +325,13 @@ public static class WsEventCatalog {
     /// (ws-events.json) reads the payload shape from these types; an event not listed here keeps a hand-built payload.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, Type> Payloads = new Dictionary<string, Type> {
+        [EquipmentStateChanged.Token] = typeof(EquipmentStateChangedPayload),
+        [EquipmentConnected.Token] = typeof(EquipmentConnectionPayload),
+        [EquipmentDisconnected.Token] = typeof(EquipmentConnectionPayload),
+        [EquipmentConnectionFailed.Token] = typeof(EquipmentConnectionPayload),
+        [EquipmentFault.Token] = typeof(EquipmentFaultPayload),
+        [FilterWheelManualSwap.Token] = typeof(FilterWheelManualSwapPayload),
+        [SwitchValueMismatch.Token] = typeof(SwitchValueMismatchPayload),
         [CameraExposureStarted.Token] = typeof(ExposureStartedPayload),
         [CameraExposureComplete.Token] = typeof(ExposureCompletePayload),
         [CameraExposureFailed.Token] = typeof(ExposureFailedPayload),
@@ -332,6 +339,9 @@ public static class WsEventCatalog {
         [FrameAnalyzed.Token] = typeof(FrameAnalyzedPayload),
         [FramePreviewVariantEvicted.Token] = typeof(FramePreviewVariantEvictedPayload),
         [EndNightProgress.Token] = typeof(EndNightProgressPayload),
+        [TelescopeSlewStarted.Token] = typeof(TelescopeSlewStartedPayload),
+        [TelescopeSlewComplete.Token] = typeof(TelescopeSlewCompletePayload),
+        [TelescopeSlewAborted.Token] = typeof(TelescopeSlewAbortedPayload),
         [TelescopeLimitReached.Token] = typeof(TelescopeLimitReachedPayload),
         [NotificationPosted.Token] = typeof(NotificationPostedPayload),
     };

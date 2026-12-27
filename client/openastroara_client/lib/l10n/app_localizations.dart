@@ -3258,6 +3258,12 @@ abstract class AppLocalizations {
   /// **'Tap the shutter to start the plan'**
   String get planTapShutter;
 
+  /// Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself
+  ///
+  /// In en, this message translates to:
+  /// **'The target rises at {time}. You can start the plan then.'**
+  String planWaitsForRise(String time);
+
   /// Shutter screen-reader label: start the run
   ///
   /// In en, this message translates to:
@@ -3468,7 +3474,13 @@ abstract class AppLocalizations {
   /// **'Clear framing'**
   String get planFramingClear;
 
-  /// Plan sheet button: opens the live readout for turning the camera to the planned angle by hand
+  /// Standard's Planning tab: the button that opens the list of the best targets for tonight, and the title of that list. Help texts name it
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight\'s Sky'**
+  String get tonightSkyTitle;
+
+  /// Plan sheet button, and a button above the sky in Standard's Planning tab: opens the live readout for turning the camera to the planned angle by hand
   ///
   /// In en, this message translates to:
   /// **'Rotate camera'**
@@ -9981,6 +9993,12 @@ abstract class AppLocalizations {
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
   /// In en, this message translates to:
+  /// **'change the running plan'**
+  String get actionChangeRunningPlan;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
   /// **'save that'**
   String get actionSave;
 
@@ -15197,7 +15215,7 @@ abstract class AppLocalizations {
   /// **'A focus offset calibration is running. Stop it, or let it finish, then try again.'**
   String get refusalOffsetCalibrationActive;
 
-  /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser; routine is the rig's name for it
+  /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser, or guiding was started while the Guiding step runs; routine is the rig's name for it
   ///
   /// In en, this message translates to:
   /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
@@ -20423,6 +20441,12 @@ abstract class AppLocalizations {
   /// **'Reverse'**
   String get deviceReverse;
 
+  /// Rotator page in Settings: the switch that turns the rotator's direction round. The help of the rotator limits names it
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse direction'**
+  String get rotatorReverseDirection;
+
   /// Mount pad on a sideways phone, in place of the speeds: why the pad is off
   ///
   /// In en, this message translates to:
@@ -21880,6 +21904,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.'**
   String versionTestBuild(String server, String app);
+
+  /// Search, beside a hit that opens a help text
+  ///
+  /// In en, this message translates to:
+  /// **'Help'**
+  String get helpGroup;
+
+  /// Help sheet, over the note about the connected device; device is its name, such as ZWO EAF
+  ///
+  /// In en, this message translates to:
+  /// **'For your {device}'**
+  String helpForDevice(String device);
+
+  /// Help sheet, over the buttons that open a setting
+  ///
+  /// In en, this message translates to:
+  /// **'Related settings:'**
+  String get helpRelatedSettings;
 }
 
 class _AppLocalizationsDelegate

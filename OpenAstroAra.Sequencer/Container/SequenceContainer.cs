@@ -133,20 +133,12 @@ namespace OpenAstroAra.Sequencer.Container {
             if (parameters == null) { return; }
             lock (lockObj) {
                 ISequenceItem item;
-                ISequenceItem? source;
-
-                if (parameters.Source is TemplatedSequenceContainer templated) {
-                    item = templated.Clone();
-                } else if (parameters.Source is TargetSequenceContainer targetContainerSource) {
-                    item = targetContainerSource.Clone();
+                var source = parameters.Source as ISequenceItem;
+                if (source == null) { return; }
+                if (source.Parent != null && !parameters.Duplicate) {
+                    item = source;
                 } else {
-                    source = parameters.Source as ISequenceItem;
-                    if (source == null) { return; }
-                    if (source.Parent != null && !parameters.Duplicate) {
-                        item = source;
-                    } else {
-                        item = (ISequenceItem)source.Clone();
-                    }
+                    item = (ISequenceItem)source.Clone();
                 }
                 var target = parameters.Target as ISequenceItem;
 

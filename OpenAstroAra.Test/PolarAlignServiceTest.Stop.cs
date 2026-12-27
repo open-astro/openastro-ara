@@ -550,6 +550,7 @@ namespace OpenAstroAra.Test {
             var mount = new FakeStopMount(tracking: true) { IgnoresStops = true };
             var ws = new WsRecorder();
             using var svc = NewStopService(mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
             await InFirstTurnAsync(svc, mount).ConfigureAwait(false);
 
             var at = mount.Count;
@@ -606,6 +607,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var guider = NewFake();
             using var svc = NewStopService(mount, ws, guider: guider);
+            svc.StopVerifyWindow = GivesUpSoon;
             await AdjustingAsync(svc, mount).ConfigureAwait(false);
             mount.IgnoresStops = true;
 

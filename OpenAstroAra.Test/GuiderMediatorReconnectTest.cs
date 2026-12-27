@@ -169,13 +169,13 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Unsupervised_host_trigger_fails_cleanly_when_the_guider_is_gone() {
-            var fake = StartFake();
+            await using var fake = StartFake();
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             var grace = TimeSpan.FromSeconds(2);
             using var svc = NewService(profile, UnsupervisedRecovery(supervisor), grace);
             await ConnectAndDropAsync(svc, fake).ConfigureAwait(false);
-            await fake.DisposeAsync().ConfigureAwait(false); // PHD2 is gone for good
+            await fake.GoAwayAsync().ConfigureAwait(false); // PHD2 is gone for good
 
             var trigger = GuiderTrigger(svc);
             var run = trigger.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
@@ -249,7 +249,7 @@ namespace OpenAstroAra.Test {
         // that accepts and never answers, so it lingers in Connecting until the deadline.
         [Test]
         public async Task Connect_uses_one_deadline_across_the_pass_wait_and_the_fallback_connect() {
-            var fake = StartFake(); // disposed explicitly below: PHD2 goes away mid-test
+            await using var fake = StartFake();
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
@@ -263,7 +263,7 @@ namespace OpenAstroAra.Test {
             await ConnectAndDropAsync(svc, fake).ConfigureAwait(false);
 
             // Swap the profile's target to a black hole before the fallback connect reads it.
-            await fake.DisposeAsync().ConfigureAwait(false);
+            await fake.GoAwayAsync().ConfigureAwait(false);
             using var blackHole = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
             blackHole.Start();
             profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ((System.Net.IPEndPoint)blackHole.LocalEndpoint).Port;

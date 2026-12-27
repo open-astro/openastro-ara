@@ -19,6 +19,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -179,6 +180,23 @@ namespace OpenAstroAra.Test {
                     && x.Description.Contains(told, StringComparison.Ordinal)
                     && x.Description.Contains("systemctl's own words", StringComparison.Ordinal)),
                 It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_refused_restart_is_told_at_once_and_only_once() {
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Failed) {
+                RestartAnswer = new GuiderUnitAnswer(GuiderUnitRefusal.NotAllowed, "Access denied"),
+            };
+            Mock<INotificationService> notifications = null!;
+            var told = new List<int>(); // how often, at each wait
+            var coordinator = NewCoordinator(supervisor, out notifications, out _, delay: (_, _) => {
+                told.Add(notifications.Invocations.Count(i => i.Arguments[0] is NotificationDto { Title: "Guider failed to recover" }));
+                return Task.CompletedTask;
+            });
+
+            await coordinator.RecoverAsync(CancellationToken.None);
+
+            Assert.That(string.Join(' ', told), Is.EqualTo("0 1 1 1"), "the first look asks for the restart; the person hears of the refusal before the next wait");
         }
 
         [Test]

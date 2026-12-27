@@ -55,7 +55,8 @@ class WsEvent {
   }
 
   /// The typed payload, read by the generated class's `fromJson` (ws_event_types.dart),
-  /// or null when a field is missing or has the wrong type: the listener ignores that event.
+  /// or null when a field is missing or has the wrong type. Most listeners then ignore the
+  /// event. The Stop button of a moving mount does not: it goes by the event's name alone.
   T? payloadAs<T extends Object>(T Function(Map<String, dynamic>) fromJson) {
     try {
       return fromJson(payload);

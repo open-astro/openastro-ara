@@ -330,17 +330,8 @@ namespace OpenAstroAra.Test {
             }
 
             private async Task LoopAsync() {
-                // GetContextAsync blocks until DisposeAsync stops the listener, which
-                // throws HttpListener/ObjectDisposed below — that exception, not this
-                // condition, is the loop's real exit. The condition just avoids a
-                // needless extra accept if cancellation already fired.
                 while (!_cts.IsCancellationRequested) {
-                    HttpListenerContext context;
-                    try {
-                        context = await _listener.GetContextAsync().ConfigureAwait(false);
-                    } catch (HttpListenerException) {
-                        return;
-                    } catch (ObjectDisposedException) {
+                    if (await LoopbackListener.AcceptAsync(_listener, _cts.Token).ConfigureAwait(false) is not { } context) {
                         return;
                     }
                     Interlocked.Increment(ref _requestCount);
@@ -373,17 +364,12 @@ namespace OpenAstroAra.Test {
 
             public async ValueTask DisposeAsync() {
                 await _cts.CancelAsync().ConfigureAwait(false);
-                try {
-                    _listener.Stop();
-                } catch (ObjectDisposedException) {
-                    // already torn down
-                }
+                LoopbackListener.Close(_listener);
                 try {
                     await _loop.ConfigureAwait(false);
                 } catch (OperationCanceledException) {
                     // expected on shutdown
                 }
-                _listener.Close();
                 _cts.Dispose();
             }
         }

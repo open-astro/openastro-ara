@@ -34,7 +34,8 @@ namespace OpenAstroAra.Server.Services;
 ///     <c>".SequenceItem.&lt;Something&gt;, NINA.Sequencer"</c> or starts
 ///     with the <c>"OpenAstroAra.Sequencer.SequenceItem."</c> namespace
 ///     path. Heuristic — robust enough to count without parsing the full
-///     polymorphic graph.</item>
+///     polymorphic graph. A list whose <i>elements</i> are sequence items
+///     (NINA's <c>ObservableCollection`1[[…ISequenceItem…]]</c>) is not one.</item>
 ///   <item><b>Target</b>: any object whose <c>$type</c> ends with
 ///     <c>"DeepSkyObjectContainer, NINA.Sequencer"</c> or its
 ///     <c>OpenAstroAra.Sequencer</c> equivalent, and outside of one any
@@ -80,9 +81,12 @@ public static class SequenceBodyInspector {
         }
     }
 
-    private static bool LooksLikeInstruction(string typeName) =>
-        typeName.Contains(".SequenceItem.", System.StringComparison.Ordinal) &&
-        !typeName.Contains(".SequenceItem.Container.", System.StringComparison.Ordinal);
+    private static bool LooksLikeInstruction(string typeName) {
+        // The type itself, without the element type of a list.
+        var type = typeName.Split('[', 2)[0];
+        return type.Contains(".SequenceItem.", System.StringComparison.Ordinal) &&
+            !type.Contains(".SequenceItem.Container.", System.StringComparison.Ordinal);
+    }
 
     private static bool LooksLikeTarget(string typeName) =>
         typeName.Contains("DeepSkyObjectContainer", System.StringComparison.Ordinal);

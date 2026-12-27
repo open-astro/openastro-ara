@@ -316,6 +316,13 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         return Task.WhenAll(running);
     }
 
+    /// <summary>Whether an episode of this device is under way (a guide camera drop that waits out its grace is none).</summary>
+    internal bool HasEpisode(DeviceType type) {
+        lock (_gate) {
+            return _episodes.ContainsKey(NormalizeType(type));
+        }
+    }
+
     // FlatDevice/CoverCalibrator are one physical device under two tokens — one episode
     // covers both (shared collapse: DeviceTypeExtensions.Canonical).
     private static DeviceType NormalizeType(DeviceType t) => t.Canonical();
