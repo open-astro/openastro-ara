@@ -3524,7 +3524,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ## 2026-12-27 — A plan waits for the camera to be turned by hand: `camera_turn` on the run state (#2344)
 
-**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the events `sequence.*` that carry the run state gain `camera_turn`; `POST /api/v1/sequences/{id}/resume` gains `keep_camera_angle`; new refusal `camera-turn-not-asked`; new notification condition `sequence.camera_turn`. No new routes. The by-hand rotation readout now also runs while a plan waits.
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the events `sequence.*` that carry the run state gain `camera_turn`; `GET /api/v1/server/info` gains `camera_turns` (bool, always true); `POST /api/v1/sequences/{id}/resume` gains `keep_camera_angle`; new refusal `camera-turn-not-asked`; new notification condition `sequence.camera_turn`. No new routes. The by-hand rotation readout now also runs while a plan waits.
 
 **Decision:**
 - Without a connected rotator, Center and Rotate compares the camera's angle from its centering solve with the target's angle. When the two differ by more than the profile's rotation tolerance (a half turn counts as no turn), the run pauses as `paused_awaiting_user`, before the first light frame.
@@ -3533,13 +3533,15 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - Resume with `keep_camera_angle: true` images this target at the angle the camera has, and the run does not ask for it again, also not after a flip. Without a `camera_turn` it answers 409 `camera-turn-not-asked` and changes nothing.
 - The panels of a mosaic ask once. Center Only does not ask. A Center and Rotate that takes its angle from its target, where the angle is 0° (NINA's value when nobody set one), does not ask either.
 - `CenterAndRotate` steps gain an optional `AngleChosen`. Simple Mode writes `false` on a target that was framed with the angle left at 0°: the step goes to the framing centre, a rotator still turns to 0°, and nobody is asked. Any other angle asks, whatever `AngleChosen` says. Absent means chosen. A mosaic never has it, because its panels only fit together at the angle they were drawn at.
+- `camera_turns` in `/server/info` says that the plans of this daemon wait for the camera. The app says before the start that a plan will pause only when the field is true.
+- An off-axis guider turns with the camera. When the camera stands more than 1° from where the run asked (a half turn is a pier flip and counts as no turn), or when nobody looked at it since, tonight's guider calibration is not reused: the next guiding start calibrates again, and `ready_tonight` in the guider tuning state is false until then. A separate guide scope keeps its calibration.
 - When the run asks, the by-hand readout forgets what it measured before, so `GET /api/v1/rotation-assist/state` has no result of an earlier target or night.
 
 **Reasoning:** before, the run centered and imaged at whatever angle the camera had, and said nothing.
 
-**Compatibility:** additive. An older client sees a normal pause with its reason in words, and its Resume works. A newer client with an older daemon reads no `camera_turn` and shows nothing. A plan that ran through before with the camera at another angle now pauses.
+**Compatibility:** additive. An older client sees a normal pause with its reason in words, and its Resume works. A newer client with an older daemon reads no `camera_turn` and no `camera_turns`, and shows nothing. A plan that ran through before with the camera at another angle now pauses.
 
-**Spec ref:** `OpenAstroAra.Sequencer/Utility/CameraTurns.cs`, `SequenceItem/Platesolving/CenterAndRotate.cs`, `Services/SequencerService.CameraTurn.cs`, `Contracts/SequenceDtos.cs`; client `lib/state/rig_prompts_state.dart`, `lib/widgets/camera_turn_page.dart`. Tests `CameraTurnTest`, `SequencerCameraTurnTest`, `camera_turn_test`.
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/CameraTurns.cs`, `SequenceItem/Platesolving/CenterAndRotate.cs`, `Services/SequencerService.CameraTurn.cs`, `Services/GuiderService.TonightCalibration.cs`, `Contracts/SequenceDtos.cs`, `Contracts/ServerStateDtos.cs`; client `lib/state/turns_by_hand_state.dart`, `lib/state/rig_prompts_state.dart`, `lib/widgets/camera_turn_page.dart`. Tests `CameraTurnTest`, `SequencerCameraTurnTest`, `GuiderFakeIntegrationTest`, `camera_turn_test`, `turns_by_hand_state_test`.
 
 **Related:** #2344, ADR 0021, ADR 0022
 

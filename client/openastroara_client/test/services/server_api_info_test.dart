@@ -54,6 +54,11 @@ void main() {
     expect((await infoFrom({'version': '0.0.1.0'})).safetyLoops, isFalse);
   });
 
+  test('a rig that does not say it waits for the camera to be turned does not wait', () async {
+    expect((await infoFrom({'camera_turns': true})).cameraTurns, isTrue);
+    expect((await infoFrom({'version': '0.0.1.0'})).cameraTurns, isFalse);
+  });
+
   test('falls back to the older name / api_version keys', () async {
     final info = await infoFrom({'name': 'old rig', 'version': '0.9', 'api_version': 'v0'});
     expect(info.name, 'old rig');

@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
-import 'package:openastroara/models/sequence/imaging_run_body.dart' show FilterPlanStep;
+import 'package:openastroara/models/sequence/imaging_run_body.dart' show FilterPlanStep, buildImagingRunBody;
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneFoot;
 import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunTracker;
@@ -12,6 +12,7 @@ import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/rotation/rotation_assist_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
@@ -337,6 +338,63 @@ void main() {
         expect(key('simple-run-start').hitTestable(), findsOneWidget, reason: 'not pushed away');
       }
       expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
+  // It takes the plan and images at any angle: Ara must not promise a pause.
+  const older = {
+    '/api/v1/server/info': {'server_uuid': 'rig', 'version': '0.9.0'},
+  };
+
+  for (final look in [Look.simple, Look.phone]) {
+    testWidgets('${look.title}: an older rig does not ask, so Plan does not say so', (tester) async {
+      final shell = await showLook(
+        tester,
+        look,
+        FakeRig({...rotator('disconnected'), ...older}),
+        overrides: plan(),
+      );
+      if (look == Look.simple) {
+        expect(await follow(tester, look, const Way(['section:plan'], shows: '#simple-run-queue-open')), isNull);
+      }
+      await tap(
+        tester,
+        look == Look.simple
+            ? key('simple-run-queue-open')
+            : find.descendant(of: find.byType(SimpleRunTracker), matching: find.byType(InkWell)).first,
+      );
+      expect(key('simple-run-edit-0'), findsOneWidget);
+      expect(find.textContaining('turn camera'), findsNothing);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final (does, rig, says) in [
+    ('names the targets to turn for', const <String, Object?>{}, findsOneWidget),
+    ('promises no pause on an older rig', older, findsNothing),
+  ]) {
+    testWidgets('Standard: Run $does', (tester) async {
+      final body = buildImagingRunBody(
+        raDeg: 10, decDeg: 41, targetName: 'M31', exposureSeconds: 120, frameCount: 10, positionAngleDeg: 35);
+      final shell = await showLook(
+        tester,
+        Look.full,
+        FakeRig({
+          ...rotator('disconnected'),
+          ...rig,
+          '/api/v1/sequences/run': {'id': 'run', 'name': 'Horsehead', 'body': body},
+        }),
+        overrides: [
+          setupPolarAlignStateProvider.overrideWithValue(SetupStepState.done),
+        ],
+      );
+      shell.read(selectedSequenceIdProvider.notifier).select('run');
+      await settle(tester);
+      await tester.tap(find.text('Run').hitTestable().last);
+      await settle(tester);
+      expect(find.text('Start run'), findsOneWidget);
+      expect(find.textContaining('M31 (35°)'), says);
       await closeLook(tester, shell);
     });
   }

@@ -36,6 +36,7 @@ class ServerApi {
       apiVersion: data['api'] as String? ?? data['api_version'] as String? ?? 'unknown',
       uuid: data['server_uuid_saved'] == true ? data['server_uuid'] as String? : null,
       safetyLoops: data['safety_loops'] == true,
+      cameraTurns: data['camera_turns'] == true,
     );
   }
 
@@ -232,11 +233,16 @@ class ServerInfo {
   /// out the block of such a loop without a word.
   final bool safetyLoops;
 
+  /// Without a rotator its plans wait for a person to turn the camera (#2344);
+  /// an older rig images at any angle without a word.
+  final bool cameraTurns;
+
   const ServerInfo({
     required this.name,
     required this.version,
     required this.apiVersion,
     this.uuid,
     this.safetyLoops = false,
+    this.cameraTurns = false,
   });
 }

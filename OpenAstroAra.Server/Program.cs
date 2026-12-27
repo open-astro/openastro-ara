@@ -1635,7 +1635,8 @@ public partial class Program {
             Api: "v1",
             MdnsService: "_openastroara._tcp.local",
             Tier: "scaffold", // upgraded to "ready" once Phase 6-9 endpoints land
-            SafetyLoops: true
+            SafetyLoops: true,
+            CameraTurns: true
         )));
 
         // §28 catalog init — applies PRAGMAs + creates schema before any
