@@ -12754,7 +12754,7 @@ The original plan: a `release.yml` firing on a release tag would produce three a
 |---|---|---|---|---|
 | **macOS** (universal: arm64 + x86_64) | `OpenAstroAra-{version}-macos.dmg` | `macos-14` (arm64; lipo's the x86_64 binary in) | `flutter build macos --release` → `create-dmg` wrap | ~80 MB |
 | **Windows** (x64) | `OpenAstroAra-{version}-windows-x64.zip` | `windows-2022` | `flutter build windows --release` → 7-zip the `build\windows\runner\Release\` tree | ~60 MB |
-| **Linux** (x86-64, Wayland only) | `openastroara-client-{version}-linux-x86_64.tar.gz`, a `.deb`, a `.rpm` and an Arch `.pkg.tar.zst` (§75.4) | `ubuntu-24.04` (glibc 2.39 floor) | `flutter build linux --release` → `packaging/client/build.sh` | ~25 MB each |
+| **Linux** (x86-64, Wayland only) | `openastroara-client-{version}-linux-x86_64.tar.gz`, a `.deb`, a `.rpm` and an Arch `.pkg.tar.zst` (§75.4) | `ubuntu-24.04` (glibc 2.39 floor) | `flutter build linux --release` → `packaging/client/build.sh` | ~30 MB each |
 
 **Why these specific runner images:**
 - `macos-14` is Apple Silicon (M1) — native arm64 builds + can cross-compile x86_64 via Xcode toolchain
@@ -12837,7 +12837,7 @@ Decided in #1203 (2026-11-06). It superseded the AppImage plan that stood here: 
 
 ### 75.5 First-run gatekeeper / SmartScreen / Linux UX
 
-Because everything ships unsigned per §18.F, every platform shows a "this is from an unidentified developer" warning on first launch. README has a "First-run on each OS" section with copy-paste workarounds — duplicated in WILMA's GitHub Releases description for each release so users hit the workaround at download time:
+Because everything ships unsigned per §18.F, macOS and Windows show a "this is from an unidentified developer" warning on first launch. README has a "First-run on each OS" section with copy-paste workarounds — duplicated in WILMA's GitHub Releases description for each release so users hit the workaround at download time:
 
 **macOS first-run:**
 ```

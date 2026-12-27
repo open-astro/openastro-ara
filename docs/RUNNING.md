@@ -233,14 +233,14 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   there: `ubuntu:24.04`, a Fedora release and a dated Arch image with the Arch
   packages of that date. The images are named in `.github/workflows/ci.yml`, with how
   to raise them. Each container gets the needed packages of its column only, without
-  the optional rows and without what a package only recommends, and no Secret
-  Service. CI also checks that an error a plugin
-  catches can't end the app: `linux/runner/CMakeLists.txt` says why `libgcc_s` is
-  linked first. A name that the package manager does not know is a red check, and
-  so is a missing package that the app can't start without. The PipeWire package is
-  installed but not tried, and the optional ones are only looked up, so CI does not
-  notice when one of them is missing from the table, nor when another package in
-  the table brings the missing one along (GTK3).
+  the optional rows and without what a package only recommends, and no Secret Service.
+  CI also checks that an error a plugin catches can't end the app:
+  `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A name that the
+  package manager does not know is a red check, and so is a missing package that the
+  app can't start without. The PipeWire package is installed but not tried, and the
+  optional ones are only looked up, so CI does not notice when one of them is missing
+  from the table, nor when another package in the table brings the missing one along
+  (GTK3).
   How a cell is read is at the top of `scripts/linux-runtime-packages.py`. To
   run the same on an x86-64 computer with Docker:
 
