@@ -13065,6 +13065,8 @@
   "@polarAlignErrorHomeFailed": {"description": "polar_align.error reason home_failed: the mount refused or did not finish going Home after Done"},
   "polarAlignErrorCameraLost": "The guide camera was gone, so Polar Align ended its measurement. Check the camera's USB cable and its power. Start again when it is back.",
   "@polarAlignErrorCameraLost": {"description": "polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again"},
+  "polarAlignErrorMountMoved": "The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.",
+  "@polarAlignErrorMountMoved": {"description": "polar_align.error reason mount_moved: after the wait for the lost guide camera the mount pointed somewhere else, or did not say where; nothing turned"},
   "liveFlipImagingStops": "Imaging stops for the flip in {time}",
   "@liveFlipImagingStops": {"description": "Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian", "placeholders": {"time": {"type": "String"}}},
   "liveFlipMountMoves": "Waiting for the meridian, mount moves in {time}",

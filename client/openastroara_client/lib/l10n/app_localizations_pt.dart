@@ -11163,6 +11163,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
 
   @override
+  String get polarAlignErrorMountMoved =>
+      'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.';
+
+  @override
   String liveFlipImagingStops(String time) {
     return 'Imaging stops for the flip in $time';
   }
@@ -25918,6 +25922,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorCameraLost =>
       'A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.';
+
+  @override
+  String get polarAlignErrorMountMoved =>
+      'A montagem pode ter sido movida enquanto o alinhamento polar esperava a câmera de guiagem, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
 
   @override
   String liveFlipImagingStops(String time) {

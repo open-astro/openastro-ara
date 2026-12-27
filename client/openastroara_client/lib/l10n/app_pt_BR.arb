@@ -2994,6 +2994,7 @@
   "polarAdjustAgain": "Ajustar de novo",
   "polarAlignErrorHomeFailed": "A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.",
   "polarAlignErrorCameraLost": "A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.",
+  "polarAlignErrorMountMoved": "A montagem pode ter sido movida enquanto o alinhamento polar esperava a câmera de guiagem, por isso o Ara não a girou. Inicie o alinhamento polar de novo.",
   "liveFlipImagingStops": "A captura é pausada para a virada em {time}",
   "liveFlipMountMoves": "Aguardando o meridiano, a montagem se move em {time}",
   "liveFlipInProgress": "Virada de meridiano em andamento",

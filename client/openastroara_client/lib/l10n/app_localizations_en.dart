@@ -11163,6 +11163,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
 
   @override
+  String get polarAlignErrorMountMoved =>
+      'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.';
+
+  @override
   String liveFlipImagingStops(String time) {
     return 'Imaging stops for the flip in $time';
   }

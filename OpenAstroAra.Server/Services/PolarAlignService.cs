@@ -28,6 +28,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using PierSide = OpenAstroAra.Core.Enums.PierSide;
 
 namespace OpenAstroAra.Server.Services {
 
@@ -1275,13 +1276,23 @@ namespace OpenAstroAra.Server.Services {
         /// than the check of the turn allows for.</summary>
         internal static readonly TimeSpan MaxMeasurementCameraWait = TimeSpan.FromSeconds(MinTrackingAllowanceDeg / SiderealDegPerSecond);
 
+        /// <summary>The <c>polar_align.error</c> reason when the mount did not stand where it stood before a measurement
+        /// waited for its guide camera, or did not say where it points: nothing turned after the wait.</summary>
+        internal const string MountMoved = "mount_moved";
+
+        /// <summary>#1871 — how far the mount's own reading of a standing mount may differ after the wait, on each axis: what
+        /// a sidereal time read a little late makes of it, and well inside the tracking a turn is checked for
+        /// (<see cref="MinTrackingAllowanceDeg"/>).</summary>
+        internal const double StandingToleranceDeg = 0.5;
+
         // How many times this service waited in a measurement (SolveFirstPointFromHereAsync compares it).
         private int _measurementCameraWaits;
 
         /// <summary>#1871 — <see cref="WaitOutGuideCameraAsync"/> for a measurement. A measurement tracks, and its turns were
         /// checked for the tracking of its own frames only: tracking goes off for the wait, so the RA axis stands still and
         /// the turns that follow stay inside the checked sweep. It comes on again for the next frame. Past
-        /// <see cref="MaxMeasurementCameraWait"/> the run ends (<see cref="GuideCameraLost"/>) and nothing turns.</summary>
+        /// <see cref="MaxMeasurementCameraWait"/> the run ends (<see cref="GuideCameraLost"/>) and nothing turns. Nor when the
+        /// mount's reading says that somebody moved it meanwhile (<see cref="MountMoved"/>).</summary>
         private async Task<bool> WaitOutGuideCameraInMeasurementAsync(FrameTiming timing, int gen, CancellationToken ct) {
             if (timing.GuideCamera is null || _guider.CameraLost is not { } lost) {
                 return false;
@@ -1293,6 +1304,8 @@ namespace OpenAstroAra.Server.Services {
                 throw MeasurementLostItsCamera(lost);
             }
             Interlocked.Increment(ref _measurementCameraWaits);
+            var site = _profileStore.GetSiteSettings();
+            var stood = await ReadPointingAsync(site, ct).ConfigureAwait(false);
             LogMeasurementWaitsForCamera(lost, MaxMeasurementCameraWait.TotalMinutes);
             var since = Clock.GetTimestamp();
             await WaitOutGuideCameraAsync(timing, gen, ct, stillWaits: () => {
@@ -1303,9 +1316,25 @@ namespace OpenAstroAra.Server.Services {
             if (Clock.GetElapsedTime(since) > MaxMeasurementCameraWait) {
                 throw MeasurementLostItsCamera(lost);
             }
+            // The turns left were checked from where it stood, and a person can have been at the mount.
+            var stands = await ReadPointingAsync(site, ct).ConfigureAwait(false);
+            if (!StandsWhereItStood(stood, stands)) {
+                LogMovedInCameraWait(stood?.HaHours, stood?.DecDeg, stood?.Side, stands?.HaHours, stands?.DecDeg, stands?.Side);
+                throw new RoutineFailedException(MountMoved,
+                    "The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.");
+            }
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
             return true;
         }
+
+        /// <summary>Whether a mount that does not track still points where it did: the same pier side, and each axis within
+        /// <see cref="StandingToleranceDeg"/>. The hour angle counts as it is, not as a distance on the sky: near the pole a
+        /// big turn of the RA axis is a small one there. A reading that is missing says nothing, so it is not "yes".</summary>
+        private static bool StandsWhereItStood((double RaDeg, double DecDeg, PierSide Side, double HaHours)? before,
+                (double RaDeg, double DecDeg, PierSide Side, double HaHours)? now) =>
+            before is { } b && now is { } n && b.Side == n.Side
+                && Math.Abs(WrapHours(n.HaHours - b.HaHours)) * 15.0 <= StandingToleranceDeg
+                && Math.Abs(n.DecDeg - b.DecDeg) <= StandingToleranceDeg;
 
         private static RoutineFailedException MeasurementLostItsCamera(string lost) => new(GuideCameraLost,
             GuideCameraLoss.Sentence(lost) + " Polar Align ended its measurement. Start it again once the camera is back.");
@@ -2120,6 +2149,9 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the guide camera is gone ({Why}) in a measurement — tracking is off and the run waits up to {Minutes:F0} min for it")]
         private partial void LogMeasurementWaitsForCamera(string why, double minutes);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount does not stand where it stood before the wait for the guide camera (HA {HaBefore:F3} h Dec {DecBefore:F2}° {SideBefore}, now HA {HaNow:F3} h Dec {DecNow:F2}° {SideNow}) — no turn, the run ends (mount_moved)")]
+        private partial void LogMovedInCameraWait(double? haBefore, double? decBefore, PierSide? sideBefore, double? haNow, double? decNow, PierSide? sideNow);
 
         [LoggerMessage(EventId = 4528, Level = LogLevel.Information, Message = "§45 polar-align seed fit: axis RA {AxisRaDeg:F4}° Dec {AxisDecDeg:F4}°; cone {ConeDeg:F3}°; turn mismatch {MismatchDeg:F3}°; seed error alt {AltArcmin:F2}′ ± {AltSigmaArcmin:F2}′ az {AzArcmin:F2}′ ± {AzSigmaArcmin:F2}′, total ± {TotalSigmaArcmin:F2}′ (1σ); solves {Solves}; σ floor {Floor}")]
         private partial void LogSeedFit(double axisRaDeg, double axisDecDeg, double coneDeg, double mismatchDeg, double altArcmin, double altSigmaArcmin, double azArcmin, double azSigmaArcmin, double totalSigmaArcmin, string solves, string floor);

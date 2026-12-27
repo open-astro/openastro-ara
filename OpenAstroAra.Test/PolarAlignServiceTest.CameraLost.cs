@@ -149,6 +149,33 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
+        // Close to the pole a turn of the RA axis hardly moves the tube on the sky: the axis itself is what counts.
+        [TestCase(30.0, 0, TestName = "{m}(RA)")]
+        [TestCase(30.0, 1, TestName = "{m}(Dec)")]
+        [TestCase(89.9, 0, TestName = "{m}(RA near the pole)")]
+        public async Task A_mount_that_was_moved_while_the_guide_camera_was_gone_is_not_turned(double decDeg, int axis) {
+            var clock = ClockFromNow();
+            var mount = GemHere(-2.0, decDeg, clock);
+            mount.CanFindHome = false; // near the pole the run starts as from Home
+            var fake = FakeThatLosesItsCameraAt(2); // the second point: one turn is made, one is left
+            var ws = new WsRecorder();
+            using var svc = NewCameraLostGem(fake, mount, ws);
+
+            await svc.StartFromAsync(decDeg > 80.0 ? PolarAlignStartModes.Home : PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            await fake.WhenLeaseReleasedAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            // Somebody at the rig moves the mount a few degrees and lets go.
+            await mount.MoveAxisAsync(axis, -2.0, leaseMs: 5000, CancellationToken.None).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromSeconds(1.5));
+            await mount.MoveAxisAsync(axis, 0, leaseMs: null, CancellationToken.None).ConfigureAwait(false);
+            var motions = mount.Motions.Count;
+            fake.CameraLost = null;
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            Assert.That((status.State, ErrorReason(ws)), Is.EqualTo(("failed", PolarAlignService.MountMoved)), mount.Describe());
+            Assert.That(mount.Motions, Has.Count.EqualTo(motions), "no turn from a place that was not checked. " + mount.Describe());
+            mount.AssertEndedStopped(tracking: false);
+        }
+
         [Test]
         public async Task From_here_a_first_point_whose_guide_camera_was_gone_is_checked_against_a_fresh_reading() {
             // The mount stood still while the sky turned: the solve after the wait is over a degree from the reading before it.
