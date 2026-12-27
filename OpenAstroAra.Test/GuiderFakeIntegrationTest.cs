@@ -2446,6 +2446,59 @@ namespace OpenAstroAra.Test {
             Assert.That(refused.GetProperty("error").GetString(), Is.EqualTo("refused"), "not the stale 'lost the star'");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        [NonParallelizable] // Notifier.Use is process-global
+        public async Task A_dither_asked_while_a_guide_start_still_settles_goes_out_once_that_is_over(bool stoppedMeanwhile) {
+            // #1871 — a dither by the API right after a guide start: the guider refuses it while the start's request is
+            // open. That was a critical "Equipment error"; nothing is wrong, and the dither only has to wait.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var appState = "Guiding";
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref appState)));
+            var open = 1;
+            var dithers = 0;
+            fake.OnRpc("dither", _ => {
+                Interlocked.Increment(ref dithers);
+                return Volatile.Read(ref open) == 0 ? JsonValue.Create(0)
+                    : throw new InvalidOperationException("Cannot initiate dither while guide is in progress");
+            });
+            var ws = new RecordingBroadcaster();
+            using var svc = await ConnectedAgainstAsync(fake, "Rig A", ws).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.AppState("Guiding")).ConfigureAwait(false);
+            var sink = new NoticeSink();
+            var previous = OpenAstroAra.Core.Utility.Notification.Notifier.Current;
+            OpenAstroAra.Core.Utility.Notification.Notifier.Use(sink);
+            try {
+                await svc.DitherAsync(2.0, idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => dithers == 1).ConfigureAwait(false), Is.True);
+                Assert.That(ws.Of("guider.dither_complete"), Is.Empty, "it waits");
+
+                Volatile.Write(ref open, 0);
+                if (stoppedMeanwhile) {
+                    Volatile.Write(ref appState, "Stopped");
+                }
+                // The start's own end, with an error: it is not the dither's verdict.
+                await fake.BroadcastAsync(PhdEvents.SettleDone(status: 1, error: "timed-out waiting for guider to settle")).ConfigureAwait(false);
+                if (!stoppedMeanwhile) {
+                    Assert.That(await WaitUntilAsync(() => dithers == 2).ConfigureAwait(false), Is.True, "the dither never went out");
+                    await fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+                }
+
+                Assert.That(await WaitUntilAsync(() => ws.Of("guider.dither_complete").Count == 1).ConfigureAwait(false), Is.True);
+                Assert.That(ws.Of("guider.dither_complete")[0].GetProperty("ok").GetBoolean(), Is.EqualTo(!stoppedMeanwhile));
+                Assert.That(dithers, Is.EqualTo(stoppedMeanwhile ? 1 : 2), "no dither after a stop");
+                Assert.That(sink.Messages, Has.None.Contains("Cannot initiate"), "a wait is not the user's problem");
+            } finally {
+                OpenAstroAra.Core.Utility.Notification.Notifier.Use(previous);
+            }
+        }
+
+        private sealed class NoticeSink : OpenAstroAra.Core.Utility.Notification.INotifierSink {
+            public readonly System.Collections.Concurrent.ConcurrentQueue<string> Messages = new();
+            public void Notify(bool isError, string? header, string message) => Messages.Enqueue(message);
+        }
+
         [Test]
         public async Task A_dither_waits_for_a_briefly_lost_star_and_goes_ahead_when_it_is_back() {
             // 2026-10-18 21:54: "No star found" on two frames, the dither was refused at once and the run
