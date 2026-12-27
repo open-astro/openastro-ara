@@ -38,6 +38,7 @@ public sealed partial class GuiderService {
     private bool _liveViewStarting; // Ara asked for the loop and no loop frame came yet (under _gate)
     private bool _guidingLostWithCamera; // guiding that no run brings back ended with the camera (under _gate)
     private bool _guidingLostBesideRun; // the same, beside a run the user paused (under _gate)
+    private bool _cameraDropEndedStep; // the open drop came while the Guiding step ran: its guiding was the step's (under _gate)
 
     // One loop or stop at a time, so that a restarted loop never lands after a stop or after guiding took the camera.
     // Never awaited under _gate.
@@ -142,8 +143,16 @@ public sealed partial class GuiderService {
     private static bool Loops(PHD2Guider? guider) =>
         guider is not null && (guider.State == PhdAppState.LOOPING || guider.State == PhdAppState.SELECTED);
 
-    // Caller holds _gate. The guide camera dropped; the guider's own stops follow this event.
-    private void NoteCameraDropLocked(bool guidingByHand) {
+    // Caller holds _gate. The guide camera dropped; the guider's own stops follow this event. The Guiding step's
+    // guiding and loop are its own: it ends with the drop and says that it is to be run again.
+    private void NoteCameraDropLocked(bool guidingByHand, bool stepRuns) {
+        if (_cameraFault is null) {
+            _cameraDropEndedStep = stepRuns;
+        }
+        if (stepRuns) {
+            _liveViewStarting = false;
+            return;
+        }
         _guidingLostWithCamera |= guidingByHand;
         // A view whose restart was asked for and showed no picture yet reads stopped, and is on all the same.
         _liveViewWaits |= _liveView is not null
@@ -153,6 +162,7 @@ public sealed partial class GuiderService {
     // Caller holds _gate. The shared reaction has paused the runs for the drop, or found none to pause: guiding was then
     // a person's, beside a run they paused themselves. A run it did pause brings guiding back.
     private void NoteCameraDropPausedLocked(bool guided) {
+        guided &= !_cameraDropEndedStep;
         _guidingLostBesideRun = _cameraDropPausedNoRun && guided;
         _guidingLostWithCamera = _cameraDropPausedNoRun && (guided || _guidingLostWithCamera);
     }
@@ -180,7 +190,7 @@ public sealed partial class GuiderService {
     // Guiding needs its star, its calibration and a mount that is where the person left it, and it moves the mount. A
     // plan's restart knows all that; for guiding started by hand nobody waits, so the person starts it.
     private async Task TellLostGuidingAsync() {
-        var routine = Custody.Holder is not (null or CameraUse.LiveView);
+        var routine = GuidingStepRuns || Custody.Holder is not (null or CameraUse.LiveView);
         var hasRun = _sequencerResolver?.Invoke()?.HasUnfinishedRun == true;
         lock (_gate) {
             if (GuidingOnLocked() || routine || (hasRun && !_guidingLostBesideRun)) {

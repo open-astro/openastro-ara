@@ -423,11 +423,14 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     /// <summary>What runs on the rig (ADR 0025); null in benches.</summary>
     internal Func<RigOccupancy?>? Occupancy { get; set; }
 
+    // The Checklist's Guiding step runs: it moves the mount, calibrates, loops and guides itself. Never read under _gate.
+    private bool GuidingStepRuns => Occupancy?.Invoke()?.Holders(RigHolding.Mount).Contains(RigOccupancy.GuidingStep) == true;
+
     public Task<OperationAcceptedDto> StartGuidingAsync(string? idempotencyKey, CancellationToken ct) {
         var guider = RequireConnectedGuider();
-        // The Checklist's Guiding step moves the mount, calibrates and starts guiding itself: a start from a panel would
-        // guide against its slew. Other routines stay as they are: a paused plan takes guiding from the panel.
-        if (Occupancy?.Invoke()?.Holders(RigHolding.Mount).Contains(RigOccupancy.GuidingStep) == true) {
+        // A start from a panel would guide against the Guiding step's slew. Other routines stay as they are: a paused
+        // plan takes guiding from the panel.
+        if (GuidingStepRuns) {
             throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Guiding can't be started while {RigOccupancy.GuidingStep} is running.",
                 new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuidingStepToken });
         }
@@ -752,6 +755,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     private void OnEquipmentFault(object? sender, EquipmentFaultEventArgs e) {
         // Outside _gate: another service's reading. A run the user paused counts too; no sequencer to ask counts as a run.
         var hasRun = _sequencerResolver?.Invoke()?.HasUnfinishedRun != false;
+        var stepRuns = GuidingStepRuns;
         lock (_gate) {
             if (ReferenceEquals(sender, _guider) && _state == EquipmentConnectionState.Connected
                     && AffectsGuiding(e.DeviceType)) {
@@ -760,7 +764,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // guiding restarts (after the camera is back) before the runs resume, as for a link loss.
                 // Guided or calibrated by hand, with no run: no run needs that guiding back.
                 var guided = hasRun && GuidingOnLocked();
-                NoteCameraDropLocked(guidingByHand: !hasRun && GuidingOnLocked());
+                NoteCameraDropLocked(guidingByHand: !hasRun && GuidingOnLocked(), stepRuns);
                 _loopFrameSinceDrop = null; // each drop counts its own frames, a repeat drop too: earlier ones prove nothing
                 _cameraLostWhy = GuideCameraLoss.Of(e.Reason, _cameraFault is null ? null : _cameraLostWhy);
                 if (_cameraFault is null) {
