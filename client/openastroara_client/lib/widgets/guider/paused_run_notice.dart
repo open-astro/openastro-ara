@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/sequencer/sequence_list_state.dart';
+import '../../state/simple_mode_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 
@@ -33,6 +34,7 @@ class PausedRunNotice extends ConsumerWidget {
       sequenceRunStateProvider.select((s) => s.value?.waitsForResume ?? false),
     );
     if (!waits) return const SizedBox.shrink();
+    final simple = ref.watch(simpleModeActiveProvider);
     final busy = this.busy || ref.watch(sequenceCommandBusyProvider);
     return Padding(
       padding: padding,
@@ -48,10 +50,11 @@ class PausedRunNotice extends ConsumerWidget {
           ),
           OutlinedButton(
             key: const Key('paused-run-resume'),
+            // In Simple the grey of its quiet buttons, from the theme.
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(88, 44),
-              foregroundColor: AraColors.textPrimary,
-              side: const BorderSide(color: AraColors.border),
+              foregroundColor: simple ? null : AraColors.textPrimary,
+              side: simple ? null : const BorderSide(color: AraColors.border),
             ),
             onPressed: busy ? null : () => unawaited(onResume()),
             child: Text(context.l10n.planResume),

@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""What the Linux smoke saw (#1202): is the app that started a working one?
+
+scripts/linux-smoke-container.sh starts the app in a container and leaves in
+one folder what it saw; this decides.
+
+  check-linux-smoke.py libraries <folder>  nothing the bundle links to is missing
+  check-linux-smoke.py drawn <folder>      the picture is there (says nothing: asked until it is)
+  check-linux-smoke.py result <folder>     the app's log and picture are right
+  check-linux-smoke.py has-start <bundle>  the bundle knows --smoke-planning
+  check-linux-smoke.py no-start <bundle>   it does not: the app people get must not
+
+Each prints one line for every fault and exits 1 if there is any. The folder holds:
+
+  ldd.txt      `ldd` of every program and library in the bundle
+  app.log      all the app printed, with WAYLAND_DEBUG=client and ARA_OVERLAY_DEBUG=1
+  picture.png  the screen, from weston-screenshooter
+
+The app's lines that are looked for are written by
+client/openastroara_client/linux/runner/planetarium_overlay.cc and explained in
+docs/RUNNING.md. Whoever rewords one changes it here too.
+"""
+
+from __future__ import annotations
+
+import re
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+APP_ID = 'set_app_id("org.openastro.openastroara")'
+SAID = (
+    "planetarium_overlay: Wayland display, using a subsurface",
+    # The containers have no GPU, so WebKit must have been told so.
+    "planetarium_overlay: no DRM render node is present, setting WEBKIT_DISABLE_DMABUF_RENDERER=1",
+)
+# A headless Weston before version 14 has no keyboard and no pointer to offer,
+# and GDK complains of that each time a widget asks for them.
+NO_SEAT = "gdk_seat_get_keyboard: assertion 'GDK_IS_SEAT (seat)' failed"
+START = b"smoke-planning"
+
+# The sky's page has a row of buttons and a clock at its top, which are there
+# with no sky under them too: that part does not count.
+PAGE_BAR = 0.15
+GRID = 8
+
+
+def missing_libraries(ldd: str) -> list[str]:
+    if "libflutter_linux_gtk.so" not in ldd:
+        return ["ldd.txt does not list the bundle's libraries, so nothing was checked"]
+    lost = sorted(set(re.findall(r"^\s*(\S+) => not found", ldd, re.M)))
+    lost += sorted(set(re.findall(r"version `(\S+)' not found", ldd)))
+    return [f"a library is missing with only the runtime packages installed: {name}" for name in lost]
+
+
+def log_faults(log: str) -> list[str]:
+    faults = []
+    if APP_ID not in log:
+        faults.append(f"the window never said its app id on the Wayland connection: {APP_ID}")
+    faults += [f"the app did not log: {line}" for line in SAID if line not in log]
+    for line in log.splitlines():
+        overlay = re.search(r"(WARNING|CRITICAL) \*\*:.*planetarium_overlay:", line)
+        gdk = "Gdk-CRITICAL" in line and NO_SEAT not in line
+        if overlay or gdk:
+            faults.append(f"the app logged a fault: {line.strip()}")
+    return faults
+
+
+def read_png(data: bytes) -> tuple[int, int, int, bytes]:
+    """Width, height, bytes per pixel and the pixels of an 8-bit RGB or RGBA PNG."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    at, packed, header = 8, b"", None
+    while at + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[at : at + 8])
+        body = data[at + 8 : at + 8 + size]
+        at += size + 12
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            packed += body
+    if header is None or header[2] != 8 or header[3] not in (2, 6) or header[6]:
+        raise ValueError(f"not a plain 8-bit RGB or RGBA picture: {header}")
+    width, height = header[:2]
+    px = 3 if header[3] == 2 else 4
+    stride = width * px
+    raw = zlib.decompress(packed)
+    if len(raw) != height * (stride + 1):
+        raise ValueError("the picture is cut short")
+    out, above = bytearray(), bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        how, row = raw[start], bytearray(raw[start + 1 : start + 1 + stride])
+        if how == 1:
+            for i in range(px, stride):
+                row[i] = (row[i] + row[i - px]) & 255
+        elif how == 2:
+            row = bytearray((a + b) & 255 for a, b in zip(row, above))
+        elif how == 3:
+            for i in range(stride):
+                left = row[i - px] if i >= px else 0
+                row[i] = (row[i] + ((left + above[i]) >> 1)) & 255
+        elif how == 4:
+            for i in range(stride):
+                left, corner = (row[i - px], above[i - px]) if i >= px else (0, 0)
+                up = above[i]
+                dl, du, dc = abs(up - corner), abs(left - corner), abs(left + up - 2 * corner)
+                row[i] = (row[i] + (left if dl <= du and dl <= dc else up if du <= dc else corner)) & 255
+        elif how:
+            raise ValueError(f"unknown PNG filter {how}")
+        out += row
+        above = row
+    return width, height, px, bytes(out)
+
+
+def drawn_share(picture, rect, columns=GRID, rows=GRID) -> float:
+    """How much of [rect] has something in it: the share of its tiles with more
+    than a few colours in them."""
+    width, _, px, pixels = picture
+    left, top, w, h = rect
+    full = 0
+    for r in range(rows):
+        for c in range(columns):
+            x0, x1 = left + c * w // columns, left + (c + 1) * w // columns
+            colours = set()
+            for y in range(top + r * h // rows, top + (r + 1) * h // rows, 2):
+                line = (y * width + x0) * px
+                colours.update(pixels[i : i + 3] for i in range(line, line + (x1 - x0) * px, 2 * px))
+            full += len(colours) > 4
+    return full / (columns * rows)
+
+
+def picture_faults(log: str, png: bytes) -> list[str]:
+    """The picture shows the app's own bars and, in the sky's place, a sky."""
+    try:
+        picture = read_png(png)
+    except (ValueError, zlib.error) as why:
+        return [f"the picture can't be read: {why}"]
+    width, height = picture[:2]
+    places = re.findall(r"planetarium_overlay: setBounds (\d+),(\d+) (\d+)x(\d+) \(visible 1\)", log)
+    if not places:
+        return ["the app never showed the sky, so it did not open Planning"]
+    x, y, w, h = map(int, places[-1])
+    if w < 200 or h < 200 or y < 20 or x + w > width or y + h > height:
+        return [f"the sky stands at {x},{y} {w}x{h}, which does not fit a {width}x{height} screen"]
+    faults = []
+    bars = drawn_share(picture, (0, 0, width, y), columns=16, rows=2)
+    if bars < 0.25:
+        faults.append(f"the app's top bar is blank ({bars:.0%} of it has something in it)")
+    bar = int(h * PAGE_BAR)
+    sky = drawn_share(picture, (x, y + bar, w, h - bar))
+    if sky < 0.5:
+        faults.append(f"the sky is blank ({sky:.0%} of it has something in it)")
+    return faults
+
+
+def start_faults(bundle: Path, wanted: bool) -> list[str]:
+    if not (bundle / "lib" / "libapp.so").is_file():
+        return [f"{bundle} is no built app: it has no lib/libapp.so"]
+    knows = [str(f.relative_to(bundle)) for f in sorted(bundle.rglob("*")) if f.is_file() and START in f.read_bytes()]
+    if wanted and not knows:
+        return [f"{bundle} was not built with --dart-define=ARA_SMOKE=true: --smoke-planning is not in it"]
+    if knows and not wanted:
+        return [f"the release bundle contains the CI start --smoke-planning, in {', '.join(knows)}"]
+    return []
+
+
+def faults_of(what: str, folder: Path) -> list[str]:
+    if what in ("has-start", "no-start"):
+        return start_faults(folder, wanted=what == "has-start")
+    if what == "libraries":
+        return missing_libraries((folder / "ldd.txt").read_text(errors="replace"))
+    log = (folder / "app.log").read_text(errors="replace")
+    picture = folder / "picture.png"
+    png = picture.read_bytes() if picture.exists() else b""
+    return (log_faults(log) if what == "result" else []) + picture_faults(log, png)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or argv[0] not in ("libraries", "drawn", "result", "has-start", "no-start"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    faults = faults_of(argv[0], Path(argv[1]))
+    if argv[0] != "drawn":
+        for fault in faults:
+            print(f"::error::{fault}")
+    return 1 if faults else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

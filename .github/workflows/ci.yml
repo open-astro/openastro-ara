@@ -1666,6 +1666,11 @@ jobs:
           done < <(find . -type f \( -perm -u+x -o -name '*.so' -o -name '*.so.*' \) -exec sh -c 'for f; do head -c4 "$f" | grep -q ELF && echo "$f"; done' sh {} +)
           exit "$bad"
 
+      - name: Linux release bundle has no smoke start
+        # #1202. --smoke-planning is for the smoke build below; the app people get must not know it.
+        if: matrix.target == 'linux'
+        run: python3 scripts/check-linux-smoke.py no-start client/openastroara_client/build/linux/x64/release/bundle
+
       - name: Launcher icons match icon_sources/
         # #1129 — the per-platform icons are generated, then committed. Re-run
         # the generator once (on the Linux leg; it is pure Dart) and fail if
@@ -1686,3 +1691,37 @@ jobs:
             echo "::error::Launcher icons are stale: run 'dart run flutter_launcher_icons' in client/openastroara_client and commit the result."
             exit 1
           fi
+
+      # #1202: start the app where nothing but the runtime packages of docs/RUNNING.md is
+      # installed, with no GPU and no network, and look at its picture. Here and not in a job of
+      # its own: that would need the bundle as an artifact, and would wait for the macOS runners
+      # that this matrix waits for. The container is as clean either way. From here on the
+      # release bundle is gone: a step that needs it goes above.
+      - name: flutter build (Linux smoke bundle)
+        if: matrix.target == 'linux'
+        working-directory: client/openastroara_client
+        run: |
+          set -euo pipefail
+          flutter build linux --release --dart-define=ARA_SMOKE=true
+          # As in the release bundle: built only where there is a JDK, and used by nothing.
+          find build/linux/x64/release/bundle -name libdartjni.so -print -delete
+
+      - name: Linux app starts and draws the sky in a clean container
+        if: matrix.target == 'linux'
+        env:
+          # One row for each supported distro: the package family and the image. No moving tag:
+          # Fedora goes in as fedora:<N> and Arch as archlinux:base-<date>. The maintainer raises
+          # those two by hand at each Fedora release, in a pull request of its own.
+          DISTROS: |
+            debian ubuntu:24.04
+        run: |
+          set -euo pipefail
+          echo "Commit ${GITHUB_SHA}"
+          failed=0
+          while read -r family image; do
+            [ -n "$family" ] || continue
+            echo "::group::$image"
+            scripts/linux-smoke.sh "$family" "$image" client/openastroara_client/build/linux/x64/release/bundle </dev/null || failed=1
+            echo "::endgroup::"
+          done <<<"$DISTROS"
+          exit "$failed"

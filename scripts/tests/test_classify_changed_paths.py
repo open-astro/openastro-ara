@@ -156,6 +156,20 @@ class ClassifyTest(unittest.TestCase):
         self.assertFalse(self.c(p)["docs_only"])
         self.assertTrue(self.c("docs/specs/sky-album-v1.md")["docs_only"])
 
+    def test_what_the_linux_smoke_reads_runs_the_client_jobs(self):
+        # client-build's Linux leg runs these scripts, and installs the packages
+        # that the table in docs/RUNNING.md names (#1202).
+        for p in (
+            "docs/RUNNING.md",
+            "scripts/linux-smoke.sh",
+            "scripts/linux-smoke-container.sh",
+            "scripts/linux-runtime-packages.py",
+            "scripts/check-linux-smoke.py",
+        ):
+            with self.subTest(path=p):
+                self.assertTrue((REPO_ROOT / p).is_file())
+                self.assertEqual(self.c(p), {"docs_only": False, "dotnet": False, "client": True})
+
     def test_the_uploads_both_sides_are_tested_with_run_both_sets_of_jobs(self):
         # nina_import_upload_test.dart (client) and NinaImportUploadTest (daemon).
         folder = REPO_ROOT / self.m.SHARED_FIXTURES
