@@ -3904,5 +3904,18 @@
   "versionTestBuild": "O Ara no SBC ({server}) e este app ({app}) têm versões diferentes, e um deles é uma versão de teste.",
   "helpGroup": "Ajuda",
   "helpForDevice": "Para o seu {device}",
-  "helpRelatedSettings": "Configurações relacionadas:"
+  "helpRelatedSettings": "Configurações relacionadas:",
+  "cameraTurnAsk": "Gire a câmera {degrees}° para {target}",
+  "cameraTurnAskNoName": "Gire a câmera {degrees}°",
+  "cameraTurnDetail": "O plano tem {plan}°, a câmera está em {now}°. Gire a câmera e toque em Retomar.",
+  "cameraTurnDetailRotator": "O rotador não está conectado. Conecte-o ou gire a câmera à mão e toque em Retomar.",
+  "cameraTurnKeep": "Usar este ângulo",
+  "cameraTurnKeepHint": "Usar este ângulo captura este alvo com a câmera como está agora e não pergunta de novo por ele.",
+  "cameraTurnWaits": "Esperando a câmera ser girada",
+  "cameraTurnFromPlan": "Ângulo do plano",
+  "cameraTurnIntro": "O telescópio está no alvo. Solte a câmera e toque em Iniciar contínuo: cada quadro mostra quanto girar. A montagem não se move.",
+  "planTurnTo": "girar câmera até {angle}°",
+  "planFramingByHand": "{framing} · girar à mão",
+  "runStartTurns": "Nenhum rotador está conectado. O Ara pausa nestes alvos se a câmera estiver em outro ângulo: {targets}.",
+  "refusalCameraTurnNotAsked": "O plano não está mais esperando a câmera ser girada."
 }

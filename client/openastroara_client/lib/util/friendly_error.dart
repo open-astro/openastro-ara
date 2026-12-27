@@ -110,6 +110,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     ),
     RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
     RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
+    RefusalCause.cameraTurnNotAsked => l.refusalCameraTurnNotAsked,
     RefusalCause.domeNotOpen => l.refusalDomeNotOpen(
       '${r.parameters['dome'] ?? 'other'}',
     ),

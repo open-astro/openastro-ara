@@ -54,7 +54,8 @@ enum RefusalCause {
   notManualFilterWheel('not-manual-filter-wheel'),
   manualWheelNoFilters('manual-wheel-no-filters'),
   guideCameraInUse('guide-camera-in-use'),
-  domeNotOpen('dome-not-open');
+  domeNotOpen('dome-not-open'),
+  cameraTurnNotAsked('camera-turn-not-asked');
 
   const RefusalCause(this.token);
 

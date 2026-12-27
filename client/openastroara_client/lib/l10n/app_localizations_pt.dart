@@ -14650,6 +14650,61 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get helpRelatedSettings => 'Related settings:';
+
+  @override
+  String cameraTurnAsk(String degrees, String target) {
+    return 'Turn the camera $degrees° for $target';
+  }
+
+  @override
+  String cameraTurnAskNoName(String degrees) {
+    return 'Turn the camera $degrees°';
+  }
+
+  @override
+  String cameraTurnDetail(String plan, String now) {
+    return 'The plan has $plan°, the camera is at $now°. Turn it, then press Resume.';
+  }
+
+  @override
+  String get cameraTurnDetailRotator =>
+      'The rotator is not connected. Connect it or turn the camera by hand, then press Resume.';
+
+  @override
+  String get cameraTurnKeep => 'Use this angle';
+
+  @override
+  String get cameraTurnKeepHint =>
+      'Use this angle takes this target as the camera is now, and does not ask again for it.';
+
+  @override
+  String get cameraTurnWaits => 'Waiting for the camera to be turned';
+
+  @override
+  String get cameraTurnFromPlan => 'Angle in the plan';
+
+  @override
+  String get cameraTurnIntro =>
+      'The telescope is on the target. Loosen the camera, then press Start loop: each frame shows how far to turn. The mount does not move.';
+
+  @override
+  String planTurnTo(String angle) {
+    return 'turn camera to $angle°';
+  }
+
+  @override
+  String planFramingByHand(String framing) {
+    return '$framing · turn by hand';
+  }
+
+  @override
+  String runStartTurns(String targets) {
+    return 'No rotator is connected. Ara pauses at these targets if the camera is at another angle: $targets.';
+  }
+
+  @override
+  String get refusalCameraTurnNotAsked =>
+      'The plan no longer waits for the camera to be turned.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -29457,4 +29512,59 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get helpRelatedSettings => 'Configurações relacionadas:';
+
+  @override
+  String cameraTurnAsk(String degrees, String target) {
+    return 'Gire a câmera $degrees° para $target';
+  }
+
+  @override
+  String cameraTurnAskNoName(String degrees) {
+    return 'Gire a câmera $degrees°';
+  }
+
+  @override
+  String cameraTurnDetail(String plan, String now) {
+    return 'O plano tem $plan°, a câmera está em $now°. Gire a câmera e toque em Retomar.';
+  }
+
+  @override
+  String get cameraTurnDetailRotator =>
+      'O rotador não está conectado. Conecte-o ou gire a câmera à mão e toque em Retomar.';
+
+  @override
+  String get cameraTurnKeep => 'Usar este ângulo';
+
+  @override
+  String get cameraTurnKeepHint =>
+      'Usar este ângulo captura este alvo com a câmera como está agora e não pergunta de novo por ele.';
+
+  @override
+  String get cameraTurnWaits => 'Esperando a câmera ser girada';
+
+  @override
+  String get cameraTurnFromPlan => 'Ângulo do plano';
+
+  @override
+  String get cameraTurnIntro =>
+      'O telescópio está no alvo. Solte a câmera e toque em Iniciar contínuo: cada quadro mostra quanto girar. A montagem não se move.';
+
+  @override
+  String planTurnTo(String angle) {
+    return 'girar câmera até $angle°';
+  }
+
+  @override
+  String planFramingByHand(String framing) {
+    return '$framing · girar à mão';
+  }
+
+  @override
+  String runStartTurns(String targets) {
+    return 'Nenhum rotador está conectado. O Ara pausa nestes alvos se a câmera estiver em outro ângulo: $targets.';
+  }
+
+  @override
+  String get refusalCameraTurnNotAsked =>
+      'O plano não está mais esperando a câmera ser girada.';
 }
