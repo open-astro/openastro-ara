@@ -123,14 +123,15 @@ namespace OpenAstroAra.Test {
                 StopVerifyPoll = TimeSpan.FromMilliseconds(1),
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
-                StopVerifyWindow = TimeSpan.FromMilliseconds(500),
+                StopVerifyWindow = TimeSpan.FromSeconds(10), // a confirmed stop never waits for it
             };
         }
 
         [Test]
         [Category("IO")] // the run's work directory is on disk
         public async Task Polar_align_takes_the_lease_through_custody_captures_through_the_seam_and_stop_gives_both_back() {
-            var guider = new FakeGuideCapture();
+            // The second capture stays out until the stop: the run holds the camera then, however slow this thread is.
+            var guider = new FakeGuideCapture { Script = n => n == 1 ? FakeCaptureOutcome.Saved : FakeCaptureOutcome.NeverCompletes };
             var fetcher = new FileFetcher();
             using var svc = NewPolarAlign(guider, fetcher: fetcher);
 

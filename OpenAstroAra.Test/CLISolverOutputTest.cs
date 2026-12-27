@@ -211,16 +211,39 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Cancellation_stops_the_readers_so_a_grandchild_cannot_report_after_the_solve() {
             var sink = new RecordingProgress();
-            var solver = new FakeSolver(Script("(sleep 3; echo late) & echo started; exit 0"));
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-            var sw = System.Diagnostics.Stopwatch.StartNew();
+            // The grandchild says "started" when the solver itself is gone, and "late" when the test says that the solve ended.
+            var solver = new FakeSolver(Script("""
+                (
+                  trap '' PIPE
+                  while kill -0 $$ 2>/dev/null; do sleep 0.05; done
+                  echo started
+                  i=0
+                  while [ ! -e "${0%/*}/ended" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+                  echo late
+                  : > "${0%/*}/said"
+                ) &
+                exit 0
+                """));
+            using var cts = new CancellationTokenSource();
 
-            await Assert.ThatAsync(() => solver.Run(sink, cts.Token), Throws.InstanceOf<OperationCanceledException>());
-            Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)), "must not wait out the grandchild");
+            var solve = solver.Run(sink, cts.Token);
+            await WaitForAsync(() => sink.Statuses.Contains("started"), "the grandchild's first line");
+            await cts.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => solve.WaitAsync(TimeSpan.FromSeconds(30)), "must not wait out the grandchild");
 
-            await Task.Delay(TimeSpan.FromSeconds(4)); // the grandchild prints "late" at ~3 s
+            await File.WriteAllTextAsync(Path.Combine(dir, "ended"), string.Empty);
+            await WaitForAsync(() => File.Exists(Path.Combine(dir, "said")), "the grandchild's late line");
+            await Task.Delay(TimeSpan.FromSeconds(1)); // the time a reader that still listened would have to bring it
             Assert.That(sink.Statuses, Does.Contain("started").And.Not.Contain("late"),
                 "a line printed into the pipe after the solve ended must not reach the sink");
+        }
+
+        private static async Task WaitForAsync(Func<bool> condition, string what) {
+            var waited = Stopwatch.StartNew();
+            while (!condition()) {
+                Assert.That(waited.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), $"timed out waiting for {what}");
+                await Task.Delay(20);
+            }
         }
 
         private sealed class ThrowingProgress : IProgress<ApplicationStatus> {
@@ -257,6 +280,9 @@ namespace OpenAstroAra.Test {
 
             protected override string GetArguments(string imageFilePath, string outputFilePath, PlateSolveParameter parameter,
                     PlateSolveImageProperties imageProperties) => $"\"{script}\"";
+
+            // Its own folder: BaseSolverWorkingDirectoryTest, beside this one, sweeps the shared one.
+            protected override string FrameDirectory => Path.GetDirectoryName(script)!;
 
             protected override string GetLocalizedPlateSolverName() => "fake";
 

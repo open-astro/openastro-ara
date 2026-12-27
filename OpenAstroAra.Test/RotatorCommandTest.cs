@@ -47,7 +47,9 @@ namespace OpenAstroAra.Test {
 
         // Built from the production declaration, so the device type and the optional-flag rule under test
         // are Rotator's own; only the timings shrink to milliseconds.
-        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 100) =>
+        // A test about a call that never returns sets a short hard timeout. The others make calls that return at once, and a
+        // short one can run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 10_000) =>
             RotatorService.MovePolicy with {
                 HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs),
                 PollInterval = TimeSpan.FromMilliseconds(1),
@@ -79,7 +81,7 @@ namespace OpenAstroAra.Test {
         public async Task A_move_that_never_returns_fails_with_one_StallTimeout() {
             using var release = new ManualResetEventSlim(false);
             using var rotator = new FakeRotatorDevice { OnMove = _ => release.Wait(TimeSpan.FromSeconds(10)) };
-            using var svc = await ConnectedAsync(rotator, Policy());
+            using var svc = await ConnectedAsync(rotator, Policy(hardTimeoutMs: 100));
             try {
                 await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Move(svc));
                 Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.StallTimeout));

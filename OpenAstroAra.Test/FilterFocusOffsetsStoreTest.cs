@@ -115,10 +115,13 @@ namespace OpenAstroAra.Test {
             using var wheel = new FilterWheelService(profileService: profileService.Object, profileStore: store.Object) { RefreshPeriod = TimeSpan.FromMilliseconds(50) };
             var device = new DiscoveredDeviceDto(UniqueId: "efw", Name: "EFW", Type: DeviceType.FilterWheel,
                 HostName: box.BaseUri.Host, IpAddress: box.BaseUri.Host, IpPort: box.BaseUri.Port, AlpacaDeviceNumber: 0, UseHttps: false);
+            Interlocked.Exchange(ref reads, 0);
             await wheel.ConnectAsync(new ConnectRequestDto(device), null, CancellationToken.None);
-            for (var i = 0; i < 500 && profile.FilterWheelSettings.FilterWheelFilters.Count < 3; i++) {
+            // The connect reads the store once, after it has put the wheel's filters into the profile.
+            for (var i = 0; i < 500 && Volatile.Read(ref reads) == 0; i++) {
                 await Task.Delay(20);
             }
+            Assert.That(profile.FilterWheelSettings.FilterWheelFilters, Has.Count.EqualTo(3), "precondition: connected, with its filters");
 
             Interlocked.Exchange(ref reads, 0);
             for (var i = 0; i < 3; i++) {
