@@ -13,11 +13,14 @@ import '../help_icon.dart';
 /// sweep saw it, with the obstruction shadow drawn where the daemon measured
 /// it (offset exaggerated so a 5 % shift is visible), the headline, the
 /// numbers, and what it usually means for this optical design. Rendered in
-/// the IMAGE frame, as displayed — the eyepiece view needs the train's mirror
-/// flips, which the client cannot know, and the caption says so.
+/// the IMAGE frame, as displayed: the text names the picture. The eyepiece view
+/// needs the train's mirror flips, which the client cannot know; the help says so.
 class CollimationCard extends ConsumerWidget {
   final CollimationVerdict verdict;
-  const CollimationCard({super.key, required this.verdict});
+
+  /// Simple has no help buttons.
+  final bool help;
+  const CollimationCard({super.key, required this.verdict, this.help = true});
 
   static Color colorFor(CollimationSeverity s) => switch (s) {
     CollimationSeverity.good => AraColors.accentConnected,
@@ -69,7 +72,7 @@ class CollimationCard extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    const HelpIcon(helpKey: 'focus.collimation'),
+                    if (help) const HelpIcon(helpKey: 'focus.collimation'),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -80,6 +83,13 @@ class CollimationCard extends ConsumerWidget {
                   ),
                 ),
                 if (verdict.severity != CollimationSeverity.good) ...[
+                  if (verdict.focuserPosition case final position?)
+                    Text(
+                      l10n.collimationPicture(position),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Text(hint, style: theme.textTheme.bodySmall),
                 ],

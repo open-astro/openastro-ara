@@ -23,6 +23,8 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -328,9 +330,9 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             var centre = ClampSweepCentre(coarseCentre, settings, travel, approach);
             var points = new List<FocusPoint>(ProbeCount(settings));
             // §59.10 — retain each probe's (position, detected stars) for the end-of-sweep collimation read.
-            // At completion we feed the evaluator the single MOST-DEFOCUSED probe's stars (widest, best-resolved
-            // donuts, each near-centre star once) rather than the union across steps, which would double-count
-            // the same physical star and inflate the independent-star confidence.
+            // At completion the evaluator reads one probe at a time, those above focus first, from the outside
+            // inward, rather than the union across steps, which would double-count the same physical star and
+            // inflate the independent-star confidence.
             var probeStars = new List<(int Position, IReadOnlyList<DetectedStar> Stars)>(ProbeCount(settings));
             // §59.2 — every probe also yields a labelled (position, feature-vector) calibration sample for
             // free: the sweep IS the Smart Focus calibration pass (§59.15 "calibration piggybacks on Classic").
@@ -540,7 +542,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             var backlash = finalHfr is double baseline && BacklashProbeNeeded()
                 ? await MeasureBacklashQuietlyAsync(settings, fit, final, baseline, landing, token).ConfigureAwait(false)
                 : new BacklashMeasurement(null, false);
-            await EvaluateCollimationQuietlyAsync(probeStars, fit.BestPosition, frameWidth, frameHeight).ConfigureAwait(false);
+            await EvaluateCollimationQuietlyAsync(settings, probeStars, fit.BestPosition, frameWidth, frameHeight).ConfigureAwait(false);
             RecordAutofocusQuietly();
             RecordCalibrationQuietly(probeFeatures, fit, points, finalHfr, backlash, inFocusBinned);
             await RecordCompletedAsync("classic", final, finalHfr ?? fit.PredictedHfr, finalStars, started, _tracker?.Snapshot().Probes.Count ?? points.Count, backlash).ConfigureAwait(false);
@@ -814,38 +816,39 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         }
     }
 
-    // §59.10 collimation health — a free byproduct of the completed sweep. The MOST-DEFOCUSED probe's donut
-    // stars (widest, best-resolved obstruction shadow) vector-average (in CollimationEvaluator) into a
-    // decentering verdict; a refractor / in-focus field yields no donut stars → Insufficient, silently skipped.
-    // A confident read is logged + broadcast as a WS event; the actionable Slight/Significant bands also post a
-    // user notification. Post-success + best-effort: a diagnostic read must never turn a completed autofocus
-    // into a failure.
+    // §59.10 collimation health — a free byproduct of the completed sweep. One probe's donut stars vector-average
+    // (in CollimationEvaluator) into a decentering verdict; an in-focus field yields no donut stars → Insufficient,
+    // silently skipped, and a refractor has no obstruction to be off centre. A confident read is logged + broadcast
+    // as a WS event; the actionable Slight/Significant bands also post a user notification. Post-success +
+    // best-effort: a diagnostic read must never turn a completed autofocus into a failure.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Post-success diagnostic boundary: the §59.10 collimation read runs after a successful sweep and must never fail it; any fault is logged and swallowed. CA1031's log-and-recover boundary applies.")]
     private async Task EvaluateCollimationQuietlyAsync(
+            AutofocusSettingsDto settings,
             IReadOnlyList<(int Position, IReadOnlyList<DetectedStar> Stars)> probeStars,
             double bestPosition, int width, int height) {
         try {
-            // Pick the probe furthest from the fitted best focus — the widest donut with the deepest, best-
-            // resolved obstruction shadow, and each near-centre star counted once (no cross-step double-count).
-            IReadOnlyList<DetectedStar> stars = Array.Empty<DetectedStar>();
-            double maxDist = -1;
-            foreach (var (position, list) in probeStars) {
-                double dist = Math.Abs(position - bestPosition);
-                if (dist > maxDist) {
-                    maxDist = dist;
-                    stars = list;
-                }
+            if (FocusFeatureProfile.Parse(settings.TelescopeType) == TelescopeType.Refractor) {
+                return;
             }
-
-            var verdict = CollimationEvaluator.Evaluate(stars, width, height);
+            // One probe at a time, each near-centre star counted once. The furthest from focus first: the widest
+            // donut with the best-resolved shadow; it can be too faint to tell, and then the next one in is read.
+            // The probes above focus come before those below, because the shadow changes sides when the focuser
+            // crosses focus: the direction must mean the same after every run.
+            var outwardIn = probeStars.OrderByDescending(p => p.Position > bestPosition)
+                .ThenByDescending(p => Math.Abs(p.Position - bestPosition));
+            var reads = outwardIn.Select(p => (p.Position, Verdict: CollimationEvaluator.Evaluate(p.Stars, width, height))).ToList();
+            // Rings that are brighter on one side in any picture can come from a tilted mirror: then only an alarm counts,
+            // and a picture that looks good does not take that back.
+            var least = reads.Exists(r => r.Verdict.Lopsided) ? CollimationSeverity.Slight : CollimationSeverity.Good;
+            var (at, verdict) = reads.Find(r => r.Verdict.Severity >= least);
             if (verdict.Severity == CollimationSeverity.Insufficient) {
-                return; // no confident read (refractor, in-focus, or too few near-centre donut stars)
+                return; // no confident read (in-focus, too few near-centre donut stars, stars that do not agree, or lopsided rings)
             }
             LogCollimation(verdict.Severity, verdict.OffsetPercent, verdict.DirectionDegrees, verdict.StarsUsed);
-            await PublishCollimationAsync(verdict).ConfigureAwait(false);
+            await PublishCollimationAsync(verdict, at).ConfigureAwait(false);
             if (verdict.Severity is CollimationSeverity.Slight or CollimationSeverity.Significant) {
-                await NotifyCollimationAsync(verdict).ConfigureAwait(false);
+                await NotifyCollimationAsync(verdict, at).ConfigureAwait(false);
             }
         } catch (Exception ex) {
             LogCollimationFailed(ex);
@@ -856,7 +859,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     // JsonElement construction (ToJsonString → Parse) per the GuiderService/SafetyReactionService precedent.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "WS publish is best-effort; a broadcaster fault must never abort the post-success collimation read. Log-and-recover boundary.")]
-    private async Task PublishCollimationAsync(CollimationVerdict verdict) {
+    private async Task PublishCollimationAsync(CollimationVerdict verdict, int focuserPosition) {
         if (_ws is null) {
             return;
         }
@@ -866,6 +869,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 ["offset_percent"] = Math.Round(verdict.OffsetPercent, 2),
                 ["direction_degrees"] = Math.Round(verdict.DirectionDegrees, 1),
                 ["stars_used"] = verdict.StarsUsed,
+                ["focuser_position"] = focuserPosition,
             };
             using var doc = JsonDocument.Parse(payload.ToJsonString());
             await _ws.PublishAsync(WsEventCatalog.AutofocusCollimationVerdict, doc.RootElement.Clone(), CancellationToken.None).ConfigureAwait(false);
@@ -874,18 +878,28 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         }
     }
 
+    // The hour on the clock face of the picture. From the angle as it is published and rounded like the client does
+    // (CollimationVerdict.clockHour), so that the notification and the card name the same hour.
+    internal static int ClockHour(double directionDegrees) {
+        var degrees = ((Math.Round(directionDegrees, 1) % 360) + 360) % 360;
+        var hour = ((int)Math.Round(degrees / 30, MidpointRounding.AwayFromZero) + 3) % 12;
+        return hour == 0 ? 12 : hour;
+    }
+
     // Only the actionable bands notify the user (§59.10): Slight → a warning, Significant → critical with the
-    // "collimate before continuing" recommendation. The eyepiece-referenced clock-position direction is a later
-    // slice (it needs the optical train's mirror flips), so the message reports magnitude, not a clock face.
+    // "collimate before continuing" recommendation. The clock face is that of the picture, and the picture is named:
+    // the eyepiece view would need the optical train's mirror flips.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the completed sweep. Log-and-recover boundary.")]
-    private async Task NotifyCollimationAsync(CollimationVerdict verdict) {
+    private async Task NotifyCollimationAsync(CollimationVerdict verdict, int focuserPosition) {
         if (_notifications is null) {
             return;
         }
         try {
             bool significant = verdict.Severity == CollimationSeverity.Significant;
-            var message = $"Collimation check after autofocus: the obstruction-shadow centroid is offset {verdict.OffsetPercent:0.#}% of the donut diameter, measured across {verdict.StarsUsed} donut stars."
+            var hour = ClockHour(verdict.DirectionDegrees);
+            var message = string.Create(CultureInfo.InvariantCulture,
+                $"Collimation check after autofocus: the dark middle of the out-of-focus stars is {verdict.OffsetPercent:0.#}% of the star's width off center, toward {hour} o'clock in the picture taken at focuser position {focuserPosition} ({verdict.StarsUsed} stars). On the other side of focus it can point the other way.")
                 + (significant ? " Recommended to collimate before continuing." : string.Empty);
             await _notifications.CreateAsync(new NotificationDto(
                 Id: Guid.NewGuid(),

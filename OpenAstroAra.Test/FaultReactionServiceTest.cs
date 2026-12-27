@@ -810,6 +810,41 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_device_that_is_back_after_the_plan_was_stopped_does_not_promise_that_it_goes_on() {
+            // #1871 — the camera and the mount went together, and the person stopped the plan meanwhile.
+            var run = Guid.NewGuid();
+            var stopped = false;
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { run });
+            sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Volatile.Read(ref stopped) ? new List<Guid>() : new List<Guid> { run });
+            var mount = new TaskCompletionSource<ReconnectOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ReconnectSucceeds(DeviceType.Telescope);
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Telescope, It.IsAny<CancellationToken>())).Returns(mount.Task);
+            var camera = new TaskCompletionSource<ReconnectOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ReconnectSucceeds(DeviceType.Camera);
+            reconnector.Setup(r => r.RecoverAsync(DeviceType.Camera, It.IsAny<CancellationToken>())).Returns(camera.Task);
+            async Task UntilAsync(Func<bool> condition, string what) {
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+                while (!condition()) {
+                    Assert.That(DateTime.UtcNow, Is.LessThan(deadline), what);
+                    await Task.Delay(5);
+                }
+            }
+            NotificationDto? Back() { lock (posted) { return posted.FirstOrDefault(n => n.Title.StartsWith("Camera recovered", StringComparison.Ordinal)); } }
+
+            service.OnFault(Fault(DeviceType.Telescope));
+            service.OnFault(Fault());
+            await UntilAsync(() => Actions().Count(a => a == "reconnecting") == 2, "precondition: both hold the plan");
+            Volatile.Write(ref stopped, true);
+            camera.SetResult(new ReconnectOutcome(1, 1));
+            await UntilAsync(() => Back() is not null, "the camera is back");
+
+            Assert.That((Back()!.Title, Back()!.Message), Is.EqualTo(("Camera recovered", "'Test Device' recovered on attempt 1.")), "there is no plan to go on");
+            mount.SetResult(new ReconnectOutcome(1, 1));
+            await service.WhenIdleAsync();
+        }
+
+        [Test]
         public async Task A_device_taken_away_by_hand_says_the_run_is_still_paused() {
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new List<Guid> { Guid.NewGuid() });
             reconnector.Setup(r => r.GetConnectionStateAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))

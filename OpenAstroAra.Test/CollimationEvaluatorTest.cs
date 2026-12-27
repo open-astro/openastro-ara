@@ -34,11 +34,10 @@ namespace OpenAstroAra.Test {
         // A donut star at (x, y) with a per-star shadow-centroid offset and donut diameters. Position packs the
         // centre the way StarDetector.Measure does (row-major), so Unpack recovers (x, y) for the near-centre test.
         private static DetectedStar Star(int x, int y, double offsetX, double offsetY,
-                double outerDiameter = 20.0, double innerDiameter = 6.0) =>
+                double outerDiameter = 20.0) =>
             new DetectedStar {
                 Position = (y * W) + x,
-                DonutOuterDiameter = outerDiameter,
-                DonutInnerDiameter = innerDiameter,
+                DonutOutlineDiameter = outerDiameter,
                 DonutCentroidOffsetX = offsetX,
                 DonutCentroidOffsetY = offsetY,
             };
@@ -113,17 +112,72 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void Hole_less_stars_are_ignored() {
-            // Refractor / in-focus stars have no obstruction shadow (inner diameter 0) — no collimation signal.
+            // Refractor / in-focus stars have no obstruction shadow (outline diameter 0) — no collimation signal.
             var stars = NearCentreStars(8, 5.0, 0.0);
             for (int i = 0; i < stars.Count; i++) {
                 var s = stars[i];
-                s.DonutInnerDiameter = 0;
+                s.DonutOutlineDiameter = 0;
                 stars[i] = s;
             }
             var verdict = CollimationEvaluator.Evaluate(stars, W, H);
             Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Insufficient));
             Assert.That(verdict.StarsUsed, Is.EqualTo(0));
             Assert.That(double.IsNaN(verdict.DirectionDegrees), Is.True);
+        }
+
+        [Test]
+        public void Stars_that_do_not_agree_raise_no_alarm() {
+            // Five stars, one of them two stars grown together: the average is 6%, but only because of that one.
+            var stars = NearCentreStars(5, 0.1, 0.0);
+            stars[2] = Star(530, 470, 5.6, 0.0);
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Insufficient));
+            Assert.That(verdict.StarsUsed, Is.EqualTo(5));
+        }
+
+        [TestCase(0.4, CollimationSeverity.Good)]
+        [TestCase(0.6, CollimationSeverity.Insufficient)]
+        public void A_centred_shadow_in_a_ring_brighter_on_one_side_is_not_called_good(double lopsided, CollimationSeverity expected) {
+            // Coma from a tilted mirror: in a small donut the seeing hides the shadow's shift, not the bright side.
+            var stars = NearCentreStars(8, 0.0, 0.0);
+            foreach (var star in stars) {
+                star.DonutLopsidedY = lopsided;
+            }
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.EqualTo(expected));
+            Assert.That(verdict.Lopsided, Is.EqualTo(expected == CollimationSeverity.Insufficient), "the sweep must know why there is no verdict");
+        }
+
+        [Test]
+        public void A_ring_much_brighter_on_one_side_reads_as_a_tilted_mirror() {
+            // The light is 1.5 px = 7.5% off toward +y; coma that does this puts the shadow 1.4 times as far that way.
+            var stars = NearCentreStars(8, 0.1, 0.0);
+            foreach (var star in stars) {
+                star.DonutLopsidedY = 1.5;
+            }
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Slight));
+            Assert.That(verdict.OffsetPercent, Is.EqualTo(10.5).Within(0.001));
+            Assert.That(verdict.DirectionDegrees, Is.EqualTo(90.0).Within(0.5));
+        }
+
+        [Test]
+        public void One_star_with_a_bright_side_raises_no_alarm() {
+            // On average 4% lopsided, but only because of one star with a neighbour in its ring.
+            var stars = NearCentreStars(5, 0.0, 0.0);
+            stars[2].DonutLopsidedX = 4.0;
+            Assert.That(CollimationEvaluator.Evaluate(stars, W, H).Severity, Is.EqualTo(CollimationSeverity.Insufficient));
+        }
+
+        [Test]
+        public void The_bright_side_does_not_turn_the_direction_of_a_shadow_that_is_off_centre() {
+            // Coma puts the shadow and the light on the same side. Here they lie on opposite sides, so the light must not
+            // speak for the shadow: no verdict is better than an alarm toward the wrong side.
+            var stars = NearCentreStars(8, 0.8, 0.0);
+            foreach (var star in stars) {
+                star.DonutLopsidedX = -1.0;
+            }
+            Assert.That(CollimationEvaluator.Evaluate(stars, W, H).Severity, Is.EqualTo(CollimationSeverity.Insufficient));
         }
 
         [Test]

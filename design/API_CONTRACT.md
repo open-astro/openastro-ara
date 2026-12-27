@@ -3450,9 +3450,11 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `runtime.after_camera_drop` (string or null) says what the drop ended: `live_view_waits` (the live view is on and starts again when the camera is back) or `guiding_ended` (a person had started guiding; it stays off). Null for neither, and for a plan, which gets its guiding back.
 - The live view starts again once the guider sends pictures again. It does not when a stop came meanwhile, or when guiding, a plan, Polar Align, a guide dark build or another routine has the camera. A start that the guider refuses is tried three times in about 7 seconds.
 - While it waits, `live_view_waits` is true on the live view, and each stop (`/live/stop`, `/guider/stop`, Emergency Stop) ends the wait. `/guider/stop` does so also while the link to the guider is down. `/live/loop` during the wait answers at once and changes nothing.
+- From the request for the live view on, by a person or by Ara after a drop, `runtime.state` is `looping` and `app_state` is `Looping`. The guider itself says `Stopped` until its first picture; `has_frame` stays false until then. When the guider ends its exposures or comes back from a restart without them, the live view is over and holds the guide camera from nobody.
 - Guiding that a person started is not started again: it moves the mount, and the person can be at the telescope. `guiding_ended` stays after the camera is back, until guiding starts or a stop comes. Then the daemon also posts one notification, "Guiding is off".
 - The dither route waits for a guide or dither request that the guider has still open, and then dithers. Before, the guider's refusal gave a critical "Equipment error".
-- When several devices drop at once (one USB hub), the plan stays paused until the last of them is back, and guiding comes back first.
+- When the main camera, the mount and the guider or its camera drop together (one USB hub), the plan stays paused until the last of those that dropped is back, and guiding comes back first. When Ara gives one of them up, or the person lets it go, the plan stays paused until the person presses Resume, and a notification says so. A safety policy that ends the plan for a lost device still ends it. Every other device (focuser, filter wheel, rotator, dome, switch, flat panel) does not hold the plan, as before.
+- While the Checklist's Guiding step runs, the drop belongs to the step: it ends and says that it is to be run again. `after_camera_drop` stays null, and nothing starts again by itself.
 
 **Reasoning:** looping moves nothing, so Ara can start it again. Guiding is different.
 
@@ -3581,3 +3583,16 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
 
 **Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016
+## 2026-12-27 — The collimation verdict says which picture it was read from: `focuser_position` (#1134)
+
+**Endpoint(s) or area:** the event `autofocus.collimation_verdict`. No new routes.
+
+**Decision:** the payload gains `focuser_position` (int), the focuser position of the one probe that was measured. `direction_degrees` belongs to that picture. The daemon reads the probes above best focus first, from the furthest inward, and those below only after them. It publishes nothing when the profile's telescope type is `refractor`. When the seeing hides the shift of the shadow but one side of the rings is clearly brighter (coma of a tilted mirror), `offset_percent` and `direction_degrees` come from that brighter side; the size is then a cautious one. It publishes no `good` when any probe of the sweep shows rings that are brighter on one side.
+
+**Reasoning:** a shadow that sits off the axis changes sides when the focuser crosses focus, so a direction without its picture says nothing.
+
+**Compatibility:** additive. An older client ignores the field. A client that finds none leaves the sentence out.
+
+**Spec ref:** `Services/AutofocusSweepService.cs` (`EvaluateCollimationQuietlyAsync`), `Contracts/WsEvents/WsEventCatalog.cs`; client `lib/models/collimation_verdict.dart`, `lib/widgets/focus/collimation_dial.dart`. Tests `CollimationPicturesTest`, `collimation_verdict_test`, `focusing_pane_test`, `simple_focus_panel_test`.
+
+**Related:** #1134, #1139
