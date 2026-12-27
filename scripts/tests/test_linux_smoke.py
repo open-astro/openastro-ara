@@ -334,6 +334,7 @@ class InstallTest(unittest.TestCase):
         run, told, _ = self.packages("suse")
         self.assertNotEqual(run.returncode, 0)
         self.assertEqual(told, [])
+        self.assertIn("unknown package family 'suse'", run.stdout)
 
 
 class ContainerTest(unittest.TestCase):

@@ -30,7 +30,7 @@ refresh() {
       echo "Server = https://archive.archlinux.org/repos/$day/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist
       pacman -Syu --noconfirm
       ;;
-    *) echo "::error::unknown package family '$family'"; exit 1 ;;
+    *) echo "::error::unknown package family '$family'"; return 1 ;;
   esac
 }
 
