@@ -9,6 +9,7 @@ import 'l10n_delegates.dart';
 import 'state/app_locale_state.dart';
 
 import 'app_version.dart';
+import 'smoke_planning.dart';
 import 'screens/app_shell.dart';
 import 'screens/simple/simple_safety_alarm.dart';
 import 'screens/simple/simple_shell.dart';
@@ -41,7 +42,7 @@ import 'widgets/night_hotkey.dart';
 import 'widgets/sky_atlas/linux_planetarium_overlay.dart';
 import 'widgets/adaptive_controls.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   startPerfLog();
   // #1111 — the client's own error log. Installed before runApp so the very
@@ -51,13 +52,21 @@ Future<void> main() async {
   ClientErrorHandlers.install(errorLog);
   unawaited(_noteLaunch(errorLog));
   registerAlbumArtLicenses();
-  runApp(
-    ProviderScope(
-      overrides: [clientErrorLogProvider.overrideWithValue(errorLog)],
-      child: const OpenAstroAraApp(),
-    ),
-  );
+  runApp(rootFor(args, errorLog));
 }
+
+/// What the app starts with. [args] are the command line's, which only the
+/// Linux and Windows runners pass on; the one there is counts in the smoke
+/// build alone ([kSmokeBuild]). In every other build the check is a constant
+/// `false`, so the compiler leaves it and [SmokePlanning] out.
+@visibleForTesting
+Widget rootFor(List<String> args, ClientErrorLog errorLog) =>
+    kSmokeBuild && args.contains('--smoke-planning')
+    ? SmokePlanning(errorLog: errorLog)
+    : ProviderScope(
+        overrides: [clientErrorLogProvider.overrideWithValue(errorLog)],
+        child: const OpenAstroAraApp(),
+      );
 
 /// First entry of every run. The VM service URL is included when there is
 /// one (debug/profile) — with it, a `flutter attach` or DevTools can reach a
@@ -86,10 +95,10 @@ Future<void> _noteLaunch(ClientErrorLog log) async {
 class OpenAstroAraApp extends StatelessWidget {
   /// [home] replaces the launch router; tests use it to put a plain page under
   /// the real root (theme, night filter, hotkey) without the router's providers.
-  const OpenAstroAraApp({super.key, @visibleForTesting this.home});
+  const OpenAstroAraApp({super.key, this.home});
 
-  /// Test seam only; production always routes through `_RootRouter`.
-  @visibleForTesting
+  /// For tests and [SmokePlanning] only; the app people get always routes
+  /// through `_RootRouter`.
   final Widget? home;
 
   @override
