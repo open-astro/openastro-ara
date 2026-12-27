@@ -59,7 +59,7 @@ namespace OpenAstroAra.Test {
             ["cooled, 16 bits, usual glow"] = Cool with { Step = 1 },
             ["cooled, 16 bits, strong glow"] = Cool with { Step = 1, Glow = 250 },
             ["cooled, 14 bits scaled to 16, strong glow"] = Cool with { Step = 4, Glow = 250, BlackLevel = 500, HotSpread = 0.1 },
-            ["cooled, 12 bits scaled to 16, strong glow"] = Cool with { Glow = 250 },
+            ["cooled, 12 bits scaled to 16, very strong glow"] = Cool with { Glow = 600 },
             ["cooled, no pixel above 255"] = Cool with { Step = 1, HotPart = 0, AduPerElectron = 1 },
             ["cooled, a black level just below 4095"] = Cool with { Step = 1, HotPart = 0, Glow = 0, BlackLevel = 4005, AduPerElectron = 1 },
             ["guider keeps its median filter"] = Camera with { HotPart = 0.01, Median = true },
