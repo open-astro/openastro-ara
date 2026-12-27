@@ -52,7 +52,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'Quem usa INDI ou INDIGO se conecta por uma ponte Alpaca, como o AlpacaPi ou o servidor Alpaca -A do '
         'INDIGO Sky.',
   ),
-  'eq.auto_connect_on_boot': const HelpWords(
+  'eq.auto_connect_on_boot': HelpWords(
     title: 'Conectar sozinho ao ligar',
     body:
         'Define se o Ara abre sozinho a conexão Alpaca com este dispositivo quando inicia. Um dispositivo que '
@@ -64,7 +64,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         '* Focalizador e rotador — a posição é lida ao conectar, sem movimento\n'
         '* Roda de filtros — na primeira vez que a roda se conecta depois que o Ara inicia no setup (sozinha ou à '
         'mão), o próprio Ara a leva à posição 0, por convenção o L, a não ser que alguém peça outro filtro antes '
-        'ou que "Park on slot 0 on first connect" esteja desligado; numa reconexão posterior, a roda fica onde '
+        'ou que "${w.wheelPanelHomeOnConnect}" esteja desligado; numa reconexão posterior, a roda fica onde '
         'está. Alguns drivers também movem a roda ao conectar.\n'
         '* Painel de flat (CoverCalibrator) — a tampa não muda de posição\n'
         '* Monitor de segurança — deixe ligado em observatórios sem supervisão\n\n'

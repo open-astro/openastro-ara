@@ -27,11 +27,11 @@ import '../../../widgets/adaptive_controls.dart';
 /// decimal place for every scaled unit (KB/MB/GB) so sizes round consistently —
 /// raw bytes stay whole. A non-positive size (a malformed/absent server value)
 /// floors to `0 B` rather than rendering a nonsensical negative.
-String formatBytes(int bytes) {
+String formatBytes(AppLocalizations l, int bytes) {
   if (bytes <= 0) return '0 B';
-  if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(1)} GB';
-  if (bytes >= 1 << 20) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
-  if (bytes >= 1 << 10) return '${(bytes / (1 << 10)).toStringAsFixed(1)} KB';
+  if (bytes >= 1 << 30) return '${l.decimal(bytes / (1 << 30), 1)} GB';
+  if (bytes >= 1 << 20) return '${l.decimal(bytes / (1 << 20), 1)} MB';
+  if (bytes >= 1 << 10) return '${l.decimal(bytes / (1 << 10), 1)} KB';
   return '$bytes B';
 }
 
@@ -41,26 +41,26 @@ String formatBytes(int bytes) {
 /// [decimals] places then strip trailing zeros (`51.50000001` → `51.5`,
 /// `45.0` → `45`). Used for every inline numeric field so a GPS- or
 /// user-typed value never renders as `31.200000000000003`.
-String formatNumber(double v, {int decimals = 4}) {
+String formatNumber(AppLocalizations l, double v, {int decimals = 4}) {
   var s = v.toStringAsFixed(decimals);
   if (s.contains('.')) {
     s = s.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
   }
-  return s;
+  return l.decimalSign(s);
 }
 
 /// A duration as the user thinks of it: whole minutes when it divides evenly
 /// (`5 min`), otherwise seconds (`90 s`, `0.5 s`).
-String formatDuration(Duration d) {
+String formatDuration(AppLocalizations l, Duration d) {
   final s = d.inSeconds;
   if (s >= 60 && d == Duration(minutes: d.inMinutes)) {
     return '${d.inMinutes} min';
   }
-  return '${formatNumber(d.inMilliseconds / 1000, decimals: 3)} s';
+  return '${formatNumber(l, d.inMilliseconds / 1000, decimals: 3)} s';
 }
 
 /// A degrees value with the unit appended (`31.2°`).
-String _deg(double v) => '${formatNumber(v)}°';
+String _deg(AppLocalizations l, double v) => '${formatNumber(l, v)}°';
 
 /// The equipment slots the user assigned, as a comma-joined label list, or
 /// "None assigned" when every slot is left empty.
@@ -145,7 +145,7 @@ class ScreenReview extends ConsumerWidget {
         ? _Row(label, l.shellNotSet, missing: true)
         : _Row(label, failed && value == null
               ? l.wizardReviewNotKnown
-              : say(value, _deg));
+              : say(value, (n) => _deg(l, n)));
 
     final slots = draft.equipment;
     final m = draft.mount;
@@ -167,12 +167,12 @@ class ScreenReview extends ConsumerWidget {
       if (rig case RigSetup(:final rotatorMinDeg, :final rotatorMaxDeg))
         _Row(l.wizardReviewRowRange, rigSays(
           rotatorMinDeg != null && rotatorMaxDeg != null
-              ? '${_deg(rotatorMinDeg)} – ${_deg(rotatorMaxDeg)}'
+              ? '${_deg(l, rotatorMinDeg)} – ${_deg(l, rotatorMaxDeg)}'
               : null,
           ClearableField.rotatorLimits,
           l.rigRotatorNoLimits,
         )),
-      if (r.stepDeg case final n?) _Row(l.wizardReviewRowStepSize, _deg(n)),
+      if (r.stepDeg case final n?) _Row(l.wizardReviewRowStepSize, _deg(l, n)),
       if (r.reverse case final reverse?) _Row(l.wizardReviewRowReversed, yesNo(reverse)),
     ];
 
@@ -200,7 +200,7 @@ class ScreenReview extends ConsumerWidget {
             _Row(l.wizardReviewRowSiteName, say(v.siteName, (t) => t)),
           place(l.wizardReviewRowLatitude, draft.latitudeDeg, v.latitudeDeg),
           place(l.wizardReviewRowLongitude, draft.longitudeDeg, v.longitudeDeg),
-          _Row(l.wizardReviewRowAltitude, say(v.elevationM, (n) => '${formatNumber(n)} m')),
+          _Row(l.wizardReviewRowAltitude, say(v.elevationM, (n) => '${formatNumber(l, n)} m')),
           if (v.timeZone?.trim().isEmpty != true)
             _Row(l.wizardReviewRowTimeZone, say(v.timeZone, (t) => t)),
         ]),
@@ -220,29 +220,29 @@ class ScreenReview extends ConsumerWidget {
         _ReviewSection(title: l.wizardReviewSecTelescope, step: 3, onEdit: edit, rows: [
           if (v.telescopeName?.trim() case final name? when name.isNotEmpty)
             _Row(l.wizardReviewRowName, name),
-          _Row(l.wizardReviewRowFocalLength, fact(v.focalLengthMm, (n) => '${formatNumber(n)} mm')),
-          _Row(l.wizardReviewRowAperture, fact(v.apertureMm, (n) => '${formatNumber(n)} mm')),
+          _Row(l.wizardReviewRowFocalLength, fact(v.focalLengthMm, (n) => '${formatNumber(l, n)} mm')),
+          _Row(l.wizardReviewRowAperture, fact(v.apertureMm, (n) => '${formatNumber(l, n)} mm')),
           _Row(l.wizardReviewRowReducer, say(v.reducerFactor, (n) => switch (n) {
             1 => l.wizardReviewNone,
-            _ when focal > 0 => '${formatNumber(n)}× → ${(focal * n).toStringAsFixed(0)} mm',
-            _ => '${formatNumber(n)}×',
+            _ when focal > 0 => '${formatNumber(l, n)}× → ${(focal * n).toStringAsFixed(0)} mm',
+            _ => '${formatNumber(l, n)}×',
           })),
           // What the camera sees, so with the reducer in it.
           if (focal > 0 && aperture > 0)
             _Row(l.wizardReviewRowFocalRatio,
-                'f/${(focal * (v.reducerFactor ?? 1) / aperture).toStringAsFixed(1)}'),
+                'f/${l.decimal(focal * (v.reducerFactor ?? 1) / aperture, 1)}'),
         ]),
         _ReviewSection(title: l.wizardReviewSecCamera, step: 3, onEdit: edit, rows: [
-          _Row(l.wizardReviewRowCooling, say(v.coolerTargetC, (n) => '${formatNumber(n)} °C')),
+          _Row(l.wizardReviewRowCooling, say(v.coolerTargetC, (n) => '${formatNumber(l, n)} °C')),
           _Row(l.wizardReviewRowWarmup, yesNo(v.warmup)),
           _Row(l.wizardReviewRowGain, say(v.gain, cameras)),
           _Row(l.wizardReviewRowOffset, say(v.offset, cameras)),
           _Row(l.wizardReviewRowBinning, say(v.bin, (n) => '$n×$n')),
-          _Row(l.wizardReviewRowPixelSize, fact(v.pixelSizeUm, (n) => '${formatNumber(n)} µm')),
+          _Row(l.wizardReviewRowPixelSize, fact(v.pixelSizeUm, (n) => '${formatNumber(l, n)} µm')),
           if (v.readNoiseE case final n? when n > 0)
-            _Row(l.wizardReviewRowReadNoise, '${formatNumber(n)} e⁻'),
+            _Row(l.wizardReviewRowReadNoise, '${formatNumber(l, n)} e⁻'),
           if (v.peakQe case final n? when n > 0)
-            _Row(l.wizardReviewRowPeakQe, '${formatNumber(n * 100)} %'),
+            _Row(l.wizardReviewRowPeakQe, '${formatNumber(l, n * 100)} %'),
         ]),
         if (slots.filterWheelDeviceId != null || gearUnknown)
           _ReviewSection(title: l.wizardReviewSecFilterWheel, step: 3, onEdit: edit, rows: [
@@ -251,7 +251,7 @@ class ScreenReview extends ConsumerWidget {
           ]),
         _ReviewSection(title: l.wizardReviewSecFocuser, step: 3, onEdit: edit, rows: [
           if (focuserStep != null && focuserStep > 0)
-            _Row(l.wizardReviewRowStepSize, '${formatNumber(focuserStep)} µm')
+            _Row(l.wizardReviewRowStepSize, '${formatNumber(l, focuserStep)} µm')
           else if (session == null && slots.focuserDeviceId != null)
             _Row(l.wizardReviewRowStepSize, l.wizardReviewStepSizeNotReported),
           _Row(l.wizardReviewRowBacklashIn, backlash(v.backlashIn)),
@@ -261,7 +261,7 @@ class ScreenReview extends ConsumerWidget {
           if (m.name?.trim() case final name? when name.isNotEmpty)
             _Row(l.wizardReviewRowName, name),
           if (m.slewRateDegPerSec case final n?)
-            _Row(l.wizardReviewRowSlewRate, '${formatNumber(n)} °/s'),
+            _Row(l.wizardReviewRowSlewRate, '${formatNumber(l, n)} °/s'),
           _Row(l.wizardReviewRowFlip, switch ((v.flip, v.stopBeforeMeridianMin)) {
             (MeridianFlipBehavior.auto, _) => l.wizardReviewFlipAuto,
             (MeridianFlipBehavior.prompt, final n?) => l.wizardReviewFlipStops(n),
@@ -283,8 +283,8 @@ class ScreenReview extends ConsumerWidget {
           _ReviewSection(title: l.wizardReviewSecRotator, step: 3, onEdit: edit, rows: rotator),
         _ReviewSection(title: l.wizardReviewSecGuider, step: 4, onEdit: edit, rows: [
           _Row(l.wizardReviewRowGuiderAddress, say(v.guiderAddress, (t) => t)),
-          _Row(l.wizardReviewRowDither, l.wizardReviewDitherPx(formatNumber(g.ditherMainPx))),
-          _Row(l.wizardReviewRowSettleTolerance, '${formatNumber(g.settleArcsec)} arcsec'),
+          _Row(l.wizardReviewRowDither, l.wizardReviewDitherPx(formatNumber(l, g.ditherMainPx))),
+          _Row(l.wizardReviewRowSettleTolerance, '${formatNumber(l, g.settleArcsec)} arcsec'),
         ]),
         // §36.10 — the star database(s) this rig needs, from the optics above
         // (and the guide camera, which solves polar-alignment frames). Chosen
@@ -302,7 +302,7 @@ class ScreenReview extends ConsumerWidget {
               const {'', bundledStarDatabasePath}.contains(path.trim())
               ? l.wizardReviewStandardFolder
               : path.trim())),
-          _Row(l.wizardReviewRowSearchRadius, say(v.searchRadiusDeg, _deg)),
+          _Row(l.wizardReviewRowSearchRadius, say(v.searchRadiusDeg, (n) => _deg(l, n))),
           _Row(l.wizardReviewRowDownsample, say(v.downsample, (n) => n == 0 ? l.wizardReviewAutomatic : '$n×')),
         ]),
         _ReviewSection(title: l.wizardReviewSecAutofocus, step: null, onEdit: edit, rows: [
@@ -337,7 +337,7 @@ class ScreenReview extends ConsumerWidget {
           })),
         ]),
         _ReviewSection(title: l.wizardReviewSecImaging, step: null, onEdit: edit, rows: [
-          _Row(l.wizardReviewRowExposure, say(v.exposure, formatDuration)),
+          _Row(l.wizardReviewRowExposure, say(v.exposure, (d) => formatDuration(l, d))),
           _Row(l.wizardReviewRowFrameType, say(v.frameKind, (k) => switch (k) {
             FrameKind.light => l.wizardReviewFrameLight,
             FrameKind.dark => l.wizardReviewFrameDark,
@@ -363,7 +363,7 @@ class ScreenReview extends ConsumerWidget {
         _ReviewSection(title: l.wizardReviewSecSite, step: null, onEdit: edit, rows: [
           _Row(l.wizardReviewRowHorizon, v.ownHorizon == true
               ? l.wizardReviewOwnHorizon
-              : say(v.horizonDeg, _deg)),
+              : say(v.horizonDeg, (n) => _deg(l, n))),
           _Row(l.wizardReviewRowTwilight, say(v.twilight, (t) => switch (t) {
             TwilightDefinition.civil => l.wizardReviewTwilightCivil,
             TwilightDefinition.nautical => l.wizardReviewTwilightNautical,
@@ -694,7 +694,7 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
                 }),
                 title: Text(
                   context.l10n.wizardReviewSolverDownload(
-                    formatBytes(rec.packages.where((p) => p.packageId != null && !p.isInstalled).fold<int>(0, (s, p) => s + p.sizeBytes)),
+                    formatBytes(context.l10n, rec.packages.where((p) => p.packageId != null && !p.isInstalled).fold<int>(0, (s, p) => s + p.sizeBytes)),
                   ),
                 ),
                 subtitle: Text(context.l10n.wizardReviewSolverDownloadNote),
@@ -709,7 +709,7 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
     final theme = Theme.of(context);
     final l = context.l10n;
     final role = p.role == 'guide camera' ? l.wizardReviewRoleGuideCamera : l.wizardReviewRoleCamera;
-    final field = l.wizardReviewSolverField(role, p.fovDeg.toStringAsFixed(2), p.band);
+    final field = l.wizardReviewSolverField(role, l.decimal(p.fovDeg, 2), p.band);
     if (p.tooNarrow) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -723,7 +723,7 @@ class _SolverDatabaseSectionState extends ConsumerState<_SolverDatabaseSection> 
         ]),
       );
     }
-    final status = p.isInstalled ? l.wizardReviewAlreadyOnRig : formatBytes(p.sizeBytes);
+    final status = p.isInstalled ? l.wizardReviewAlreadyOnRig : formatBytes(l, p.sizeBytes);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -90,7 +90,7 @@ class GuiderChip extends ConsumerWidget {
     final simple = EquipmentChipHideDisconnected.of(context);
     return EquipmentChip(
       icon: simple ? Icons.videocam_outlined : Icons.gps_fixed,
-      label: simple ? context.l10n.deviceGuiderCamera : 'Guider',
+      label: simple ? context.l10n.deviceGuiderCamera : context.l10n.equipmentChipName('guider'),
       status: level,
       waiting: context.l10n.equipmentWaiting(EquipmentDeviceType.guider.name),
       onTap: () => openSettingsPanel(ref, 'eq.guider'),

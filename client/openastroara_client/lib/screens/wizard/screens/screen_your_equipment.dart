@@ -1052,14 +1052,18 @@ class _ReducerField extends ConsumerStatefulWidget {
 
 class _ReducerFieldState extends ConsumerState<_ReducerField> {
   static const _quickPicks = [0.63, 0.7, 0.8, 1.0, 2.0];
-  late final TextEditingController _ctl;
+  // Made in the first build: initState has no language yet.
+  late final _ctl = TextEditingController(
+    text: switch (widget.draft.telescope.reducerFactor) {
+      null => '',
+      final r => formatReducer(context.l10n, r),
+    },
+  );
 
   @override
   void initState() {
     super.initState();
-    final r = widget.draft.telescope.reducerFactor;
-    _ctl = TextEditingController(text: r == null ? '' : formatReducer(r));
-    if (r == null) _seedField();
+    if (widget.draft.telescope.reducerFactor == null) _seedField();
   }
 
   Future<void> _seedField() async {
@@ -1069,7 +1073,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     // whatever the draft now holds.
     final r = widget.draft.telescope.reducerFactor;
     if (!mounted || r == null || _ctl.text.isNotEmpty) return;
-    setState(() => _ctl.text = formatReducer(r));
+    setState(() => _ctl.text = formatReducer(context.l10n, r));
   }
 
   // Out-of-range text stays visible in the field; say why the draft ignores it.
@@ -1088,19 +1092,19 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     super.dispose();
   }
 
-  /// "0.63" / "1" / "2" — no float noise in the field or on a chip.
-  static String formatReducer(double v) {
-    var s = v.toStringAsFixed(3);
-    s = s.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
-    return s;
-  }
+  /// "0.63" / "1" / "2" — no float noise in the field or on a chip, and the
+  /// language's decimal sign.
+  static String formatReducer(AppLocalizations l, double v) => l
+      .decimal(v, 3)
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'[.,]$'), '');
 
   /// "Effective focal length 2463 mm · field 1.30° × 0.87°", as far as the draft knows it.
   String _helper(AppLocalizations l) {
     final t = widget.draft.telescope;
     final fl = t.effectiveFocalLengthMm;
     if (fl == null || fl <= 0) {
-      return l.wizardReducerNote(formatReducer(_quickPicks.first));
+      return l.wizardReducerNote(formatReducer(l, _quickPicks.first));
     }
     final c = widget.draft.camera;
     final h = fieldOfViewHeightDeg(
@@ -1131,9 +1135,9 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     _report(false);
     if (v != null && v > 0 && (v < _minFactor || v > _maxFactor)) {
       setState(() => _rangeError = context.l10n.wizardReducerRange(
-          formatReducer(_minFactor),
-          formatReducer(_maxFactor),
-          formatReducer(widget.draft.telescope.reducerFactor ?? 1)));
+          formatReducer(context.l10n, _minFactor),
+          formatReducer(context.l10n, _maxFactor),
+          formatReducer(context.l10n, widget.draft.telescope.reducerFactor ?? 1)));
       return;
     }
     setState(() {
@@ -1173,10 +1177,10 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
             for (final f in _quickPicks)
               ChoiceChip(
                 key: ValueKey('details-mount-reducer-$f'),
-                label: Text('${formatReducer(f)}×'),
+                label: Text('${formatReducer(l, f)}×'),
                 selected: current != null && (current - f).abs() < 1e-9,
                 onSelected: (_) {
-                  _ctl.text = formatReducer(f);
+                  _ctl.text = formatReducer(l, f);
                   _set(f);
                 },
               ),

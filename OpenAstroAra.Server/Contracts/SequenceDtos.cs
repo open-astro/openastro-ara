@@ -127,7 +127,8 @@ public sealed record SequenceRunStateDto(
     // with a step, trigger or condition that failed ("instruction_failed": "A step failed in <target>: <error>",
     // plus "N steps failed in all." when more than one did; it wins over "target_skipped"), and a Failed run
     // the engine ended or whose plan did not load ("run_failed": "The run stopped on an error: ..." or "The
-    // plan could not be loaded ..."). Code is for clients to branch on, text is shown as-is. Both null
+    // plan could not be loaded ..."), and a Failed run that gave up before its first step because the run before it did
+    // not let go of the rig in time ("rig_not_free", #1185: the plan did not begin, so a client keeps it ready to start). Code is for clients to branch on, text is shown as-is. Both null
     // otherwise (a Stopped run never carries one).
     string? ReasonCode = null,
     string? ReasonText = null,
@@ -145,7 +146,10 @@ public sealed record SequenceRunStateDto(
     int PlanFramesDone = 0,
     // #1875 — the name of the plan entry whose block holds the running instruction; null when it is in
     // none (the run's own start and end steps). Unlike CurrentTargetName it names a target-less block (Flats).
-    string? CurrentBlockName = null);
+    string? CurrentBlockName = null,
+    // #1185 — flats that Ara started by itself after a night: they do not stand in the way of a plan that a person
+    // starts, which ends them first. False for every run that a person started.
+    bool GivesWay = false);
 
 /// <summary>#1875 — GET /api/v1/sequences/{id}/plan: the queued plan read off the rig. A read-only view of the
 /// sequence (ADR 0018), never a format: the entries in queue order, from the running tree while a run exists,

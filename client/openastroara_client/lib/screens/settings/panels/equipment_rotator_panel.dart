@@ -37,12 +37,12 @@ class EquipmentRotatorPanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<RotatorStatus>(
           status: status,
           deviceType: EquipmentDeviceType.rotator,
-          deviceTypeLabel: 'rotator',
-          emptyLabel: 'No rotator connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('rotator'),
+          emptyLabel: context.l10n.equipmentNone('rotator'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -51,11 +51,11 @@ class EquipmentRotatorPanel extends ConsumerWidget {
           connectedBody: (context, s) => _RotatorBody(status: s),
         ),
         AutoConnectRow(EquipmentDeviceType.rotator),
-        const SettingsSectionHeader('Framing'),
+        SettingsSectionHeader(context.l10n.planFramingRow),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
-            'Rotator angle is set by the centre-and-rotate step whenever a target carries a position angle; there is no separate toggle.',
+            context.l10n.rotatorPanelFramingNote,
             style: Theme.of(
               context,
             ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
@@ -77,15 +77,19 @@ class _RotatorBody extends ConsumerStatefulWidget {
 }
 
 class _RotatorBodyState extends ConsumerState<_RotatorBody> {
-  // Seeded once from the current sky angle; the user's target, not a live value.
-  late final TextEditingController _target = TextEditingController(
-    text: widget.status.skyAngleDeg?.toStringAsFixed(1) ?? '',
+  // Seeded once from the current sky angle, when the field first shows; the user's target, not a live value.
+  TextEditingController? _angle;
+  TextEditingController get _target => _angle ??= TextEditingController(
+    text: switch (widget.status.skyAngleDeg) {
+      final angle? => context.l10n.decimal(angle, 1),
+      null => '',
+    },
   );
   bool _useSkyAngle = true;
 
   @override
   void dispose() {
-    _target.dispose();
+    _angle?.dispose();
     super.dispose();
   }
 
@@ -122,16 +126,17 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     }
     if (next.outcomes == prev?.outcomes) return;
     final messenger = ScaffoldMessenger.of(context);
-    final verb = (prev?.target?.isSync ?? false) ? 'sync' : 'move';
+    final l10n = context.l10n;
+    final verb = (prev?.target?.isSync ?? false) ? l10n.actionSyncIt : l10n.actionMoveIt;
     switch (next.refusal) {
       case DeviceCommandRefusal.busy:
-        _busy(messenger);
+        _busy(messenger, l10n);
       case DeviceCommandRefusal.failed:
-        _failed(messenger, verb, next.error!);
+        _failed(messenger, l10n, verb, next.error!);
       case DeviceCommandRefusal.didntMove:
         messenger.showSnackBar(
           SnackBar(
-            content: Text(context.l10n.deviceCouldntMoveRotator),
+            content: Text(l10n.deviceCouldntMoveRotator),
             backgroundColor: AraColors.accentError,
           ),
         );
@@ -147,37 +152,38 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
         widget.status.isMoving ||
         ref.watch(rotatorCommandProvider).phase == DeviceCommandPhase.moving;
     final s = widget.status;
-    if (s.isConnecting) return const Text('Reading…');
+    if (s.isConnecting) return Text(context.l10n.domePanelReadingSettings);
     if (s.connectionState == EquipmentConnectionState.error) {
-      return const Row(
+      return Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Rotator read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.equipmentReadFailed('rotator'))),
         ],
       );
     }
     final caps = s.capabilities;
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _row('Sky angle', _fmt(s.skyAngleDeg)),
-        _row('Mechanical angle', _fmt(s.mechanicalAngleDeg)),
+        _row(l10n.deviceSkyAngle, _fmt(l10n, s.skyAngleDeg)),
+        _row(l10n.deviceMechanicalAngle, _fmt(l10n, s.mechanicalAngleDeg)),
         if (s.isMoving)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: StatusBlink(
               on: true,
               child: Text(
-                'Moving…',
-                style: TextStyle(color: AraColors.accentConnected),
+                l10n.deviceMoving,
+                style: const TextStyle(color: AraColors.accentConnected),
               ),
             ),
           ),
         if (caps?.canReverse ?? false)
           Row(
             children: [
-              Flexible(child: Text(context.l10n.rotatorReverseDirection)),
+              Flexible(child: Text(l10n.rotatorReverseDirection)),
               const HelpIcon(helpKey: 'eq.rotator.reverse'),
               const Spacer(),
               Switch(
@@ -200,20 +206,20 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
                   decimal: true,
                 ),
                 inputFormatters: NumberInput.unsignedDecimal,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  labelText: 'Angle (°)',
+                  labelText: l10n.rotatorPanelAngleField,
                   helperText: '0–360',
                 ),
               ),
             ),
             FilledButton(
               onPressed: busy ? null : _move,
-              child: const Text('Move'),
+              child: Text(l10n.equipmentMove),
             ),
             OutlinedButton(
               onPressed: busy ? null : _sync,
-              child: const Text('Sync'),
+              child: Text(l10n.deviceSync),
             ),
             // Never disabled and never asks, as the dome's and the mount's.
             OutlinedButton(
@@ -230,8 +236,8 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
               value: _useSkyAngle,
               onChanged: (v) => setState(() => _useSkyAngle = v ?? true),
             ),
-            const Flexible(
-              child: Text('Move to sky angle (off = mechanical)'),
+            Flexible(
+              child: Text(l10n.rotatorPanelSkyAngleBox),
             ),
             const HelpIcon(helpKey: 'eq.rotator.sky_angle'),
           ],
@@ -250,15 +256,15 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     ),
   );
 
-  static String _fmt(double? deg) =>
-      deg == null ? '—' : '${deg.toStringAsFixed(1)}°';
+  static String _fmt(AppLocalizations l10n, double? deg) =>
+      deg == null ? '—' : '${l10n.decimal(deg, 1)}°';
 
   // Parse + range-check [0, 360); returns null (with a SnackBar) on bad input.
   double? _parseAngle(ScaffoldMessengerState messenger) {
     final v = context.l10n.readNumber(_target.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Enter an angle in 0–360.')),
+        SnackBar(content: Text(context.l10n.rotatorPanelEnterAngle)),
       );
       return null;
     }
@@ -306,7 +312,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     final messenger = ScaffoldMessenger.of(context);
     await _run(
       messenger,
-      "set reverse",
+      context.l10n.actionSetReverse,
       () => ref.read(rotatorProvider.notifier).setReverse(reverse),
     );
   }
@@ -316,21 +322,26 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     String verb,
     Future<bool> Function() action,
   ) async {
+    // The page can close while the rig answers; the message still shows.
+    final l10n = context.l10n;
     try {
-      if (!await action()) _busy(messenger);
+      if (!await action()) _busy(messenger, l10n);
     } catch (e) {
-      _failed(messenger, verb, e);
+      _failed(messenger, l10n, verb, e);
     }
   }
 
-  void _busy(ScaffoldMessengerState messenger) => messenger.showSnackBar(
-    const SnackBar(content: Text('Another action is still in progress.')),
+  void _busy(ScaffoldMessengerState messenger, AppLocalizations l10n) => messenger.showSnackBar(
+    SnackBar(content: Text(l10n.filterDropdownBusy)),
   );
 
-  void _failed(ScaffoldMessengerState messenger, String verb, Object e) =>
+  void _failed(ScaffoldMessengerState messenger, AppLocalizations l10n, String verb, Object e) =>
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't $verb: ${failureReason(context.l10n, e)}"),
+          content: Text(
+            '${l10n.errorCouldnt(verb)}: '
+            '${failureReason(l10n, e)}',
+          ),
           backgroundColor: AraColors.accentError,
         ),
       );

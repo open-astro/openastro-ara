@@ -438,7 +438,7 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
                       PhoneStats(
                         stats: [
                           PhoneStat(
-                            l10n.bestHoursShort(_h(o.hoursLeft)),
+                            l10n.bestHoursShort(_h(l10n, o.hoursLeft)),
                             l10n.bestFactLeft,
                           ),
                           if (transit != null)
@@ -824,7 +824,7 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
               _Row(row: row, card: true),
               PhoneFacts(
                 facts: [
-                  (l10n.bestHoursShort(_h(o.hoursLeft)), l10n.bestFactLeft),
+                  (l10n.bestHoursShort(_h(l10n, o.hoursLeft)), l10n.bestFactLeft),
                   if (transit != null)
                     (_hhmm(transit), l10n.bestFactHighest),
                   ('${o.maxAltitudeDeg.round()}°', l10n.bestFactPeak),
@@ -874,11 +874,11 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
 }
 
 /// "5", "4.5": the hours left, to the half.
-String _h(double hours) {
+String _h(AppLocalizations l10n, double hours) {
   final half = (hours * 2).round() / 2;
   return half == half.roundToDouble()
       ? half.toStringAsFixed(0)
-      : half.toStringAsFixed(1);
+      : l10n.decimal(half, 1);
 }
 
 /// How the target sits in the frame, and whether that needs a word of warning.
@@ -948,7 +948,7 @@ class _Row extends ConsumerWidget {
           textAlign: large ? null : TextAlign.end,
           style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
         ),
-        Text(l10n.bestHoursLeft(_h(o.hoursLeft)), style: kSimpleCaption),
+        Text(l10n.bestHoursLeft(_h(l10n, o.hoursLeft)), style: kSimpleCaption),
         if (night != null)
           Padding(
             padding: const EdgeInsets.only(top: AraSpace.s4),

@@ -244,7 +244,7 @@ class _CleanStatus extends ConsumerWidget {
       if (exposure != null && seconds != null)
         [
           if (exposure.filterName case final f? when f.isNotEmpty) f,
-          '${_secondsText(seconds / 1000)} s',
+          '${_secondsText(l10n, seconds / 1000)} s',
         ].join(' '),
       if (active && run != null) l10n.liveCleanFrames(run.framesCaptured),
     ];
@@ -259,14 +259,14 @@ class _CleanStatus extends ConsumerWidget {
       children: [
         if (parts.isNotEmpty) _CornerText(parts.join(' · ')),
         if (rms != null)
-          _CornerText(l10n.liveCleanGuiding(GuidingStrip.fmt(rms, '″'))),
+          _CornerText(l10n.liveCleanGuiding(l10n.decimalSign(GuidingStrip.fmt(rms, '″')))),
       ],
     );
   }
 }
 
-String _secondsText(double s) =>
-    s == s.roundToDouble() ? s.toStringAsFixed(0) : s.toStringAsFixed(1);
+String _secondsText(AppLocalizations l10n, double s) =>
+    l10n.decimal(s, s == s.roundToDouble() ? 0 : 1);
 
 /// Small words over the picture, on a dark pill so any frame stays readable.
 class _CornerText extends StatelessWidget {

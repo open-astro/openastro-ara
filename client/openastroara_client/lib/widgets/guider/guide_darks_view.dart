@@ -10,10 +10,10 @@ import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 
 /// "0.5–4 s": a guide exposure range in seconds.
-String guideDarksRange(int minMs, int maxMs) {
+String guideDarksRange(AppLocalizations l10n, int minMs, int maxMs) {
   String s(int ms) {
     final v = ms / 1000;
-    return v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+    return v == v.roundToDouble() ? v.toStringAsFixed(0) : l10n.decimalSign('$v');
   }
 
   return '${s(minMs)}–${s(maxMs)} s';
@@ -41,8 +41,8 @@ String guideDarksSummary(AppLocalizations l10n, GuideDarks d) {
       .reduce((a, b) => a > b ? a : b);
   return l10n.darksLine(
     binText,
-    guideDarksRange(minMs, maxMs),
-    DateFormat.MMMd().format(built),
+    guideDarksRange(l10n, minMs, maxMs),
+    DateFormat.MMMd(l10n.localeName).format(built),
   );
 }
 
@@ -200,7 +200,7 @@ class GuideDarksFlow extends ConsumerWidget {
         Text(
           l10n.darksIntro(
             binText,
-            guideDarksRange(d.exposureMinMs, d.exposureMaxMs),
+            guideDarksRange(l10n, d.exposureMinMs, d.exposureMaxMs),
             guideDarksTime(l10n, d.estimateSec),
           ),
           style: caption,

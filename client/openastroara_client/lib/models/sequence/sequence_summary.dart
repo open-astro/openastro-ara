@@ -386,6 +386,11 @@ class SequenceRunStateInfo {
   /// [currentBlockName] changes, the plan is worth reading again.
   final int planFramesDone;
 
+  /// #1185 — flats that Ara started by itself after a night: a plan that a
+  /// person starts ends them, so they do not stand in its way. False from an
+  /// older daemon.
+  final bool givesWay;
+
   /// #1589 — paused with nothing under way: only Resume moves it on. A flip
   /// that has begun runs through a pause, so such a run is not waiting yet.
   bool get waitsForResume =>
@@ -417,6 +422,7 @@ class SequenceRunStateInfo {
     this.stopAfterFrame = false,
     this.currentBlockName,
     this.planFramesDone = 0,
+    this.givesWay = false,
   });
 
   factory SequenceRunStateInfo.fromJson(Map<String, dynamic> json) {
@@ -445,6 +451,7 @@ class SequenceRunStateInfo {
       stopAfterFrame: json['stop_after_frame'] == true,
       currentBlockName: _str(json['current_block_name']),
       planFramesDone: _int(json['plan_frames_done']),
+      givesWay: json['gives_way'] == true,
     );
   }
 
@@ -517,6 +524,7 @@ class SequenceRunStateInfo {
           ? _str(payload['current_block_name'])
           : currentBlockName,
       planFramesDone: _intOrNull(payload['plan_frames_done']) ?? planFramesDone,
+      givesWay: givesWay,
     );
   }
 
@@ -544,6 +552,7 @@ class SequenceRunStateInfo {
       other.meridianWaitSecondsLeft == meridianWaitSecondsLeft &&
       other.currentBlockName == currentBlockName &&
       other.planFramesDone == planFramesDone &&
+      other.givesWay == givesWay &&
       other.meridianFlip == meridianFlip &&
       other.meridianFlipUnconfirmed == meridianFlipUnconfirmed &&
       other.stopAfterFrame == stopAfterFrame;
@@ -569,6 +578,7 @@ class SequenceRunStateInfo {
       meridianWaitSecondsLeft,
       currentBlockName,
       planFramesDone,
+      givesWay,
       meridianFlip,
       meridianFlipUnconfirmed,
       stopAfterFrame,

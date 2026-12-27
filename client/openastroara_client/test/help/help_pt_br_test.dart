@@ -405,9 +405,6 @@ const _englishOnItsPage = <String, List<String>>{
     'Discover Alpaca', 'Alpaca host', 'Alpaca port', 'Apply to guider', //
     'Automatic', 'Auto', 'North', 'South', 'Off',
   ],
-  'lib/screens/settings/panels/equipment_filter_wheel_panel.dart': [
-    'Park on slot 0 on first connect',
-  ],
   'lib/screens/settings/panels/safety_site_panel.dart': [
     'Add vertex', 'Civil (−6°)', 'Nautical (−12°)', 'Astronomical (−18°)', //
   ],
@@ -438,6 +435,9 @@ const _englishElsewhere = {
 
 /// The files that show what a help text names, beside the ones with its button.
 const _otherPages = <String, List<String>>{
+  'eq.auto_connect_on_boot': [
+    'lib/screens/settings/panels/equipment_filter_wheel_panel.dart',
+  ],
   'profile.rig.rotator_limits': [
     'lib/screens/settings/panels/equipment_rotator_panel.dart',
   ],

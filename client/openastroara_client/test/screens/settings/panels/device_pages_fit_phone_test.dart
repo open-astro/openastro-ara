@@ -62,14 +62,14 @@ Future<void> _show(
 Future<bool> _done() async => true;
 
 /// A device page as the Devices pages build it, with nothing connected yet.
-final _emptyCard = ListView(
+Widget _emptyCard(AppLocalizations l10n) => ListView(
   padding: const EdgeInsets.all(24),
   children: [
     EquipmentConnectionCard<EquipmentDeviceStatus>(
       status: const AsyncData(null),
       deviceType: EquipmentDeviceType.safetyMonitor,
-      deviceTypeLabel: 'safety monitor',
-      emptyLabel: 'No safety monitor connected.',
+      deviceTypeLabel: l10n.equipmentTypeWord('safetyMonitor'),
+      emptyLabel: l10n.equipmentNone('safetyMonitor'),
       onConnect: (_) => _done(),
       onDisconnect: _done,
       onReconnect: _done,
@@ -117,8 +117,9 @@ void main() {
 
       testWidgets('an empty device card fits a small phone, $locale, text x$text (#1751)', (tester) async {
         reset(tester);
-        await _show(tester, _emptyCard, locale: locale, width: 360, text: text);
-        for (final words in [lookupAppLocalizations(locale).shellReconnect, 'Connect…', 'No safety monitor connected.']) {
+        final l10n = lookupAppLocalizations(locale);
+        await _show(tester, _emptyCard(l10n), locale: locale, width: 360, text: text);
+        for (final words in [l10n.shellReconnect, l10n.equipmentConnect, l10n.equipmentNone('safetyMonitor')]) {
           expect(find.text(words).hitTestable(), findsOneWidget);
         }
       });
@@ -136,9 +137,9 @@ void main() {
     expect(tester.getRect(add).right, 1000 - 24);
     expect(middle(l10n.switchesTitle), closeTo(tester.getCenter(add).dy, 8));
 
-    await _show(tester, _emptyCard, locale: pt, width: 1000, text: 1);
-    final connect = find.widgetWithText(TextButton, 'Connect…');
+    await _show(tester, _emptyCard(l10n), locale: pt, width: 1000, text: 1);
+    final connect = find.widgetWithText(TextButton, l10n.equipmentConnect);
     expect(tester.getRect(connect).right, 1000 - 24 - 8);
-    expect(middle('No safety monitor connected.'), closeTo(tester.getCenter(connect).dy, 1));
+    expect(middle(l10n.equipmentNone('safetyMonitor')), closeTo(tester.getCenter(connect).dy, 1));
   });
 }

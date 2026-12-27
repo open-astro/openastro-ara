@@ -170,6 +170,11 @@ class _Seq implements SequenceClient {
     return bodies.remove(id) != null;
   }
 
+  /// What runs on the rig.
+  SequenceRunStateInfo? runs;
+  @override
+  Future<SequenceRunStateInfo?> getRunState(String id) async => runs?.sequenceId == id ? runs : null;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -177,11 +182,15 @@ class _Seq implements SequenceClient {
 /// The rig's run states: the Plan's selected sequence, and the calibration
 /// run's own poll (it is never the selected one).
 class _Run extends SequenceRunStateNotifier {
+  _Run(this.rig);
+  final _Seq rig;
   final calibration = _CalRun();
   @override
   Future<SequenceRunStateInfo?> build() async => null;
-  void set(SequenceRunStateInfo s) =>
-      s.sequenceId == 'queue-cal' ? calibration.set(s) : state = AsyncData(s);
+  void set(SequenceRunStateInfo s) {
+    rig.runs = s;
+    s.sequenceId == 'queue-cal' ? calibration.set(s) : state = AsyncData(s);
+  }
 }
 
 class _CalRun extends SimpleCalibrationRunStateNotifier {
@@ -306,7 +315,7 @@ Future<(ProviderContainer, _Calibration, _Seq, _Run)> _pump(
 }) async {
   final cal = _Calibration(sessions);
   final seq = _Seq();
-  final run = _Run();
+  final run = _Run(seq);
   final c = ProviderContainer(overrides: [
     calibrationApiProvider.overrideWithValue(cal),
     sequenceApiProvider.overrideWithValue(seq),

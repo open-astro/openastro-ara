@@ -48,12 +48,12 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<SafetyMonitorStatus>(
           status: status,
           deviceType: EquipmentDeviceType.safetyMonitor,
-          deviceTypeLabel: 'safety monitor',
-          emptyLabel: 'No safety monitor connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('safetyMonitor'),
+          emptyLabel: context.l10n.equipmentNone('safetyMonitor'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -76,27 +76,27 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
             _Reason(Icons.air, l10n.deviceReasonSentence(b)),
         ],
         AutoConnectRow(EquipmentDeviceType.safetyMonitor),
-        const SettingsSectionHeader('Behavior'),
+        SettingsSectionHeader(l10n.safetyPanelBehavior),
         if (policies == null)
           SectionNotLoadedRows(safetyPoliciesProvider)
         else ...[
           SettingsRow(
-            label: 'On unsafe',
+            label: l10n.safetyPanelOnUnsafe,
             helpKey: 'eq.safety.on_unsafe',
-            value: _unsafeActionLabel(policies.onUnsafe),
-            hint: 'Edit in Settings → Safety → Policies',
+            value: _unsafeActionLabel(l10n, policies.onUnsafe),
+            hint: l10n.equipmentEditStopRules,
           ),
           SettingsRow(
-            label: 'Auto-resume when safe',
+            label: l10n.safetyPanelAutoResume,
             helpKey: 'eq.safety.auto_resume',
-            value: policies.autoResumeWhenSafe ? 'On' : 'Off',
-            hint: 'Edit in Settings → Safety → Policies',
+            value: policies.autoResumeWhenSafe ? l10n.deviceOn : l10n.deviceOff,
+            hint: l10n.equipmentEditStopRules,
           ),
           SettingsRow(
-            label: 'Resume delay (min)',
+            label: l10n.safetyPanelResumeDelay,
             helpKey: 'eq.safety.resume_delay',
-            value: policies.resumeDelayMin.toString(),
-            hint: 'Edit in Settings → Safety → Policies',
+            value: l10n.decimalSign(policies.resumeDelayMin.toString()),
+            hint: l10n.equipmentEditStopRules,
           ),
         ],
       ],
@@ -139,14 +139,14 @@ class _SafetyBody extends StatelessWidget {
           EquipmentConnectionState.connected => _SafeIndicator(
             safe: status.safe && !weatherUnsafe,
           ),
-          EquipmentConnectionState.error => const Row(
+          EquipmentConnectionState.error => Row(
             children: [
-              Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-              SizedBox(width: 8),
-              Expanded(child: Text('Sensor read failed — check the device.')),
+              const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(context.l10n.deviceSensorReadFailed)),
             ],
           ),
-          _ => const Text('Reading…'),
+          _ => Text(context.l10n.domePanelReadingSettings),
         },
         if (since != null)
           Padding(
@@ -190,8 +190,8 @@ class _SafeIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (color, icon, text) = safe
-        ? (AraColors.accentConnected, Icons.check_circle, 'Safe')
-        : (AraColors.accentError, Icons.warning_amber_rounded, 'Unsafe');
+        ? (AraColors.accentConnected, Icons.check_circle, context.l10n.deviceSafe)
+        : (AraColors.accentError, Icons.warning_amber_rounded, context.l10n.deviceUnsafe);
     return Row(
       children: [
         Icon(icon, color: color, size: 22),
@@ -208,11 +208,11 @@ class _SafeIndicator extends StatelessWidget {
   }
 }
 
-/// Mirrors the labels in Settings → Safety → Policies so the two panels can
-/// never describe the same setting differently.
-String _unsafeActionLabel(UnsafeAction action) => switch (action) {
-  UnsafeAction.pauseAndPark => 'Pause + park + close dome',
-  UnsafeAction.parkOnly => 'Park only',
-  UnsafeAction.abortAndPark => 'Abort sequence + park',
-  UnsafeAction.ignore => 'Ignore (not recommended)',
-};
+/// What the rig does when it turns unsafe, as the page When to stop has it.
+String _unsafeActionLabel(AppLocalizations l10n, UnsafeAction action) =>
+    switch (action) {
+      UnsafeAction.pauseAndPark => l10n.safetyPanelPauseAndPark,
+      UnsafeAction.parkOnly => l10n.safetyPanelParkOnly,
+      UnsafeAction.abortAndPark => l10n.safetyPanelAbortAndPark,
+      UnsafeAction.ignore => l10n.safetyPanelIgnore,
+    };

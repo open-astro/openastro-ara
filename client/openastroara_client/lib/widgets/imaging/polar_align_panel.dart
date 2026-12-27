@@ -78,7 +78,7 @@ String formatDecDms(double decDeg) {
 }
 
 /// Milliseconds as seconds with one decimal: `1.6 s`.
-String _secondsLabel(num ms) => '${(ms / 1000).toStringAsFixed(1)} s';
+String _secondsLabel(AppLocalizations l10n, num ms) => '${l10n.decimal(ms / 1000, 1)} s';
 
 /// §45 polar-alignment panel: one screen with one next action at a time
 /// ([PolarFlowStep]). Home, then Start; the three-point measurement; the
@@ -124,17 +124,30 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   // A short window as of the last build: the readout figures scale down.
   bool _short = false;
 
-  static String _exposureText(double seconds) =>
-      seconds == seconds.roundToDouble() ? seconds.toStringAsFixed(1) : '$seconds';
+  String _exposureText(double seconds) {
+    final l10n = context.l10n;
+    return seconds == seconds.roundToDouble() ? l10n.decimal(seconds, 1) : l10n.decimalSign('$seconds');
+  }
+
+  // The language the exposure field was filled in.
+  String? _language;
 
   @override
   void initState() {
     super.initState();
     _bolt.track(ref.read(polarAlignLiveProvider)); // the first frame is the nudge baseline
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrate());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final language = context.l10n.localeName;
+    if (language == _language) return;
+    _language = language;
     if (ref.read(polarAlignSettingsProvider).value case final settings?) {
       _exposureCtrl.text = _exposureText(settings.exposureSeconds);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrate());
   }
 
   @override
@@ -197,7 +210,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     if (settings == null) return; // the field shows only once loaded
     final value = context.l10n.readNumber(_exposureCtrl.text);
     if (!polarExposureValid(value)) {
-      ref.read(polarAlignActionProvider.notifier).fail('Exposure must be more than 0 and at most 60 seconds.');
+      ref.read(polarAlignActionProvider.notifier).fail(context.l10n.polarExposureRange);
       _exposureCtrl.text = _exposureText(settings.exposureSeconds);
       return;
     }
@@ -229,7 +242,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   String _azimuthNote(double? az) {
     final l10n = context.l10n;
     final nina = ninaAzimuthArcmin(az, ref.watch(siteSettingsProvider).value?.latitudeDeg);
-    return nina == null ? l10n.polarAzimuthArc : '${l10n.polarAzimuthArc} · ${l10n.polarAzimuthNina(formatArcmin(nina))}';
+    return nina == null ? l10n.polarAzimuthArc : '${l10n.polarAzimuthArc} · ${l10n.polarAzimuthNina(formatArcmin(l10n, nina))}';
   }
 
   @override
@@ -284,7 +297,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               children: [
                 const SizedBox.square(dimension: 22, child: CustomPaint(painter: PolarScopeIconPainter())),
                 const SizedBox(width: 10),
-                Text('Polar Align', style: Theme.of(context).textTheme.titleLarge),
+                Flexible(child: Text(context.l10n.homeAskActionPolarAlign, style: Theme.of(context).textTheme.titleLarge)),
                 const SizedBox(width: 4),
                 const HelpIcon(helpKey: 'setup.polar_align.flow'),
               ],
@@ -304,7 +317,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
 
   Widget _body(PolarAlignLive live, bool noServer, Color color) {
     if (noServer) {
-      return const Text('Connect to your rig first.', style: TextStyle(color: AraColors.textSecondary));
+      return Text(context.l10n.polarConnectFirst, style: const TextStyle(color: AraColors.textSecondary));
     }
     return switch (polarFlowStep(live)) {
       PolarFlowStep.ready => _readyBody(live),
@@ -575,7 +588,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         ],
         if (live.phase == PolarAlignStates.paused) ...[
           _callout(
-            'No solve — check sky and focus. Retrying…',
+            context.l10n.polarNoSolveRetrying,
             AraColors.accentBusy,
             Icons.cloud_outlined,
             key: const Key('polar-align-paused-banner'),
@@ -583,7 +596,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
           SizedBox(height: _short ? 8 : 12),
         ] else if (live.consecutiveSolveFailures > 0) ...[
           _callout(
-            'No solve (${live.consecutiveSolveFailures}) — check sky and focus.',
+            context.l10n.polarNoSolveCount(live.consecutiveSolveFailures),
             AraColors.accentBusy,
             Icons.cloud_outlined,
             key: const Key('polar-align-retry-banner'),
@@ -701,8 +714,8 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     final range = bullseyeRangeArcmin(live.totalErrorArcmin);
     final reticle = nearPoleReticle(live.totalErrorArcmin);
     final ring = reticle
-        ? 'Reticle ${range.toStringAsFixed(0)}′ · rings 30″'
-        : 'Ring ${range >= 60 ? '${(range / 60).toStringAsFixed(0)}°' : '${range.toStringAsFixed(0)}′'}';
+        ? context.l10n.polarReticle(range.toStringAsFixed(0))
+        : context.l10n.polarRing(range >= 60 ? '${(range / 60).toStringAsFixed(0)}°' : '${range.toStringAsFixed(0)}′');
     // Square, as large as the spare room allows up to a size that still reads
     // as an instrument rather than a poster.
     final bullseye = ConstrainedBox(
@@ -721,7 +734,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     final body = [
           Row(
             children: [
-              _sectionLabel('Alignment'),
+              _sectionLabel(context.l10n.polarAlignmentHeader),
               const Spacer(),
               // The reticle label is the long one: scale it down in a narrow
               // column rather than overflow the header.
@@ -752,15 +765,15 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
           Column(
             key: const Key('polar-align-readout'),
             children: [
-              _sectionLabel('Total error'),
+              _sectionLabel(context.l10n.polarTotalError),
               const SizedBox(height: 2),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
                   // #2072 the total with its 1σ: "+0.2′ ± 1.1′".
                   live.totalSigmaArcmin == null
-                      ? formatArcmin(live.totalErrorArcmin)
-                      : polarErrorWithSigmaText(context.l10n, formatArcmin(live.totalErrorArcmin), live.totalSigmaArcmin),
+                      ? formatArcmin(context.l10n, live.totalErrorArcmin)
+                      : polarErrorWithSigmaText(context.l10n, formatArcmin(context.l10n, live.totalErrorArcmin), live.totalSigmaArcmin),
                   key: const Key('polar-align-total'),
                   style: TextStyle(
                     fontSize: _short ? _heroFontShort : _heroFont,
@@ -817,7 +830,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   Widget _readoutStrip(PolarAlignLive live, Color color) {
     final total = live.totalErrorArcmin;
     // #2072 rated on the error plus twice its 1σ.
-    final rating = total == null || live.shifted ? null : polarErrorRating(polarRatedArcmin(total, live.totalSigmaArcmin));
+    final rating = total == null || live.shifted ? null : polarErrorRating(polarRatedArcmin(total, live.totalSigmaArcmin), context.l10n);
     final row = Row(
         key: const Key('polar-align-readout'),
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -825,14 +838,14 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
           Expanded(
             child: Column(
               children: [
-                _sectionLabel('Total error'),
+                _sectionLabel(context.l10n.polarTotalError),
                 const SizedBox(height: 2),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
                     total == null || live.totalSigmaArcmin == null
-                        ? formatArcmin(total)
-                        : polarErrorWithSigmaText(context.l10n, formatArcmin(total), live.totalSigmaArcmin),
+                        ? formatArcmin(context.l10n, total)
+                        : polarErrorWithSigmaText(context.l10n, formatArcmin(context.l10n, total), live.totalSigmaArcmin),
                     key: const Key('polar-align-total'),
                     style: TextStyle(
                       fontSize: _axisFontShort,
@@ -917,17 +930,17 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   /// 5-minute exposure, and a Moon-width comparison.
   Widget _meaningCard(PolarAlignLive live, Color color) {
     final total = live.totalErrorArcmin;
-    final offset = total == null ? null : formatPoleOffset(total);
+    final offset = total == null ? null : formatPoleOffset(total, context.l10n);
     // #2072 rated on the error plus twice its 1σ: "0.2′ ± 1.3′" is not Excellent.
     final rated = total == null ? null : polarRatedArcmin(total, live.totalSigmaArcmin);
-    final rating = rated == null ? null : polarErrorRating(rated);
+    final rating = rated == null ? null : polarErrorRating(rated, context.l10n);
     final drift = total == null ? null : maxDriftArcsec(total, 300);
     return _card(
       key: const Key('polar-align-meaning'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionLabel('Alignment quality'),
+          _sectionLabel(context.l10n.polarQualityHeader),
           const SizedBox(height: 12),
           // Distance from the pole on the left, the verdict on the right.
           Row(
@@ -948,8 +961,8 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                     Text(
                       // P3 the distance with its 1σ, never a bare number.
                       offset == null
-                          ? 'waiting for a solve'
-                          : '${offset.$2} · ${live.totalSigmaArcmin == null ? context.l10n.paAccuracyUnknownShort : '± ${formatPoleOffset(live.totalSigmaArcmin!).$1}'}',
+                          ? context.l10n.polarWaitingSolve
+                          : '${offset.$2} · ${live.totalSigmaArcmin == null ? context.l10n.paAccuracyUnknownShort : '± ${formatPoleOffset(live.totalSigmaArcmin!, context.l10n).$1}'}',
                       style: const TextStyle(fontSize: 16, color: AraColors.textSecondary),
                     ),
                   ],
@@ -994,22 +1007,22 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
             children: [
               Expanded(
                 child: _fact(
-                  'Star drift in a 5-min exposure',
+                  context.l10n.polarStarDrift,
                   drift == null
                       ? '—'
-                      : 'up to ${drift < 10 ? drift.toStringAsFixed(1) : drift.round().toString()}″',
+                      : context.l10n.polarDriftUpTo('${context.l10n.decimal(drift, drift < 10 ? 1 : 0)}″'),
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: _fact('Compared with the Moon', total == null ? '—' : moonWidthComparison(total)),
+                child: _fact(context.l10n.polarMoonCompare, total == null ? '—' : moonWidthComparison(context.l10n, total)),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          const Text(
-            '1° = 60′ (arcminutes)  ·  1′ = 60″ (arcseconds)  ·  the Moon is about 30′ across',
-            style: TextStyle(fontSize: 13, color: AraColors.textSecondary),
+          Text(
+            context.l10n.polarUnitsNote,
+            style: const TextStyle(fontSize: 13, color: AraColors.textSecondary),
           ),
         ],
       ),
@@ -1047,7 +1060,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            formatArcmin(value),
+            formatArcmin(context.l10n, value),
             style: TextStyle(
                 fontSize: _short ? _axisFontShort : _axisFont, fontWeight: FontWeight.w600, height: 1.1, fontFeatures: _tabular),
           ),
@@ -1055,7 +1068,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         // P3 the axis's own 1σ, so the number never reads as exact.
         if (value != null)
           Text(
-            sigma == null ? context.l10n.paAccuracyUnknownShort : '± ${formatSigmaArcmin(sigma)}',
+            sigma == null ? context.l10n.paAccuracyUnknownShort : '± ${formatSigmaArcmin(context.l10n, sigma)}',
             style: const TextStyle(fontSize: _smallFont, color: AraColors.textSecondary, fontFeatures: _tabular),
           ),
         const SizedBox(height: 10),
@@ -1094,9 +1107,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
       return SectionNotLoaded(section: loaded, padding: EdgeInsets.zero, onRetry: _loadSettings);
     }
     // One literal names both the visible label and the field for a screen reader.
-    const exposureLabel = Text(
-      'Exposure',
-      style: TextStyle(fontSize: _textFont, color: AraColors.textSecondary),
+    final exposureLabel = Text(
+      context.l10n.polarExposure,
+      style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary),
     );
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -1120,7 +1133,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                   ),
                   decoration: const InputDecoration(
                     isDense: true,
-                    suffixText: 's',
+                    suffixText: 's', // l10n-ok
                     border: OutlineInputBorder(),
                   ),
                   onSubmitted: (_) => _commitExposure(),
@@ -1136,16 +1149,16 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
         SegmentedButton<String>(
           key: const Key('polar-align-mode'),
           showSelectedIcon: false,
-          segments: const [
+          segments: [
             ButtonSegment(
               value: PolarAlignLoopModes.loop,
-              label: Text('Loop'),
-              icon: Icon(Icons.loop),
+              label: Text(context.l10n.polarLoop),
+              icon: const Icon(Icons.loop),
             ),
             ButtonSegment(
               value: PolarAlignLoopModes.single,
-              label: Text('Single'),
-              icon: Icon(Icons.camera),
+              label: Text(context.l10n.polarSingle),
+              icon: const Icon(Icons.camera),
             ),
           ],
           selected: {settings.loopMode},
@@ -1172,8 +1185,8 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               _sectionLabel(mainCamera ? context.l10n.polarKnobCameraMain : context.l10n.polarKnobCameraGuide),
               const Spacer(),
               if (jpeg != null)
-                const Text('Tap to enlarge',
-                    style: TextStyle(fontSize: _smallFont, color: AraColors.textSecondary)),
+                Text(context.l10n.polarTapEnlarge,
+                    style: const TextStyle(fontSize: _smallFont, color: AraColors.textSecondary)),
             ],
           ),
           const SizedBox(height: 10),
@@ -1191,7 +1204,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                         children: [
                           const Icon(Icons.photo_camera_outlined, size: 28, color: AraColors.textDisabled),
                           const SizedBox(height: 8),
-                          Text(mainCamera ? context.l10n.paNoPreview : 'Waiting for the first frame…',
+                          Text(mainCamera ? context.l10n.paNoPreview : context.l10n.bahtinovFrameWaiting,
                               style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary)),
                         ],
                       ),
@@ -1253,20 +1266,25 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
       children.add(const SizedBox(height: 6));
       children.add(Text(
         exposing
-            ? 'Exposing ${elapsed.toStringAsFixed(1)} / ${exposure.toStringAsFixed(1)} s…'
-            : 'Downloading and solving… ${elapsed.toStringAsFixed(1)} s',
+            ? context.l10n.polarFrameExposing(context.l10n.decimal(elapsed, 1), context.l10n.decimal(exposure, 1))
+            : context.l10n.polarFrameSolving(context.l10n.decimal(elapsed, 1)),
         key: const Key('polar-align-frame-progress'),
         style: style,
       ));
     }
     final last = live.lastFrame;
+    final exposure = last == null ? '' : _secondsLabel(context.l10n, last.exposureSeconds * 1000);
+    final capture = last == null ? '' : _secondsLabel(context.l10n, last.captureMs);
+    final solve = last?.solveMs == null ? '—' : _secondsLabel(context.l10n, last!.solveMs!);
+    final pointing = last == null || !last.solved || last.raDeg == null || last.decDeg == null
+        ? null
+        : context.l10n.polarFramePointing(formatRaHms(last.raDeg!), formatDecDms(last.decDeg!));
     if (last != null && _short) {
       // A short window: timings and pointing on one line, so the image keeps
       // the card's height.
       children.add(Text(
-        '${last.exposureSeconds.toStringAsFixed(1)} s · capture ${_secondsLabel(last.captureMs)} · '
-        'solve ${last.solveMs == null ? '—' : _secondsLabel(last.solveMs!)} · '
-        '${last.solved && last.raDeg != null && last.decDeg != null ? 'RA ${formatRaHms(last.raDeg!)}  Dec ${formatDecDms(last.decDeg!)}' : 'did not solve'}',
+        '${context.l10n.polarFrameTimes(exposure, capture, solve)} · '
+        '${pointing ?? context.l10n.polarFrameNotSolved}',
         key: const Key('polar-align-last-frame'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -1274,16 +1292,12 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
       ));
     } else if (last != null) {
       children.add(Text(
-        'Last frame: ${last.exposureSeconds.toStringAsFixed(1)} s exposure · '
-        'capture ${_secondsLabel(last.captureMs)} · '
-        'solve ${last.solveMs == null ? '—' : _secondsLabel(last.solveMs!)}',
+        context.l10n.polarLastFrame(exposure, capture, solve),
         key: const Key('polar-align-last-frame'),
         style: style,
       ));
       children.add(Text(
-        last.solved && last.raDeg != null && last.decDeg != null
-            ? 'Solved: RA ${formatRaHms(last.raDeg!)}  Dec ${formatDecDms(last.decDeg!)}'
-            : 'Did not solve',
+        pointing == null ? context.l10n.polarDidNotSolve : context.l10n.polarSolvedAt(pointing),
         key: const Key('polar-align-last-solve'),
         style: last.solved ? style : style.copyWith(color: AraColors.accentBusy),
       ));

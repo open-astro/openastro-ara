@@ -93,7 +93,8 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
           result.lat,
           result.lng,
           result.alt,
-          'Filled from ${result.sourceLabel}. Press Save to persist.',
+          '${context.l10n.wizardBasicsGpsFilled(result.sourceLabel)} '
+          '${context.l10n.gpsFillSave}',
         );
       } else {
         setState(() => _gpsStatus = result.message);

@@ -384,7 +384,7 @@ class MonitorSideways extends ConsumerWidget {
     final rig = s.conditions?.rig;
     final grey = s.frozen ? AraColors.textSecondary : null;
     String n(double? v, int digits, String unit) =>
-        v == null ? '—' : '${v.toStringAsFixed(digits)}$unit';
+        v == null ? '—' : '${l10n.decimal(v, digits)}$unit';
     PhoneStat stat(
       String id,
       String big,
@@ -492,8 +492,8 @@ class MonitorSideways extends ConsumerWidget {
         label: [
           l10n.deviceGuider,
           word,
-          if (g.ra != null) 'RA ${g.ra!.toStringAsFixed(2)}″',
-          if (g.dec != null) 'Dec ${g.dec!.toStringAsFixed(2)}″',
+          if (g.ra != null) 'RA ${l10n.decimal(g.ra!, 2)}″',
+          if (g.dec != null) 'Dec ${l10n.decimal(g.dec!, 2)}″',
         ].join(', '),
         window: l10n.deviceGuider,
         onTap: () => onBig('guide'),

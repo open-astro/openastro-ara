@@ -184,7 +184,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // calibration frames tonight?" about it (and queuing flats of the flats) is the prompt that
         // met a user retaking flats for an earlier night.
         var calibrationRun = await IsCalibrationSequenceAsync(id, ct).ConfigureAwait(false);
-        StartCore(id, announceAutoFlats: !calibrationRun);
+        StartCore(id, announceAutoFlats: !calibrationRun, out var other);
+        if (other is { } running) {
+            throw await SecondPlanRefusalAsync(running.Id, running.State).ConfigureAwait(false);
+        }
         return PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey);
     }
 
@@ -209,15 +212,16 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     // §48 — the auto-started end-of-session flats run must not itself announce
     // (a prompt asking whether to calibrate the calibration run, or a re-tagged
     // profile default re-executing against the flats-only session — #735 review).
-    // False when no new run began: a live run already owns the slot (idempotent), or TryReserveRun refused it.
-    private bool StartCore(Guid id, bool announceAutoFlats, bool nextDawnOnly = false) {
+    // False when no new run began: a live run already owns the slot (idempotent), or the run of another plan is in the
+    // way (#1185, other).
+    private bool StartCore(Guid id, bool announceAutoFlats, out (Guid Id, SequenceRunState State)? other, bool ownFlats = false, bool nextDawnOnly = false) {
         // Atomically reserve the run slot BEFORE any async work. Two concurrent
         // starts for the same id otherwise both pass a separate guard and both
         // spawn a worker (TOCTOU). AddOrUpdate is atomic per key: an absent slot
         // takes this fresh run; a live (non-terminal) run keeps the slot; a
         // finished run is replaced (restart allowed). We own the run iff the
         // returned reference is ours.
-        var run = TryReserveRun(id, nextDawnOnly);
+        var run = TryReserveOnlyRun(id, ownFlats, nextDawnOnly, out other);
         if (run is null) {
             return false;
         }
@@ -283,14 +287,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return;
         }
 
-        if (await EndOwnSkyFlatsAsync(id, run) is { } notOver) {
-            run.SetReason("run_failed", notOver);
+        if (await WaitForTheRigAsync(id, run) is { } notOver) {
+            run.SetReason(RigNotFreeReasonCode, notOver);
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
             return;
         }
-        if (run.NextDawnOnly) {
-            LeftMoves.Enter(_skyFlatsMoves);
+        if (run.OwnFlats) {
+            LeftMoves.Enter(_ownFlatsMoves);
         }
         // §28 — checkpoint from start-of-run so the §28.2 reconciler can spot an
         // interrupted run. Claim ownership first so this run's writes/clear win.
@@ -686,6 +690,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         Task.FromResult<IReadOnlyList<Guid>>(_runs.Where(kv => !IsTerminal(kv.Value.State)).Select(kv => kv.Key).ToList());
 
     public bool HasUnfinishedRun => _runs.Any(kv => !IsTerminal(kv.Value.State));
+
+    public bool StartBeginsNothing(Guid id) => _runs.Any(kv => !IsTerminal(kv.Value.State) && (kv.Key == id || !kv.Value.OwnFlats));
 
     public async Task<int> AbortActiveRunsAsync(CancellationToken ct) {
         var aborted = 0;
@@ -1178,18 +1184,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     /// installed (lost the race) is disposed here so its CTS never leaks — and
     /// because the disposal stays local to this helper, the run the caller uses is
     /// provably never disposed.
-    /// #1185 — sky flats that Ara starts by itself (<paramref name="nextDawnOnly"/>) get no slot while another run is
-    /// live. They look for one after they took the slot, so a plan that starts at the same moment either is seen here
-    /// or sees them (<see cref="EndOwnSkyFlatsAsync"/>).
+    /// Called through <see cref="TryReserveOnlyRun"/>, which looks for the run of another plan.
     /// </summary>
-    private RunState? TryReserveRun(Guid id, bool nextDawnOnly) {
-        var run = new RunState { EstimateCacheTtlMs = EstimateCacheTtlMsForTests, NextDawnOnly = nextDawnOnly };
+    private RunState? TryReserveRun(Guid id, bool ownFlats, bool nextDawnOnly) {
+        var run = new RunState { EstimateCacheTtlMs = EstimateCacheTtlMsForTests, OwnFlats = ownFlats, NextDawnOnly = nextDawnOnly };
         var reserved = _runs.AddOrUpdate(id, run, (_, existing) => IsTerminal(existing.State) ? run : existing);
         if (ReferenceEquals(reserved, run)) {
-            if (!nextDawnOnly || !_runs.Any(kv => kv.Key != id && !IsTerminal(kv.Value.State))) {
-                return run;
-            }
-            _runs.TryRemove(new System.Collections.Generic.KeyValuePair<Guid, RunState>(id, run));
+            return run;
         }
         run.Dispose();
         return null;
@@ -1210,6 +1211,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // run heading to a terminal state via Aborting still terminates; re-labelling it adds nothing.
         if (!_runs.TryGetValue(id, out var run) || IsTerminal(run.State) || run.State == SequenceRunState.Aborting) return false;
         run.SetReason(null, null); // #1596 — before the state, so a Stopped status never carries it
+        _lettingGo[run] = id; // before the state too: a plan that starts right after it waits for the last step
         run.State = desired;
         try {
             await run.Cts.CancelAsync();
@@ -1217,6 +1219,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // Worker reached terminal + disposed the CTS between the check above
             // and here — the run is already ending, nothing more to cancel.
         }
+        _ = WatchLastStepAsync(id, run);
         return true;
     }
 
@@ -1567,7 +1570,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 run.State = SequenceRunState.Stopped;
                 await EmitAsync(WsEventCatalog.SequenceAborted, sequenceId, run);
             } else if (run.State == SequenceRunState.Stopped) {
-                await EmitAsync(WsEventCatalog.SequenceStopped, sequenceId, run);
+                if (!run.EndReported) {
+                    await EmitAsync(WsEventCatalog.SequenceStopped, sequenceId, run);
+                }
             } else if (run.Cts.IsCancellationRequested) {
                 // Defensive: cancelled but the Aborting/Stopped marker was lost
                 // to a race — treat as a stop rather than reporting completion.
@@ -2013,6 +2018,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
         public Guid RunId { get; } = Guid.NewGuid();
 
+        /// <summary>The end of the run was reported before its worker ended (<see cref="WatchLastStepAsync"/>).</summary>
+        public bool EndReported { get => Volatile.Read(ref _endReported); set => Volatile.Write(ref _endReported, value); }
+        private bool _endReported;
+
+        /// <summary>Ends when no plan waits any more for the last step of this run (<see cref="WatchLastStepAsync"/>).</summary>
+        public TaskCompletionSource GivenUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>§35/§42.2 custody of the current pause. DaemonPaused: a daemon reaction armed it
         /// (PauseActiveRunsAsync), so a daemon resume may release it; the user's Pause and Resume clear
         /// it, and a daemon resume never releases a pause the user owns. AdoptablePause: that daemon pause
@@ -2084,7 +2096,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             get => Volatile.Read(ref _autoFlatsChoice);
             set => Volatile.Write(ref _autoFlatsChoice, value);
         }
-        /// <summary>#1185 — sky flats that Ara started by itself (<see cref="SequenceRootContainer.NextDawnOnly"/>).</summary>
+        /// <summary>#1185 — flats that Ara started by itself after a night, twilight or panel: they give way to a plan that a
+        /// person starts.</summary>
+        public bool OwnFlats { get; init; }
+        /// <summary>#1185 — the twilight ones of them (<see cref="SequenceRootContainer.NextDawnOnly"/>).</summary>
         public bool NextDawnOnly { get; init; }
         /// <summary>#1185 — the frames are taken: what is left only ends the night.</summary>
         public bool OnlyEndsTheNight() => Leaves is { Count: > 0 } leaves && leaves.All(l =>
@@ -2598,7 +2613,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     ReasonCode: _reasonCode,
                     ReasonText: _reasonText,
                     MeridianWaitSecondsLeft: _meridianWaitSecondsLeft,
-                    MeridianFlipUnconfirmed: MeridianFlipUnconfirmed);
+                    MeridianFlipUnconfirmed: MeridianFlipUnconfirmed,
+                    GivesWay: OwnFlats);
             }
             var plan = PlanSnapshot();
             return dto with { MeridianFlip = MeridianFlipStatus(), PlanFramesDone = plan?.FramesDone ?? 0, CurrentBlockName = plan?.CurrentBlockName };
