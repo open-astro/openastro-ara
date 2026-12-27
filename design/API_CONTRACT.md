@@ -3637,7 +3637,7 @@ What the daemon cannot see: another program that disconnects the mount in the br
 - A stop while Resume brings the mount back, re-centers or refocuses ends that. After a person's stop the run is `paused` and a new Resume starts again with the re-center. After a stop that a reaction of the daemon sent, the run is held for the person as before (`paused_awaiting_user`), and the unattended shutdown counts.
 - After a person's stop nothing counts down to a park: a countdown that runs ends, and a stop in the GoTo back to the target after a failed flip starts none.
 - The automatic resume after bad weather and the recovery of a lost guide star do not take a run on after a person's stop. They do not unpark, slew, park or guide it. The automatic resume posts the notification "Safe again — the plan stays paused".
-- A person's stop is one with the reason `user_request`, `emergency_stop`, `pad_stop` or `find_home`, or with no known reason.
+- A person's stop is one with the reason `user_request`, `emergency_stop`, `pad_stop` or `findhome`, or with reasons the daemon does not know.
 
 **Reasoning:** on a slow mount the answer to the stop takes a second. In that time Resume sent its next GoTo by itself, and the run read `paused` while the mount slewed.
 

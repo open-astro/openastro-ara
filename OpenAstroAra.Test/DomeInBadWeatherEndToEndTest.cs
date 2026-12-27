@@ -581,14 +581,13 @@ namespace OpenAstroAra.Test {
 
         // #2067 — safe again, and Ara brings the plan back by itself. The person stopped the mount before that, while it unparks, or
         // while it re-centers: Ara moves it no more, does not park it, and the plan waits for their Resume.
-        [TestCase("before")]
-        [TestCase("just before the unpark, direction pad")]
-        [TestCase("unpark")]
-        [TestCase("unpark, and the dome closes")]
-        [TestCase("recenter")]
-        [TestCase("recenter, direction pad")] // its stop is counted, and pauses no plan
-        public async Task After_Stop_Mount_the_automatic_resume_moves_nothing_and_the_plan_waits_for_Resume(string moment) {
+        [Test]
+        public async Task After_Stop_Mount_the_automatic_resume_moves_nothing_and_the_plan_waits_for_Resume(
+                [Values("before", "just before the unpark, direction pad", "unpark", "unpark, and the dome closes", "recenter",
+                    "recenter, direction pad")] string moment, // a stop on the direction pad is counted, and pauses no plan
+                [Values(300, 1000)] int abortTakesMs) {
             await StartAsync(withDome: false, aimed: true);
+            gear.Mount.Fake.OnAbort = () => Thread.Sleep(abortTakesMs);
             var centring = new Mock<ICenteringService>();
             centring.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).Returns(async () => {
@@ -634,8 +633,10 @@ namespace OpenAstroAra.Test {
 
         // #2067 — no clock, whose end would park the mount: the person is there.
         [Test]
-        public async Task Stop_Mount_while_the_mount_unparks_for_the_persons_Resume_leaves_it_and_the_plan_waits([Values] bool onTheDirectionPad) {
+        public async Task Stop_Mount_while_the_mount_unparks_for_the_persons_Resume_leaves_it_and_the_plan_waits(
+                [Values] bool onTheDirectionPad, [Values(300, 1000)] int abortTakesMs) {
             await StartAsync();
+            gear.Mount.Fake.OnAbort = () => Thread.Sleep(abortTakesMs);
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
             await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
