@@ -14,7 +14,9 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Services;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -51,25 +53,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task MoveMechanical_when_not_connected_returns_cached_angle_without_throwing() {
+        public async Task A_turn_of_a_rotator_that_is_not_connected_is_refused() {
             using var svc = new RotatorService();
-            var angle = await ((IRotatorMediator)svc).MoveMechanical(123f, CancellationToken.None);
-            // Not connected → no move, reports the cached angle (0), never throws into the run.
-            Assert.That(angle, Is.EqualTo(0f));
-        }
-
-        [Test]
-        public async Task Move_when_not_connected_returns_cached_angle() {
-            using var svc = new RotatorService();
-            var angle = await ((IRotatorMediator)svc).Move(90f, CancellationToken.None);
-            Assert.That(angle, Is.EqualTo(0f));
-        }
-
-        [Test]
-        public async Task MoveRelative_when_not_connected_returns_cached_angle() {
-            using var svc = new RotatorService();
-            var angle = await ((IRotatorMediator)svc).MoveRelative(45f, CancellationToken.None);
-            Assert.That(angle, Is.EqualTo(0f));
+            foreach (var move in new Func<Task<float>>[] {
+                () => ((IRotatorMediator)svc).MoveMechanical(123f, CancellationToken.None),
+                () => ((IRotatorMediator)svc).Move(90f, CancellationToken.None),
+                () => ((IRotatorMediator)svc).MoveRelative(45f, CancellationToken.None),
+            }) {
+                var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => move());
+                Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
+            }
         }
 
         [Test]

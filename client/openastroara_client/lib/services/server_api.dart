@@ -35,6 +35,7 @@ class ServerApi {
       version: data['version'] as String? ?? 'unknown',
       apiVersion: data['api'] as String? ?? data['api_version'] as String? ?? 'unknown',
       uuid: data['server_uuid_saved'] == true ? data['server_uuid'] as String? : null,
+      safetyLoops: data['safety_loops'] == true,
     );
   }
 
@@ -227,10 +228,15 @@ class ServerInfo {
   /// restarts (an older one made a new id at every start).
   final String? uuid;
 
+  /// Its plans run Loop While Safe and Loop While Unsafe; an older rig leaves
+  /// out the block of such a loop without a word.
+  final bool safetyLoops;
+
   const ServerInfo({
     required this.name,
     required this.version,
     required this.apiVersion,
     this.uuid,
+    this.safetyLoops = false,
   });
 }

@@ -42,15 +42,18 @@ namespace OpenAstroAra.Test {
         private const string Reconnected = "Guider reconnected automatically";
         private const string GaveUp = "Guider recovered but not reconnected";
         private const string FailedToRecover = "Guider failed to recover";
+        private const string Lost = "Guider connection lost";
         private const string ConnectedAgain = "Guider connected again";
 
         private sealed class Rig : IAsyncDisposable {
             private readonly TaskCompletionSource _finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
             private readonly ConcurrentQueue<string> _titles = new();
             private int _passes;
+            private readonly TaskCompletionSource _look = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             /// <param name="unitStaysDown">systemd has given up on the guider, and Ara may not restart it.</param>
-            public Rig(bool unitStaysDown = false) {
+            /// <param name="keepsLooking">The recovery stands before its first look at the unit until the rig goes.</param>
+            public Rig(bool unitStaysDown = false, bool keepsLooking = false) {
                 Fake = FakeGuider.Start();
                 Fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
                 var supervisor = new Mock<IGuiderProcessSupervisor>();
@@ -66,8 +69,8 @@ namespace OpenAstroAra.Test {
                         return n.Title == Reconnected ? _finish.Task : Task.CompletedTask;
                     });
                 Service = new GuiderService(Profile,
-                    new GuiderRecoveryCoordinator(supervisor.Object, unitStaysDown ? notifications.Object : Mock.Of<INotificationService>(), Mock.Of<IDiagnosticsService>(),
-                        NullLogger<GuiderRecoveryCoordinator>.Instance, [TimeSpan.Zero], static (_, _) => Task.CompletedTask, TimeSpan.FromSeconds(5), Host),
+                    new GuiderRecoveryCoordinator(supervisor.Object, unitStaysDown || keepsLooking ? notifications.Object : Mock.Of<INotificationService>(), Mock.Of<IDiagnosticsService>(),
+                        NullLogger<GuiderRecoveryCoordinator>.Instance, [TimeSpan.Zero], (_, ct) => keepsLooking ? _look.Task.WaitAsync(ct) : Task.CompletedTask, TimeSpan.FromSeconds(5), Host),
                     NullLogger<GuiderService>.Instance, supervisor.Object, notifications: notifications.Object) {
                     ReconnectAttemptInterval = TimeSpan.FromMilliseconds(100),
                     ReconnectGraceFromSeconds = _ => TimeSpan.FromSeconds(20),
@@ -249,6 +252,53 @@ namespace OpenAstroAra.Test {
             await rig.ConnectAsync();
             await Task.Delay(200);
             Assert.That(rig.Posted(ConnectedAgain), Is.EqualTo(1), "taken back once");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Connection_lost_is_taken_back_when_a_person_connects_the_guider_under_a_running_recovery(bool local) {
+            await using var rig = new Rig(keepsLooking: true);
+            await rig.ConnectAsync();
+            // On another machine: the recovery only tries to connect, and here its attempts take long.
+            rig.Service.IsLocalGuiderHostDecision = (_, _) => Task.FromResult(local);
+            rig.Service.ReconnectAttemptInterval = TimeSpan.FromSeconds(10);
+            var (dies, died) = (!local, 0);
+            rig.Fake.OnRpc("get_version", _ => {
+                if (Volatile.Read(ref dies)) {
+                    Interlocked.Increment(ref died);
+                    rig.Fake.DropConnections();
+                }
+                return 0;
+            });
+            await rig.DropAsync();
+            Assert.That(await WaitUntilAsync(() => rig.Posted(Lost) == 1), Is.True, "the loss was never told");
+            if (!local) {
+                Assert.That(await WaitUntilAsync(() => Volatile.Read(ref died) == 1 && rig.StateAsync().Result == EquipmentConnectionState.Error), Is.True, "the first attempt of the recovery never failed");
+            }
+            Volatile.Write(ref dies, false);
+
+            await rig.ConnectAsync();
+            Assert.That(await WaitUntilAsync(() => rig.Posted(ConnectedAgain) == 1), Is.True, "Ara says that it still tries to recover a guider that is connected");
+
+            await rig.Service.DisconnectAsync(null, CancellationToken.None);
+            await rig.ConnectAsync();
+            await Task.Delay(200);
+            Assert.That((rig.Posted(ConnectedAgain), rig.Posted(Reconnected), rig.Posted(Lost)), Is.EqualTo((1, 0, 1)), "taken back once");
+        }
+
+        [Test]
+        public async Task A_guider_on_another_machine_that_the_recovery_connects_is_told_of_once() {
+            await using var rig = new Rig();
+            rig.LetTheRecoveryFinish();
+            await rig.ConnectAsync();
+            rig.Service.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
+            await rig.DropAsync();
+            Assert.That(await WaitUntilAsync(() => rig.Posted(Reconnected) == 1), Is.True, "the recovery never reconnected");
+
+            await rig.Service.DisconnectAsync(null, CancellationToken.None);
+            await rig.ConnectAsync();
+            await Task.Delay(200);
+            Assert.That((rig.Posted(Lost), rig.Posted(ConnectedAgain)), Is.EqualTo((1, 0)), "nothing was left to take back");
         }
 
         [Test]

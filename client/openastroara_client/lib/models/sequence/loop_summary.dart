@@ -155,6 +155,10 @@ String _conditionNote(Map<String, dynamic> c) {
       return 'while above horizon';
     case 'AltitudeCondition':
       return 'until altitude';
+    case 'SafetyMonitorCondition':
+      return 'while safe';
+    case 'LoopWhileUnsafe':
+      return 'while unsafe';
     case 'TimeSpanCondition':
       final h = _int(c['Hours']) ?? 0;
       final m = _int(c['Minutes']) ?? 0;

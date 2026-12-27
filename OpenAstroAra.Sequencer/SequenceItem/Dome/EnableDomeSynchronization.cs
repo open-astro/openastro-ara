@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -55,9 +56,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             }
         }
 
-        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (Validate()) {
-                return domeMediator.EnableFollowing(token);
+                if (!await domeMediator.EnableFollowing(token)) {
+                    throw EquipmentRefusedException.NotDone("The dome could not start to follow the mount", "dome", domeMediator.GetInfo().Connected);
+                }
             } else {
                 throw new SequenceItemSkippedException(string.Join(",", Issues));
             }
