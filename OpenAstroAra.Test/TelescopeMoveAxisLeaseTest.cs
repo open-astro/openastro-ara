@@ -277,10 +277,14 @@ namespace OpenAstroAra.Test {
             await using var box = StatefulBox(driver, version, () => Thread.Sleep(slow ? 1500 : 0));
             using var mount = Connected(box);
 
+            var adapter = (AlpacaTelescopeDevice)mount;
+            adapter.SlowStateAfter = TimeSpan.FromSeconds(10); // a busy test machine makes no quick state a slow one
             mount.ReadState();
             var asked = Asked(box);
-            slow = true;
+            (slow, adapter.SlowStateAfter) = (true, TimeSpan.FromSeconds(1));
             mount.ReadState();
+            // The slow state may be in before the four values that were asked for beside it have even reached the box.
+            Assert.That(SpinWait.SpinUntil(() => box.Gets.Count >= (alone ? 5 : 1), TimeSpan.FromSeconds(10)), "the slow reading's own questions");
             Asked(box);
             var before = DateTime.UtcNow;
             var last = mount.ReadState();
