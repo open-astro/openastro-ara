@@ -75,6 +75,7 @@ class _FakeClient implements SequenceClient {
 
   /// The daemon's Problem body for a refused skip (409), when set.
   Map<String, dynamic>? skipRefusal;
+  Map<String, dynamic>? resumeRefusal;
 
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
@@ -129,6 +130,13 @@ class _FakeClient implements SequenceClient {
   Future<String> resume(String id,
       {bool recenter = true, bool refocus = false}) async {
     resumeFlags = (recenter, refocus);
+    if (resumeRefusal case final body?) {
+      final req = RequestOptions(path: '/api/v1/sequences/$id/resume');
+      throw DioException(
+          requestOptions: req,
+          type: DioExceptionType.badResponse,
+          response: Response(requestOptions: req, statusCode: 409, data: body));
+    }
     calls.add('resume');
     return 'op';
   }
@@ -165,6 +173,24 @@ class _FakeClient implements SequenceClient {
       'new-seq';
   @override
   void close() {}
+}
+
+/// A rig on which 'seq-2' runs, so it refuses to start any other plan (#1185).
+class _BusyRig extends _FakeClient {
+  _BusyRig()
+      : super(startRefusal: const {
+          'title': 'Another plan is running',
+          'detail': 'DAEMON DETAIL SENTENCE',
+          'reason': 'another-plan-running',
+          'running_sequence_id': 'seq-2',
+          'running_sequence_name': 'M31 night',
+          'running_state': 'running',
+        });
+  @override
+  Future<SequenceRunStateInfo?> getRunState(String id) async => id == 'seq-2'
+      ? const SequenceRunStateInfo(
+          sequenceId: 'seq-2', state: SequenceRunState.running)
+      : null;
 }
 
 /// Pins the run-state provider to a fixed value for gating tests.
@@ -782,6 +808,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Abort this run?'), findsNothing);
     });
+
+    testWidgets('Run while another plan is not over says which, and opens that one with its Pause and Abort',
+        (tester) async {
+      await wideSurface(tester);
+      final rig = _BusyRig();
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(rig),
+        polarAlignLiveProvider.overrideWith(() => _AlignedLiveNotifier()),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: SequencerToolbar())),
+      ));
+      container.read(selectedSequenceIdProvider.notifier).select('seq-1');
+      await tester.pumpAndSettle();
+      expect(btn(tester, 'Abort').onPressed, isNull, reason: 'precondition: this plan does not run');
+
+      btn(tester, 'Run').onPressed!();
+      await tester.pumpAndSettle();
+      expect(rig.calls, ['start']);
+      expect(find.text('Not started: the plan "M31 night" is not over yet. Stop it first.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsOneWidget, reason: 'said once');
+      expect(container.read(selectedSequenceIdProvider), 'seq-2');
+      expect(btn(tester, 'Pause').onPressed, isNotNull);
+      expect(btn(tester, 'Abort').onPressed, isNotNull);
+    });
   });
 
   // §38.10 — resuming a paused run offers the re-center/refocus choice; the
@@ -838,6 +891,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.calls, contains('resume'));
       expect(client.resumeFlags, (true, false));
+    });
+
+    testWidgets('a Resume refused behind a closed dome says to open it', (tester) async {
+      await wideSurface(tester);
+      final client = await pumpPaused(tester);
+      client.resumeRefusal = const {
+        'title': 'The dome is not open',
+        'reason': 'dome-not-open',
+        'detail': 'THE DAEMON SENTENCE',
+        'dome': 'closed',
+      };
+      await tapResume(tester);
+      await tester.tap(find.text('Resume & re-center'));
+      await tester.pumpAndSettle();
+      expect(find.text('The dome is closed. Open it, then press Resume.'), findsOneWidget);
     });
 
     testWidgets("'Re-center + refocus' sends both flags", (tester) async {

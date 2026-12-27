@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,6 +49,9 @@ class _FakeFwApi implements EquipmentDeviceClient<FilterWheelStatus> {
 
   /// The rig refuses every command for this declared reason.
   String? refuse;
+
+  /// A command stays open until this is done.
+  Future<void>? hold;
   final List<String> calls = [];
   @override
   Future<FilterWheelStatus?> getStatus() async => status;
@@ -58,6 +63,7 @@ class _FakeFwApi implements EquipmentDeviceClient<FilterWheelStatus> {
   @override
   Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
     calls.add('command:$subpath:${body?['position']}');
+    await hold;
     if (refuse == null) return;
     final request = RequestOptions(path: '/filterwheel/$subpath');
     throw DioException.badResponse(
@@ -476,6 +482,30 @@ void main() {
       ScaffoldMessenger.of(tester.element(answer)).removeCurrentSnackBar();
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('an answer to a hand swap that was not sent, as the wheel is busy, says so', (tester) async {
+    final l = lookupAppLocalizations(const Locale('en'));
+    final api = await _pump(tester, _manual(currentSlot: 0, pendingSlot: 1));
+    final done = Completer<void>();
+    api.hold = done.future;
+    // The question over the page was answered at the same time.
+    final wheel = ProviderScope.containerOf(tester.element(find.byType(EquipmentFilterWheelPanel))).read(filterWheelProvider.notifier);
+    final other = wheel.reportInstalled(1);
+    for (final (answer, failure) in [
+      (find.widgetWithText(FilledButton, 'Hα is in'), l.filterSwapCouldntConfirm),
+      (find.text('Cancel swap'), l.filterSwapCouldntCancel),
+    ]) {
+      await tester.tap(answer);
+      await tester.pumpAndSettle();
+      expect(find.text('$failure: ${l.filterDropdownBusy}'), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(answer)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
+    expect(api.calls, ['command:installed:1'], reason: 'neither tap reached the rig');
+    done.complete();
+    await other;
+    await tester.pumpAndSettle();
   });
 
   testWidgets('selecting shows an instant spinner on the pending row',

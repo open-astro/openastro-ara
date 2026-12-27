@@ -8,6 +8,7 @@ import '../../models/sequence/draft_sequence.dart';
 import '../../models/sequence/sequence_summary.dart';
 import '../../models/server.dart';
 import '../../models/ws_event.dart';
+import '../../services/refusal.dart';
 import '../../services/sequence_api.dart';
 import '../../services/ws_event_stream.dart' show WsConnectionState;
 import '../saved_server_state.dart';
@@ -138,6 +139,15 @@ class SelectedSequenceIdNotifier extends Notifier<String?> {
   }
 
   void select(String? id) => state = id;
+
+  /// #1185 — [error] as the refusal of a Start because another plan is not over,
+  /// for its words. That plan is opened, so its Pause and Stop are on the
+  /// screen. Null for any other failure, which opens nothing.
+  Refusal? openPlanInTheWay(Object error) {
+    final refusal = Refusal.anotherPlanOf(error);
+    if (refusal?.runningPlanId case final id?) select(id);
+    return refusal;
+  }
 }
 
 final selectedSequenceIdProvider =

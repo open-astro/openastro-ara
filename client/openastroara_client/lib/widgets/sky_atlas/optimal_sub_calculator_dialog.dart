@@ -175,12 +175,12 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
     // Only a fractional tail is trimmed: with digits 0 there is no point, and
     // stripping the integer's own zeros turned 50000 into 5 — which the
     // focus-out commit then parsed back in.
-    String fmt() => formatCalculatorNumber(read(), digits);
+    String fmt() => context.l10n.decimalSign(formatCalculatorNumber(read(), digits));
     return EditableNumberRow(
       label: label,
       currentValue: fmt(),
       getCanonical: fmt,
-      hint: hint,
+      hint: hint == null ? null : context.l10n.decimalSign(hint),
       parse: (s) {
         final v = context.l10n.readNumber(s, thousands: thousands);
         if (v != null) apply(v);
@@ -360,6 +360,8 @@ class _Results extends StatelessWidget {
       );
     }
     final sub = result.sub!;
+    final l10n = context.l10n;
+    String seconds(double s) => l10n.decimalSign(formatSubSeconds(s));
     final bound = switch (sub.limitingBound) {
       OptimalSubBound.readNoiseFloor => 'read-noise floor',
       OptimalSubBound.saturationCeiling => 'saturation ceiling',
@@ -371,44 +373,44 @@ class _Results extends StatelessWidget {
       children: [
         Text(
           sub.viable
-              ? 'Suggested exposure: ${formatSubSeconds(sub.recommendedSec)} per sub'
-              : 'No viable window: longer subs just saturate (${formatSubSeconds(sub.ceilingSec)} ceiling)',
+              ? 'Suggested exposure: ${seconds(sub.recommendedSec)} per sub'
+              : 'No viable window: longer subs just saturate (${seconds(sub.ceilingSec)} ceiling)',
           style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 6),
         SettingsRow(
           label: 'Glover floor',
-          value: formatSubSeconds(sub.floorSec),
+          value: seconds(sub.floorSec),
         ),
         SettingsRow(
           label: 'Saturation ceiling',
-          value: formatSubSeconds(sub.ceilingSec),
+          value: seconds(sub.ceilingSec),
         ),
         SettingsRow(label: 'Limited by', value: bound),
         SettingsRow(
           label: 'Sky flux',
           value:
-              '${_flux(sub.skyFluxEPerSecPerPx)} e⁻/s/px'
-              '${inputs.skyCalibrationK == 1.0 ? '' : ' (k ${inputs.skyCalibrationK.toStringAsFixed(2)} applied)'}',
+              '${_flux(l10n, sub.skyFluxEPerSecPerPx)} e⁻/s/px'
+              '${inputs.skyCalibrationK == 1.0 ? '' : ' (k ${l10n.decimal(inputs.skyCalibrationK, 2)} applied)'}',
         ),
         if (result.pixelScaleArcsec case final s?)
           SettingsRow(
             label: 'Pixel scale',
-            value: '${s.toStringAsFixed(2)}"/px',
+            value: '${l10n.decimal(s, 2)}"/px',
           ),
         if (budget != null) ...[
           const SizedBox(height: 6),
           Text(
-            'Integration budget: ${budget.display}',
+            'Integration budget: ${l10n.decimalSign(budget.display)}',
             style: theme.textTheme.bodyMedium,
           ),
           for (final l in budget.auditLines)
-            SettingsRow(label: l.$1, value: l.$2),
+            SettingsRow(label: l.$1, value: l10n.decimalSign(l.$2)),
         ],
       ],
     );
   }
 
-  static String _flux(double v) =>
-      v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+  static String _flux(AppLocalizations l10n, double v) =>
+      l10n.decimal(v, v >= 10 ? 0 : 2);
 }

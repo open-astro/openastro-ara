@@ -51,7 +51,7 @@ import '../../widgets/imaging/guiding_strip.dart' show GuideGraphPainter, watchG
 /// Guide mode: the guider's routine (loop, pick a star, calibrate when
 /// needed, settle, guide) runs from the shutter; its red square stops it.
 
-String _arcsec(double v) => '${v.toStringAsFixed(2)}″';
+String _arcsec(AppLocalizations l10n, double v) => '${l10n.decimal(v, 2)}″';
 
 /// A Start (true) or Stop (false) asked for and not shown by the guider yet:
 /// said at once, since the guider takes seconds (a stop waits out its frame).
@@ -86,7 +86,7 @@ String simpleGuideSummary(WidgetRef ref) {
   final g = ref.watch(guiderStatusProvider).value;
   final rms = g?.rmsTotalArcsec;
   return (g?.isCorrecting ?? false) && rms != null
-      ? _arcsec(rms)
+      ? _arcsec(ref.context.l10n, rms)
       : ref.context.l10n.deviceOff;
 }
 
@@ -350,9 +350,9 @@ class SimpleGuidePanel extends ConsumerWidget {
               PhoneFacts(
                 big: true,
                 facts: [
-                  (total == null ? '—' : _arcsec(total), l10n.deviceRms),
-                  (ra == null ? '—' : _arcsec(ra), l10n.guideAxisRa),
-                  (dec == null ? '—' : _arcsec(dec), l10n.guideAxisDec),
+                  (total == null ? '—' : _arcsec(l10n, total), l10n.deviceRms),
+                  (ra == null ? '—' : _arcsec(l10n, ra), l10n.guideAxisRa),
+                  (dec == null ? '—' : _arcsec(l10n, dec), l10n.guideAxisDec),
                 ],
               )
             else
@@ -629,7 +629,7 @@ class _Sideways extends ConsumerWidget {
       );
     }
     final guiding = g?.isCorrecting ?? false;
-    String shown(double? v) => guiding && v != null ? _arcsec(v) : '—';
+    String shown(double? v) => guiding && v != null ? _arcsec(l10n, v) : '—';
     final model = watchGuideGraphModel(ref);
     return PhoneGroup(
       rows: [
@@ -642,7 +642,7 @@ class _Sideways extends ConsumerWidget {
           key: const Key('simple-guide-live-graph'),
           height: height,
           left: l10n.guideGraphLines,
-          right: '±${_plain(model.yHalfRange)}${model.unitSuffix}',
+          right: '±${_plain(l10n, model.yHalfRange)}${model.unitSuffix}',
           empty: model.visible.isNotEmpty
               ? null
               : guiding
@@ -660,8 +660,8 @@ class _Sideways extends ConsumerWidget {
     );
   }
 
-  static String _plain(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+  static String _plain(AppLocalizations l10n, double v) =>
+      l10n.decimal(v, v == v.roundToDouble() ? 0 : 1);
 
   /// The Guiding step's card in a line for each part, and its Start, which
   /// asks before the mount moves.
@@ -1398,7 +1398,7 @@ String simpleGuiderExposureText(AppLocalizations l10n, int? ms) => ms == null
     ? '—'
     : ms <= 0
     ? l10n.guideExposureOwn
-    : formatExposure(Duration(milliseconds: ms));
+    : formatExposure(l10n, Duration(milliseconds: ms));
 
 /// Where Simple's guiding numbers went: one plain line, and a link to
 /// Standard's guider settings page for an expert (ADR 0027: in Simple a rare

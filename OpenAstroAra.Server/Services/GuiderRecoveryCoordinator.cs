@@ -75,11 +75,12 @@ public sealed partial class GuiderRecoveryCoordinator {
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _pollTimeout;
     private readonly HostGoingDown? _goingDown;
-    // The post of "Guider failed to recover" while that notice stands.
-    private Task? _failedNotice;
+    // The post of "Guider connection lost" or "Guider failed to recover" while that notice stands.
+    private Task? _standingNotice;
 
-    /// <summary>The post of "Guider failed to recover", once, while nothing has taken that notice back yet; else null.</summary>
-    internal Task? TakeFailedNotice() => Interlocked.Exchange(ref _failedNotice, null);
+    /// <summary>The post of "Guider connection lost" or "Guider failed to recover", once, while nothing has taken that
+    /// notice back yet; else null.</summary>
+    internal Task? TakeStandingNotice() => Interlocked.Exchange(ref _standingNotice, null);
 
     public GuiderRecoveryCoordinator(
         IGuiderProcessSupervisor supervisor,
@@ -190,25 +191,30 @@ public sealed partial class GuiderRecoveryCoordinator {
         return GuiderRecoveryOutcome.Failed;
     }
 
-    private Task NotifyLostAsync(CancellationToken ct) =>
-        _notifications.CreateAsync(NewNotification(
+    private Task NotifyLostAsync(CancellationToken ct) {
+        var post = _notifications.CreateAsync(NewNotification(
             NotificationSeverity.Warning,
             "Guider connection lost",
             "Lost the link to the guider daemon. Attempting to recover it…"), ct);
+        Volatile.Write(ref _standingNotice, post);
+        return post;
+    }
 
     private Task NotifyRecoveredAsync(CancellationToken ct) {
-        _ = TakeFailedNotice(); // this one takes its place
+        _ = TakeStandingNotice(); // this one takes its place
         return _notifications.CreateAsync(NewNotification(
             NotificationSeverity.Info,
             "Guider recovered",
             "The guider daemon is back up. Reconnect the guider to resume guiding."), ct);
     }
 
-    private Task NotifyUnsupervisedAsync(CancellationToken ct) =>
-        _notifications.CreateAsync(NewNotification(
+    private Task NotifyUnsupervisedAsync(CancellationToken ct) {
+        _ = TakeStandingNotice(); // this one takes its place
+        return _notifications.CreateAsync(NewNotification(
             NotificationSeverity.Info,
             "Guider not auto-recoverable here",
             "Lost the guider link, but automatic recovery isn't available on this host. Restart the guider service manually."), ct);
+    }
 
     private Task NotifyFailedAsync(GuiderUnitAnswer? restart, CancellationToken ct) {
         var refused = restart?.RestartRefusedText;
@@ -218,7 +224,7 @@ public sealed partial class GuiderRecoveryCoordinator {
             refused is null
                 ? "The guider daemon did not come back. Guiding is unavailable until it is restored."
                 : $"The guider daemon did not come back. {refused} Guiding is unavailable until it is restored."), ct);
-        Volatile.Write(ref _failedNotice, post);
+        Volatile.Write(ref _standingNotice, post);
         return post;
     }
 

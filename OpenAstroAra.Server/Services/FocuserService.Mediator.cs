@@ -25,6 +25,7 @@ using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -91,12 +92,12 @@ public sealed partial class FocuserService : IFocuserMediator {
     public Task<int> MoveFocuser(int position, CancellationToken ct) => MoveFocuserBlockingAsync(position, ct);
 
     // Relative move: current position + signed offset.
-    public Task<int> MoveFocuserRelative(int position, CancellationToken ct) =>
-        MoveFocuserBlockingAsync(CurrentPosition() + position, ct);
+    public async Task<int> MoveFocuserRelative(int position, CancellationToken ct) =>
+        await MoveFocuserBlockingAsync(CurrentPosition() + position, ct).ConfigureAwait(false);
 
     // Temperature-relative move (NINA semantics): shift the current position by slope × temperature.
-    public Task<int> MoveFocuserByTemperatureRelative(double temperature, double Slope, CancellationToken ct) =>
-        MoveFocuserBlockingAsync(CurrentPosition() + (int)Math.Round(Slope * temperature), ct);
+    public async Task<int> MoveFocuserByTemperatureRelative(double temperature, double Slope, CancellationToken ct) =>
+        await MoveFocuserBlockingAsync(CurrentPosition() + (int)Math.Round(Slope * temperature), ct).ConfigureAwait(false);
 
     // #1541 — drive the focuser to the logical `target`; a reversal of the last move adds the new direction's
     // backlash to the same move (no return leg). The extra steps accumulate in _backlashOffset, so the hardware
@@ -172,20 +173,22 @@ public sealed partial class FocuserService : IFocuserMediator {
     // Base position for a relative move. Prefer a fresh DIRECT device read over the §32.4 cache so
     // the computed absolute target doesn't drift by up to one polling interval (the cache can lag, and
     // a relative move is only meaningful against the focuser's true current position). Falls back to
-    // the cache when disconnected / the read fails.
+    // the cache when the read fails, and is refused when there is nothing in it either: from a made-up 0
+    // the focuser would run to the wrong end. A focuser that only knows steps has no position; its move
+    // is the steps themselves.
     private int CurrentPosition() {
-        IFocuserDevice? client;
-        lock (_gate) {
-            client = _lifecycle.Live;
-        }
-        var live = client is not null ? Logical(ReadPosition(client)) : null;
-        if (live is int p) {
+        var client = _lifecycle.Live ?? throw NotConnected();
+        if (Logical(ReadPosition(client)) is int p) {
             return p;
         }
         lock (_gate) {
-            return _runtime.Position ?? 0;
+            return _runtime.Position ?? (_capabilities is { AbsoluteFocuser: false } ? 0 : throw new EquipmentRefusedException(
+                EquipmentRefusalCause.NotKnown, "The focuser was not moved: it does not say where it is."));
         }
     }
+
+    private static EquipmentRefusedException NotConnected() =>
+        new(EquipmentRefusalCause.NotConnected, "The focuser was not moved: it is not connected.");
 
     public void ToggleTempComp(bool tempComp) {
         IFocuserDevice? client;
@@ -210,20 +213,7 @@ public sealed partial class FocuserService : IFocuserMediator {
     }
 
     private async Task<int> MoveFocuserBlockingAsync(int target, CancellationToken ct) {
-        IFocuserDevice? client;
-        lock (_gate) {
-            if (_lifecycle.IsDisposed) {
-                return 0;
-            }
-            client = _lifecycle.Live;
-        }
-        if (client is null) {
-            // Not connected: the instruction's Validate has already blocked this; defensively report
-            // the cached position without moving rather than throwing into the sequencer.
-            lock (_gate) {
-                return _runtime.Position ?? 0;
-            }
-        }
+        var client = _lifecycle.Live ?? throw NotConnected();
         // Backlash compensation stays in MoveCompensated, inside the call; the module owns the race,
         // the settle poll (direct IsMoving reads, refreshing the §32.4 cache each tick) and the faults.
         var sent = 0;

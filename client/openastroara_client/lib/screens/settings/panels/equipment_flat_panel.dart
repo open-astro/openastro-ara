@@ -38,12 +38,12 @@ class EquipmentFlatPanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<FlatPanelStatus>(
           status: status,
           deviceType: EquipmentDeviceType.flatPanel,
-          deviceTypeLabel: 'flat panel',
-          emptyLabel: 'No flat panel connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('flatPanel'),
+          emptyLabel: context.l10n.equipmentNone('flatPanel'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -52,27 +52,31 @@ class EquipmentFlatPanel extends ConsumerWidget {
           connectedBody: (context, s) => _FlatBody(status: s),
         ),
         AutoConnectRow(EquipmentDeviceType.flatPanel),
-        const SettingsSectionHeader('Flat capture'),
+        SettingsSectionHeader(context.l10n.flatPanelCapture),
         if (policies == null)
           SectionNotLoadedRows(safetyPoliciesProvider)
         else ...[
           SettingsRow(
-            label: 'Auto-brightness target',
+            label: context.l10n.flatPanelBrightnessTarget,
             helpKey: 'eq.flat.auto_brightness_target',
-            value: '${policies.flatTargetPercent.toStringAsFixed(0)}% of the camera\'s range',
-            hint: 'Edit in Settings → Your night → Calibration',
+            value: context.l10n.flatPanelOfCameraRange(
+              policies.flatTargetPercent.toStringAsFixed(0),
+            ),
+            hint: context.l10n.equipmentEditCalibration,
           ),
           SettingsRow(
-            label: 'Target tolerance (%)',
+            label: context.l10n.flatPanelTolerance,
             helpKey: 'eq.flat.target_tolerance',
-            value: policies.flatTargetAduTolerancePct.toString(),
-            hint: 'Edit in Settings → Your night → Calibration',
+            value: context.l10n.decimalSign(
+              policies.flatTargetAduTolerancePct.toString(),
+            ),
+            hint: context.l10n.equipmentEditCalibration,
           ),
           SettingsRow(
-            label: 'Frames per filter',
+            label: context.l10n.flatPanelFramesPerFilter,
             helpKey: 'eq.flat.frames_per_filter',
             value: policies.flatFramesPerFilter.toString(),
-            hint: 'Edit in Settings → Your night → Calibration',
+            hint: context.l10n.equipmentEditCalibration,
           ),
         ],
       ],
@@ -91,14 +95,14 @@ class _FlatBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return switch (status.connectionState) {
       EquipmentConnectionState.connected => _FlatControls(status: status),
-      EquipmentConnectionState.error => const Row(
+      EquipmentConnectionState.error => Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Flat panel read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.equipmentReadFailed('flatPanel'))),
         ],
       ),
-      _ => const Text('Reading…'),
+      _ => Text(context.l10n.domePanelReadingSettings),
     };
   }
 }
@@ -124,6 +128,7 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     const move = GearMove.changeFlatPanel;
     listenForGearQuestion(context, ref, flatCoverCommandProvider, move, by: this);
     listenForGearQuestion(context, ref, flatLightCommandProvider, move, by: this);
@@ -138,10 +143,10 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
     final coverMoving =
         s.isMoving || ref.watch(flatCoverCommandProvider).inFlight != null;
     final (coverIcon, coverText) = coverMoving
-        ? (Icons.sync, 'Cover moving…')
+        ? (Icons.sync, l10n.deviceCoverMoving)
         : s.coverOpen
-        ? (Icons.unfold_more, 'Cover open')
-        : (Icons.unfold_less, 'Cover closed');
+        ? (Icons.unfold_more, l10n.flatPanelCoverOpen)
+        : (Icons.unfold_less, l10n.flatPanelCoverClosed);
     final max = s.maxBrightness;
     final asked = light.asks(this) || lightTo != null
         ? light.target?.brightness
@@ -169,12 +174,12 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
                 // The cover is a single motor: block both buttons while it moves
                 // rather than queue a reversal mid-travel.
                 onPressed: coverMoving ? null : () => _cover(true),
-                child: const Text('Open'),
+                child: Text(l10n.flatPanelOpen),
               ),
               const SizedBox(width: 8),
               OutlinedButton(
                 onPressed: coverMoving ? null : () => _cover(false),
-                child: const Text('Close'),
+                child: Text(l10n.rotateClose),
               ),
               HelpIcon(helpKey: 'eq.flat.cover', device: s.name),
             ],
@@ -196,18 +201,19 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
                 child: Text(
                   lightTo != null
                       ? (s.isMoving
-                            ? 'Waiting for the cover, then turning the light '
-                                  '${lightTo ? 'on' : 'off'}…'
+                            ? (lightTo
+                                  ? l10n.flatPanelLightOnAfterCover
+                                  : l10n.flatPanelLightOffAfterCover)
                             : s.lightWarming
-                            ? 'Light warming up…'
+                            ? l10n.flatPanelLightWarming
                             : lightTo
-                            ? 'Turning the light on…'
-                            : 'Turning the light off…')
+                            ? l10n.flatPanelTurningOn
+                            : l10n.flatPanelTurningOff)
                       : s.lightWarming
-                      ? 'Light warming up…'
+                      ? l10n.flatPanelLightWarming
                       : s.lightOn
-                      ? 'Light on · brightness ${s.brightness}'
-                      : 'Light off',
+                      ? l10n.flatPanelLightOn(s.brightness)
+                      : l10n.flatPanelLightOff,
                   style: lightTo != null
                       ? const TextStyle(color: AraColors.accentInfo)
                       : null,
@@ -264,11 +270,11 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
             ],
           ),
           if (max == 0)
-            const Padding(
-              padding: EdgeInsets.only(left: 28),
+            Padding(
+              padding: const EdgeInsets.only(left: 28),
               child: Text(
-                'Reading the panel\'s brightness range…',
-                style: TextStyle(color: AraColors.textSecondary, fontSize: 12),
+                l10n.flatPanelReadingRange,
+                style: const TextStyle(color: AraColors.textSecondary, fontSize: 12),
               ),
             ),
         ],

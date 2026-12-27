@@ -15,6 +15,7 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System.Collections.Generic;
@@ -57,20 +58,17 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task ChangeFilter_when_not_connected_returns_input_filter_without_throwing() {
+        public async Task A_filter_change_on_a_wheel_that_is_not_connected_is_refused() {
             using var svc = new FilterWheelService();
-            var input = new FilterInfo("Ha", 0, 1);
-            var result = await ((IFilterWheelMediator)svc).ChangeFilter(input, progress: null, CancellationToken.None);
-            Assert.That(result, Is.SameAs(input));
-        }
-
-        [Test]
-        public async Task ChangeFilter_after_Dispose_returns_input_filter_without_throwing() {
-            var svc = new FilterWheelService();
-            svc.Dispose();
-            var input = new FilterInfo("OIII", 0, 2);
-            var result = await ((IFilterWheelMediator)svc).ChangeFilter(input, progress: null, CancellationToken.None);
-            Assert.That(result, Is.SameAs(input));
+            foreach (var disposed in new[] { false, true }) {
+                if (disposed) {
+                    svc.Dispose();
+                }
+                var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() =>
+                    ((IFilterWheelMediator)svc).ChangeFilter(new FilterInfo(" ", 0, 1), progress: null, CancellationToken.None));
+                Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
+                Assert.That(ex.Message, Is.EqualTo("The filter did not change to position 2: the filter wheel is not connected."));
+            }
         }
 
         [Test]

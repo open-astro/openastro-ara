@@ -176,6 +176,8 @@ Future<ImagingRunResult?> createImagingRun(
   // take it nothing else is made or opened, whatever the reason: also not when
   // the rig does not say whether the queue runs (its error is thrown).
   String? onlyTo,
+  // [open] false: a new plan is not opened (the run of another one is, #1185).
+  bool open = true,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
   // Simple Mode: the plan's own gain (seeded from the camera's); null = the
@@ -223,6 +225,7 @@ Future<ImagingRunResult?> createImagingRun(
       frameCountOverride: frameCount,
       appendToOpen: appendToOpen,
       onlyTo: onlyTo,
+      open: open,
       alwaysCenter: alwaysCenter,
       gainOverride: gain,
       stopAtDawn: stopAtDawn,
@@ -255,6 +258,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   int? frameCountOverride,
   bool appendToOpen = true,
   String? onlyTo,
+  bool open = true,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
   int? gainOverride,
@@ -674,7 +678,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     final draftId = await container
         .read(draftSequencesProvider.notifier)
         .create(targetName, body, pushKey: createKey);
-    container.read(selectedSequenceIdProvider.notifier).select(draftId);
+    if (open) container.read(selectedSequenceIdProvider.notifier).select(draftId);
     if (jumpToRun) {
       container.read(selectedTabIndexProvider.notifier).select(kRunTabIndex);
     }
@@ -687,7 +691,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   // select the new sequence (the Run tab listens and loads it), then bring the
   // Run tab forward so "Create Run" lands the user ON the run it created.
   container.invalidate(sequenceListProvider);
-  container.read(selectedSequenceIdProvider.notifier).select(id);
+  if (open) container.read(selectedSequenceIdProvider.notifier).select(id);
   if (jumpToRun) {
     container.read(selectedTabIndexProvider.notifier).select(kRunTabIndex);
   }
@@ -821,17 +825,18 @@ int? _ditherCadence(ProviderContainer container, TargetPlanChoice choice) {
   return phd2.ditherEnabled ? math.max(1, phd2.ditherEveryNFrames) : null;
 }
 
-/// The state of sequence [id]'s run. Asked once more when the first answer is
-/// lost: one lost reply must not decide what becomes of a target.
-Future<SequenceRunState?> _runState(SequenceClient api, String id) async {
-  SequenceRunStateInfo? run;
+/// The run of sequence [id]. Asked once more when the first answer is lost: one
+/// lost reply must not decide what becomes of a target.
+Future<SequenceRunStateInfo?> runOnRig(SequenceClient api, String id) async {
   try {
-    run = await api.getRunState(id);
+    return await api.getRunState(id);
   } catch (_) {
-    run = await api.getRunState(id);
+    return api.getRunState(id);
   }
-  return run?.state;
 }
+
+Future<SequenceRunState?> _runState(SequenceClient api, String id) async =>
+    (await runOnRig(api, id))?.state;
 
 /// §38.9 — the live-append phase, for a sequence whose run is ACTIVE: send
 /// [targetBlocks] through the daemon's live-add (they join the executing plan

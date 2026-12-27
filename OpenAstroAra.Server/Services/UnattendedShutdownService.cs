@@ -154,6 +154,11 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         get { lock (_lock) { return _pending is not null; } }
     }
 
+    /// <summary>#1901 — the ladder runs now: the bad weather's closing of the dome ends.</summary>
+    internal bool IsShuttingDown {
+        get { lock (_lock) { return _executing; } }
+    }
+
     /// <summary>
     /// A run just suspended awaiting the user — start the countdown (no-op when
     /// the profile disables the shutdown, or a countdown is already pending).

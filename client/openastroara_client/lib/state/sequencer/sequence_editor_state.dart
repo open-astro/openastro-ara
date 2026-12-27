@@ -188,6 +188,8 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     return _isAfterInDfs(path, current);
   }
 
+  AppLocalizations get _l10n => l10nFor(ref.read(appLocaleProvider));
+
   void _notice(String message) =>
       ref.read(liveEditNoticeProvider.notifier).show(message);
 
@@ -222,7 +224,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     final path = <int>[...parentPath, oldIndex];
     if (!isLiveEditable(path) ||
         !isLiveEditable(<int>[...parentPath, newIndex])) {
-      _notice('Items at or before the running one are locked while it runs.');
+      _notice(_l10n.liveEditLocked);
       return;
     }
     if (oldIndex == newIndex) return;
@@ -316,7 +318,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
         final detail = await api.setRunFields(s.id, changes,
             baseModifiedUtc: s.baseModified);
         if (state?.id == s.id) adopt(detail);
-        _notice('Saved. Frames that start now use the new settings.');
+        _notice(_l10n.liveEditSaved);
         return null;
       } on DioException catch (e) {
         if (attempt == 0 && isPlanChangedError(e)) {
@@ -364,8 +366,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     );
     if (moved.lost.isNotEmpty) {
       final keys = {for (final c in moved.lost) c.key}.join(', ');
-      _notice('The plan changed on the rig and an item you edited is gone, '
-          'so your change to $keys was not kept.');
+      _notice(_l10n.liveEditItemGone(keys));
     }
   }
 
@@ -378,8 +379,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
   // No rig to ask: the words of a request that got no answer.
   String get _noConnectionNotice => _liveReason(DioException.connectionError(
       requestOptions: RequestOptions(), reason: 'no server selected'));
-  static const String _busyNotice =
-      'Hold on — the previous change is still being applied.';
+  String get _busyNotice => _l10n.liveEditBusy;
 
   /// #2168 — while the run is going the daemon takes plain values (numbers,
   /// text, on/off, choices), a binning and a Switch Filter's filter. Other
@@ -400,21 +400,15 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     }
 
     if (settable(old) && settable(value)) return false;
-    _notice("$key can't be changed while the run is going. Stop the run to "
-        'change it.');
+    _notice(_l10n.liveEditFixedValue(key));
     return true;
   }
 
   /// Unsaved edits from before the run started (on another screen or device)
   /// that add, remove or move items: a running plan can't take them.
-  static const String _unsavedLayoutNotice =
-      "Your unsaved changes add, remove or move items, and the running plan "
-      "can't take them. Undo them, then try again.";
+  String get _unsavedLayoutNotice => _l10n.liveEditUnsavedLayout;
 
-  static const String _liveStructureNotice =
-      'While the run is going you can change settings and add, remove or '
-      'reorder upcoming items. Adding or removing a loop rule or trigger needs '
-      'the run to finish.';
+  String get _liveStructureNotice => _l10n.liveEditStructure;
 
   /// Route for every body mutation: snapshot the pre-edit body, clear redo,
   /// then apply. [coalesceKey] marks a scalar-field edit; repeats on the same
@@ -555,7 +549,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
       // instruction rides inside a fresh sequential group so it can still be
       // added mid-run (and reads as "added live" in the tree).
       if (!isLiveEditable(<int>[...parentPath, landed])) {
-        _notice('That spot has already run — add after the current item.');
+        _notice(_l10n.liveEditSpotPassed);
         return;
       }
       final node =
@@ -610,8 +604,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     if (_liveRunActive) {
       if (_liveBusy()) return;
       if (!isLiveEditable(path)) {
-        _notice('That item has already started — use Skip to drop the current '
-            'one, or wait for it to finish.');
+        _notice(_l10n.liveEditItemStarted);
         return;
       }
       unawaited(
@@ -698,8 +691,7 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
       if (!sameParent) {
         // v1 live moves are same-parent only (the daemon's move op contract);
         // reparenting mid-run stays a compose-mood edit.
-        _notice("While running, items can be reordered within their group — "
-            "moving into a different group needs the run to finish.");
+        _notice(_l10n.liveEditOtherGroup);
         return;
       }
       _liveMove(s, toParentPath, fromPath.last,

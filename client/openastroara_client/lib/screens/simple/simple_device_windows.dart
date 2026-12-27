@@ -1797,7 +1797,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
               child: Text(
                 p.clearanceLimitEnabled
                     ? context.l10n.deviceClearanceLimitAt(
-                        _clearanceDegText(p.clearanceMaxAltitudeDeg),
+                        _clearanceDegText(context.l10n, p.clearanceMaxAltitudeDeg),
                       )
                     : context.l10n.deviceOff,
                 key: const Key('simple-mount-clearance'),
@@ -2129,11 +2129,11 @@ class _SimpleGainSliderState extends ConsumerState<SimpleGainSlider> {
 /// "80" or "79.5": the clearance limit as the rig stops at it (#1589). Whole
 /// degrees only when the value is whole, and one decimal rounded down
 /// otherwise, so the readout never shows a limit higher than the real stop.
-String _clearanceDegText(double v) {
+String _clearanceDegText(AppLocalizations l10n, double v) {
   final tenths = (v * 10 + 1e-9).floorToDouble() / 10;
   return tenths == tenths.roundToDouble()
       ? tenths.toStringAsFixed(0)
-      : tenths.toStringAsFixed(1);
+      : l10n.decimal(tenths, 1);
 }
 
 /// "12 000": a focuser position, grouped in thousands.
@@ -4719,11 +4719,11 @@ class _SimpleFilterWheelWindowState
 
 /// A switch port's level or reading as Simple Mode shows it: no ".0", at
 /// most 2 places.
-String _simpleLevel(double v) {
+String _simpleLevel(AppLocalizations l10n, double v) {
   final r = (v * 100).roundToDouble() / 100;
   return r == r.roundToDouble()
       ? r.toStringAsFixed(0)
-      : r.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
+      : l10n.decimal(r, 2).replaceFirst(RegExp(r'0$'), '');
 }
 
 /// A switch port's value as it is sent: on the device's step (#1680); without
@@ -4755,8 +4755,8 @@ String simpleSwitchReading(AppLocalizations l10n, SwitchPort p) {
   // The unit the full UI infers from the name; none when it recognises none.
   final unit = switchPortUnit(p);
   return unit.isEmpty
-      ? _simpleLevel(p.value)
-      : '${_simpleLevel(p.value)} $unit';
+      ? _simpleLevel(l10n, p.value)
+      : '${_simpleLevel(l10n, p.value)} $unit';
 }
 
 /// The port a Switches window write is on its way to, for the status pill
@@ -5661,10 +5661,14 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
 
   /// A reading as the tiles show it: whole numbers bare, otherwise one
   /// decimal, a real minus sign.
-  static String _num(double v, {int decimals = 1}) =>
+  static String _num(
+    AppLocalizations l10n,
+    double v, {
+    int decimals = 1,
+  }) =>
       (v == v.roundToDouble() && decimals == 1
               ? v.toStringAsFixed(0)
-              : v.toStringAsFixed(decimals))
+              : l10n.decimal(v, decimals))
           .replaceFirst('-', '−');
 
   static bool _ok(double? v) => v != null && v.isFinite;
@@ -5691,7 +5695,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         _WeatherTile(
           'cloud',
           _icon(Icons.cloud_outlined),
-          _num(s.cloudCoverPct!),
+          _num(l10n, s.cloudCoverPct!),
           '%',
           l10n.deviceCloudCover,
         ),
@@ -5699,7 +5703,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         _WeatherTile(
           'sqm',
           _icon(Icons.auto_awesome_outlined),
-          _num(s.skyQualityMagArcsec2!, decimals: 2),
+          _num(l10n, s.skyQualityMagArcsec2!, decimals: 2),
           'mag/arcsec²',
           l10n.deviceSkyQuality,
           // Too long beside the number in a half tile: it goes under it.
@@ -5709,7 +5713,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         _WeatherTile(
           'temperature',
           _icon(Icons.thermostat),
-          _num(t!),
+          _num(l10n, t!),
           '°C',
           l10n.deviceTemperature,
         ),
@@ -5717,18 +5721,18 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         _WeatherTile(
           'dew',
           _dew,
-          _num(dew!),
+          _num(l10n, dew!),
           '°C',
           l10n.deviceDewPoint,
           past: mark && _ok(t) && t! - dew < p.minDewDeltaC
-              ? l10n.deviceMargin('${_num(p.minDewDeltaC)} °C')
+              ? l10n.deviceMargin('${_num(l10n, p.minDewDeltaC)} °C')
               : null,
         ),
       if (_ok(hum))
         _WeatherTile(
           'humidity',
           _icon(Icons.water_drop_outlined),
-          _num(hum!),
+          _num(l10n, hum!),
           '%',
           l10n.deviceHumidity,
           past: mark && hum > p.maxHumidityPct
@@ -5741,7 +5745,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         _WeatherTile(
           'rain',
           _icon(CupertinoIcons.cloud_rain),
-          s.rainRate! > 0 && s.rainRate! < 0.1 ? '< 0.1' : _num(s.rainRate!),
+          s.rainRate! > 0 && s.rainRate! < 0.1 ? '< ${l10n.decimal(0.1, 1)}' : _num(l10n, s.rainRate!),
           'mm/h',
           l10n.deviceRain,
         ),
@@ -5762,7 +5766,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         _WeatherTile(
           'wind',
           _icon(Icons.air),
-          _num(shown! * 3.6),
+          _num(l10n, shown! * 3.6),
           'km/h',
           l10n.deviceWind,
           details: [
@@ -5774,8 +5778,8 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
               ),
             if (_ok(speed) && _ok(gust))
               (
-                l10n.deviceGusts(_num(gust! * 3.6)),
-                l10n.deviceGusts('${_num(gust * 3.6)} km/h'),
+                l10n.deviceGusts(_num(l10n, gust! * 3.6)),
+                l10n.deviceGusts('${_num(l10n, gust * 3.6)} km/h'),
                 gustOver,
               ),
           ],
@@ -5790,7 +5794,6 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
     }
     // Computed, not read: how much moon washes out the sky tonight.
     final moon = moonPhase(clock.now().toUtc());
-    final phase = moon.phaseName.split(' ');
     tiles.add(
       _WeatherTile(
         'moon',
@@ -5800,9 +5803,7 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
         l10n.deviceMoon,
         details: [
           (
-            l10n.deviceMoonPhase(
-              phase[0] + phase[1][0].toUpperCase() + phase[1].substring(1),
-            ),
+            l10n.moonPhaseWords(moon.phaseName),
             null,
             false,
           ),
@@ -6120,7 +6121,7 @@ String simpleWeatherBreachText(
   ({WeatherBreach kind, double value, double limit}) b,
 ) {
   String n(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+      l10n.decimal(v, v == v.roundToDouble() ? 0 : 1);
   return switch (b.kind) {
     WeatherBreach.wind => l10n.deviceWindOverLimit(b.value.toStringAsFixed(0), b.limit.round()),
     WeatherBreach.humidity => l10n.deviceHumidityOverLimit(b.value.toStringAsFixed(0), b.limit.round()),
@@ -7340,6 +7341,7 @@ class _SimpleSafetyMonitorWindowState
       final section = ref.watch(safetyPoliciesProvider);
       final p = section.canSave ? section.value : null;
       final w = ref.watch(weatherProvider).value;
+      final dome = ref.watch(domeProvider).value;
       // Weather past its limits makes the rig unsafe too (the daemon's same
       // checks, §35.1), even while the monitor reads Safe.
       final breaches = p != null && p.weatherTriggersEnabled && w != null
@@ -7479,7 +7481,13 @@ class _SimpleSafetyMonitorWindowState
               Padding(
                 padding: const EdgeInsets.only(left: 26),
                 child: Text(
-                  p.autoResumeWhenSafe
+                  // Ara closes a dome, and never opens it.
+                  dome != null &&
+                          dome.connectionState !=
+                              EquipmentConnectionState.disconnected &&
+                          (dome.capabilities?.canSetShutter ?? true)
+                      ? l10n.deviceOpenDomeAfterSafe
+                      : p.autoResumeWhenSafe
                       ? l10n.deviceResumesAfterSafe(p.resumeDelayMin)
                       : l10n.deviceStaysPaused,
                   style: kSimpleCaption,

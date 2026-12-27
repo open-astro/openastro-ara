@@ -221,8 +221,13 @@ class _Seq implements SequenceClient {
   @override
   Future<String> pauseAfterFrame(String id) async => _op('pause-after-frame $id');
   @override
-  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async =>
-      _op('resume $id${recenter ? '' : ' no-recenter'}${refocus ? ' refocus' : ''}');
+  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async {
+    if (resumeError case final e?) throw e;
+    return _op('resume $id${recenter ? '' : ' no-recenter'}${refocus ? ' refocus' : ''}');
+  }
+
+  /// What resume throws instead.
+  Object? resumeError;
   /// What skipTarget throws instead.
   Object? skipError;
   @override
@@ -241,7 +246,7 @@ class _Seq implements SequenceClient {
   }
 
   @override
-  Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
+  Future<SequenceRunStateInfo?> getRunState(String id) async => runState?.sequenceId == id ? runState : null;
   @override
   Future<SequencePage> list({int limit = 50, String? cursor}) async => const SequencePage(items: []);
   @override
@@ -780,15 +785,15 @@ void main() {
       FilterPlanStep(filterName: 'G', exposureSeconds: 5, frameCount: 15),
       FilterPlanStep(filterName: 'B', exposureSeconds: 5, frameCount: 15),
     ];
-    expect(simpleRunSuggestion(lrgb, [120, 180, 180, 180]), 'L 2 min · GB 3 min');
-    expect(simpleRunSuggestion(lrgb, [5, 180, 5, 5]), isNull);
+    expect(simpleRunSuggestion(_en, lrgb, [120, 180, 180, 180]), 'L 2 min · GB 3 min');
+    expect(simpleRunSuggestion(_en, lrgb, [5, 180, 5, 5]), isNull);
     const narrow = [
       FilterPlanStep(filterName: 'Ha', exposureSeconds: 60, frameCount: 30),
       FilterPlanStep(filterName: 'OIII', exposureSeconds: 60, frameCount: 30),
     ];
-    expect(simpleRunSuggestion(narrow, [300, 300]), 'Ha/OIII 5 min');
+    expect(simpleRunSuggestion(_en, narrow, [300, 300]), 'Ha/OIII 5 min');
     const osc = [FilterPlanStep(filterName: '', exposureSeconds: 5, frameCount: 60)];
-    expect(simpleRunSuggestion(osc, [90]), '90 s');
+    expect(simpleRunSuggestion(_en, osc, [90]), '90 s');
   });
 
   test('the chip reads the plan\'s total imaging time: the created plan, else the sheet\'s rows', () {
@@ -2737,6 +2742,33 @@ void main() {
     expect((errors.single.title, errors.single.detail), ('Something failed, so not all of the plan ran.', why));
   });
 
+  testWidgets('a list that never began is no night done: the shutter starts it again', (tester) async {
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, const SequenceRunStateInfo(sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.starting));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.failed,
+          reasonCode: 'rig_not_free',
+          reasonText: 'The plan did not start: the last step of the stopped plan did not end in time.',
+        ));
+    expect(find.text('Night done'), findsNothing);
+    expect(find.byKey(const Key('simple-run-new-plan')), findsNothing);
+    final tracker = find.byKey(const Key('simple-run-tracker'));
+    expect(find.descendant(of: tracker, matching: find.text(_en.planSquareFailed)), findsNothing);
+
+    seq.calls.clear();
+    await tester.tap(find.byType(SimpleRunShutter));
+    await tester.pumpAndSettle();
+    expect(seq.calls, contains('start seq-1'));
+  });
+
   testWidgets('a plan square whose target failed says Failed in red, not Done', (tester) async {
     // The rig's run: the go-to failed, the target took none of its frames, and
     // its square read a green "Done" beside the red pill.
@@ -3129,6 +3161,18 @@ void main() {
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
     });
 
+    testWidgets('a target the rig could not remove stays, and nothing says it was removed', (tester) async {
+      final (c, seq) = await queueOfThree(tester);
+      seq.updatesBeforeFail = 0;
+      await tester.drag(find.byKey(const Key('simple-run-edit-0')), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      final pill = c.read(simpleMessagesProvider).single;
+      expect(pill.kind, SimpleMessageKind.error);
+      expect(pill.actions, isEmpty, reason: 'no Undo: it would add the target twice');
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
+      expect(seq.targets('seq-1'), ['M31', 'M42', 'M45']);
+    });
+
     testWidgets('a swipe left removes the Flats block; its pill offers no Undo, which would add a target of that name',
         (tester) async {
       final seq = _Seq();
@@ -3262,6 +3306,61 @@ void main() {
   });
 
   group('the progress panel', () {
+    testWidgets('Start while another plan runs says which, and has the Pause and Stop of that one', (tester) async {
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+          const SimpleRunShutter(),
+        ]),
+      ));
+      await create(tester);
+      expect(find.byKey(const Key('simple-run-stop')), findsNothing, reason: 'precondition: nothing runs here');
+      seq
+        ..startError = DioException(
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+            'reason': 'another-plan-running',
+            'running_sequence_id': 'seq-9',
+            'running_sequence_name': 'M31 night',
+            'running_state': 'running',
+          }),
+        )
+        ..runState = const SequenceRunStateInfo(sequenceId: 'seq-9', state: SequenceRunState.running);
+
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title,
+          'Not started: the plan "M31 night" is not over yet. Stop it first.');
+      expect(c.read(simpleRunProvider).started, isFalse);
+      expect(c.read(selectedSequenceIdProvider), 'seq-9');
+      expect(find.byKey(const Key('simple-run-stop')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(seq.calls.last, 'pause seq-9');
+    });
+
+    testWidgets('while another plan runs, a list of one target is still there to change', (tester) async {
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+        ]),
+      ));
+      await create(tester);
+      seq.runState = const SequenceRunStateInfo(sequenceId: 'seq-9', state: SequenceRunState.running);
+      c.read(selectedSequenceIdProvider.notifier).select('seq-9');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('simple-run-stop')), findsOneWidget, reason: 'precondition: the other plan shows');
+
+      await tester.tap(find.byKey(const Key('simple-run-remove-0')));
+      await tester.pumpAndSettle();
+      expect(seq.calls.last, 'delete seq-1', reason: 'its last target: the empty list goes too');
+      expect(c.read(simpleRunProvider).targets, isEmpty);
+    });
+
     testWidgets('a panic stop reads Mount stopped while paused; resuming clears it', (tester) async {
       final ws = StreamController<WsEvent>.broadcast();
       addTearDown(ws.close);
@@ -3694,6 +3793,19 @@ void main() {
       expect(find.text('Pausing…'), findsOneWidget);
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
       expect(find.text('Paused'), findsOneWidget);
+      seq.resumeError = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 409, data: const {
+          'title': 'The dome is not open',
+          'reason': 'dome-not-open',
+          'detail': 'THE DAEMON SENTENCE',
+          'dome': 'closed',
+        }),
+      );
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title, 'The dome is closed. Open it, then press Resume.');
+      seq.resumeError = null;
       await tester.tap(find.byKey(const Key('simple-shutter')));
       await tester.pumpAndSettle();
       expect(seq.calls.last, 'resume seq-1');

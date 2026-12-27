@@ -335,10 +335,15 @@ class _ConditionCard extends ConsumerWidget {
     final notifier = ref.read(sequenceEditorProvider.notifier);
     final type = condition[r'$type'];
     final def = type is String ? conditionForType(type) : null;
-    final label =
-        def?.label ??
-        (type is String ? shortTypeName(type) : null) ??
-        'Condition';
+    final name = type is String ? shortTypeName(type) : null;
+    // The two safety loops come only with an imported plan: an older rig does
+    // not run them, and only the import warns of that. So the menu above does
+    // not offer them.
+    final label = switch (name) {
+      'SafetyMonitorCondition' => context.l10n.sequenceLoopWhileSafe,
+      'LoopWhileUnsafe' => context.l10n.sequenceLoopWhileUnsafe,
+      _ => def?.label ?? name ?? 'Condition',
+    };
     final fields = def?.fields.where((f) => f.editable).toList() ?? const [];
 
     return Container(

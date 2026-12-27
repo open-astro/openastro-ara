@@ -2102,6 +2102,7 @@ paths:
       tags:
         - Equipment
       summary: Drop the stored calibration; the next guide start calibrates again.
+      description: 'While the Checklist''s Guiding step runs, the 409 problem carries the `reason` `another-routine-running` with the `routine` `guiding_step` (ADR 0022).'
       operationId: ClearGuiderCalibration
       responses:
         '204':
@@ -3482,7 +3483,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.'
       operationId: StartSequence
       parameters:
         - name: id
@@ -3554,6 +3555,7 @@ paths:
     post:
       tags:
         - Sequences
+      description: 'The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe.'
       operationId: ResumeSequence
       parameters:
         - name: id
@@ -16730,6 +16732,7 @@ components:
         - capture-settings-unsupported
         - storage-unavailable
         - end-night-in-progress
+        - another-plan-running
         - below-horizon-limit
         - mount-position-unverified
         - counterweight-limit
@@ -16765,6 +16768,7 @@ components:
         - not-manual-filter-wheel
         - manual-wheel-no-filters
         - guide-camera-in-use
+        - dome-not-open
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:
@@ -17922,6 +17926,9 @@ components:
           type:
             - 'null'
             - string
+        gives_way:
+          type: boolean
+          default: false
     SequenceShareDto:
       required:
         - sequence_id

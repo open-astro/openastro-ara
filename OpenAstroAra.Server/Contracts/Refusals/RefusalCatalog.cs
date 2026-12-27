@@ -53,6 +53,9 @@ public static class RefusalCatalog {
     public static readonly RefusalCause BahtinovFocusActive = new("bahtinov-focus-active", 409, "The Bahtinov focus readout is running");
     // A skip of the whole target while the plan is on none: not running, in its own start or end steps, or between two.
     public static readonly RefusalCause NoTargetInHand = new("no-target-in-hand", 409, "The plan is not on a target");
+    // Resume of a run the bad weather paused, while the dome does not read fully open (#1901). Ara never opens it.
+    // `dome` is what the rig reads: closed, not_fully_open or not_seen; or still_unsafe while the conditions read unsafe.
+    public static readonly RefusalCause DomeNotOpen = new("dome-not-open", 409, "The dome is not open", "dome");
     // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
     public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
 
@@ -92,6 +95,10 @@ public static class RefusalCatalog {
 
     // Slice 2: End Night (#1901).
     public static readonly RefusalCause EndNightInProgress = new("end-night-in-progress", 409, "End Night is already running");
+    // #1185 — one plan at a time: another plan's run is not over (starting, running, paused, waiting for the person or
+    // stopping). The parameters name it, so the app can say which one to stop.
+    public static readonly RefusalCause AnotherPlanRunning = new("another-plan-running", 409, "Another plan is running",
+        "running_sequence_id", "running_sequence_name", "running_state");
     // #1901 — the host's poweroff or restart was asked for, and the package's helper for it is not on this host.
     public static readonly RefusalCause HostActionUnavailable = new("host-action-unavailable", 409, "The rig's computer cannot do that from the app");
     // #1901 — an update installs, or a drive is formatted or checked: the host must not go down in the middle of it.
@@ -140,7 +147,7 @@ public static class RefusalCatalog {
 
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
-        EndNightInProgress, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
+        EndNightInProgress, AnotherPlanRunning, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
         PolarAlignMountParked, PolarAlignNotHome, PolarAlignNotSafeHere, PolarAlignMovingMount, PolarAlignMountBusy,
         FirstFlipNotCompleted, MountClockNotVerified,
         AboveClearanceLimit,
@@ -151,5 +158,6 @@ public static class RefusalCatalog {
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
+        DomeNotOpen,
     ];
 }

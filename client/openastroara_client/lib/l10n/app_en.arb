@@ -272,6 +272,59 @@
   "@deviceNoFilters": {
     "description": "Filter wheel window: the wheel reports no slots"
   },
+  "wheelPanelHomeOnConnect": "Park on slot 0 on first connect",
+  "@wheelPanelHomeOnConnect": {
+    "description": "Standard, the filter wheel page: switch"
+  },
+  "wheelPanelUseOffsets": "Move the focuser by each filter's offset",
+  "@wheelPanelUseOffsets": {
+    "description": "Standard, the filter wheel page: switch"
+  },
+  "wheelPanelManualFilters": "Filters (manual filter wheel)",
+  "@wheelPanelManualFilters": {
+    "description": "Standard, the filter wheel page: header, the filters that the person swaps by hand"
+  },
+  "wheelPanelSlotLabels": "Slot labels (for sequences)",
+  "@wheelPanelSlotLabels": {
+    "description": "Standard, the filter wheel page: header"
+  },
+  "wheelPanelEmptyUnused": "Empty = unused",
+  "@wheelPanelEmptyUnused": {
+    "description": "Standard, the filter wheel page: under the name of a slot"
+  },
+  "wheelPanelChanging": "Changing…",
+  "@wheelPanelChanging": {
+    "description": "Standard, the filter wheel page: the wheel turns to another filter"
+  },
+  "wheelPanelCurrentSlot": "{filter} (slot {position})",
+  "@wheelPanelCurrentSlot": {
+    "description": "Standard, the filter wheel page: the filter in the light path and its slot",
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      },
+      "position": {
+        "type": "int"
+      }
+    }
+  },
+  "wheelPanelCurrentFilter": "Current filter",
+  "@wheelPanelCurrentFilter": {
+    "description": "Standard, the filter wheel page: row"
+  },
+  "wheelPanelNoSlots": "This filter wheel reports no slots.",
+  "@wheelPanelNoSlots": {
+    "description": "Standard, the filter wheel page"
+  },
+  "wheelPanelFocusOffset": "focus offset {steps}",
+  "@wheelPanelFocusOffset": {
+    "description": "Standard, the filter wheel page: beside a filter, in focuser steps",
+    "placeholders": {
+      "steps": {
+        "type": "int"
+      }
+    }
+  },
   "deviceCouldntChangeFilter": "Couldn't change the filter",
   "@deviceCouldntChangeFilter": {
     "description": "Error message when the filter wheel refused a change"
@@ -395,6 +448,80 @@
   "deviceCoverMoving": "Cover moving…",
   "@deviceCoverMoving": {
     "description": "Status pill detail while the flat panel's cover moves"
+  },
+  "flatPanelCapture": "Flat capture",
+  "@flatPanelCapture": {
+    "description": "Standard, the flat panel page: header"
+  },
+  "flatPanelBrightnessTarget": "Auto-brightness target",
+  "@flatPanelBrightnessTarget": {
+    "description": "Standard, the flat panel page: row"
+  },
+  "flatPanelOfCameraRange": "{percent}% of the camera's range",
+  "@flatPanelOfCameraRange": {
+    "description": "Standard, the flat panel page: value of flatPanelBrightnessTarget",
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "flatPanelTolerance": "Target tolerance (%)",
+  "@flatPanelTolerance": {
+    "description": "Standard, the flat panel page: row"
+  },
+  "flatPanelFramesPerFilter": "Frames per filter",
+  "@flatPanelFramesPerFilter": {
+    "description": "Standard, the flat panel page: row"
+  },
+  "flatPanelCoverOpen": "Cover open",
+  "@flatPanelCoverOpen": {
+    "description": "Standard, the flat panel page: where the cover is"
+  },
+  "flatPanelCoverClosed": "Cover closed",
+  "@flatPanelCoverClosed": {
+    "description": "Standard, the flat panel page: where the cover is"
+  },
+  "flatPanelOpen": "Open",
+  "@flatPanelOpen": {
+    "description": "Standard, the flat panel page: button that opens the cover"
+  },
+  "flatPanelLightOnAfterCover": "Waiting for the cover, then turning the light on…",
+  "@flatPanelLightOnAfterCover": {
+    "description": "Standard, the flat panel page: the light switch was pressed while the cover moves"
+  },
+  "flatPanelLightOffAfterCover": "Waiting for the cover, then turning the light off…",
+  "@flatPanelLightOffAfterCover": {
+    "description": "Standard, the flat panel page: the light switch was pressed while the cover moves"
+  },
+  "flatPanelLightWarming": "Light warming up…",
+  "@flatPanelLightWarming": {
+    "description": "Standard, the flat panel page"
+  },
+  "flatPanelTurningOn": "Turning the light on…",
+  "@flatPanelTurningOn": {
+    "description": "Standard, the flat panel page"
+  },
+  "flatPanelTurningOff": "Turning the light off…",
+  "@flatPanelTurningOff": {
+    "description": "Standard, the flat panel page"
+  },
+  "flatPanelLightOn": "Light on · brightness {level}",
+  "@flatPanelLightOn": {
+    "description": "Standard, the flat panel page; level is the panel's own number",
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "flatPanelLightOff": "Light off",
+  "@flatPanelLightOff": {
+    "description": "Standard, the flat panel page"
+  },
+  "flatPanelReadingRange": "Reading the panel's brightness range…",
+  "@flatPanelReadingRange": {
+    "description": "Standard, the flat panel page: until then the brightness slider is off"
   },
   "deviceLightWarmingUp": "Light warming up…",
   "@deviceLightWarmingUp": {
@@ -552,6 +679,42 @@
   "@domePanelSlewing": {
     "description": "Full UI Dome panel: the moving line while the dome turns on its own (not following the mount)"
   },
+  "domePanelAutoConnectHint": "Off by default — dome connect actuates shutter",
+  "@domePanelAutoConnectHint": {
+    "description": "Standard, the dome page: under equipmentAutoConnect"
+  },
+  "domePanelOpenShutter": "Open shutter",
+  "@domePanelOpenShutter": {
+    "description": "Standard, the dome page: button"
+  },
+  "domePanelCloseShutter": "Close shutter",
+  "@domePanelCloseShutter": {
+    "description": "Standard, the dome page: button"
+  },
+  "domePanelSetParkHere": "Set park here",
+  "@domePanelSetParkHere": {
+    "description": "Standard, the dome page: button, the dome parks where it stands now"
+  },
+  "domePanelFindHome": "Find home",
+  "@domePanelFindHome": {
+    "description": "Standard, the dome page: button"
+  },
+  "domePanelAzimuthField": "Azimuth (°)",
+  "@domePanelAzimuthField": {
+    "description": "Standard, the dome page: field"
+  },
+  "domePanelAzimuthRange": "0 to <360",
+  "@domePanelAzimuthRange": {
+    "description": "Standard, the dome page: under domePanelAzimuthField"
+  },
+  "domePanelSlew": "Slew",
+  "@domePanelSlew": {
+    "description": "Standard, the dome page: button, turn the dome to the azimuth in the field"
+  },
+  "domePanelEnterAzimuth": "Enter an azimuth from 0 up to (not including) 360.",
+  "@domePanelEnterAzimuth": {
+    "description": "Standard, the dome page: Slew or Sync with no such number in the field"
+  },
   "deviceDomeReadFailed": "Dome read failed — check the device.",
   "@deviceDomeReadFailed": {
     "description": "Dome window: the daemon couldn't read the dome"
@@ -592,6 +755,10 @@
     "placeholders": {
       "minutes": {"type": "int"}
     }
+  },
+  "deviceOpenDomeAfterSafe": "When it is safe again, open the dome and press Resume",
+  "@deviceOpenDomeAfterSafe": {
+    "description": "Safety monitor window while unsafe, on a rig with a dome: Ara closed the dome and never opens it"
   },
   "deviceStaysPaused": "Stays paused until you resume",
   "@deviceStaysPaused": {
@@ -712,9 +879,125 @@
   "@deviceSensorReadFailed": {
     "description": "Weather window: the station's last read failed, so no readings show"
   },
+  "safetyPanelBehavior": "Behavior",
+  "@safetyPanelBehavior": {
+    "description": "Standard, the safety monitor page: header"
+  },
+  "safetyPanelOnUnsafe": "On unsafe",
+  "@safetyPanelOnUnsafe": {
+    "description": "Standard, the safety monitor page: row, what the rig does then"
+  },
+  "safetyPanelAutoResume": "Auto-resume when safe",
+  "@safetyPanelAutoResume": {
+    "description": "Standard, the safety monitor page: row, on or off"
+  },
+  "safetyPanelResumeDelay": "Resume delay (min)",
+  "@safetyPanelResumeDelay": {
+    "description": "Standard, the safety monitor page: row, in minutes"
+  },
+  "safetyPanelPauseAndPark": "Pause + park + close dome",
+  "@safetyPanelPauseAndPark": {
+    "description": "Standard, the safety monitor page: value of safetyPanelOnUnsafe"
+  },
+  "safetyPanelParkOnly": "Park only",
+  "@safetyPanelParkOnly": {
+    "description": "Standard, the safety monitor page: value of safetyPanelOnUnsafe"
+  },
+  "safetyPanelAbortAndPark": "Abort sequence + park",
+  "@safetyPanelAbortAndPark": {
+    "description": "Standard, the safety monitor page: value of safetyPanelOnUnsafe"
+  },
+  "safetyPanelIgnore": "Ignore (not recommended)",
+  "@safetyPanelIgnore": {
+    "description": "Standard, the safety monitor page: value of safetyPanelOnUnsafe"
+  },
   "deviceCloudCover": "Cloud cover",
   "@deviceCloudCover": {
     "description": "Weather window tile: cloud cover in %"
+  },
+  "weatherPanelThresholds": "Thresholds",
+  "@weatherPanelThresholds": {
+    "description": "Standard, the weather page: header over the values that stop a run"
+  },
+  "weatherPanelTriggers": "Weather triggers safety",
+  "@weatherPanelTriggers": {
+    "description": "Standard, the weather page: row, on or off"
+  },
+  "weatherPanelWindMax": "Wind speed max (km/h)",
+  "@weatherPanelWindMax": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelHumidityMax": "Humidity max (%)",
+  "@weatherPanelHumidityMax": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelDewMargin": "Dew-point margin (°C)",
+  "@weatherPanelDewMargin": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelPressure": "Pressure",
+  "@weatherPanelPressure": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelWindSpeed": "Wind speed",
+  "@weatherPanelWindSpeed": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelWindGust": "Wind gust",
+  "@weatherPanelWindGust": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelWindDirection": "Wind direction",
+  "@weatherPanelWindDirection": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelRainRate": "Rain rate",
+  "@weatherPanelRainRate": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelSkyQuality": "Sky quality (SQM)",
+  "@weatherPanelSkyQuality": {
+    "description": "Standard, the weather page: row; SQM is the name of the meter"
+  },
+  "weatherPanelSqmTemperature": "SQM sensor temp",
+  "@weatherPanelSqmTemperature": {
+    "description": "Standard, the weather page: row; temp is temperature"
+  },
+  "weatherPanelNelm": "Limiting magnitude (NELM)",
+  "@weatherPanelNelm": {
+    "description": "Standard, the weather page: row, the faintest star the eye sees"
+  },
+  "weatherPanelLuminance": "Sky luminance",
+  "@weatherPanelLuminance": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelNsu": "Night sky units (NSU)",
+  "@weatherPanelNsu": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelSunAltitude": "Sun altitude",
+  "@weatherPanelSunAltitude": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelMoonAltitude": "Moon altitude",
+  "@weatherPanelMoonAltitude": {
+    "description": "Standard, the weather page: row"
+  },
+  "weatherPanelMoonLit": "{percent}% lit — {phase}",
+  "@weatherPanelMoonLit": {
+    "description": "Standard, the weather page: value of the row Moon; phase is deviceMoonPhase in lower case",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "phase": {
+        "type": "String"
+      }
+    }
+  },
+  "weatherPanelNoSensors": "This weather station reports no sensors — showing computed sky data only.",
+  "@weatherPanelNoSensors": {
+    "description": "Standard, the weather page"
   },
   "deviceSkyQuality": "Sky quality",
   "@deviceSkyQuality": {
@@ -986,6 +1269,22 @@
   "deviceSkyAngle": "Sky angle",
   "@deviceSkyAngle": {
     "description": "Rotator window: the camera's angle on the sky (position angle), and the dial's screen-reader label"
+  },
+  "rotatorPanelFramingNote": "Rotator angle is set by the center-and-rotate step whenever a target carries a position angle; there is no separate toggle.",
+  "@rotatorPanelFramingNote": {
+    "description": "Standard, the rotator page: under the header Framing"
+  },
+  "rotatorPanelAngleField": "Angle (°)",
+  "@rotatorPanelAngleField": {
+    "description": "Standard, the rotator page: field"
+  },
+  "rotatorPanelSkyAngleBox": "Move to sky angle (off = mechanical)",
+  "@rotatorPanelSkyAngleBox": {
+    "description": "Standard, the rotator page: checkbox"
+  },
+  "rotatorPanelEnterAngle": "Enter an angle in 0–360.",
+  "@rotatorPanelEnterAngle": {
+    "description": "Standard, the rotator page: Move or Sync with no such number in the field"
   },
   "deviceMechanicalAngle": "Mechanical angle",
   "@deviceMechanicalAngle": {
@@ -1361,6 +1660,212 @@
   "polarAzimuth": "Azimuth",
   "@polarAzimuth": {
     "description": "Simple Mode Polar align panel: azimuth axis row label (bolt to turn)"
+  },
+  "polarOffsetArcseconds": "arcseconds from the pole",
+  "@polarOffsetArcseconds": {
+    "description": "Polar align: the unit under the distance in ″"
+  },
+  "polarOffsetArcminutes": "arcminutes from the pole",
+  "@polarOffsetArcminutes": {
+    "description": "Polar align: the unit under the distance in ′"
+  },
+  "polarOffsetDegrees": "degrees from the pole",
+  "@polarOffsetDegrees": {
+    "description": "Polar align: the unit under the distance in °"
+  },
+  "polarRatingGoodMeaning": "Fine with guiding; keep unguided exposures short.",
+  "@polarRatingGoodMeaning": {
+    "description": "Polar align while the person turns the knobs: what Good means"
+  },
+  "polarRatingRoughMeaning": "Keep adjusting — stars will drift in longer exposures.",
+  "@polarRatingRoughMeaning": {
+    "description": "Polar align while the person turns the knobs: what Rough means"
+  },
+  "polarRatingFarOffMeaning": "Keep turning the knobs toward the arrows.",
+  "@polarRatingFarOffMeaning": {
+    "description": "Polar align while the person turns the knobs: what Far off means"
+  },
+  "polarMoonNone": "0 × the Moon's width",
+  "@polarMoonNone": {
+    "description": "Polar align: the error compared with the Moon"
+  },
+  "polarMoonTimes": "{times}× the Moon's width",
+  "@polarMoonTimes": {
+    "description": "Polar align: the error compared with the Moon, larger than it",
+    "placeholders": {
+      "times": {
+        "type": "String"
+      }
+    }
+  },
+  "polarMoonPart": "1/{part} of the Moon's width",
+  "@polarMoonPart": {
+    "description": "Polar align: the error compared with the Moon, smaller than it",
+    "placeholders": {
+      "part": {
+        "type": "int"
+      }
+    }
+  },
+  "polarExposureRange": "Exposure must be more than 0 and at most 60 seconds.",
+  "@polarExposureRange": {
+    "description": "Standard, polar align: a number was typed that cannot be used"
+  },
+  "polarConnectFirst": "Connect to your rig first.",
+  "@polarConnectFirst": {
+    "description": "Standard, polar align: the app has no rig"
+  },
+  "polarNoSolveRetrying": "No solve — check sky and focus. Retrying…",
+  "@polarNoSolveRetrying": {
+    "description": "Standard, polar align: the last frames gave no position"
+  },
+  "polarNoSolveCount": "No solve ({count}) — check sky and focus.",
+  "@polarNoSolveCount": {
+    "description": "Standard, polar align: count frames in a row gave no position",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "polarReticle": "Reticle {size}′ · rings 30″",
+  "@polarReticle": {
+    "description": "Standard, polar align: the scale of the target drawing close to the pole",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "polarRing": "Ring {size}",
+  "@polarRing": {
+    "description": "Standard, polar align: the scale of the target drawing, such as 30′ or 5°",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "polarAlignmentHeader": "Alignment",
+  "@polarAlignmentHeader": {
+    "description": "Standard, polar align: header, shown in capitals"
+  },
+  "polarTotalError": "Total error",
+  "@polarTotalError": {
+    "description": "Standard, polar align: header, shown in capitals"
+  },
+  "polarQualityHeader": "Alignment quality",
+  "@polarQualityHeader": {
+    "description": "Standard, polar align: header, shown in capitals"
+  },
+  "polarWaitingSolve": "waiting for a solve",
+  "@polarWaitingSolve": {
+    "description": "Standard, polar align: in place of the distance"
+  },
+  "polarStarDrift": "Star drift in a 5-min exposure",
+  "@polarStarDrift": {
+    "description": "Standard, polar align"
+  },
+  "polarDriftUpTo": "up to {drift}",
+  "@polarDriftUpTo": {
+    "description": "Standard, polar align: value of polarStarDrift, such as 1.6″",
+    "placeholders": {
+      "drift": {
+        "type": "String"
+      }
+    }
+  },
+  "polarMoonCompare": "Compared with the Moon",
+  "@polarMoonCompare": {
+    "description": "Standard, polar align: over polarMoonTimes"
+  },
+  "polarUnitsNote": "1° = 60′ (arcminutes)  ·  1′ = 60″ (arcseconds)  ·  the Moon is about 30′ across",
+  "@polarUnitsNote": {
+    "description": "Standard, polar align: small print"
+  },
+  "polarTapEnlarge": "Tap to enlarge",
+  "@polarTapEnlarge": {
+    "description": "Standard, polar align: beside the picture"
+  },
+  "polarFrameExposing": "Exposing {elapsed} / {total} s…",
+  "@polarFrameExposing": {
+    "description": "Standard, polar align: the picture being taken",
+    "placeholders": {
+      "elapsed": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "polarFrameSolving": "Downloading and solving… {elapsed} s",
+  "@polarFrameSolving": {
+    "description": "Standard, polar align: the picture being read",
+    "placeholders": {
+      "elapsed": {
+        "type": "String"
+      }
+    }
+  },
+  "polarFrameTimes": "{exposure} · capture {capture} · solve {solve}",
+  "@polarFrameTimes": {
+    "description": "Standard, polar align: how long the last picture took",
+    "placeholders": {
+      "exposure": {
+        "type": "String"
+      },
+      "capture": {
+        "type": "String"
+      },
+      "solve": {
+        "type": "String"
+      }
+    }
+  },
+  "polarLastFrame": "Last frame: {exposure} exposure · capture {capture} · solve {solve}",
+  "@polarLastFrame": {
+    "description": "Standard, polar align: how long the last picture took",
+    "placeholders": {
+      "exposure": {
+        "type": "String"
+      },
+      "capture": {
+        "type": "String"
+      },
+      "solve": {
+        "type": "String"
+      }
+    }
+  },
+  "polarFramePointing": "RA {ra}  Dec {dec}",
+  "@polarFramePointing": {
+    "description": "Standard, polar align: where the last picture points",
+    "placeholders": {
+      "ra": {
+        "type": "String"
+      },
+      "dec": {
+        "type": "String"
+      }
+    }
+  },
+  "polarFrameNotSolved": "did not solve",
+  "@polarFrameNotSolved": {
+    "description": "Standard, polar align: after polarFrameTimes"
+  },
+  "polarDidNotSolve": "Did not solve",
+  "@polarDidNotSolve": {
+    "description": "Standard, polar align: the last picture gave no position"
+  },
+  "polarSolvedAt": "Solved: {pointing}",
+  "@polarSolvedAt": {
+    "description": "Standard, polar align: pointing is polarFramePointing",
+    "placeholders": {
+      "pointing": {
+        "type": "String"
+      }
+    }
   },
   "polarBoltWorse": "{axis} got worse. Turn that bolt back past where you started.",
   "@polarBoltWorse": {
@@ -2576,6 +3081,10 @@
   "@rotateFrameNoteOff": {"description": "Under the picture, when the angle is off; {frame} is its number, e.g. '3 (2×2)'", "placeholders": {"frame": {"type": "String"}}},
   "rotateFrameCheck": "{frame} (1×1 check)",
   "@rotateFrameCheck": {"description": "The number of the frame that checked the angle at full resolution", "placeholders": {"frame": {"type": "String"}}},
+  "rotateOverlayMatch": "framing matches",
+  "@rotateOverlayMatch": {"description": "Written small on the picture while turning the camera by hand: its edges line up with the planned framing"},
+  "rotateOverlayPlanned": "planned framing · {angle}°",
+  "@rotateOverlayPlanned": {"description": "Written small on the picture while turning the camera by hand, beside the rectangle of the planned framing", "placeholders": {"angle": {"type": "String"}}},
   "rotateHintChecking": "Checking at full resolution",
   "@rotateHintChecking": {"description": "Readout for turning the camera: what happens now"},
   "rotateHintCheckingDetail": "One 1×1 frame at the full plate-solve exposure — hold the camera still.",
@@ -2878,6 +3387,10 @@
   "planSomeStepsFailed": "Something failed, so not all of the plan ran.",
   "@planSomeStepsFailed": {
     "description": "Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line."
+  },
+  "planNeverBegan": "The rig was not free in time, so the plan did not start.",
+  "@planNeverBegan": {
+    "description": "The Plan error pill and Monitor's top line: the plan gave up before its first step, because the run before it did not let go of the gear in time. The daemon's reason follows on its own line; the list stays and can be started again."
   },
   "planStoppedAt": "Stopped at: {step}",
   "@planStoppedAt": {
@@ -3528,6 +4041,22 @@
   "@guiderStateNotConnected": {
     "description": "Guider state (Simple Mode guider window, guiding strip, full UI guider page and Run tab)"
   },
+  "guiderCardUnreachable": "Could not reach the guider. Check the connection and try again.",
+  "@guiderCardUnreachable": {
+    "description": "Standard, the guider page: the card of the connection"
+  },
+  "guiderCardNone": "No guider configured on this server.",
+  "@guiderCardNone": {
+    "description": "Standard, the guider page: the card of the connection"
+  },
+  "guiderCardState": "State",
+  "@guiderCardState": {
+    "description": "Standard, the guider page: row, what the guider does now"
+  },
+  "guiderCardProfile": "Profile",
+  "@guiderCardProfile": {
+    "description": "Standard, the guider page: row, the profile the guider uses"
+  },
   "guiderStateCalibrationStep": "{direction} step {step}",
   "@guiderStateCalibrationStep": {
     "description": "Guider state (Simple Mode guider window, guiding strip, full UI guider page and Run tab): the calibration leg; direction is the guider's own word (North, West)",
@@ -3618,6 +4147,10 @@
   "errorServer": "your rig hit an error. Support → Logs has the details.",
   "@errorServer": {
     "description": "Error message (every screen), after \"Couldn't <action> — \"; lower-case start"
+  },
+  "errorUnknown": "Unknown error",
+  "@errorUnknown": {
+    "description": "Error message: the failure said nothing about itself"
   },
   "errorRefused": "your rig refused the request.",
   "@errorRefused": {
@@ -3719,6 +4252,42 @@
   "@focusAutofocusSettings": {
     "description": "Full UI Smart Focus: tooltip of the button that opens the settings panel"
   },
+  "focuserPanelAutofocusLink": "Autofocus settings (Imaging → Autofocus)",
+  "@focuserPanelAutofocusLink": {
+    "description": "Standard, the focuser page: button that opens the page of that name"
+  },
+  "focuserPanelTempComp": "Temp. compensation",
+  "@focuserPanelTempComp": {
+    "description": "Standard, the focuser page: row, on or off; temp. is temperature"
+  },
+  "focuserPanelSteps": "Steps (±)",
+  "@focuserPanelSteps": {
+    "description": "Standard, the focuser page: field of a focuser that only knows steps from where it stands"
+  },
+  "focuserPanelRange": "Range {min}–{max}",
+  "@focuserPanelRange": {
+    "description": "Standard, the focuser page: the positions the focuser can go to",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "focuserPanelRelative": "Relative move (− inward)",
+  "@focuserPanelRelative": {
+    "description": "Standard, the focuser page: under focuserPanelSteps"
+  },
+  "focuserPanelUseTempComp": "Use temperature compensation for this move",
+  "@focuserPanelUseTempComp": {
+    "description": "Standard, the focuser page: checkbox"
+  },
+  "focuserPanelEnterTarget": "Enter a target position.",
+  "@focuserPanelEnterTarget": {
+    "description": "Standard, the focuser page: Move was pressed with no number in the field"
+  },
   "focusAutofocusCancelled": "Autofocus was canceled.",
   "@focusAutofocusCancelled": {
     "description": "Full UI Smart Focus: notice after a canceled run; focusCardBackAt may follow it"
@@ -3754,6 +4323,132 @@
   "focusBadgeLive": "LIVE",
   "@focusBadgeLive": {
     "description": "Full UI Smart Focus, Bahtinov mask and guide camera: tag on the picture while the camera works. Capitals."
+  },
+  "liveViewFailed": "Couldn't start Live View",
+  "@liveViewFailed": {
+    "description": "Imaging, both looks: title of a message; the reason follows"
+  },
+  "liveViewStarting": "Starting Live View…",
+  "@liveViewStarting": {
+    "description": "Standard, Imaging tab, middle of the screen: before the first live picture"
+  },
+  "liveViewError": "Live View: {reason}",
+  "@liveViewError": {
+    "description": "Standard, Imaging tab, over the live picture: the last picture failed",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "captureNoServer": "Not connected to a server.",
+  "@captureNoServer": {
+    "description": "Take One without a rig, both looks"
+  },
+  "captureTimedOut": "Capture timed out.",
+  "@captureTimedOut": {
+    "description": "Take One: the picture did not come in time"
+  },
+  "viewerNoFrame": "No frame yet",
+  "@viewerNoFrame": {
+    "description": "Standard, Imaging tab, middle of the screen before the first picture"
+  },
+  "viewerNoFrameHint": "Take One to capture, or start a sequence in the Sequence tab",
+  "@viewerNoFrameHint": {
+    "description": "Standard, Imaging tab, under viewerNoFrame"
+  },
+  "exposureExposing": "Exposing · {subject}",
+  "@exposureExposing": {
+    "description": "Standard, Imaging tab, the exposure timer; subject is the kind of the picture and its filter",
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "exposureDownloading": "Downloading · {subject}",
+  "@exposureDownloading": {
+    "description": "Standard, Imaging tab, the exposure timer; subject is the kind of the picture and its filter",
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      }
+    }
+  },
+  "exposureReadingOut": "Reading out the sensor…",
+  "@exposureReadingOut": {
+    "description": "Standard, Imaging tab, the exposure timer: the shutter has closed"
+  },
+  "exposureFocusProbe": "Focus probe",
+  "@exposureFocusProbe": {
+    "description": "The exposure timer: kind of a picture taken by autofocus"
+  },
+  "exposurePlateSolve": "Plate solve",
+  "@exposurePlateSolve": {
+    "description": "The exposure timer: kind of a picture taken to find where the telescope points"
+  },
+  "exposureSeconds": "Exposure (s)",
+  "@exposureSeconds": {
+    "description": "Standard, Imaging tab, label of a field for seconds"
+  },
+  "captureTakeOne": "Take One",
+  "@captureTakeOne": {
+    "description": "Standard, Imaging tab, button: takes one picture"
+  },
+  "captureBin": "Bin",
+  "@captureBin": {
+    "description": "Standard, Imaging tab, label of the choice 1x1, 2x2 and so on; narrow"
+  },
+  "captureDownloading": "Downloading frame…",
+  "@captureDownloading": {
+    "description": "Standard, Imaging tab, the card of a picture on its way"
+  },
+  "captureReady": "Frame ready",
+  "@captureReady": {
+    "description": "Standard, Imaging tab, the card of a picture on its way: it is there"
+  },
+  "captureExposing": "Exposing {seconds}s… {percent}%",
+  "@captureExposing": {
+    "description": "Standard, Imaging tab, the card of a picture on its way; percent of the exposure time",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "captureLeft": "~{seconds} s left",
+  "@captureLeft": {
+    "description": "Standard, Imaging tab, the card of a picture on its way: exposure time left",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "captureReadyIn": "ready in ~{seconds} s",
+  "@captureReadyIn": {
+    "description": "Standard, Imaging tab, the card of a picture on its way, after captureLeft or captureSoFar: when the picture shows",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "captureWriting": "Writing the FITS and registering…",
+  "@captureWriting": {
+    "description": "Standard, Imaging tab, the card of a picture on its way: the shutter has closed"
+  },
+  "captureSoFar": "{seconds} s so far",
+  "@captureSoFar": {
+    "description": "Standard, Imaging tab, the card of a picture on its way: how long the download takes already",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
   },
   "focusBadgeLast": "LAST",
   "@focusBadgeLast": {
@@ -4698,6 +5393,12 @@
   },
   "guideRaAggressiveness": "RA aggressiveness",
   "guideDecAggressiveness": "Dec aggressiveness",
+  "guidingStripGuide": "Guide",
+  "@guidingStripGuide": {"description": "Button on the guiding strip of Standard's Live tab that starts guiding"},
+  "guidingStripGuideFailed": "Guide failed: {reason}",
+  "@guidingStripGuideFailed": {"description": "The rig did not take the start of guiding from the guiding strip", "placeholders": {"reason": {"type": "String"}}},
+  "guidingStripStopFailed": "Stop guiding failed: {reason}",
+  "@guidingStripStopFailed": {"description": "The rig did not take the stop of guiding from the guiding strip", "placeholders": {"reason": {"type": "String"}}},
   "guideTabGuide": "Guide",
   "guideTabTuning": "Tuning",
   "guideTabTools": "Tools",
@@ -5222,6 +5923,83 @@
   "@coolingFanAskFullUi": {
     "description": "Full UI one-time prompt for the cooling fan"
   },
+  "cameraPanelSensorType": "Sensor type",
+  "@cameraPanelSensorType": {
+    "description": "Standard, the camera page: row"
+  },
+  "cameraPanelColor": "Color ({pattern})",
+  "@cameraPanelColor": {
+    "description": "Standard, the camera page: a color sensor and its Bayer pattern, such as RGGB",
+    "placeholders": {
+      "pattern": {
+        "type": "String"
+      }
+    }
+  },
+  "cameraPanelMono": "Mono",
+  "@cameraPanelMono": {
+    "description": "Standard, the camera page: a sensor without colors"
+  },
+  "cameraPanelGainRange": "Gain range",
+  "@cameraPanelGainRange": {
+    "description": "Standard, the camera page: row"
+  },
+  "cameraPanelOffsetRange": "Offset range",
+  "@cameraPanelOffsetRange": {
+    "description": "Standard, the camera page: row"
+  },
+  "cameraPanelMaxBinning": "Max binning",
+  "@cameraPanelMaxBinning": {
+    "description": "Standard, the camera page: row"
+  },
+  "cameraPanelReadoutMode": "Readout mode",
+  "@cameraPanelReadoutMode": {
+    "description": "Standard, the camera page: over the choices of the driver"
+  },
+  "coolerNotSupported": "Does not support cooling",
+  "@coolerNotSupported": {
+    "description": "Standard, the camera page: a camera without a cooler"
+  },
+  "coolerTargetHeader": "Cooling target",
+  "@coolerTargetHeader": {
+    "description": "Standard: header over the target temperatures"
+  },
+  "coolerTargetLabel": "Target temperature (°C)",
+  "@coolerTargetLabel": {
+    "description": "Standard: over the choices of a target temperature"
+  },
+  "coolerCustom": "Custom (°C)",
+  "@coolerCustom": {
+    "description": "Standard: field for a target temperature that is not among the choices"
+  },
+  "coolerSet": "Set",
+  "@coolerSet": {
+    "description": "Standard: button beside coolerCustom"
+  },
+  "coolerHeader": "Cooling",
+  "@coolerHeader": {
+    "description": "Standard, the camera page: header"
+  },
+  "coolerPower": "Cooler power",
+  "@coolerPower": {
+    "description": "Standard, the camera page: row, in percent"
+  },
+  "coolerCoolingTo": "Cooling to",
+  "@coolerCoolingTo": {
+    "description": "Standard, the camera page: row, the temperature the cooler goes to"
+  },
+  "coolerEnterTarget": "Enter a target temperature.",
+  "@coolerEnterTarget": {
+    "description": "Standard: Set was pressed with no number in coolerCustom"
+  },
+  "coolingFanNeeded": "Cooling fan (needed while cooling)",
+  "@coolingFanNeeded": {
+    "description": "Standard, the camera page: the switch while the camera cools"
+  },
+  "coolingFanBusy": "Another switch action is in progress.",
+  "@coolingFanBusy": {
+    "description": "Standard, the camera page: the fan was switched while another port changes"
+  },
   "coolingFanChoose": "Choose",
   "@coolingFanChoose": {
     "description": "Cooling fan pill's action: opens the Camera window"
@@ -5544,6 +6322,34 @@
   "@switchUnnamed": {"description": "Standard, Switch page: a switch without a name, by its Alpaca device number", "placeholders": {"number": {"type": "int"}}},
   "switchNumber": "device #{number}",
   "@switchNumber": {"description": "Standard, Switch page: a switch's Alpaca device number", "placeholders": {"number": {"type": "int"}}},
+  "switchUnavailable": "Unavailable",
+  "@switchUnavailable": {
+    "description": "Standard, the Switch page: header, shown in capitals, over ports that cannot be set"
+  },
+  "switchReadings": "Readings",
+  "@switchReadings": {
+    "description": "Standard, the Switch page: header, shown in capitals, over volts, amps and the like"
+  },
+  "switchAttached": "Attached",
+  "@switchAttached": {
+    "description": "Standard, the Switch page: beside the name of a sensor that is plugged in"
+  },
+  "switchAbsent": "Absent",
+  "@switchAbsent": {
+    "description": "Standard, the Switch page: beside the name of a sensor that is not plugged in"
+  },
+  "switchAlwaysOn": "Always on",
+  "@switchAlwaysOn": {
+    "description": "Standard, the Switch page: beside an output that cannot be switched off"
+  },
+  "switchOutput": "Output",
+  "@switchOutput": {
+    "description": "Standard, the Switch page: over a slider"
+  },
+  "switchMode": "Mode",
+  "@switchMode": {
+    "description": "Standard, the Switch page: before the choices Auto, Manual and Switch"
+  },
   "switchRemoveTip": "Remove this switch",
   "@switchRemoveTip": {"description": "Standard, Switch page: tooltip"},
   "switchNoPorts": "No ports reported by this switch.",
@@ -5556,6 +6362,71 @@
   "@switchActionSet": {"description": "Follows errorCouldnt: Couldn't set Dew A", "placeholders": {"port": {"type": "String"}}},
   "equipmentRemoveTitle": "Remove {name}?",
   "@equipmentRemoveTitle": {"description": "Standard, Devices pages: title of the question before a known device is dropped", "placeholders": {"name": {"type": "String"}}},
+  "equipmentConnect": "Connect…",
+  "@equipmentConnect": {
+    "description": "Standard, a device card: button that opens the list of devices to pick one"
+  },
+  "equipmentTypeWord": "{device, select, camera{camera} mount{mount} focuser{focuser} filterWheel{filter wheel} rotator{rotator} flatPanel{flat panel} dome{dome} weather{weather station} safetyMonitor{safety monitor} switchDevice{switch} other{device}}",
+  "@equipmentTypeWord": {
+    "description": "A type of device inside a sentence, lower case; device is the type. Also the title of a card whose device has no name",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "equipmentChipName": "{device, select, camera{Camera} mount{Mount} guider{Guider} focuser{Focuser} filterWheel{Filter Wheel} rotator{Rotator} flatPanel{Flat Panel} switchDevice{Switch} weather{Weather} safetyMonitor{Safety} dome{Dome} other{Device}}",
+  "@equipmentChipName": {
+    "description": "Both looks, the row of device icons at the top: name of the device; device is the type",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "equipmentNone": "{device, select, camera{No camera connected.} mount{No mount connected.} focuser{No focuser connected.} filterWheel{No filter wheel connected.} rotator{No rotator connected.} flatPanel{No flat panel connected.} dome{No dome connected.} weather{No weather station connected.} safetyMonitor{No safety monitor connected.} other{No device connected.}}",
+  "@equipmentNone": {
+    "description": "Standard, a device page: the card while no device of that type is connected; device is the type",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "equipmentReadFailed": "{device, select, camera{Camera read failed} mount{Mount read failed} focuser{Focuser read failed} filterWheel{Filter wheel read failed} rotator{Rotator read failed} flatPanel{Flat panel read failed} other{Device read failed}} — check the device.",
+  "@equipmentReadFailed": {
+    "description": "Standard, a device page: the rig could not read the connected device; device is the type",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "equipmentAutoConnect": "Auto-connect on boot",
+  "@equipmentAutoConnect": {
+    "description": "Standard, a device page: switch, the rig connects the device when it starts"
+  },
+  "equipmentEditStopRules": "Edit in Settings → Unattended running → When to stop",
+  "@equipmentEditStopRules": {
+    "description": "Standard, a device page: under a value that is changed on another page. The names of the pages are the ones on the screen"
+  },
+  "equipmentEditCalibration": "Edit in Settings → Your night → Calibration",
+  "@equipmentEditCalibration": {
+    "description": "Standard, the flat panel page: under a value that is changed on another page. The names of the pages are the ones on the screen"
+  },
+  "equipmentUpdatedAt": "Updated: {time}",
+  "@equipmentUpdatedAt": {
+    "description": "Standard, the weather page: when the station was read, in UTC",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "equipmentMove": "Move",
+  "@equipmentMove": {
+    "description": "Standard, the focuser and rotator pages: button beside the position to go to"
+  },
   "switchRemoveBody": "The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.",
   "@switchRemoveBody": {"description": "Standard, Switch page: the question before a switch is dropped"},
   "switchReconnectOld": "The server could not reconnect this switch — it may need updating; otherwise use Add switch.",
@@ -6151,6 +7022,70 @@
   "@deviceMountPosition": {"description": "Mount window row: Parked / Unparked / Home (#1649)"},
   "deviceTrackingSpeed": "Tracking speed",
   "@deviceTrackingSpeed": {"description": "Mount window row: the mount's drive rate (#1649)"},
+  "mountPanelManualControl": "Manual control",
+  "@mountPanelManualControl": {
+    "description": "Standard, the mount page: header over the fields of a go-to"
+  },
+  "mountPanelRa": "RA (Right Ascension)",
+  "@mountPanelRa": {
+    "description": "Standard, the mount page: row"
+  },
+  "mountPanelDec": "Dec (Declination)",
+  "@mountPanelDec": {
+    "description": "Standard, the mount page: row"
+  },
+  "mountPanelTargetRa": "Target RA",
+  "@mountPanelTargetRa": {
+    "description": "Standard, the mount page: row, where the last go-to was aimed; RA is right ascension"
+  },
+  "mountPanelTargetDec": "Target Dec",
+  "@mountPanelTargetDec": {
+    "description": "Standard, the mount page: row, where the last go-to was aimed; Dec is declination"
+  },
+  "mountPanelSlewing": "Slewing…",
+  "@mountPanelSlewing": {
+    "description": "Standard, the mount page: the mount is on its way"
+  },
+  "mountPanelRaField": "RA (h)",
+  "@mountPanelRaField": {
+    "description": "Standard, the mount page: field, right ascension in hours"
+  },
+  "mountPanelDecField": "Dec (°)",
+  "@mountPanelDecField": {
+    "description": "Standard, the mount page: field, declination in degrees"
+  },
+  "mountPanelGoTo": "GoTo",
+  "@mountPanelGoTo": {
+    "description": "Standard, the mount page: button, the mount goes to the numbers in the fields"
+  },
+  "mountPanelEnterRaDec": "Enter RA 0–24 h and Dec −90 to 90°.",
+  "@mountPanelEnterRaDec": {
+    "description": "Standard, the mount page: GoTo with no such numbers in the fields"
+  },
+  "mountPanelRunTitle": "A run is in progress",
+  "@mountPanelRunTitle": {
+    "description": "Standard, the mount page: title of the question before a go-to that stops a run"
+  },
+  "mountPanelRunBody": "Slewing now stops guiding and pauses the run; it waits for you to resume it afterwards.",
+  "@mountPanelRunBody": {
+    "description": "Standard, the mount page: the question under mountPanelRunTitle"
+  },
+  "mountPanelLeaveRun": "Leave the run",
+  "@mountPanelLeaveRun": {
+    "description": "Standard, the mount page: button that keeps the run as it is, no go-to"
+  },
+  "mountPanelSlewAnyway": "Slew anyway",
+  "@mountPanelSlewAnyway": {
+    "description": "Standard, the mount page: button that goes there and pauses the run"
+  },
+  "mountPanelNoRates": "This mount reports no manual slew rates.",
+  "@mountPanelNoRates": {
+    "description": "Standard, the mount page: in place of the speeds"
+  },
+  "mountPanelPadHint": "Hold a direction to move; release to stop. Center stops all motion.",
+  "@mountPanelPadHint": {
+    "description": "Standard, the mount page: under the arrows"
+  },
   "trackingRateSidereal": "Sidereal",
   "@trackingRateSidereal": {"description": "Tracking speed segment: the stars' rate"},
   "trackingRateLunar": "Lunar",
@@ -7016,6 +7951,62 @@
   "actionSave": "save that",
   "@actionSave": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "actionChangeThat": "change that",
+  "@actionChangeThat": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "actionMoveIt": "move",
+  "@actionMoveIt": {
+    "description": "A device page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionSyncIt": "sync",
+  "@actionSyncIt": {
+    "description": "A device page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionStopIt": "stop",
+  "@actionStopIt": {
+    "description": "A device page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionParkIt": "park",
+  "@actionParkIt": {
+    "description": "The mount page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionUnparkIt": "unpark",
+  "@actionUnparkIt": {
+    "description": "The mount page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionHomeIt": "home",
+  "@actionHomeIt": {
+    "description": "The mount page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionSlewIt": "slew",
+  "@actionSlewIt": {
+    "description": "The mount page: error message tail after \"Couldn't \"; lower-case verb, no period"
+  },
+  "actionNudgeMount": "nudge the mount",
+  "@actionNudgeMount": {
+    "description": "The mount page, an arrow held: error message tail after \"Couldn't \"; lower-case verb phrase, no period"
+  },
+  "actionSetTracking": "set tracking",
+  "@actionSetTracking": {
+    "description": "The mount page: error message tail after \"Couldn't \"; lower-case verb phrase, no period"
+  },
+  "actionSetTrackingSpeed": "set the tracking speed",
+  "@actionSetTrackingSpeed": {
+    "description": "The mount page: error message tail after \"Couldn't \"; lower-case verb phrase, no period"
+  },
+  "actionSetParkPosition": "set park position",
+  "@actionSetParkPosition": {
+    "description": "The dome page: error message tail after \"Couldn't \"; lower-case verb phrase, no period"
+  },
+  "actionSetReverse": "set reverse",
+  "@actionSetReverse": {
+    "description": "The rotator page: error message tail after \"Couldn't \"; lower-case verb phrase, no period"
+  },
+  "actionSetFan": "set the fan",
+  "@actionSetFan": {
+    "description": "The camera page: error message tail after \"Couldn't \"; lower-case verb phrase, no period"
   },
   "actionSaveHorizon": "save the horizon skyline",
   "@actionSaveHorizon": {
@@ -7990,6 +8981,10 @@
   "@calibrationStartQueueNow": {
     "description": "Question pill action: start the queue (targets first, then the calibration frames)"
   },
+  "calibrationQueueWaits": "The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.",
+  "@calibrationQueueWaits": {
+    "description": "Result pill (#1185): calibration was added to a queue whose targets haven't started, while another plan is not over; the rig runs one plan at a time"
+  },
   "imagingMosaicHelp": "Ranks Tonight's Sky framing for a mosaic of this many tiles ({min}–{max} each way). 1×1 is a single frame.",
   "@imagingMosaicHelp": {
     "description": "Settings, Imaging defaults: caption above the two Tonight's Sky mosaic size rows; min and max are the allowed tiles per side",
@@ -8150,6 +9145,46 @@
   },
   "checklistConnect": "Connect equipment",
   "@checklistConnect": {"description": "Standard, Checklist: row title of the step that connects the devices"},
+  "checklistConnectAbout": "A session needs at least the mount and the main camera. Use the equipment chips along the top bar to connect; each row below jumps to that device's settings.",
+  "@checklistConnectAbout": {
+    "description": "Standard, the Checklist: under the title checklistConnect"
+  },
+  "checklistGuiderNotSetUp": "The guider hasn't been set up yet — polar alignment and guiding both need it. The wizard walks through camera, optics, mount and darks in a couple of minutes.",
+  "@checklistGuiderNotSetUp": {
+    "description": "Standard, the Checklist: over checklistGuiderSetUp"
+  },
+  "checklistGuiderNeeded": "Polar alignment also needs the guide camera (through the guider).",
+  "@checklistGuiderNeeded": {
+    "description": "Standard, the Checklist: over checklistGuiderAgain"
+  },
+  "checklistGuiderSetUp": "Set up the guider…",
+  "@checklistGuiderSetUp": {
+    "description": "Standard, the Checklist: button that opens the wizard of the guider"
+  },
+  "checklistGuiderAgain": "Re-run guider wizard…",
+  "@checklistGuiderAgain": {
+    "description": "Standard, the Checklist: button that opens the wizard of the guider once more"
+  },
+  "checklistGuiderSettings": "All guider settings…",
+  "@checklistGuiderSettings": {
+    "description": "Standard, the Checklist: button that opens the settings page of the guider"
+  },
+  "checklistConnecting": "Connecting…",
+  "@checklistConnecting": {
+    "description": "Standard, the Checklist: beside a device"
+  },
+  "checklistConfigure": "Configure…",
+  "@checklistConfigure": {
+    "description": "Standard, the Checklist: button beside a device that opens its settings page"
+  },
+  "checklistCalibrationPane": "Darks, flats and the dark library live in the calibration screen. A good library is reusable across nights — capture when your optical train or camera settings change.",
+  "@checklistCalibrationPane": {
+    "description": "Standard, the Checklist: under the title checklistCalibration"
+  },
+  "checklistOpenCalibration": "Open Calibration",
+  "@checklistOpenCalibration": {
+    "description": "Standard, the Checklist: button that opens the calibration screen"
+  },
   "checklistMountCameraConnected": "Mount and camera connected",
   "@checklistMountCameraConnected": {"description": "Standard, Checklist: status line under Connect equipment"},
   "checklistMountCameraNotConnected": "Mount and camera not connected",
@@ -8816,7 +9851,7 @@
   "@wizardBasicsFillGps": {
     "description": "Wizard step 1: button that fills the site from a GPS"
   },
-  "wizardBasicsGpsTip": "Tip: plug a USB GPS dongle into this computer and turn on Settings → Site → GPS on this computer. No mount GPS needed.",
+  "wizardBasicsGpsTip": "Tip: plug a USB GPS dongle into this computer and turn on Settings → Where you observe → GPS on this computer. No mount GPS needed.",
   "@wizardBasicsGpsTip": {
     "description": "Wizard step 1: how to get a GPS fix"
   },
@@ -8832,6 +9867,140 @@
         "type": "String"
       }
     }
+  },
+  "gpsFillDongle": "the GPS dongle on {device}",
+  "@gpsFillDongle": {
+    "description": "Fill from GPS: where the position came from, after wizardBasicsGpsFilled or shellSiteFrom; device is thisDeviceMac or its like",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillDongleEnabled": "the GPS dongle on {device} (now enabled in Settings → Where you observe → Time sync)",
+  "@gpsFillDongleEnabled": {
+    "description": "Fill from GPS: as gpsFillDongle, and the switch for that receiver was turned on. The names of the pages are the ones on the screen",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillRigPosition": "the rig's last known position (source: {source})",
+  "@gpsFillRigPosition": {
+    "description": "Fill from GPS: where the position came from; source is the rig's own word",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillOwnLocation": "{device}'s own location",
+  "@gpsFillOwnLocation": {
+    "description": "Fill from GPS: where the position came from; device is thisDeviceMac or its like",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillNoServer": "No server connected, {what}",
+  "@gpsFillNoServer": {
+    "description": "Fill from GPS failed: the app has no rig; what is gpsFillNoLocation or its like",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillRigUnread": "Couldn't read the rig's position, {what}",
+  "@gpsFillRigUnread": {
+    "description": "Fill from GPS failed: the rig did not answer; what is gpsFillNoLocation or its like",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillRigNone": "The rig has no position yet, {what}",
+  "@gpsFillRigNone": {
+    "description": "Fill from GPS failed: the rig knows no position; what is gpsFillNoLocation or its like",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillNoLocation": "{device} couldn't provide a location.",
+  "@gpsFillNoLocation": {
+    "description": "Fill from GPS failed, second half of the sentence; device is thisDeviceMac or its like",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillBlocked": "{device}'s location permission is blocked.",
+  "@gpsFillBlocked": {
+    "description": "Fill from GPS failed, second half of the sentence; device is thisDeviceMac or its like",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillStale": "{device}'s location is stale ({minutes} min old), so it was not filled.",
+  "@gpsFillStale": {
+    "description": "Fill from GPS failed, second half of the sentence; minutes is 11 or more",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "gpsFillTooSlow": "{device} couldn't fix a position in time.",
+  "@gpsFillTooSlow": {
+    "description": "Fill from GPS failed, second half of the sentence; device is thisDeviceMac or its like",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "gpsFillAllowMac": "Open System Settings → Privacy & Security → Location Services and allow OpenAstro Ara, then click Fill from GPS again.",
+  "@gpsFillAllowMac": {
+    "description": "Fill from GPS failed on a Mac: what to do. The quoted button is wizardBasicsFillGps"
+  },
+  "gpsFillAllowWindows": "Open Settings → Privacy & security → Location and allow desktop apps to access your location, then click Fill from GPS again.",
+  "@gpsFillAllowWindows": {
+    "description": "Fill from GPS failed on Windows: what to do. The quoted button is wizardBasicsFillGps"
+  },
+  "gpsFillAllowLinux": "On Linux there is no system location service to fall back on — plug a USB GPS dongle into this computer (Settings → Where you observe → GPS on this computer).",
+  "@gpsFillAllowLinux": {
+    "description": "Fill from GPS failed on Linux: what to do. The names of the pages are the ones on the screen"
+  },
+  "gpsFillAllowAndroid": "Open Settings → Apps → OpenAstro Ara → Permissions → Location and allow it while using the app, then tap Fill from GPS again.",
+  "@gpsFillAllowAndroid": {
+    "description": "Fill from GPS failed on Android: what to do. The quoted button is wizardBasicsFillGps"
+  },
+  "gpsFillAllowApple": "Open Settings → Privacy & Security → Location Services → OpenAstro Ara and allow While Using the App, then tap Fill from GPS again.",
+  "@gpsFillAllowApple": {
+    "description": "Fill from GPS failed on an iPhone or iPad: what to do. The quoted button is wizardBasicsFillGps"
+  },
+  "gpsFillNoFixPhone": "Make sure Location is on and try again with a clear view of the sky.",
+  "@gpsFillNoFixPhone": {
+    "description": "Fill from GPS failed on a phone or tablet: what to do"
+  },
+  "gpsFillNoFixDesktop": "Desktop location needs a network connection — connect to one, or plug a USB GPS dongle into this computer (Settings → Where you observe → GPS on this computer).",
+  "@gpsFillNoFixDesktop": {
+    "description": "Fill from GPS failed on a computer: what to do. The names of the pages are the ones on the screen"
+  },
+  "gpsFillSave": "Press Save to persist.",
+  "@gpsFillSave": {
+    "description": "Standard, the page Where you observe, after wizardBasicsGpsFilled: the position is in the fields, not yet on the rig"
   },
   "wizardBasicsLatitude": "Latitude (°)",
   "@wizardBasicsLatitude": {
@@ -9376,7 +10545,7 @@
   "@wizardReviewRowUnsafe": {
     "description": "Wizard step 5 (review): row label: what Ara does when the weather or safety monitor says unsafe"
   },
-  "wizardReviewUnsafePause": "Pause the plan and park",
+  "wizardReviewUnsafePause": "Pause the plan, park and close the dome",
   "@wizardReviewUnsafePause": {
     "description": "Wizard step 5 (review): row value"
   },
@@ -9396,7 +10565,7 @@
   "@wizardReviewRowSafeAgain": {
     "description": "Wizard step 5 (review): row label"
   },
-  "wizardReviewResumeAfter": "Carry on after {minutes} min",
+  "wizardReviewResumeAfter": "Carry on after {minutes} min; with a dome, only if it is open",
   "@wizardReviewResumeAfter": {
     "description": "Wizard step 5 (review): row value",
     "placeholders": {
@@ -11039,6 +12208,15 @@
   },
   "refusalBahtinovFocusActive": "The Bahtinov readout is running. Finish it and take the mask off, then try again.",
   "@refusalBahtinovFocusActive": {"description": "Refusal (bahtinov-focus-active): a plan, autofocus or a second readout was started while the Bahtinov mask readout runs, so the mask is still on the telescope"},
+  "refusalDomeNotOpen": "{dome, select, closed{The dome is closed. Open it, then press Resume.} not_seen{Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.} still_unsafe{It is still unsafe. When it is safe again, open the dome and press Resume.} other{The dome is not fully open. Open it fully, then press Resume.}}",
+  "@refusalDomeNotOpen": {
+    "description": "Refusal (dome-not-open): Resume of a plan that bad weather paused, while the dome does not read fully open; dome is what the rig reads, or still_unsafe while the weather is still bad",
+    "placeholders": {"dome": {"type": "String"}}
+  },
+  "safetyAutoResumeDomeHint": "With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.",
+  "@safetyAutoResumeDomeHint": {
+    "description": "Settings, Unattended running: under Auto-resume when safe"
+  },
   "refusalNoTargetInHand": "The plan is not on a target right now, so there is none to skip.",
   "@refusalNoTargetInHand": {"description": "Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running"},
   "refusalFrameCatalogUnavailable": "Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.",
@@ -11096,6 +12274,16 @@
   },
   "refusalEndNightInProgress": "End Night is already running. Wait for it to finish, or cancel it, before starting it again.",
   "@refusalEndNightInProgress": {"description": "Refusal (end-night-in-progress): End Night was started while it is already running"},
+  "refusalAnotherPlanRunning": "{which, select, named{Not started: the plan \"{name}\" is not over yet. Stop it first.} other{Not started: another plan is not over yet. Stop it first.}}",
+  "@refusalAnotherPlanRunning": {
+    "description": "Refusal (another-plan-running, #1185): a plan was started while another one runs, is paused or waits for the person; which is named, or other when the rig could not say the plan's name",
+    "placeholders": {"which": {"type": "String"}, "name": {"type": "String"}}
+  },
+  "refusalAnotherPlanStopping": "{which, select, named{Not started: the plan \"{name}\" is still stopping. Try again in a moment.} other{Not started: another plan is still stopping. Try again in a moment.}}",
+  "@refusalAnotherPlanStopping": {
+    "description": "Refusal (another-plan-running, #1185): a plan was started while another one was stopped but its last step has not ended; which is named, or other when the rig could not say the plan's name",
+    "placeholders": {"which": {"type": "String"}, "name": {"type": "String"}}
+  },
   "refusalMountPositionUnverified": "The mount's position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.",
   "@refusalMountPositionUnverified": {"description": "Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss"},
   "refusalMountPositionNotReadYet": "The mount's position is not confirmed yet: it was just connected, or a reading is being checked against the next one. Try again in a few seconds.",
@@ -11571,6 +12759,18 @@
   "@sequenceImportConfirmBody": {
     "description": "Sequencer, Import NINA: line above the warnings in the confirm dialog"
   },
+  "sequenceImportStep": "\"{type}\" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.",
+  "@sequenceImportStep": {"description": "Sequencer, Import NINA: a warning; Ara has no step of the NINA type named", "placeholders": {"type": {"type": "String"}}},
+  "sequenceImportLoop": "Ara does not know the loop condition \"{type}\", so \"{set}\" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.",
+  "@sequenceImportLoop": {"description": "Sequencer, Import NINA: a warning; Ara has no loop condition of the NINA type named; set is the name of the instruction set that has it", "placeholders": {"type": {"type": "String"}, "set": {"type": "String"}}},
+  "sequenceImportSafetyLoop": "\"{set}\" follows your safety monitor. If the rig's software is too old for that, it skips everything in \"{set}\". Update the rig's software before you run this sequence.",
+  "@sequenceImportSafetyLoop": {"description": "Sequencer, Import NINA: a warning; the instruction set named has a loop on the safety monitor, and the rig is older, not connected or does not answer", "placeholders": {"set": {"type": "String"}}},
+  "sequenceImportDevice": "The device \"{device}\" of \"{step}\" is not one of this rig's equipment roles. It was kept as found; assign it in the editor.",
+  "@sequenceImportDevice": {"description": "Sequencer, Import NINA: a warning; a step names a device that is not on this rig", "placeholders": {"device": {"type": "String"}, "step": {"type": "String"}}},
+  "sequenceLoopWhileSafe": "Loop While Safe",
+  "@sequenceLoopWhileSafe": {"description": "Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads safe"},
+  "sequenceLoopWhileUnsafe": "Loop While Unsafe",
+  "@sequenceLoopWhileUnsafe": {"description": "Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads unsafe"},
   "sequenceImportConfirm": "Import",
   "@sequenceImportConfirm": {
     "description": "Sequencer, Import NINA: the button that uploads after the warnings"
@@ -11882,7 +13082,7 @@
   "@noticesYesterday": {"description": "Notifications list: heading over a day"},
   "noticesJustNow": "just now",
   "@noticesJustNow": {"description": "Notifications list: how long ago"},
-  "noticesMinutesAgo": "{count, plural, =1{1 minute ago} other{{count} minutes ago}}",
+  "noticesMinutesAgo": "{count, plural, =0{less than 1 minute ago} =1{1 minute ago} other{{count} minutes ago}}",
   "@noticesMinutesAgo": {"description": "Notifications list: how long ago", "placeholders": {"count": {"type": "int"}}},
   "noticesHoursAgo": "{count, plural, =1{1 hour ago} other{{count} hours ago}}",
   "@noticesHoursAgo": {"description": "Notifications list: how long ago", "placeholders": {"count": {"type": "int"}}},
@@ -11906,8 +13106,8 @@
   "@noticeSkyFlatsNoDawn": {"description": "Notification: in a polar night the sun does not get high enough for twilight flats within a day, so Ara did not start them"},
   "noticeSkyFlatsNoDawnDetail": "The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.",
   "@noticeSkyFlatsNoDawnDetail": {"description": "The text under noticeSkyFlatsNoDawn"},
-  "noticeSkyFlatsOtherPlan": "Twilight flats canceled: another plan is running",
-  "@noticeSkyFlatsOtherPlan": {"description": "Notification: twilight flats that Ara starts by itself after a night were not started, or were ended, because another plan runs"},
+  "noticeSkyFlatsOtherPlan": "Flats canceled: another plan is running",
+  "@noticeSkyFlatsOtherPlan": {"description": "Notification: flats that Ara starts by itself after a night (twilight sky or panel) were not started, or were ended, because another plan runs"},
   "noticeSkyFlatsOtherPlanDetail": "You can start them from Calibration when the other plan is over.",
   "@noticeSkyFlatsOtherPlanDetail": {"description": "The text under noticeSkyFlatsOtherPlan"},
   "rigNoticesReview": "Review",
@@ -12248,6 +13448,8 @@
   "@shutdownMountLost": {"description": "In the shutdown window in place of everything else: Ara lost the mount, or is still connecting to it, so no shutdown can start"},
   "shutdownWillWarm": "The camera warms up and its cooler goes off. This can take up to 30 minutes.",
   "@shutdownWillWarm": {"description": "A step in the shutdown window's list: the camera's cooler is on"},
+  "shutdownWontWarm": "The camera is not warmed up before a restart.",
+  "@shutdownWontWarm": {"description": "A step in the shutdown window's list, for a restart: the camera's cooler is on"},
   "shutdownCameraLost": "Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.",
   "@shutdownCameraLost": {"description": "A step in the shutdown window's list: Ara lost the camera, or is still connecting to it"},
   "shutdownWillGoOff": "The rig's computer shuts down.",
@@ -12446,6 +13648,40 @@
   "@solveFrameNoFrame": {"description": "Simple Mode Solve frame pressed with no frame (or no rig) to solve"},
   "solveFrameLastFrame": "LAST FRAME",
   "@solveFrameLastFrame": {"description": "Simple Mode on a phone: heading of the card with the last frame's numbers and Solve frame"},
+  "solvePanelSolving": "Solving with ASTAP…",
+  "@solvePanelSolving": {
+    "description": "Standard, Imaging tab, the Solve panel"
+  },
+  "solvePanelReady": "Solve the captured frame for its sky coordinates.",
+  "@solvePanelReady": {
+    "description": "Standard, Imaging tab, the Solve panel: a frame is there, not solved yet"
+  },
+  "solvePanelNoFrame": "Capture a frame, then solve it.",
+  "@solvePanelNoFrame": {
+    "description": "Standard, Imaging tab, the Solve panel: no frame yet"
+  },
+  "solvePanelNoSolution": "No solution — too few stars or wrong field. Try a longer exposure.",
+  "@solvePanelNoSolution": {
+    "description": "Standard, Imaging tab, the Solve panel"
+  },
+  "solvePanelResult": "RA {ra} Dec {dec} Rot {angle} Scale {scale}",
+  "@solvePanelResult": {
+    "description": "Standard, Imaging tab, the Solve panel: where the frame points, one line",
+    "placeholders": {
+      "ra": {
+        "type": "String"
+      },
+      "dec": {
+        "type": "String"
+      },
+      "angle": {
+        "type": "String"
+      },
+      "scale": {
+        "type": "String"
+      }
+    }
+  },
   "guideGraphOpen": "Guiding graph",
   "@guideGraphOpen": {"description": "Simple Mode: screen-reader name of the Guider strip along the bottom; a tap opens the bigger guiding graph"},
   "guideGraphRmsRa": "RMS RA",
@@ -12646,6 +13882,65 @@
   "@stepUndone": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepUndo": "Undo",
   "@stepUndo": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
+  "sequencerDeleted": "Deleted {label}",
+  "@sequencerDeleted": {
+    "description": "Standard, Run tab: message after Delete, with an Undo button; label is the name of the item",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "liveEditLocked": "Items at or before the running one are locked while it runs.",
+  "@liveEditLocked": {
+    "description": "Editing a plan that runs, Standard, Run tab: the item, or the place for it, is not after the current one"
+  },
+  "liveEditSaved": "Saved. Frames that start now use the new settings.",
+  "@liveEditSaved": {
+    "description": "Editing a plan that runs, Standard, Run tab: the change went to the rig"
+  },
+  "liveEditItemGone": "The plan changed on the rig and an item you edited is gone, so your change to {keys} was not kept.",
+  "@liveEditItemGone": {
+    "description": "Editing a plan that runs, Standard, Run tab: keys is one or more names of settings, as the plan file has them",
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "liveEditBusy": "Hold on — the previous change is still being applied.",
+  "@liveEditBusy": {
+    "description": "Editing a plan that runs, Standard, Run tab: a second change too soon"
+  },
+  "liveEditFixedValue": "{key} can't be changed while the run is going. Stop the run to change it.",
+  "@liveEditFixedValue": {
+    "description": "Editing a plan that runs, Standard, Run tab: key is the name of a setting, as the plan file has it",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "liveEditUnsavedLayout": "Your unsaved changes add, remove or move items, and the running plan can't take them. Undo them, then try again.",
+  "@liveEditUnsavedLayout": {
+    "description": "Editing a plan that runs, Standard, Run tab: edits from before the run started"
+  },
+  "liveEditStructure": "While the run is going you can change settings and add, remove or reorder upcoming items. Adding or removing a loop rule or trigger needs the run to finish.",
+  "@liveEditStructure": {
+    "description": "Editing a plan that runs, Standard, Run tab: a change of the structure is refused"
+  },
+  "liveEditSpotPassed": "That spot has already run — add after the current item.",
+  "@liveEditSpotPassed": {
+    "description": "Editing a plan that runs, Standard, Run tab: the place for a new item is in the past"
+  },
+  "liveEditItemStarted": "That item has already started — use Skip to drop the current one, or wait for it to finish.",
+  "@liveEditItemStarted": {
+    "description": "Editing a plan that runs, Standard, Run tab: the item cannot be removed. Skip is the name of the button on the screen, in English"
+  },
+  "liveEditOtherGroup": "While running, items can be reordered within their group — moving into a different group needs the run to finish.",
+  "@liveEditOtherGroup": {
+    "description": "Editing a plan that runs, Standard, Run tab: an item was dragged to another group"
+  },
   "stepDetails": "Details",
   "@stepDetails": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepCheckGuideRateSet": "The mount's guide rate was {rate}× sidereal, so Ara set it to 0.5× before calibrating.",

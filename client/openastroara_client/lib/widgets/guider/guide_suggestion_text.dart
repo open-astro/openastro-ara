@@ -20,14 +20,14 @@ String guideSuggestionName(
   _ => s.label,
 };
 
-/// A suggestion's value; the guider names its Dec guide mode in English ("North").
+/// A suggestion's value with the language's decimal sign; the guider names its Dec guide mode in English ("North").
 String guideSuggestionValue(
   AppLocalizations l10n,
   GuidingAssistantSuggestion s,
 ) => switch (s.key) {
   'dec_guide_mode' => guideDecModeName(l10n, s.value.toLowerCase()) ?? s.value,
   GuidingAssistantRecommendations.ditherRaOnlyKey => l10n.guideDitherRaOnly,
-  _ => s.value,
+  _ => l10n.decimalSign(s.value),
 };
 
 /// A Dec guide mode (auto, north, south, off) in the user's language; null for any other word.

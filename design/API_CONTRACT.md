@@ -3270,10 +3270,10 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - Such a run waits for the next dawn, also when the night ended at dusk. While the sun sinks it does not move the mount, whatever the sun's altitude is.
 - When the sun is up as the night ends, the daemon stores and starts no flats sequence. It posts one `warning` of category `sequence` with `related_entity_id` `flats.sky_too_late`. When no dawn comes within a day (a polar night) the id is `flats.sky_no_dawn`.
 - When such a run finds the sun up later (a Resume after sunrise), it ends `completed` with `reason_code` `target_skipped` and posts the same `flats.sky_too_late`. It moves nothing, and does not pause. The rest of its plan is skipped, a park too; a camera that it cooled still warms when `warmup_at_session_end` is on.
-- Such a run never shares the rig with another run. When another run is live as the night ends, the daemon starts none. When another sequence starts, the daemon first ends the flats (`stopped`), waiting or not. Its first step runs when the last step of the flats has ended, a filter wheel, focuser or rotator that they had moved is at rest, and the mount stands still. A go-to or park of the flats that is under way does not end by itself: the daemon stops it (`slew_aborted` with `reason` `sky_flats`), turns tracking off, and confirms the stop with fresh readings of the mount. No run pauses for this stop, so a client only ends its slewing banner and asks nothing. It does not stop a move that came after the flats' own: a go-to, park, Home, unpark or pad move of a person, or a safety park. While it waits, the new run is `starting` with `current_instruction_description` "Waiting for the twilight flats to stop". After 30 s it gives up: the new run ends `failed` with `reason_code` `run_failed`, no step of it has run, and `reason_text` says whether the telescope or the flats did not stop.
-- For flats that give way, or that do not start because another run is live, the daemon posts one `warning` with `related_entity_id` `flats.sky_other_plan`, once for the same flats. The unattended hours do not raise its severity. Flats that have taken their frames and only park or warm the camera end without it.
+- Such a run, and one of the panel flats that `panel_at_end` starts, never shares the rig with another run. When another run is live as the night ends, the daemon starts none. When another sequence starts, the daemon first ends the flats (`stopped`), waiting or not. Its first step runs when the last step of the flats has ended, a filter wheel, focuser or rotator that they had moved is at rest, and the mount stands still. A go-to or park of the flats that is under way does not end by itself: the daemon stops it (`slew_aborted` with `reason` `sky_flats`), turns tracking off, and confirms the stop with fresh readings of the mount. No run pauses for this stop, so a client only ends its slewing banner and asks nothing. It does not stop a move that came after the flats' own: a go-to, park, Home, unpark or pad move of a person, or a safety park. While it waits, the new run is `starting` with `current_instruction_description` "Waiting for the flats to stop". After 30 s it gives up: the new run ends `failed` with `reason_code` `rig_not_free`, no step of it has run, and `reason_text` says whether the telescope or the flats did not stop.
+- For flats that give way, or that do not start because another run is live, the daemon posts one `warning` "Flats canceled: another plan is running" with `related_entity_id` `flats.sky_other_plan`, once for the same flats. The unattended hours do not raise its severity. Flats that have taken their frames and only park or warm the camera end without it.
 - Such a run does not count as user activity: the unattended shutdown goes on counting down.
-- The same sequence started by a person (`POST /api/v1/sequences/{id}/start`) now waits for the evening. Before, it began at once by day. Another start does not end it.
+- The same sequence started by a person (`POST /api/v1/sequences/{id}/start`) now waits for the evening. Before, it began at once by day. Another start does not end it, and is refused (`another-plan-running`).
 
 **Reasoning:** the mount must not move by itself hours later, when nobody expects it. A person who starts the flats asks for them at that moment.
 
@@ -3282,6 +3282,30 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Sequencer/Utility/NextDawnOnly.cs`, `OpenAstroAra.Server/Services/SequencerService.AutoFlats.cs`, `Services/TelescopeService.LeftMotion.cs`, `Services/LeftMoves.cs`, `Contracts/NotificationConditions.cs`; client `lib/util/notice_words.dart`, `lib/widgets/stop_mount_overlay.dart`; tests `SequencerServiceTest`, `SkyFlatsPlanTest`.
 
 **Related:** #1185, #1846
+
+## 2026-12-25 — One plan at a time: a start while another plan is not over is the `another-plan-running` refusal (#1185)
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/start`; one cause more in the `RefusalReason` schema. `GET /api/v1/sequences/{id}/state` and WS `sequence.failed`: `reason_code` gains `rig_not_free`. No new routes.
+
+**Decision:**
+- While the run of another plan is not over, a start answers 409 with the `reason` `another-plan-running` (ADR 0022), and nothing starts. Starting, running, paused, waiting for the person and aborting all count: a run holds the rig until it is over (ADR 0025 rule 3).
+- The parameters are `running_sequence_id`, `running_sequence_name` (null when it cannot be read) and `running_state` (as in the run state: `aborting` means that the plan was stopped already, so the answer is to wait).
+- The look at the other runs and the reservation of this one are one step. Of two plans started at the same moment, one starts and the other gets the refusal.
+- A start of the plan that runs is still answered 202 and starts nothing. A plan whose run is over starts again, also right after a restart of the daemon.
+- Flats that the daemon starts by itself after a night, twilight or panel, do not count: their run has `gives_way` true (`GET /sequences/{id}/state`), and a plan that a person starts ends them first, waiting, paused or running. They themselves start beside no other run. See "Sky flats that the daemon starts by itself" for the notice and for what the plan waits for; both are the same for panel flats. A start of such flats while they are not over is the start of a plan that runs: 202, it starts nothing, and `gives_way` stays true. The same flats started by a person after that run is over are a plan like any other.
+- This refusal comes before `mount-position-unverified`: "press Home" would move the mount under the plan that runs. Flats with `gives_way` do not hide that refusal: with an unverified mount nothing starts, and the flats go on. The gear is read again before both checks, so a plan that ends during that read does not let the next one start on an unverified mount.
+- A run that was aborted or stopped and whose last step does not end is over after 5 minutes (`sequence.aborted` or `sequence.stopped` is sent, and a notification says to check the mount and the camera). It then holds nothing in Rig Occupancy, so a Home, a park and `GET /server/busy` no longer meet it. Before, that had no limit.
+- `POST /api/v1/sequences/{id}/stop` still answers with a run that is `stopped` at once, while its last step may go on. A start in that time, also of the same plan, is accepted, but its first step waits until that last step has ended. Meanwhile the new run is `starting` with `current_instruction_description` "Waiting for the last step of the stopped plan to end". When the 5 minutes above are over first, the new run begins. After 30 s it gives up: the run ends `failed` with `reason_code` `rig_not_free`, no step of it has run, and `reason_text` says why. This code means that the plan did not begin: a client keeps it ready to start and does not show it as a night that is over.
+
+**Reasoning:** both plans used the same mount, camera, filter wheel and guider. Nothing asks "stop the other one and start this one?": the person stops it first.
+
+**Compatibility:** a client that started a second plan beside the first now gets the 409. An older app shows its `detail`, which names the plan that runs. `gives_way` is additive. An older app shows a run with `rig_not_free` as a failed one.
+
+**Spec ref:** `Services/SequencerService.OneRun.cs`, `Services/SequencerService.AutoFlats.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs` (`StartSequenceAsync`); client `lib/services/refusal.dart` (`anotherPlanOf`), `lib/state/sequencer/sequence_list_state.dart` (`openPlanInTheWay`). Tests `OnePlanAtATimeTest`, `SequenceStartMountGuardTest`.
+
+**Related:** #1185, ADR 0022, ADR 0025
+
+---
 
 ## 2026-12-26 — Switch ports carry their place among the writable ones: `writable_index` on `SwitchPortDto` (#1545)
 
@@ -3316,6 +3340,30 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`ChangeFilterAsync`, `ReportFilterInstalledAsync`, `CancelManualSwapAsync`, `ConnectCameraAsync`), `Endpoints/AutofocusEndpoints.cs`, `Services/FilterWheelService.cs`, `Services/ManualFilterWheelService.cs` (`ValidatePosition`). Tests `MovedRefusalAnswersTest`, `PreferenceSyncWiringTest`, `EquipmentEndpointsFilterWheelTest`.
 
 **Related:** #1847, #1298, #1675, the 2026-12-25 #1847 entry above, ADR 0022
+
+---
+
+## 2026-12-26 — #1901 Bad weather closes the dome; Resume behind a dome that is not open answers `dome-not-open`
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/resume`; the `RefusalReason` schema; `safety_policies.on_unsafe` = `pause_and_park`; the notices with the condition `unsafe`. No new route and no new field.
+
+**Decision:**
+- With `pause_and_park` and a connected dome with a shutter, the daemon closes the shutter after the mount reads parked. The first unsafe notice does not wait for it. A second notice says that the dome closed, that it stayed open because the mount is not known to be parked, or that it did not close. The last two are `critical`.
+- The daemon never opens the shutter. When it is safe again and the dome does not read fully open, the run stays `paused`, the mount does not move, and a notice asks the person to open the dome and press Resume. When the dome reads fully open, `auto_resume_when_safe` works as before.
+- Resume of a run that the bad weather paused answers 409 `dome-not-open` while the dome does not read fully open, and nothing moves. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen` (no contact). While the conditions still read unsafe, `dome` is `still_unsafe`: nobody opens the dome yet. An app takes a value it does not know as `not_fully_open`.
+- When the dome reads fully open, Resume of such a run answers 202 as before. The daemon then unparks the mount, turns tracking on, centers the target again and lets the run go on. If that fails, the run is `paused_awaiting_user` with the reason.
+- A run that the weather did not pause does not change. A rig without a dome, or with a dome without a shutter, changes only in the points about the sources below. So do `park_only` and `abort_and_park`, which send none of the notices about a source: no plan waits for it.
+- A weather sensor that read over its limit and then gives no reading keeps the conditions unsafe, until it reads within its limit or the person disconnects the station. A safety monitor that read unsafe and is then lost does the same, until it reads safe or the person disconnects it. A notice names what to disconnect.
+- When the person takes away the last source that read unsafe (they disconnect it, or switch the weather limits off) and no other source gives a reading, `safety.safe` is sent so that the alarm ends, and a notice says that nothing watches the weather. The daemon then resumes nothing by itself, with or without a dome. The person's Resume unparks the mount and goes on. A source that comes back and reads unsafe starts a new reaction.
+- A weather station that gives none of the numbers with a limit counts as no reading, not as safe.
+
+**Reasoning:** the app promised to close the dome and the daemon did not. A roof that closes on a mount that is up breaks it, so only a mount that reads parked counts. Only a person can see that it is right to open, so the daemon does not open.
+
+**Compatibility:** an app from before this change shows `detail`, which says the same in English.
+
+**Spec ref:** `Services/SafetyReactionService.Dome.cs`, `Services/SafetyReactionService.Sensors.cs`, `Services/SequencerService.WeatherResume.cs`, `Contracts/Refusals/RefusalCatalog.cs` (`DomeNotOpen`); client `lib/util/friendly_error.dart`. Tests `SafetyReactionDomeTest`, `DomeInBadWeatherEndToEndTest`.
+
+**Related:** #1901, #1689, ADR 0011, ADR 0022, ADR 0025
 
 ---
 
@@ -3369,3 +3417,38 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/GuiderService.cs` (`StartGuidingAsync`), `Services/RigOccupancy.cs` (`GuidingStep`); client `lib/screens/simple/simple_guide_panel.dart` (`SimpleGuideShutter`). Tests `GuiderPanelStartTest`, `CompositionRootSmokeTest`.
 
 **Related:** #1589, #1847, ADR 0022, ADR 0025
+
+---
+
+## 2026-12-26 — A hand-swapped filter that is asked for again, and the guider's calibration under the Guiding step (#1185)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/filterwheel/change` and a plan's filter change on the manual filter wheel, with the event `equipment.filter_wheel.manual_swap`; `POST /api/v1/equipment/guider/live/calibration/clear`. No new routes.
+
+**Decision:**
+- When the filter that the manual wheel already waits for is asked for again, the daemon publishes `equipment.filter_wheel.manual_swap` again, with `asked_again: true`. The key is in the payload only then. A client brings the question back, also when the user put it away with Later. Before, nothing was sent.
+- A plan that asks again posts the notification again too, as nobody may be at the screen. `POST .../filterwheel/change` does not.
+- `POST .../live/calibration/clear` answers 409 with the reason `another-routine-running` and the `routine` `guiding_step` while the Checklist's Guiding step runs: the step makes a calibration and guides on it. The daemon's own clear, for a mount or guide camera that changed, goes on.
+
+**Reasoning:** a plan that waits for a filter stands still until somebody answers, so the question must not stay away.
+
+**Compatibility:** additive. An older client reads the repeated event as the same open question and shows nothing new. It shows `detail` for the refusal, as it does for each 409 of this endpoint.
+
+**Spec ref:** `Services/ManualFilterWheelService.cs` (`RequestSwap`), `Services/EquipmentEventPublisher.cs` (`ManualFilterSwap`), `Endpoints/EquipmentEndpoints.cs` (`ClearGuiderCalibrationAsync`); client `lib/state/rig_prompts_state.dart`, `lib/widgets/imaging/guide_camera_panel.dart`. Tests `ManualFilterWheelServiceTest`, `EquipmentEndpointsGuiderCalibrationTest`, `rig_prompts_state_test`, `guide_camera_panel_test`.
+
+**Related:** #1185, #1298, ADR 0021, ADR 0022
+
+---
+
+## 2026-12-26 — `/server/info` says if plans run the loops on the safety monitor (#1185)
+
+**Endpoint(s) or area:** `GET /api/v1/server/info` (`ServerInfoDto`) gains `safety_loops` (bool, always true).
+
+**Decision:** the daemon says that its plans run `SafetyMonitorCondition` (Loop While Safe) and `LoopWhileUnsafe`. An older daemon loads them as unknown conditions and leaves out their whole block. The app reads the field when an imported NINA plan has one of the two, and warns before the upload if the field is missing, the rig does not answer, or none is connected.
+
+**Reasoning:** the version number does not tell the two daemons apart, and the older one says nothing itself.
+
+**Compatibility:** additive. A client reads a missing field as false. An older client ignores it; it warns of the two loops with every rig.
+
+**Spec ref:** `Contracts/ServerStateDtos.cs`; client `lib/services/server_api.dart`, `lib/widgets/sequencer/sequence_import.dart`; `docs/specs/sequence-v2.md`. Tests `CompositionRootSmokeTest`, `server_api_info_test`, `sequence_import_test`.
+
+**Related:** #1185, ADR 0018

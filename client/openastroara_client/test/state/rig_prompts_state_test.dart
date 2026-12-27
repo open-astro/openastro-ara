@@ -331,7 +331,7 @@ void main() {
   }
 
   /// The rig's word that a hand swap is asked for, or (null) over.
-  void swapEvent(int? pending, {String? name, String? current}) => events.add(
+  void swapEvent(int? pending, {String? name, String? current, bool again = false}) => events.add(
     WsEvent(
       type: 'equipment.filter_wheel.manual_swap',
       ts: DateTime.utc(2026, 10, 7),
@@ -341,6 +341,7 @@ void main() {
         'pending_slot': pending,
         'pending_name': name,
         'current_name': current,
+        if (again) 'asked_again': true,
       },
     ),
   );
@@ -642,6 +643,17 @@ void main() {
       swapEvent(0, name: 'L');
       await pumpEventQueue();
       expect(prompts().single.slot, 0, reason: 'the same filter, asked for anew');
+    });
+
+    test('comes back after Later when the same filter is asked for once more', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      close(prompts().single);
+      swapEvent(1, name: 'Ha', current: 'L', again: true);
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      swapEvent(1, name: 'Ha', current: 'L', again: true);
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa], reason: 'open already: still one question');
     });
 
     test('a swap that changes while it is open is one prompt, with the new facts', () async {

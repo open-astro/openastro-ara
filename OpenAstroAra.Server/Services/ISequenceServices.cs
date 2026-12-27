@@ -193,6 +193,11 @@ public interface ISequencerService {
     /// waiting: the Session's reading in <see cref="RigOccupancy"/>.</summary>
     bool HasUnfinishedRun { get; }
 
+    /// <summary>#1185 — whether a Start of plan <paramref name="id"/> would begin no run now: it runs already (the Start is
+    /// answered and starts nothing), or the run of another plan is not over (the Start is refused). Flats that Ara started by
+    /// itself do not count: they give way.</summary>
+    bool StartBeginsNothing(Guid id);
+
     /// <summary>#1589 — a start of guiding from the guider panel has ended. A paused run stays paused: the user is told so
     /// when the start worked, and a run held by a failure gets its unattended-shutdown clock back, which the tap on the
     /// panel had cancelled.</summary>
@@ -205,6 +210,16 @@ public interface ISequencerService {
     /// only an explicit user command clears it. Returns the count of runs whose gate was released.
     /// </summary>
     Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
+    /// <summary>
+    /// #1901 — the bad weather paused the given runs on a rig with a dome, or on one where nothing watches the weather any
+    /// more. From now on, until somebody releases it, such a run goes on only when the dome is not in the way
+    /// (<see cref="SafetyReactionService.DomeInTheWay"/>): a person's Resume is refused with <c>dome-not-open</c>, and a
+    /// daemon's resume leaves it paused. Only a run the daemon paused is marked. Returns every run that waits like that now,
+    /// earlier ones too.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> MarkPausedBehindDomeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
 
     /// <summary>
     /// §42.2 — which of <paramref name="ids"/> are still under daemon pause custody (a safety or
