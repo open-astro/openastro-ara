@@ -53,7 +53,7 @@ namespace OpenAstroAra.Test {
             ["strong amplifier glow"] = Camera with { Glow = 250, Warm = 4 },
             ["a narrow strip of amplifier glow"] = Camera with { Glow = 4000, GlowReach = 0.01 },
             ["cooled"] = Camera with { HotPart = 0.0005, Glow = 0 },
-            ["cooled, no pixel above 4095"] = Camera with { HotPart = 0.0005, HotSpread = 0.1, BlackLevel = 2000, Step = 4 },
+            ["cooled, no pixel above 1023"] = Camera with { HotPart = 0.0005, HotLevel = 200, HotSpread = 0.1, BlackLevel = 500, Step = 4, Glow = 20 },
             ["large sensor, four times the hot pixels"] = Camera with { Width = 3096, Height = 2080, Warm = 4 },
         };
 

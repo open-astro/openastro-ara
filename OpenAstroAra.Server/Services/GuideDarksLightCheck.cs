@@ -84,8 +84,8 @@ public static class GuideDarksLightCheck {
 
         var stars = CountSharp(longPixels, width, height, step);
         var soft = CountSoft(longPixels, width, height, step);
-        var light = longMedian - shortMedian > Allowed(FrameRise, range, step)
-            || regionRise > Allowed(RegionRise, range, step)
+        var light = longMedian - shortMedian > Allowed(FrameRise, range)
+            || regionRise > Allowed(RegionRise, range)
             || regionLevel > LitLevel || regionLevel >= 0.98 * range;
         return new GuideDarksLightReading(
             stars >= MaxStars || soft >= MaxStars ? "stars" : light ? "light" : null,
@@ -95,11 +95,9 @@ public static class GuideDarksLightCheck {
     /// <summary>A camera that sends its own 8, 10 or 12 bits, not scaled to 16, never goes above that range.</summary>
     private static int Range(int max) => max <= 255 ? 255 : max <= 1023 ? 1023 : max <= 4095 ? 4095 : 65535;
 
-    /// <summary>The allowed rise for this range (ADU). Never less than 1/16 of the limit (1/32 on an 8-bit camera),
-    /// because a cooled camera with no hot pixel above 4095 looks like a 12-bit one. One step of the camera's scale is on top:
-    /// an 8-bit camera scaled to 16 bits goes up by 256 at a time.</summary>
-    private static double Allowed(double rise, int range, int step) =>
-        Math.Max(rise / (range == 255 ? 32 : 16), rise * range / 65535) + (step > 1 ? step : 0);
+    /// <summary>The allowed rise for this range (ADU). Never less than 50 (25 on an 8-bit camera): a cooled camera with no hot
+    /// pixel looks like one with a small range.</summary>
+    private static double Allowed(double rise, int range) => Math.Max(range == 255 ? 25 : 50, rise * range / 65535);
 
     /// <summary>The step between two levels of the frame: 16 for a 12-bit camera scaled to 16 bits.</summary>
     private static int Step(ReadOnlySpan<ushort> pixels) {
