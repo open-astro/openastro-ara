@@ -2003,7 +2003,7 @@ Order (left-to-right, the most used first, then the rest in device-type order):
 Two vertical sections:
 
 **Profile selector** (top, fixed-height):
-- Dropdown listing all profiles from `~/.config/openastroara/profiles/`
+- Dropdown listing all profiles that the daemon has (`GET /api/v1/profiles`)
 - "Active profile: <name>" label
 - Gear icon → opens profile editor in a modal
 
