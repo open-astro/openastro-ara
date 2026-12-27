@@ -169,12 +169,11 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void The_bright_side_does_not_turn_the_direction_of_a_shadow_that_is_off_centre() {
-            // A shadow off centre without coma pushes the light the other way. The shadows scatter too much for a verdict
-            // of their own here, and the light alone would point to the wrong side.
-            var stars = NearCentreStars(6, 0.0, 0.0);
-            for (int i = 0; i < stars.Count; i++) {
-                stars[i].DonutCentroidOffsetX = i % 2 == 0 ? 6.0 : 0.0;
-                stars[i].DonutLopsidedX = -1.0;
+            // Coma puts the shadow and the light on the same side. Here they lie on opposite sides, so the light must not
+            // speak for the shadow: no verdict is better than an alarm toward the wrong side.
+            var stars = NearCentreStars(8, 0.8, 0.0);
+            foreach (var star in stars) {
+                star.DonutLopsidedX = -1.0;
             }
             Assert.That(CollimationEvaluator.Evaluate(stars, W, H).Severity, Is.EqualTo(CollimationSeverity.Insufficient));
         }
