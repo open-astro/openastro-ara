@@ -65,8 +65,10 @@ namespace OpenAstroAra.Test {
         public bool CopiesWork = true;
         public bool KnowsCancel = true;
         public bool SaysItsDarks = true;
-        /// <summary>The guider is connected and does not say its binning.</summary>
+        /// <summary>The guider is connected and gives no answer about its binning.</summary>
         public bool Silent;
+        /// <summary>The guider answers that its camera is not connected when it is asked for the binning.</summary>
+        public volatile bool CameraOff;
         public bool DefectMapInUse;
         public IReadOnlyList<int> Exposures = GuideDarksRules.GuiderExposuresMs;
         public string Mark = "new";
@@ -138,7 +140,7 @@ namespace OpenAstroAra.Test {
                 library = new GuideDarksLibrary(LibraryPath, File is not null, File?.Binning == Binning, InUse is not null, DefectMapInUse,
                     InUse?.ByMs.Count ?? 0, InUse?.ByMs.Keys.Min() ?? 0, InUse?.ByMs.Keys.Max() ?? 0);
             }
-            return Task.FromResult<GuideDarksFacts?>(new GuideDarksFacts(Binning, Exposures, library, KeepsCopies));
+            return Task.FromResult<GuideDarksFacts?>(new GuideDarksFacts(CameraOff ? null : Binning, Exposures, library, KeepsCopies));
         }
 
         public async Task<int> SetBinningAsync(int binning, CancellationToken ct) {

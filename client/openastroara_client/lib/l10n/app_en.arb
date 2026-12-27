@@ -12262,6 +12262,8 @@
   "@refusalManualWheelNoFilters": {"description": "Refusal (manual-wheel-no-filters): a filter was picked on a filter wheel turned by hand, and no filter names are saved for it"},
   "refusalGuideCameraInUse": "That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.",
   "@refusalGuideCameraInUse": {"description": "Refusal (guide-camera-in-use): the camera picked as the main camera is the one the connected guider uses"},
+  "refusalGuideBinningUnknown": "The guider does not say which binning the guide camera uses, so Ara builds no darks. Check that the guide camera is connected, then try again.",
+  "@refusalGuideBinningUnknown": {"description": "Refusal (guide-binning-unknown, #2321): a guide dark build while the guider gives no answer about the guide camera's binning, or its camera is not connected"},
   "refusalOffsetCalibrationNotRunning": "No focus offset calibration is running, so there is nothing to stop.",
   "@refusalOffsetCalibrationNotRunning": {"description": "Refusal (offset-calibration-not-running): a cancel of the focus offset calibration while none runs"},
   "refusalOffsetCalibrationNoResults": "There are no newly measured focus offsets to save or discard.",

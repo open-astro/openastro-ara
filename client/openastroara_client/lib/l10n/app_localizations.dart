@@ -16721,6 +16721,12 @@ abstract class AppLocalizations {
   /// **'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.'**
   String get refusalGuideCameraInUse;
 
+  /// Refusal (guide-binning-unknown, #2321): a guide dark build while the guider gives no answer about the guide camera's binning, or its camera is not connected
+  ///
+  /// In en, this message translates to:
+  /// **'The guider does not say which binning the guide camera uses, so Ara builds no darks. Check that the guide camera is connected, then try again.'**
+  String get refusalGuideBinningUnknown;
+
   /// Refusal (offset-calibration-not-running): a cancel of the focus offset calibration while none runs
   ///
   /// In en, this message translates to:

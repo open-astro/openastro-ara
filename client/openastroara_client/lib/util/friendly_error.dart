@@ -131,6 +131,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.notManualFilterWheel => l.refusalNotManualFilterWheel,
     RefusalCause.manualWheelNoFilters => l.refusalManualWheelNoFilters,
     RefusalCause.guideCameraInUse => l.refusalGuideCameraInUse,
+    RefusalCause.guideBinningUnknown => l.refusalGuideBinningUnknown,
     RefusalCause.offsetCalibrationNotRunning =>
       l.refusalOffsetCalibrationNotRunning,
     RefusalCause.offsetCalibrationNoResults =>

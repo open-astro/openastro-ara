@@ -2388,7 +2388,7 @@ paths:
       tags:
         - Equipment
       summary: 'Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).'
-      description: 'Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`) or a build runs (`routine` `guide_darks`).'
+      description: 'Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`) or a build runs (`routine` `guide_darks`), and `guide-binning-unknown` while the guider does not say the guide camera''s binning.'
       operationId: BuildGuideDarks
       requestBody:
         content:
@@ -16950,6 +16950,7 @@ components:
         - manual-wheel-no-filters
         - guide-camera-in-use
         - dome-not-open
+        - guide-binning-unknown
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

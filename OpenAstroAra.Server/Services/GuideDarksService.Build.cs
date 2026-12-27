@@ -194,9 +194,11 @@ public sealed partial class GuideDarksService {
         var gain = settings?.GuideCameraGain ?? 0;
         var setpoint = await SetpointQuietlyAsync(ct).ConfigureAwait(false);
         var facts = await _rig.FactsAsync(ct).ConfigureAwait(false) ?? throw new InvalidOperationException("the guider did not answer.");
+        // The camera can have gone while the build waited for the cap.
+        var start = facts.Binning ?? throw new InvalidOperationException("the guider does not say the guide camera's binning.");
         var canCancel = await _rig.CanCancelBuildAsync(ct).ConfigureAwait(false);
         var library = changes.Before = facts.Library;
-        var start = changes.StartBinning = facts.Binning;
+        changes.StartBinning = start;
         changes.Binning = start;
         changes.Path = library?.Path;
         if (library?.Path is { } at && _rig.Copies(at).Any(n => GuideDarksRules.BeforeBuildBinning(n) is not null)) {
@@ -563,9 +565,10 @@ public sealed partial class GuideDarksService {
         }
     }
 
-    /// <summary>A copy from before a build that this run of Ara knows nothing of: Ara ended in the middle of it.</summary>
+    /// <summary>A copy from before a build that this run of Ara knows nothing of: Ara ended in the middle of it. It is taken up
+    /// once the guider says the binning, which may have to go back too.</summary>
     private void NoteCopyLeftBehind(GuideDarksFacts? facts) {
-        if (facts is not { KeepsCopies: true, Library: { Path: { } path } library }) {
+        if (facts is not { KeepsCopies: true, Binning: int now, Library: { Path: { } path } library }) {
             return;
         }
         lock (_gate) {
@@ -575,7 +578,7 @@ public sealed partial class GuideDarksService {
             if (_rig.Copies(path).Select(GuideDarksRules.BeforeBuildBinning).FirstOrDefault(b => b is not null) is int start) {
                 WaitLocked(new Waiting(new Changes {
                     StartBinning = start,
-                    Binning = facts.Binning,
+                    Binning = now,
                     Before = library with { Exists = true, Loaded = !library.DefectMapLoaded },
                     Path = path,
                     HasBackup = true,

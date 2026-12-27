@@ -241,6 +241,25 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // Taken for 1×1, the camera would stay at 2×2 with the darks of 1×1.
+        [Test]
+        public async Task A_copy_left_behind_waits_until_the_guider_says_its_binning() {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                rig.Files[Before] = had;
+                rig.Has(2, "half", 500, 1000);
+                (rig.Binning, rig.CameraOff) = (2, true);
+                await StateAsync(svc);
+                await Task.Delay(200);
+                Assert.That(rig.Files.ContainsKey(Before), Is.True);
+                rig.CameraOff = false;
+                await StateAsync(svc);
+                await UntilAsync(() => !rig.Files.ContainsKey(Before), "the darks never came back");
+                Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((1, had, had)));
+            }
+        }
+
         // Everything that puts back acts on the profile that the guider has open.
         [TestCase(true)]
         [TestCase(false)]
@@ -1119,20 +1138,34 @@ namespace OpenAstroAra.Test {
         }
 
         // The binning in use is not known: a build for another one would change it.
-        [Test]
-        public async Task No_build_is_accepted_while_the_guider_does_not_say_its_binning() {
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task No_build_is_accepted_while_the_guider_does_not_say_its_binning(bool cameraOff) {
             var (svc, rig, _) = Make();
             using (svc) {
-                (rig.Binning, rig.KeepsCopies, rig.Silent) = (2, false, true);
-                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None),
-                    Throws.InstanceOf<InvalidOperationException>());
-                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Throws.InstanceOf<InvalidOperationException>());
-                rig.Silent = false;
+                (rig.Binning, rig.KeepsCopies, rig.Silent, rig.CameraOff) = (2, false, !cameraOff, cameraOff);
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), RefusesForTheBinning());
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), RefusesForTheBinning());
+                (rig.Silent, rig.CameraOff) = (false, false);
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.That((rig.Calls.Count, rig.Binning), Is.EqualTo((0, 2)));
                 await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None);
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.That((rig.Binning, rig.File!.Binning), Is.EqualTo((2, 2)));
+            }
+        }
+
+        [Test]
+        public async Task A_camera_that_goes_while_the_build_waits_for_the_cap_ends_it_with_nothing_changed() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Binning = 2;
+                await svc.StartAsync(new GuideDarksBuildRequestDto(Binnings: OnlyTwo), CancellationToken.None);
+                rig.CameraOff = true;
+                svc.Continue();
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Failed));
+                Assert.That(rig.Calls, Is.EqualTo(List("light check")));
             }
         }
 
@@ -1154,6 +1187,9 @@ namespace OpenAstroAra.Test {
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
             }
         }
+
+        internal static NUnit.Framework.Constraints.IResolveConstraint RefusesForTheBinning() =>
+            Throws.InstanceOf<RefusalException>().With.Property(nameof(RefusalException.Cause)).EqualTo(RefusalCatalog.GuideBinningUnknown);
 
         internal static NUnit.Framework.Constraints.IResolveConstraint Refuses(string routine) =>
             Throws.InstanceOf<RefusalException>()

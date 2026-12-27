@@ -65,6 +65,9 @@ public static class RefusalCatalog {
     // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token,
     // or `guiding` for guiding by itself).
     public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
+    // A guide dark build (#2321) while the guider does not say the guide camera's binning: it gives no answer, or its camera is
+    // not connected. The build could then change the binning in use.
+    public static readonly RefusalCause GuideBinningUnknown = new("guide-binning-unknown", 409, "The guide camera's binning is not known");
     // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
     // no-camera too) lists them all: camera, focuser, filter_wheel. A filter change without its wheel has no `missing`.
     public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
@@ -159,6 +162,6 @@ public static class RefusalCatalog {
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
-        DomeNotOpen,
+        DomeNotOpen, GuideBinningUnknown,
     ];
 }

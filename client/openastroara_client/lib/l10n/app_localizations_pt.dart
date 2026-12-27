@@ -10270,6 +10270,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.';
 
   @override
+  String get refusalGuideBinningUnknown =>
+      'The guider does not say which binning the guide camera uses, so Ara builds no darks. Check that the guide camera is connected, then try again.';
+
+  @override
   String get refusalOffsetCalibrationNotRunning =>
       'No focus offset calibration is running, so there is nothing to stop.';
 
@@ -25148,6 +25152,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalGuideCameraInUse =>
       'Essa é a câmera de guiagem, e o Guia a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o Guia primeiro. Para focar a câmera de guiagem, use o foco ao vivo dela.';
+
+  @override
+  String get refusalGuideBinningUnknown =>
+      'O guia não informa o binning da câmera de guiagem, então o Ara não faz darks. Verifique se a câmera de guiagem está conectada e tente de novo.';
 
   @override
   String get refusalOffsetCalibrationNotRunning =>

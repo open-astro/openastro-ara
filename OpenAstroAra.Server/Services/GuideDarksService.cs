@@ -89,9 +89,10 @@ public interface IGuideDarksRig {
     Task PublishAsync(WsEvent type, JsonObject payload);
 }
 
-/// <summary>What the connected guider says: its camera's binning now, the exposures it offers (empty: it does not say),
-/// its dark file, and whether Ara can keep copies of that file beside it.</summary>
-public sealed record GuideDarksFacts(int Binning, IReadOnlyList<int> ExposuresMs, GuideDarksLibrary? Library, bool KeepsCopies);
+/// <summary>What the connected guider says: its camera's binning now (null: it does not say, as while the camera is not
+/// connected), the exposures it offers (empty: it does not say), its dark file, and whether Ara can keep copies of that file
+/// beside it.</summary>
+public sealed record GuideDarksFacts(int? Binning, IReadOnlyList<int> ExposuresMs, GuideDarksLibrary? Library, bool KeepsCopies);
 
 /// <summary>The guider's dark file. <c>Compatible</c>: its frame size is the camera's now. The guider says nothing of the
 /// gain, temperature or day it was taken.</summary>
@@ -560,11 +561,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     }
 
     /// <summary>Start a build of <paramref name="request"/>, or of what Ara guides with. With a cover Ara can close it starts
-    /// at once; else it waits for the person's cap (<see cref="Continue"/>). Refused (409) without a connected guider that
-    /// answers, and (ADR 0022) while one runs, while guiding and while a routine uses the guide camera.</summary>
+    /// at once; else it waits for the person's cap (<see cref="Continue"/>). Refused (409) without a connected guider, and
+    /// (ADR 0022) while the guide camera's binning is not known, while one runs, while guiding and while a routine uses the
+    /// guide camera.</summary>
     public async Task<GuideDarksDto> StartAsync(GuideDarksBuildRequestDto? request, CancellationToken ct) {
         ThrowIfNotFree();
-        var facts = await FactsForBuildAsync(ct).ConfigureAwait(false);
+        var (facts, _) = await FactsForBuildAsync(ct).ConfigureAwait(false);
         var settings = _rig.Settings();
         var plan = Plan(request, settings, Record(), facts);
         var device = CoverKindQuietly() == "device";
@@ -621,12 +623,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             }
         }
         ThrowIfNotFree();
-        var facts = await FactsForBuildAsync(ct).ConfigureAwait(false);
+        var (facts, binning) = await FactsForBuildAsync(ct).ConfigureAwait(false);
         var settings = _rig.Settings();
         var range = DefaultRange(settings, facts);
         var min = valid.MinExposureMs ?? Math.Min(range.MinMs, valid.MaxExposureMs ?? range.MinMs);
         var max = valid.MaxExposureMs ?? Math.Max(range.MaxMs, min);
-        var plan = new BuildPlan([facts.Binning], min, max, GuideDarksRules.Exposures(facts.ExposuresMs, min, max), valid.FrameCount,
+        var plan = new BuildPlan([binning], min, max, GuideDarksRules.Exposures(facts.ExposuresMs, min, max), valid.FrameCount,
             OneBinning(facts, Record()), Chosen: min > range.MinMs || max < range.MaxMs, KeepOthers: !valid.ClearExisting,
             Notes: valid.Notes, LoadAfter: valid.LoadAfter, Key: idempotencyKey);
         var device = CoverKindQuietly() == "device";
@@ -641,10 +643,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         return accepted;
     }
 
-    /// <summary>What the guider says now. Without it the binning in use is not known, and a build could change it.</summary>
-    private async Task<GuideDarksFacts> FactsForBuildAsync(CancellationToken ct) =>
-        await FactsQuietlyAsync(ct, fresh: true).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("The guider did not answer, so no guide darks are built. Check that it is connected, then try again.");
+    /// <summary>What the guider says now. A build that does not know the binning in use could change it.</summary>
+    private async Task<(GuideDarksFacts Facts, int Binning)> FactsForBuildAsync(CancellationToken ct) =>
+        await FactsQuietlyAsync(ct, fresh: true).ConfigureAwait(false) is { Binning: int binning } facts
+            ? (facts, binning)
+            : throw new RefusalException(RefusalCatalog.GuideBinningUnknown,
+                "The guider does not say the guide camera's binning, so no guide darks are built. Check that the guide camera is connected, then try again.");
 
     private void ThrowIfNotFree() {
         if (!_rig.GuiderConnected()) {

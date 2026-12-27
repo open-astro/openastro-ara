@@ -2770,6 +2770,7 @@
   "refusalNotManualFilterWheel": "A roda de filtros manual não está em uso, então não há troca manual para confirmar ou cancelar.",
   "refusalManualWheelNoFilters": "A roda de filtros manual ainda não tem filtros. Dê nome a eles em Configurações da roda de filtros e tente de novo.",
   "refusalGuideCameraInUse": "Essa é a câmera de guiagem, e o Guia a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o Guia primeiro. Para focar a câmera de guiagem, use o foco ao vivo dela.",
+  "refusalGuideBinningUnknown": "O guia não informa o binning da câmera de guiagem, então o Ara não faz darks. Verifique se a câmera de guiagem está conectada e tente de novo.",
   "refusalOffsetCalibrationNotRunning": "Nenhuma calibração dos offsets de foco está em andamento, então não há nada para parar.",
   "refusalOffsetCalibrationNoResults": "Não há offsets de foco recém-medidos para salvar ou descartar.",
   "refusalAutofocusNotRunning": "Nenhum foco automático está em andamento, então não há nada para cancelar.",

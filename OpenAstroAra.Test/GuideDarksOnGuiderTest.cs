@@ -317,6 +317,35 @@ namespace OpenAstroAra.Test {
                 Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
         }
 
+        private static Func<string, string> Error(int code, string message) =>
+            id => $"{{\"jsonrpc\":\"2.0\",\"error\":{{\"code\":{code},\"message\":\"{message}\"}},\"id\":{id}}}";
+
+        // openastro-guider answers so while its camera is off. The camera can come back at 2×2 while the build waits for the cap.
+        [Test]
+        public async Task A_guider_whose_camera_is_not_connected_gets_no_build() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRawRpc("get_camera_binning", Error(1, "camera not connected"));
+            await Assert.ThatAsync(() => b.Darks.StartAsync(null, CancellationToken.None), GuideDarksBuildTest.RefusesForTheBinning());
+            await Assert.ThatAsync(() => b.Darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), GuideDarksBuildTest.RefusesForTheBinning());
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Choices!.ExposuresMs, Is.EqualTo(Offered), "the rest of what it says still counts");
+        }
+
+        [Test]
+        public async Task A_guider_without_the_binning_command_still_gets_a_build_at_one_by_one() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRawRpc("get_camera_binning", Error(-32601, "method not found"));
+            Assert.That((await b.Darks.StartAsync(null, CancellationToken.None)).Binnings, Is.EqualTo(OnlyOne));
+        }
+
+        [Test]
+        public async Task A_camera_that_is_gone_after_the_change_does_not_read_as_one_that_cannot_bin() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("get_connected", true);
+            b.Fake.OnRawRpc("get_camera_binning", Error(1, "camera not connected"));
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+        }
+
         // The guider goes on with a build whose link dropped, and writes its file at the end of it.
         [Test]
         public async Task A_link_lost_in_a_build_does_not_cost_the_darks_from_before() {
