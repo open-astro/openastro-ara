@@ -2,30 +2,66 @@
 # The part of the Linux smoke that runs inside the container (#1202); called by
 # linux-smoke.sh, which says what it is for.
 #
-#   linux-smoke-container.sh install <family> <runtime package>...   as root
-#   linux-smoke-container.sh run                                     as the user "smoke"
+#   linux-smoke-container.sh install <family> <image> <runtime package>...   as root
+#   linux-smoke-container.sh probes                                          as root
+#   linux-smoke-container.sh run                                             as the user "smoke"
 #
-# The app is in /bundle, these scripts are in /smoke, and what they see is left in /tmp/smoke.
+# The app is in /bundle, these scripts are in /smoke, the library of the probes is in /stub,
+# and what they see is left in /tmp/smoke.
 set -euo pipefail
 export LC_ALL=C.UTF-8
 seen=/tmp/smoke
 here="$(cd "$(dirname "$0")" && pwd)"
 
-add_packages() {
+# A download can fail for a moment.
+retry() { "$@" || { sleep 5; "$@"; } || { sleep 20; "$@"; }; }
+
+# What differs between the families: the package command, and in tools() the names
+# of the packages that the smoke itself needs. No recommended packages: the table
+# alone has to be enough.
+refresh() {
   case "$family" in
-    # No recommended packages: the table alone has to be enough.
-    debian) DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends "$@" >"$seen/packages.log" 2>&1 ;;
-    *) echo "::error::no way to install packages on '$family' yet"; exit 1 ;;
-  esac || { tail -30 "$seen/packages.log"; echo "::error::could not install: $*"; exit 1; }
+    debian) apt-get update -q --error-on=any ;;
+    fedora) ;;
+    arch)
+      # The packages of the day in the image's name: a new one can't break the check overnight.
+      [[ "$image" =~ :base-([0-9]{4})([0-9]{2})([0-9]{2})\. ]] || { echo "no date in the image's name: $image"; return 1; }
+      day="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${BASH_REMATCH[3]}"
+      echo "Server = https://archive.archlinux.org/repos/$day/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist
+      pacman -Syu --noconfirm
+      ;;
+    *) echo "::error::unknown package family '$family'"; exit 1 ;;
+  esac
+}
+
+add() {
+  case "$family" in
+    debian) DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$@" ;;
+    fedora) dnf install -y --setopt=install_weak_deps=False "$@" ;;
+    arch) pacman -S --noconfirm --needed "$@" ;;
+  esac
+}
+
+tools() {
+  case "$family" in
+    debian) echo weston python3-minimal gstreamer1.0-tools ;;
+    fedora) echo weston python3 gstreamer1 dbus-daemon ;;
+    arch) echo weston python gstreamer ;;
+  esac
+}
+
+packages() {
+  retry "$@" >>"$seen/packages.log" 2>&1 || { tail -30 "$seen/packages.log"; echo "::error::failed three times: $*"; exit 1; }
 }
 
 install() {
   family="$1"
-  shift
+  image="$2"
+  shift 2
   mkdir -p "$seen"
-  if [ "$family" = debian ]; then apt-get update -q -o Acquire::Retries=3 >/dev/null; fi
+  packages refresh
   echo "Runtime packages: $*"
-  add_packages "$@"
+  packages add "$@"
 
   # Before the packages of the smoke itself come in, which could bring a
   # library along that a person's computer would lack.
@@ -35,10 +71,28 @@ install() {
   LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=1 LD_DEBUG=bindings /bundle/openastroara 2>&1 |
     grep _Unwind_ >"$seen/unwind.txt" || true
 
-  add_packages weston python3-minimal gstreamer1.0-tools
+  # shellcheck disable=SC2046  # one argument for each package
+  packages add $(tools)
   python3 "$here/check-linux-smoke.py" libraries "$seen"
   useradd --create-home smoke
   chown -R smoke "$seen"
+}
+
+# The app chooses how WebKit draws before it looks for a screen. With no screen it
+# says what it chose and ends, which takes a moment.
+probe() {
+  env WAYLAND_DISPLAY=none XDG_RUNTIME_DIR=/nowhere "${@:2}" timeout 30 /bundle/openastroara >"$seen/probe-$1.txt" 2>&1 || true
+}
+
+probes() {
+  mkdir /dev/dri
+  probe empty
+  # Not a number that a card of this computer can have: /sys is the computer's own.
+  touch /dev/dri/renderD999
+  probe refused LD_PRELOAD=/stub/gbm.so
+  probe preset LD_PRELOAD=/stub/gbm.so WEBKIT_DISABLE_DMABUF_RENDERER=1
+  rm -r /dev/dri
+  python3 "$here/check-linux-smoke.py" probes "$seen"
 }
 
 # Under dbus-run-session: a screen and the app. There is no Secret Service, as on
@@ -82,7 +136,7 @@ session() {
   done
   if [ -z "$ok" ]; then
     echo "--- the app's log, without the Wayland messages"
-    grep -v '^\[ *[0-9]*\.[0-9]*\]' "$seen/app.log" | tail -60 || true
+    grep -v '^\[[ 0-9:.]*\]' "$seen/app.log" | tail -60 || true
     echo "--- weston's log"
     tail -20 "$seen/weston.log"
   fi
@@ -92,6 +146,7 @@ session() {
 
 case "$1" in
   install) shift; install "$@" ;;
+  probes) probes ;;
   run)
     HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"
     XDG_RUNTIME_DIR="$(mktemp -d)"
@@ -104,5 +159,5 @@ case "$1" in
       { echo "--- the session's log"; tail -40 "$seen/session.log"; exit 1; }
     ;;
   session) session ;;
-  *) echo "usage: $0 install|run" >&2; exit 2 ;;
+  *) echo "usage: $0 install|probes|run" >&2; exit 2 ;;
 esac
