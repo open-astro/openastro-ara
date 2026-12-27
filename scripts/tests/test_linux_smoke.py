@@ -1,5 +1,5 @@
-"""The Linux smoke (#1202): what counts as an app that works, which packages it
-gets, and what the two shell scripts do with their container.
+"""The Linux smoke (#1202, #1203): what counts as an app that works, which packages
+it gets, and what the two shell scripts do with their container.
 
 The app itself runs in CI only. These hold the judge to account: it must turn
 down a blank picture, a missing library and a logged fault, or the green check
@@ -140,6 +140,40 @@ class LogTest(unittest.TestCase):
         self.assertIn(f'reason = "{check.PROBES["refused"][0].removeprefix("planetarium_overlay: ").partition(", ")[0]}";', overlay)
 
 
+class InstalledTest(unittest.TestCase):
+    """The part of linux-smoke-container.sh that starts the app from the package,
+    with an app of its own and no wait."""
+
+    def start(self, app):
+        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
+        function = script[script.index("installed() {") : script.index("# Under dbus-run-session")]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "openastroara").write_text(f"#!/bin/sh\n{app}\n")
+            (Path(tmp) / "openastroara").chmod(0o755)
+            (Path(tmp) / "log").write_text(LOG)
+            return subprocess.run(
+                ["bash", "-c", f"set -euo pipefail\nsleep() {{ command sleep 0.2; }}\n{function}\ninstalled"],
+                env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "seen": tmp, "here": str(SCRIPTS)},
+                capture_output=True,
+                text=True,
+            )
+
+    def test_an_app_that_stays_up_with_a_clean_log_passes(self):
+        run = self.start('cat "$seen/log"; exec sleep 60')
+        self.assertEqual((run.returncode, run.stdout), (0, "The installed app is up.\n"))
+
+    def test_an_app_that_ends_or_logs_a_fault_or_nothing_fails(self):
+        for app, why in (
+            ('cat "$seen/log"', "the installed app ended by itself"),
+            ('cat "$seen/log"; echo "Gdk-CRITICAL **: bad"; exec sleep 60', "the app logged a fault: Gdk-CRITICAL **: bad"),
+            ("exec sleep 60", "the app did not log"),
+        ):
+            with self.subTest(app=app):
+                run = self.start(app)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(why, run.stdout)
+
+
 class ProbesTest(unittest.TestCase):
     """What the app logs on its choice of how WebKit draws, with no screen to open."""
 
@@ -261,6 +295,14 @@ class RuntimePackagesTest(unittest.TestCase):
         self.assertEqual(runtime.packages(self.TABLE, "debian"), ["snd-base", "snd-good", "snd-pw", "portal"])
         self.assertEqual(runtime.packages(self.TABLE, "arch"), ["sound", "portal"])
 
+    def test_the_optional_rows_are_asked_for_on_their_own(self):
+        self.assertEqual(runtime.packages(self.TABLE, "arch", optional=True), ["gps"])
+        said = subprocess.run(
+            ["python3", str(SCRIPTS / "linux-runtime-packages.py"), "debian", "optional"], capture_output=True, text=True
+        )
+        self.assertEqual(said.stdout.split(), runtime.packages(runtime.RUNNING.read_text(), "debian", optional=True))
+        self.assertIn("xdg-desktop-portal", said.stdout.split())
+
     def test_a_table_it_cannot_read_is_an_error_and_not_fewer_packages(self):
         for old, new in (("`sound` | `sound`", "`sound` | sound"), ("| Need | Debian/Ubuntu", "| Needs | Debian"), ("`snd-pw`", "`snd pw`")):
             with self.subTest(new=new), self.assertRaises(ValueError):
@@ -278,10 +320,10 @@ class InstallTest(unittest.TestCase):
     """The part of linux-smoke-container.sh that knows the families, with package
     commands that write down what they are told."""
 
-    def packages(self, family, image="x:1", fails=0):
+    def packages(self, family, image="x:1", fails=0, add="one two"):
         """Run refresh() and add() as install() does; the first [fails] commands fail."""
         script = (SCRIPTS / "linux-smoke-container.sh").read_text()
-        functions = script[script.index("# A download can fail") : script.index("install() {")]
+        functions = script[script.index("# A download can fail") : script.index("# What the family's own tools say")]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for command in ("apt-get", "dnf", "pacman"):
@@ -291,7 +333,7 @@ class InstallTest(unittest.TestCase):
                 (root / command).chmod(0o755)
             functions = functions.replace("/etc/pacman.d/mirrorlist", str(root / "mirrorlist"))
             run = subprocess.run(
-                ["bash", "-c", f'set -euo pipefail\nsleep() {{ :; }}\n{functions}\npackages refresh\npackages add one two\necho "$(tools)"'],
+                ["bash", "-c", f'set -euo pipefail\nsleep() {{ :; }}\n{functions}\npackages refresh\npackages add {add}\necho "$(tools)"'],
                 env={"PATH": f"{root}:/usr/bin:/bin", "TOLD": str(root / "told"), "FAILS": str(fails)}
                 | {"family": family, "image": image, "seen": tmp},
                 capture_output=True,
@@ -311,6 +353,17 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual((run.returncode, told[-1]), (0, last), run.stdout)
                 self.assertIn("weston", run.stdout)
 
+    def test_the_apps_package_is_installed_from_its_file_with_what_it_depends_on(self):
+        for family, image, command in (
+            ("debian", "ubuntu:24.04", "apt-get install -y -q --no-install-recommends"),
+            ("fedora", "fedora:45", "dnf install -y --setopt=install_weak_deps=False"),
+            ("arch", "archlinux:base-20261220.0.641360", "pacman -U --noconfirm --needed"),
+        ):
+            with self.subTest(family=family):
+                file = str(SCRIPTS / "linux-smoke.sh")  # any file
+                run, told, _ = self.packages(family, image, add=file)
+                self.assertEqual((run.returncode, told[-1]), (0, f"{command} {file}"), run.stdout)
+
     def test_arch_takes_the_packages_of_the_day_of_its_image(self):
         _, told, mirrors = self.packages("arch", "archlinux:base-20261220.0.641360")
         self.assertEqual(mirrors, "Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch\n")
@@ -321,6 +374,18 @@ class InstallTest(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertEqual(told, [])
                 self.assertIn("no date in the image's name", run.stdout)
+
+    def test_an_optional_package_that_does_not_exist_fails(self):
+        for family, image, fails, told in (
+            ("debian", "x:1", 0, "apt-get install --simulate --no-install-recommends one two"),
+            ("arch", "archlinux:base-20261220.0.1", 0, "pacman -Si one two"),
+            # dnf says nothing and ends well when it finds none, as the one here does.
+            ("fedora", "x:1", 1, "dnf repoquery --quiet one"),
+        ):
+            with self.subTest(family=family):
+                run, last, _ = self.packages(family, image, add="one two\npackages known one two")
+                self.assertEqual((run.returncode, last[-1]), (fails, told), run.stdout)
+        self.assertIn("no package one", run.stdout)
 
     def test_a_download_is_tried_three_times(self):
         self.assertEqual(self.packages("fedora", fails=2)[0].returncode, 0)
@@ -340,11 +405,15 @@ class InstallTest(unittest.TestCase):
 class ContainerTest(unittest.TestCase):
     """linux-smoke.sh against a docker that writes down what it is told."""
 
-    def smoke(self, fail="", times=99):
+    def smoke(self, fail="", times=99, packages=("openastroara-client_1_amd64.deb", "openastroara-client-1.x86_64.rpm")):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "bundle/lib").mkdir(parents=True)
             (root / "bundle/lib/libapp.so").write_bytes(b"--smoke-planning")
+            (root / "packages").mkdir()
+            for name in packages:
+                (root / "packages" / name).touch()
+            (root / "told").touch()
             (root / "bin").mkdir()
             docker = root / "bin/docker"
             docker.write_text(
@@ -357,7 +426,7 @@ class ContainerTest(unittest.TestCase):
                     command.write_text("#!/bin/sh\nexit 0\n")
                 command.chmod(0o755)
             run = subprocess.run(
-                [str(SCRIPTS / "linux-smoke.sh"), "debian", "ubuntu:24.04", str(root / "bundle")],
+                [str(SCRIPTS / "linux-smoke.sh"), "debian", "ubuntu:24.04", str(root / "bundle"), str(root / "packages")],
                 env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "TOLD": str(root / "told"), "FAIL": fail}
                 | {"TIMES": str(times), "TMPDIR": tmp},
                 capture_output=True,
@@ -369,11 +438,21 @@ class ContainerTest(unittest.TestCase):
         code, told = self.smoke()
         self.assertEqual(code, 0)
         self.assertEqual([t.split()[0] for t in told], ["pull", "run", "exec", "network", "exec", "exec", "rm"])
-        packages = " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian"))
-        self.assertEqual(told[2], f"exec box /smoke/linux-smoke-container.sh install debian ubuntu:24.04 {packages}")
+        self.assertRegex(told[1], r" --volume \S+/packages:/packages:ro ")
+        self.assertEqual(
+            told[2], "exec box /smoke/linux-smoke-container.sh install debian ubuntu:24.04 /packages/openastroara-client_1_amd64.deb "
+            + " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian", optional=True)),
+        )
         self.assertEqual(told[3], "network disconnect bridge box")
         self.assertEqual(told[4], "exec box /smoke/linux-smoke-container.sh probes")
         self.assertEqual(told[5], "exec --user smoke box /smoke/linux-smoke-container.sh run")
+
+    def test_a_folder_without_the_one_package_of_the_family_fails_at_once(self):
+        for packages in ((), ("openastroara-client-1.x86_64.rpm",), ("openastroara-client_1_amd64.deb", "openastroara-client_2_amd64.deb")):
+            with self.subTest(packages=packages):
+                code, told = self.smoke(packages=packages)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(told, [])
 
     def test_no_package_of_the_smoke_is_a_password_store(self):
         script = (SCRIPTS / "linux-smoke-container.sh").read_text()

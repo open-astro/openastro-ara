@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the Linux smoke saw (#1202): is the app that started a working one?
+"""What the Linux smoke saw (#1202, #1203): is the app that started a working one?
 
 scripts/linux-smoke-container.sh starts the app in a container and leaves in
 one folder what it saw; this decides.
@@ -7,6 +7,7 @@ one folder what it saw; this decides.
   check-linux-smoke.py libraries <folder>  nothing the bundle links to is missing, and
                                            an error thrown in a plugin can be caught
   check-linux-smoke.py probes <folder>     the app gives the right reason for how WebKit draws
+  check-linux-smoke.py installed <folder>  the log of the app from the package is right
   check-linux-smoke.py drawn <folder>      the picture is there (says nothing: asked until it is)
   check-linux-smoke.py result <folder>     the app's log and picture are right
   check-linux-smoke.py has-start <bundle>  the bundle knows --smoke-planning
@@ -14,12 +15,13 @@ one folder what it saw; this decides.
 
 Each prints one line for every fault and exits 1 if there is any. The folder holds:
 
-  ldd.txt      `ldd` of every program and library in the bundle
+  ldd.txt      `ldd` of every program and library in the package
   unwind.txt   the loader's lines on the _Unwind_* functions (LD_DEBUG=bindings)
   probe-*.txt  what the app said on a computer with an empty folder for graphics cards,
                with a card that refuses a buffer, and with that card and the user's
                own WEBKIT_DISABLE_DMABUF_RENDERER
-  app.log      all the app printed, with WAYLAND_DEBUG=client and ARA_OVERLAY_DEBUG=1
+  installed.log  all the app from the package printed, with WAYLAND_DEBUG=client
+  app.log      the same of the smoke build, with ARA_OVERLAY_DEBUG=1 too
   picture.png  the screen, from weston-screenshooter
 
 The app's lines that are looked for are written by
@@ -212,6 +214,8 @@ def faults_of(what: str, folder: Path) -> list[str]:
         return missing_libraries(seen[0]) + unwind_faults(seen[1])
     if what == "probes":
         return [f for name in PROBES for f in probe_faults(name, (folder / f"probe-{name}.txt").read_text(errors="replace"))]
+    if what == "installed":
+        return log_faults((folder / "installed.log").read_text(errors="replace"))
     log = (folder / "app.log").read_text(errors="replace")
     picture = folder / "picture.png"
     png = picture.read_bytes() if picture.exists() else b""
@@ -219,7 +223,7 @@ def faults_of(what: str, folder: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in ("libraries", "probes", "drawn", "result", "has-start", "no-start"):
+    if len(argv) != 2 or argv[0] not in ("libraries", "probes", "installed", "drawn", "result", "has-start", "no-start"):
         print(__doc__, file=sys.stderr)
         return 2
     faults = faults_of(argv[0], Path(argv[1]))
