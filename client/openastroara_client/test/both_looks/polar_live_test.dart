@@ -465,6 +465,7 @@ void main() {
         });
         await settle(tester);
         expect(find.textContaining('The connection to the mount was lost while it turned'), findsWidgets);
+        // Nor on the Checklist's own row, in Full.
         expect(find.textContaining("the rig's own sentence"), findsNothing);
         await closeLook(tester, c);
       },
