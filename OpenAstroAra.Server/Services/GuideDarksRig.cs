@@ -105,16 +105,18 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         try {
             Directory.CreateDirectory(workDir);
             var link = capture.ConnectedLink();
-            var (shortPixels, _, _) = await FrameAsync(link, shortMs, workDir, stopped.Token).ConfigureAwait(false);
-            var (longPixels, width, height) = await FrameAsync(link, longMs, workDir, stopped.Token).ConfigureAwait(false);
-            return new GuideDarksTestFrames(shortPixels, longPixels, width, height);
+            return await _guider.WithoutNoiseReductionAsync(async () => {
+                var (shortPixels, _, _, _) = await FrameAsync(link, shortMs, workDir, stopped.Token).ConfigureAwait(false);
+                var (longPixels, width, height, eightBit) = await FrameAsync(link, longMs, workDir, stopped.Token).ConfigureAwait(false);
+                return new GuideDarksTestFrames(shortPixels, longPixels, width, height, eightBit);
+            }, stopped.Token).ConfigureAwait(false);
         } finally {
             await claim.ReleaseAsync().ConfigureAwait(false);
             try { Directory.Delete(workDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
-    private async Task<(ushort[] Pixels, int Width, int Height)> FrameAsync(IGuideCaptureLink link, int exposureMs, string workDir, CancellationToken ct) {
+    private async Task<(ushort[] Pixels, int Width, int Height, bool EightBit)> FrameAsync(IGuideCaptureLink link, int exposureMs, string workDir, CancellationToken ct) {
         await link.WaitForCaptureIdleAsync(ct).ConfigureAwait(false);
         var done = new TaskCompletionSource<SingleFrameCompleteEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         var asked = 0;
@@ -132,7 +134,8 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         }
         var localPath = Path.Combine(workDir, filename);
         await _fetcher.FetchAsync(link.Host, link.RpcPort, filename, localPath, ct).ConfigureAwait(false);
-        return _decoder.Decode(localPath);
+        var (pixels, width, height) = _decoder.Decode(localPath);
+        return (pixels, width, height, _decoder.IsEightBit(localPath));
     }
 
     public IDisposable ClaimBuild() => _guider.ClaimDarkBuild();

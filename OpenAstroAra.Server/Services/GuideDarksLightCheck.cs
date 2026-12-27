@@ -14,8 +14,9 @@ using System;
 
 namespace OpenAstroAra.Server.Services;
 
-/// <summary>Two test frames of the guide camera, a short and a long exposure at the same size and binning.</summary>
-public sealed record GuideDarksTestFrames(ReadOnlyMemory<ushort> ShortPixels, ReadOnlyMemory<ushort> LongPixels, int Width, int Height);
+/// <summary>Two test frames of the guide camera, a short and a long exposure at the same size and binning.
+/// <paramref name="EightBit"/>: the camera sends 0 to 255.</summary>
+public sealed record GuideDarksTestFrames(ReadOnlyMemory<ushort> ShortPixels, ReadOnlyMemory<ushort> LongPixels, int Width, int Height, bool EightBit = false);
 
 /// <summary>What the light check read. <paramref name="Seen"/> is null when the scope is covered, else "stars" or
 /// "light"; the rest is for the log.</summary>
@@ -77,27 +78,31 @@ public static class GuideDarksLightCheck {
         var shortPixels = frames.ShortPixels.Span;
         var longPixels = frames.LongPixels.Span;
         var step = Step(longPixels);
-        var range = Range(Math.Max(Highest(shortPixels), Highest(longPixels)));
+        var highest = Math.Max(Highest(shortPixels), Highest(longPixels));
+        var (frameLimit, regionLimit) = Allowed(frames.EightBit, step, highest);
         var shortMedian = MedianOf(shortPixels, width, 0, 0, width, height);
         var longMedian = MedianOf(longPixels, width, 0, 0, width, height);
         var (regionRise, regionLevel) = Regions(shortPixels, longPixels, width, height);
 
         var stars = CountSharp(longPixels, width, height, step);
         var soft = CountSoft(longPixels, width, height, step);
-        var light = longMedian - shortMedian > Allowed(FrameRise, range)
-            || regionRise > Allowed(RegionRise, range)
-            || regionLevel > LitLevel || regionLevel >= 0.98 * range;
+        var light = longMedian - shortMedian > frameLimit || regionRise > regionLimit
+            || regionLevel > LitLevel || IsFull(regionLevel, highest);
         return new GuideDarksLightReading(
             stars >= MaxStars || soft >= MaxStars ? "stars" : light ? "light" : null,
             stars, soft, shortMedian, longMedian, regionRise);
     }
 
-    /// <summary>A camera that sends its own 8, 10 or 12 bits, not scaled to 16, never goes above that range.</summary>
-    private static int Range(int max) => max <= 255 ? 255 : max <= 1023 ? 1023 : max <= 4095 ? 4095 : 65535;
+    /// <summary>How far the frame's and a region's median may rise (ADU). No pixel above 4095, one level apart, is either a
+    /// camera that sends its own 10 or 12 bits, or a cool 16-bit camera with few hot pixels. The frames do not say which, so
+    /// these limits are lower but leave room for the amplifier glow of the second one.</summary>
+    private static (double Frame, double Region) Allowed(bool eightBit, int step, int highest) =>
+        eightBit ? (25, 25) : step == 1 && highest <= 4095 ? (75, 300) : (FrameRise, RegionRise);
 
-    /// <summary>The allowed rise for this range (ADU). Never less than 50 (25 on an 8-bit camera): a cooled camera with no hot
-    /// pixel looks like one with a small range.</summary>
-    private static double Allowed(double rise, int range) => Math.Max(range == 255 ? 25 : 50, rise * range / 65535);
+    /// <summary>Daylight that fills an 8, 10 or 12-bit camera: half of a region at the very top of that range. The noise of a
+    /// covered camera with a high black level always reaches above its median.</summary>
+    private static bool IsFull(int regionLevel, int highest) =>
+        highest <= 4095 && regionLevel >= highest - 1 && regionLevel >= 0.98 * (highest <= 255 ? 255 : highest <= 1023 ? 1023 : 4095);
 
     /// <summary>The step between two levels of the frame: 16 for a 12-bit camera scaled to 16 bits.</summary>
     private static int Step(ReadOnlySpan<ushort> pixels) {
