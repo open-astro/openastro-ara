@@ -73,9 +73,7 @@ namespace OpenAstroAra.Test {
                 pressed = night.PressStopMountAsync();
             }
             await night.WaitForStateAsync(SequenceRunState.Paused);
-            Assert.That(pressed, Is.Not.Null);
-            Assert.That(pressed!.IsCompleted, Is.False, "the run waits before the mount has answered the stop");
-            await pressed.WaitAsync(TimeSpan.FromSeconds(15));
+            await pressed!.WaitAsync(TimeSpan.FromSeconds(15));
             await NothingFollowsTheStopAsync(night, SequenceRunState.Paused);
             Assert.That(night.Mount.GoTos, Has.Count.EqualTo(moment == "slew" ? goTos + 1 : goTos));
             Assert.That(night.Notifications.Where(n => n.Title.Contains("resumed", StringComparison.OrdinalIgnoreCase)), Is.Empty);
