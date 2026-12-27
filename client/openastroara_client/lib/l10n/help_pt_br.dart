@@ -557,8 +557,12 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'média; uma inclinação de verdade se soma.\n\n'
         'O desenho e a posição no relógio valem para a IMAGEM como ela aparece: os espelhamentos do seu trem óptico '
         'e o ângulo da câmera decidem o que isso é na ocular. Use-os para saber o tamanho do erro e se ele se '
-        'repete, e siga o procedimento de colimação do seu telescópio para o ajuste. Refratores e campos em foco '
-        'não formam donut e não recebem avaliação.',
+        'repete, e siga o procedimento de colimação do seu telescópio para o ajuste. Uma sombra fora do centro troca de '
+        'lado quando o focalizador passa pelo foco; por isso o cartão diz em que posição do focalizador foi tirada a '
+        'imagem medida.\n\n'
+        'Sem avaliação não quer dizer que está bom: o Ara não diz nada quando há menos de cinco donuts perto do '
+        'centro, quando eles não concordam entre si ou quando um lado dos anéis está mais claro, mas a sombra é '
+        'pequena demais para medir. Refratores e campos em foco não formam donut e não recebem avaliação.',
   ),
   'img.autofocus.method': const HelpWords(
     title: 'Método do foco automático',

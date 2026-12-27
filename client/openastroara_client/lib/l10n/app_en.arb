@@ -6954,6 +6954,15 @@
       }
     }
   },
+  "collimationPicture": "Measured in the picture taken at focuser position {position}. On the other side of focus the shadow can be on the other side.",
+  "@collimationPicture": {
+    "description": "Collimation card after autofocus: which picture the clock position belongs to",
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  },
   "collimationSemantics": "Donut with the shadow offset {offset} percent toward {hour} o'clock",
   "@collimationSemantics": {
     "description": "Collimation card after autofocus: spoken name of the drawing; hour is a clock position",

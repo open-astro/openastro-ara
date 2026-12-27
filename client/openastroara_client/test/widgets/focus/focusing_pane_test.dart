@@ -632,6 +632,34 @@ void main() {
     expect(find.byType(CollimationCard), findsNothing, reason: 'running run → verdict hidden');
   });
 
+  testWidgets('#1134 the card names the picture the clock position belongs to', (t) async {
+    Future<void> show(CollimationSeverity severity, int? position) async {
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_harness(
+        autofocus: AutofocusLive(
+          run: _completed,
+          focusedThisSession: true,
+          collimation: CollimationVerdict(
+            severity: severity,
+            offsetPercent: 8,
+            directionDegrees: 0,
+            starsUsed: 9,
+            focuserPosition: position,
+            atUtc: DateTime.utc(2026, 10, 13, 2),
+          ),
+        ),
+      ));
+      await t.pump();
+    }
+
+    await show(CollimationSeverity.slight, 10400);
+    expect(find.textContaining('picture taken at focuser position 10400. On the other side of focus'), findsOneWidget);
+    await show(CollimationSeverity.slight, null);
+    expect(find.textContaining('focuser position'), findsNothing, reason: 'an older daemon does not say');
+    await show(CollimationSeverity.good, 10400);
+    expect(find.textContaining('focuser position'), findsNothing, reason: 'nothing to turn');
+  });
+
   testWidgets('#1139 a good verdict reads green with nothing to do', (t) async {
     final verdict = CollimationVerdict(
       severity: CollimationSeverity.good,

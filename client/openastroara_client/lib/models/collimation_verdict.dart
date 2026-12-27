@@ -34,6 +34,11 @@ class CollimationVerdict {
   /// image" and never pretends otherwise.
   final double directionDegrees;
   final int starsUsed;
+
+  /// Where the focuser stood for the picture that was measured. The direction
+  /// is that picture's: a shadow off the axis changes sides when the focuser
+  /// crosses focus. Null from a daemon that does not say.
+  final int? focuserPosition;
   final DateTime atUtc;
 
   const CollimationVerdict({
@@ -41,11 +46,12 @@ class CollimationVerdict {
     required this.offsetPercent,
     required this.directionDegrees,
     required this.starsUsed,
+    this.focuserPosition,
     required this.atUtc,
   });
 
   /// Parse the WS payload `{severity, offset_percent, direction_degrees,
-  /// stars_used}`; null when the severity is missing or "insufficient" (no
+  /// stars_used, focuser_position}`; null when the severity is missing or "insufficient" (no
   /// verdict, not "fine") or the offset is not a number.
   static CollimationVerdict? fromPayload(
     Map<String, dynamic> p, {
@@ -56,11 +62,13 @@ class CollimationVerdict {
     if (severity == null || offset is! num || !offset.isFinite) return null;
     final dir = p['direction_degrees'];
     final stars = p['stars_used'];
+    final position = p['focuser_position'];
     return CollimationVerdict(
       severity: severity,
       offsetPercent: offset.toDouble(),
       directionDegrees: dir is num && dir.isFinite ? dir.toDouble() : 0,
       starsUsed: stars is num ? stars.toInt() : 0,
+      focuserPosition: position is num ? position.toInt() : null,
       atUtc: at,
     );
   }

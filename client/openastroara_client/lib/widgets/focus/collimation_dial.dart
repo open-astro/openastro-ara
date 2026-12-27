@@ -17,7 +17,10 @@ import '../help_icon.dart';
 /// flips, which the client cannot know, and the caption says so.
 class CollimationCard extends ConsumerWidget {
   final CollimationVerdict verdict;
-  const CollimationCard({super.key, required this.verdict});
+
+  /// Simple has no help buttons.
+  final bool help;
+  const CollimationCard({super.key, required this.verdict, this.help = true});
 
   static Color colorFor(CollimationSeverity s) => switch (s) {
     CollimationSeverity.good => AraColors.accentConnected,
@@ -69,7 +72,7 @@ class CollimationCard extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    const HelpIcon(helpKey: 'focus.collimation'),
+                    if (help) const HelpIcon(helpKey: 'focus.collimation'),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -80,6 +83,13 @@ class CollimationCard extends ConsumerWidget {
                   ),
                 ),
                 if (verdict.severity != CollimationSeverity.good) ...[
+                  if (verdict.focuserPosition case final position?)
+                    Text(
+                      l10n.collimationPicture(position),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Text(hint, style: theme.textTheme.bodySmall),
                 ],

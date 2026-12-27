@@ -5856,6 +5856,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String collimationPicture(int position) {
+    return 'Measured in the picture taken at focuser position $position. On the other side of focus the shadow can be on the other side.';
+  }
+
+  @override
   String collimationSemantics(String offset, int hour) {
     return 'Donut with the shadow offset $offset percent toward $hour o\'clock';
   }

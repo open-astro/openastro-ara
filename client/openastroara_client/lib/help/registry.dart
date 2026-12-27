@@ -2509,8 +2509,11 @@ const Map<String, Help> helpRegistry = {
         'worth collimating before you continue. Random seeing offsets cancel in the average; a real tilt adds up.\n\n'
         'The picture and the clock position are in the IMAGE as displayed — your optical train\'s mirror flips '
         'and camera angle decide what that is at the eyepiece, so use it as a magnitude and a consistency check, '
-        'and follow your scope\'s own collimation procedure for the adjustment. Refractors and in-focus fields '
-        'produce no donut and get no verdict.',
+        'and follow your scope\'s own collimation procedure for the adjustment. A shadow that sits off centre changes '
+        'sides when the focuser crosses focus, so the card names the focuser position of the picture it measured.\n\n'
+        'No verdict does not mean good: Ara says nothing when there are fewer than five donuts near the centre, when '
+        'they do not agree, or when one side of the rings is brighter but the shadow is too small to measure. '
+        'Refractors and in-focus fields produce no donut and get no verdict.',
     keywords: ['collimation', 'donut', 'secondary mirror', 'tilt', 'sct', 'newtonian'],
   ),
 

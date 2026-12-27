@@ -5856,6 +5856,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String collimationPicture(int position) {
+    return 'Measured in the picture taken at focuser position $position. On the other side of focus the shadow can be on the other side.';
+  }
+
+  @override
   String collimationSemantics(String offset, int hour) {
     return 'Donut with the shadow offset $offset percent toward $hour o\'clock';
   }
@@ -20564,6 +20569,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       zero: '0 estrelas em donut',
     );
     return 'Centro da sombra da obstrução deslocado $offset % do diâmetro do donut na direção $_temp0 na imagem (antes de qualquer espelhamento), medido em $_temp1.';
+  }
+
+  @override
+  String collimationPicture(int position) {
+    return 'Medido na imagem tirada na posição $position do focalizador. Do outro lado do foco, a sombra pode ficar do lado oposto.';
   }
 
   @override

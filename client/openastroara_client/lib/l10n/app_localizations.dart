@@ -9708,6 +9708,12 @@ abstract class AppLocalizations {
   /// **'Obstruction-shadow centroid offset {offset} % of the donut diameter toward {hour} o\'clock in the image (before any mirror flip), from {count, plural, =1{1 donut star} other{{count} donut stars}}.'**
   String collimationDetail(String offset, int hour, int count);
 
+  /// Collimation card after autofocus: which picture the clock position belongs to
+  ///
+  /// In en, this message translates to:
+  /// **'Measured in the picture taken at focuser position {position}. On the other side of focus the shadow can be on the other side.'**
+  String collimationPicture(int position);
+
   /// Collimation card after autofocus: spoken name of the drawing; hour is a clock position
   ///
   /// In en, this message translates to:

@@ -91,6 +91,13 @@ void main() {
     );
   });
 
+  test('#1134 the focuser position of the measured picture; none from an older daemon', () {
+    CollimationVerdict read(Map<String, dynamic> more) =>
+        CollimationVerdict.fromPayload({'severity': 'slight', 'offset_percent': 8, ...more}, at: at)!;
+    expect(read({'focuser_position': 10400}).focuserPosition, 10400);
+    expect(read({}).focuserPosition, isNull);
+  });
+
   test('the verdict is in Brazilian Portuguese, clock hour and star count agreeing', () {
     final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
     CollimationVerdict verdict(CollimationSeverity s, double degrees, int stars) =>
