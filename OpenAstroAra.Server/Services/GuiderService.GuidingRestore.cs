@@ -199,9 +199,20 @@ public sealed partial class GuiderService {
         }
     }
 
+    /// <summary>How soon before the link closes a guiding stop that Ara did not ask for is the guider going away:
+    /// it stops guiding first, then lets its gear go, then closes the link. Internal so tests can change it.</summary>
+    internal TimeSpan GuiderClosingTime { get; set; } = TimeSpan.FromSeconds(10);
+
     // Caller holds _gate. A guide step or guiding_started since the last stop, or PHD2 still reading a
     // guiding state: either says the frame in progress was being guided.
     private bool GuidingOnLocked() => _guidingSeen || (_guider is not null && IsGuidingState(_guider.State));
+
+    // Caller holds _gate, as the link goes down. A guider that is shut down (a service restart, a package update)
+    // says "guiding stopped" just before it closes the link: the frame in progress was a guided one all the same.
+    // Not when Ara asked for that stop, or sent one after it (during a new calibration, for one): guiding is to stay off.
+    private bool GuidedUntilTheLinkClosedLocked() =>
+        GuidingOnLocked() || (_guidingEndedUtc is { } ended && DateTimeOffset.UtcNow - ended < GuiderClosingTime
+            && _guider?.StoppedByAra == false);
 
     bool IGuiderEpisodeListener.GuidedWhenLost(EquipmentFaultEvent fault) {
         lock (_gate) {

@@ -56,6 +56,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         private volatile bool _guideRequestOpen;
         // A stop from this daemon ended, or is about to end, the open request. Cleared when a new request is sent.
         private volatile bool _stoppedByAra;
+
+        /// <summary>The last stop of guiding was one that this daemon asked for.</summary>
+        public bool StoppedByAra => _stoppedByAra;
+
         private volatile bool _starLostSinceCalibrationStep;
         private long _calibrationProgressAt = Environment.TickCount64;
         private long _longestCalibrationGapMs;
