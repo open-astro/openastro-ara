@@ -89,6 +89,10 @@ namespace OpenAstroAra.Test {
             camera.Object, () => sequencer.Object, guider.Object,
             telescope.Object, flat.Object, notifications.Object, ws.Object);
 
+        // The time limit ends the hung rung alone: a short one for all of them ends a good rung too when the machine is slow.
+        private static Func<string, TimeSpan> ShortFor(params string[] hungRungs) =>
+            rung => Array.IndexOf(hungRungs, rung) >= 0 ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromMinutes(1);
+
         [Test]
         public async Task Execute_RunsEveryRung_AndReportsHonestly() {
             var result = await Build().ExecuteAsync();
@@ -525,7 +529,7 @@ namespace OpenAstroAra.Test {
                 camera.Object, () => sequencer.Object, guider.Object,
                 telescope.Object, flat.Object, notifications.Object, ws.Object,
                 occupancy: new RigOccupancy().Register("camera loop", RigHolding.MainCamera, () => true, (_, _) => new TaskCompletionSource().Task)) {
-                RungTimeout = TimeSpan.FromMilliseconds(100),
+                RungTimeoutFor = ShortFor("stop routines"),
             }.ExecuteAsync();
 
             Assert.Multiple(() => {
@@ -638,7 +642,7 @@ namespace OpenAstroAra.Test {
             var never = new TaskCompletionSource();
             telescope.Setup(t => t.AbortSlewAsync(It.IsAny<CancellationToken>())).Returns(never.Task);
             var service = Build();
-            service.RungTimeout = TimeSpan.FromMilliseconds(50);
+            service.RungTimeoutFor = ShortFor("abort mount slew (first)");
 
             var result = await service.ExecuteAsync();
 
@@ -773,7 +777,7 @@ namespace OpenAstroAra.Test {
             camera.Setup(c => c.AbortExposureAsync(It.IsAny<CancellationToken>()))
                 .Returns(never.Task);
             var service = Build();
-            service.RungTimeout = TimeSpan.FromMilliseconds(50);
+            service.RungTimeoutFor = ShortFor("abort exposure");
 
             var result = await service.ExecuteAsync();
 
@@ -804,7 +808,7 @@ namespace OpenAstroAra.Test {
             var never = new TaskCompletionSource<CameraDto?>();
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).Returns(never.Task!);
             var service = Build();
-            service.RungTimeout = TimeSpan.FromMilliseconds(500);
+            service.RungTimeoutFor = ShortFor("abort exposure", "cooler off");
 
             var result = await RunWithOuterBoundAsync(service);
 
@@ -823,7 +827,7 @@ namespace OpenAstroAra.Test {
             camera.Setup(c => c.AbortExposureAsync(It.IsAny<CancellationToken>()))
                 .Returns(() => { release.Wait(TimeSpan.FromSeconds(30)); return Task.CompletedTask; });
             var service = Build();
-            service.RungTimeout = TimeSpan.FromMilliseconds(500);
+            service.RungTimeoutFor = ShortFor("abort exposure");
 
             var result = await RunWithOuterBoundAsync(service);
 

@@ -30,6 +30,9 @@ public sealed partial class TelescopeService {
     internal TimeSpan LeftMotionStillFor { get; set; } = TimeSpan.FromSeconds(1.5);
     internal TimeSpan LeftMotionNotBefore { get; set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>For tests: a command that moves the mount has not come back from it yet.</summary>
+    internal bool HasOpenMotionCall { get { lock (_abortReasonsGate) { return _pendingMotions.Count > 0; } } }
+
     private sealed class LeftMotion(PendingMotion note, bool arrived) {
         public PendingMotion Note => note;
         /// <summary>The move ended by itself: only its tracking may still be on.</summary>

@@ -84,6 +84,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // The in-flight auto-resume countdown task; kept so the launch site has an
     // owner for the task (and tests can await it via TickAsync-driven flows).
     private Task? _resumeWorker;
+    internal Task ResumeWorker { get { lock (_lock) { return _resumeWorker ?? Task.CompletedTask; } } }
     private bool _disposed;
 
     /// <summary>§42.2 — true while this engine owns the rig: an unsafe reaction is latched, it
