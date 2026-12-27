@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
@@ -27,6 +28,9 @@ public sealed partial class SequencerService {
 
     private static RefusalException CameraTurnNotAsked() => new(RefusalCatalog.CameraTurnNotAsked,
         "The plan does not wait for the camera to be turned, so there is no angle to keep.");
+
+    /// <summary>A run waits for the camera, also while bad weather holds that run on top of its question.</summary>
+    internal bool WaitsForTheCamera => _runs.Values.Any(r => IsAbortableRun(r.State) && r.Gate.CameraTurns.Pending is not null);
 
     private static bool IsPaused(SequenceRunState state) => state is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser;
 

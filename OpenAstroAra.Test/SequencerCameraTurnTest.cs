@@ -164,6 +164,23 @@ namespace OpenAstroAra.Test {
             rig.Readout.Verify(r => r.Forget(), Times.Once);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_guider_can_ask_whether_a_run_waits_for_the_camera(bool resumed) {
+            using var rig = new Rig();
+            Assert.That(rig.Service.WaitsForTheCamera, Is.False);
+            await rig.UntilAsked();
+            Assert.That(rig.Service.WaitsForTheCamera, Is.True);
+            await rig.Service.PauseAsync(rig.Plan, null, CancellationToken.None);
+            Assert.That(rig.Service.WaitsForTheCamera, Is.True, "a pause on top of the question");
+
+            rig.CameraAngle = 35;
+            await (resumed ? rig.Resume() : rig.Service.StopAsync(rig.Plan, null, CancellationToken.None));
+
+            await rig.Until(resumed ? SequenceRunState.Completed : SequenceRunState.Stopped);
+            Assert.That(rig.Service.WaitsForTheCamera, Is.False);
+        }
+
         [Test]
         public async Task Keeping_the_cameras_angle_goes_on_and_is_not_asked_again() {
             using var rig = new Rig();

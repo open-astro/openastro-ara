@@ -591,6 +591,7 @@ public partial class Program {
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
                 : null;
+            guider.RunWaitsForTheCamera = () => sp.GetService<SequencerService>()?.WaitsForTheCamera == true;
             // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
             guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
             guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()

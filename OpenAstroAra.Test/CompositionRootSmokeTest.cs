@@ -392,6 +392,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_guider_learns_from_the_sequencer_whether_a_run_waits_for_the_camera() {
+            Assert.That(app.Services.GetRequiredService<GuiderService>().RunWaitsForTheCamera?.Invoke(), Is.False, "wired, and no run (#2344)");
+        }
+
+        [Test]
         public async Task The_server_id_the_app_reads_is_the_one_in_the_profile_folder() {
             // BuildApp reads or makes it before the host starts, so mDNS and /server/info say the same id after a restart.
             var saved = (await File.ReadAllLinesAsync(Path.Combine(profileDir, ServerIdentityFile.FileName)))[0];

@@ -3163,6 +3163,30 @@ namespace OpenAstroAra.Test {
             return string.Join(",", recalibrate);
         }
 
+        [TestCase(92.0, "True,True", "turned after that calibration")]
+        [TestCase(2.6, "True,False", "nobody turned it")]
+        public async Task A_calibration_while_a_run_waits_for_the_camera_does_not_answer_its_question(double seen, string expected, string why) {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini", GuiderSetupType = "oag" });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            var waits = true;
+            svc.RunWaitsForTheCamera = () => waits;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            svc.CameraTurnAsked(2);
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True, "Guide on the panel");
+            stop();
+            waits = false; // Resume
+            svc.CameraAngleSeen(seen);
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo(expected), why);
+        }
+
         [Test]
         public async Task After_a_turn_by_hand_no_earlier_calibration_of_an_off_axis_guider_is_used() {
             // Not one of another night, and not after the new calibration failed.

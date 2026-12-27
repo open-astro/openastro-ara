@@ -61,6 +61,9 @@ public sealed partial class GuiderService {
     /// <summary>The rotator's mechanical angle, or null without a connected rotator. Program.cs wires it.</summary>
     public Func<double?>? RotatorMechanicalDeg { get; set; }
 
+    /// <summary>A run waits for a person to turn the camera (#2344). Program.cs wires it.</summary>
+    public Func<bool>? RunWaitsForTheCamera { get; set; }
+
     private GuidingTuneRecordDto? _tonight; // guarded by _gate
 
     // #2344, guarded by _gate; not kept across a daemon restart.
@@ -149,10 +152,13 @@ public sealed partial class GuiderService {
             var record = new GuidingTuneRecordDto(CalibrationNightClock(), CurrentRigKey(),
                 DecDeg: MountPointing?.Invoke()?.DecDeg is double dec ? Math.Round(dec, 1) : null,
                 RotatorDeg: RotatorMechanicalDeg?.Invoke());
+            var mayStillTurn = RunWaitsForTheCamera?.Invoke() == true; // then the run's next look at the angle decides
             lock (_gate) {
                 _tonight = record;
                 _cameraTurned = false;
-                _cameraAskedAtDeg = null;
+                if (!mayStillTurn) {
+                    _cameraAskedAtDeg = null;
+                }
             }
             if (keep) {
                 _profileStore?.PutCalibrationState(_profileStore.GetCalibrationState() with { GuiderCalibration = record });
