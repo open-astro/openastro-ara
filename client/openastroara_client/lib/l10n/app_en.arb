@@ -2516,8 +2516,10 @@
   "@planFramingOffCenter": {"description": "Plan sheet row: as planFraming, and the frame is not centered on the target", "placeholders": {"angle": {"type": "String"}}},
   "planFramingClear": "Clear framing",
   "@planFramingClear": {"description": "Plan sheet button: plans the target centered, at any camera angle"},
+  "tonightSkyTitle": "Tonight's Sky",
+  "@tonightSkyTitle": {"description": "Standard's Planning tab: the button that opens the list of the best targets for tonight, and the title of that list. Help texts name it"},
   "planRotateCamera": "Rotate camera",
-  "@planRotateCamera": {"description": "Plan sheet button: opens the live readout for turning the camera to the planned angle by hand"},
+  "@planRotateCamera": {"description": "Plan sheet button, and a button above the sky in Standard's Planning tab: opens the live readout for turning the camera to the planned angle by hand"},
   "rotateTitle": "Rotate camera by hand",
   "@rotateTitle": {"description": "Title of the readout for turning the camera by hand; the full UI shows it in capitals"},
   "rotateClose": "Close",
@@ -13418,6 +13420,10 @@
   "@deviceReverse": {
     "description": "Rotator panel on a sideways phone: switches the rotator's direction round"
   },
+  "rotatorReverseDirection": "Reverse direction",
+  "@rotatorReverseDirection": {
+    "description": "Rotator page in Settings: the switch that turns the rotator's direction round. The help of the rotator limits names it"
+  },
   "padStopGuidingShort": "Stop guiding to move",
   "@padStopGuidingShort": {
     "description": "Mount pad on a sideways phone, in place of the speeds: why the pad is off"
@@ -14102,5 +14108,11 @@
   "versionServerOlder": "Ara on the SBC ({server}) is older than this app ({app}). Update the SBC in Settings, under Software & updates.",
   "@versionServerOlder": {"description": "App and SBC come from different release lines", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}},
   "versionTestBuild": "Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.",
-  "@versionTestBuild": {"description": "App and SBC come from different release lines, and the number of one of them is that of a test build", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}}
+  "@versionTestBuild": {"description": "App and SBC come from different release lines, and the number of one of them is that of a test build", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}},
+  "helpGroup": "Help",
+  "@helpGroup": {"description": "Search, beside a hit that opens a help text"},
+  "helpForDevice": "For your {device}",
+  "@helpForDevice": {"description": "Help sheet, over the note about the connected device; device is its name, such as ZWO EAF", "placeholders": {"device": {"type": "String"}}},
+  "helpRelatedSettings": "Related settings:",
+  "@helpRelatedSettings": {"description": "Help sheet, over the buttons that open a setting"}
 }

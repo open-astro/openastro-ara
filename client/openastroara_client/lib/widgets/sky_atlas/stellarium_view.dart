@@ -535,7 +535,7 @@ class PlanetariumSearchBar extends StatelessWidget {
             onPressed: onRotate,
             openIcon: Icons.rotate_90_degrees_ccw,
             closedIcon: Icons.rotate_90_degrees_ccw_outlined,
-            label: 'Rotate camera',
+            label: context.l10n.planRotateCamera,
           ),
           const SizedBox(width: 8),
           // A filled (vs outlined) button when the panel is open, so the toggle
@@ -546,7 +546,7 @@ class PlanetariumSearchBar extends StatelessWidget {
             onPressed: onTonight,
             openIcon: Icons.nights_stay,
             closedIcon: Icons.nights_stay_outlined,
-            label: "Tonight's Sky",
+            label: context.l10n.tonightSkyTitle,
           ),
         ],
       ),
