@@ -149,7 +149,8 @@ namespace OpenAstroAra.Server.Services {
             var pointSeconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
             LogSeedSolve("seed-b", b.RaDegJnow, b.DecDegJnow);
             JudgeTurnOrFail(toB, (b, bTime), settings, site);
-            var toC = await TurnFromAsync(capture, "seed-b", (b, bTime), turn, settings, site, gen, ct).ConfigureAwait(false);
+            var turnToC = NextTurnOrFail(settings, site, turn, endDeg: 2.0 * turn, turnsLeft: 1);
+            var toC = await TurnFromAsync(capture, "seed-b", (b, bTime), turnToC, settings, site, gen, ct).ConfigureAwait(false);
             began = Stopwatch.GetTimestamp();
             var (c, cTime) = await SolveSeedFrameAsync(capture, "seed-c", (b.RaDegJnow, b.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
             // What a fourth point of the check would take, and how far apart its points would be.
@@ -158,7 +159,7 @@ namespace OpenAstroAra.Server.Services {
             LogSeedSolve("seed-c", c.RaDegJnow, c.DecDegJnow);
             JudgeTurnOrFail(toC, (c, cTime), settings, site);
 
-            var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turn, turn, north, site);
+            var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turn, turnToC, north, site);
             var sigma = FitUncertaintyFor((a, aTime), (b, bTime), (c, cTime), north, site);
             // The loop runs on its own token, which the tap cancels: the run's token stays for what follows.
             using var adjusting = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -275,9 +276,22 @@ namespace OpenAstroAra.Server.Services {
             await NoteCheckSolveAsync(gen, 1).ConfigureAwait(false);
 
             var solved = new List<(PolarAlignSolveOutcome S, DateTimeOffset At)> { (s1, t1) };
-            var step = 2.0 * turnDeg / (points - 1);
+            // From here the way back goes from where the way out really ended to where it began.
+            var plannedDeg = 2.0 * SignedTurnDeg(settings, site);
+            var endDeg = turnDeg * plannedDeg > 0.0 ? plannedDeg : 0.0;
+            var planned = (IsFromHere(settings) ? endDeg - _turnedDeg : 2.0 * turnDeg) / (points - 1);
+            var told = new List<double>();
             while (solved.Count < points) {
                 var before = solved[^1].S;
+                if (NextTurn(settings, site, planned, endDeg, points - solved.Count, out var risk) is not double step) {
+                    if (solved.Count < 3) {
+                        throw NoTurnLeft(risk);
+                    }
+                    points = 3; // no room for the fourth point: the three measure
+                    NoteCheckPoints(gen, points);
+                    break;
+                }
+                told.Add(step);
                 var turned = await TurnFromAsync(capture, "check-" + solved.Count.ToString(CultureInfo.InvariantCulture), solved[^1], step,
                     settings, site, gen, ct).ConfigureAwait(false);
                 var frameId = "check-" + (solved.Count + 1).ToString(CultureInfo.InvariantCulture);
@@ -294,10 +308,10 @@ namespace OpenAstroAra.Server.Services {
             var at = solved[^1].At;
             PolarAlignCheckResultDto verdict;
             if (points == 3) {
-                var (axis, mismatch) = FitThreePointOrFail(solved[0], solved[1], solved[2], step, step, north, site);
+                var (axis, mismatch) = FitThreePointOrFail(solved[0], solved[1], solved[2], told[0], told[1], north, site);
                 verdict = CheckResultFor(axis, FitUncertaintyFor(solved, north, site), mismatch, site, at, adjustReadout);
             } else {
-                var fit = FitCheckOfFour(solved, step, north, site);
+                var fit = FitCheckOfFour(solved, told, north, site);
                 LogTurnMisfit(fit.MisfitArcsec, !fit.NotClean);
                 verdict = CheckResultFor(fit.Axis, fit.Sigma, fit.MismatchDeg, site, at, adjustReadout) with {
                     MisfitArcsec = Math.Round(fit.MisfitArcsec, 1), TurnNotClean = fit.NotClean,

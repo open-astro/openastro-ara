@@ -110,10 +110,12 @@ namespace OpenAstroAra.Server.Services {
         private async Task<RunPlan> PlanMeasureAgainAsync(RunPlan plan, CancellationToken ct) {
             var aligns = plan.Aligns + 1;
             if (IsFromHere(plan.Turning)) {
-                // A positive turn is east and lowers the hour angle: turning it back raises it.
-                var backHours = 2.0 * SignedTurnDeg(plan.Turning, plan.Site) / 15.0;
+                // A positive turn is east and lowers the hour angle: turning it back raises it, by what the photos show it was.
+                var backHours = Volatile.Read(ref _turnedDeg) / 15.0;
                 // One measurement more than a start's two, for the turn back itself.
-                var (from, refusal, risks) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours, ReturnRoomDeg).ConfigureAwait(false);
+                var (from, refusal, risks, _) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours, ReturnRoomDeg,
+                    // A mount that works its pier side out from the hour angle says the other one after a turn past the meridian.
+                    _sweepFrom is [.., var began] ? began.Side : null).ConfigureAwait(false);
                 return from is null
                     ? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
                         new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) })
