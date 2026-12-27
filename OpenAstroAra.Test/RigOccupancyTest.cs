@@ -280,7 +280,7 @@ namespace OpenAstroAra.Test {
             var coverOpened = false;
             var rig = DarksRig(cover: "device", () => coverOpened = true);
             rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(FakeGuideDarksRig.SmallCamera.Pair());
-            rig.Setup(r => r.SetBinningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((int binning, CancellationToken _) => binning);
+            rig.Setup(r => r.SetBinningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>())).ReturnsAsync((int binning, CancellationToken _, bool _) => binning);
             rig.Setup(r => r.BuildAsync(It.IsAny<GuideDarksCall>(), It.IsAny<Action<GuideDarksFrame>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => shooting.TrySetResult()).Returns(library.Task);
             using var darks = new GuideDarksService(rig.Object, store: null);
