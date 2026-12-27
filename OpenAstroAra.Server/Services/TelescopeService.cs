@@ -1687,7 +1687,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // A driver that does not have the read answered: a mount like that must not read as busy for good.
                 _slewingUnread = slewingError is not (null or ASCOM.NotImplementedException);
                 _trackingUnread = trackingError is not (null or ASCOM.NotImplementedException);
-                _sideOfPier = sideOfPier;
+                _sideOfPier = PierSideNowLocked(sideOfPier, runtime);
                 if (pierSideUnsupported && !_sideOfPierUnsupported) {
                     _sideOfPierUnsupported = true;
                     LogSideOfPierUnsupported(_lifecycle.Device?.Name ?? "?");
