@@ -75,6 +75,7 @@ class _FakeClient implements SequenceClient {
 
   /// The daemon's Problem body for a refused skip (409), when set.
   Map<String, dynamic>? skipRefusal;
+  Map<String, dynamic>? resumeRefusal;
 
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
@@ -129,6 +130,13 @@ class _FakeClient implements SequenceClient {
   Future<String> resume(String id,
       {bool recenter = true, bool refocus = false}) async {
     resumeFlags = (recenter, refocus);
+    if (resumeRefusal case final body?) {
+      final req = RequestOptions(path: '/api/v1/sequences/$id/resume');
+      throw DioException(
+          requestOptions: req,
+          type: DioExceptionType.badResponse,
+          response: Response(requestOptions: req, statusCode: 409, data: body));
+    }
     calls.add('resume');
     return 'op';
   }
@@ -883,6 +891,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.calls, contains('resume'));
       expect(client.resumeFlags, (true, false));
+    });
+
+    testWidgets('a Resume refused behind a closed dome says to open it', (tester) async {
+      await wideSurface(tester);
+      final client = await pumpPaused(tester);
+      client.resumeRefusal = const {
+        'title': 'The dome is not open',
+        'reason': 'dome-not-open',
+        'detail': 'THE DAEMON SENTENCE',
+        'dome': 'closed',
+      };
+      await tapResume(tester);
+      await tester.tap(find.text('Resume & re-center'));
+      await tester.pumpAndSettle();
+      expect(find.text('The dome is closed. Open it, then press Resume.'), findsOneWidget);
     });
 
     testWidgets("'Re-center + refocus' sends both flags", (tester) async {

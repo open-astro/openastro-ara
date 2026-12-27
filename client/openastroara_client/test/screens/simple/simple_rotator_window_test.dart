@@ -335,16 +335,18 @@ void main() {
     expect(find.byKey(const Key('simple-rotator-go')), findsNothing, reason: 'no separate Rotate button');
   });
 
-  testWidgets('the middle shows Start: green play with a target, grey and taking no tap with none', (tester) async {
+  testWidgets('the middle shows Start: a play triangle on blue with a target, grey and taking no tap with none', (tester) async {
     final (_, r) = await _pump(tester, _wire());
     Icon play() => tester.widget<Icon>(find.descendant(of: _hub, matching: find.byType(Icon)));
+    Color? fill() => tester.widget<Material>(find.ancestor(of: _hub, matching: find.byType(Material)).first).color;
     expect(play().icon, Icons.play_arrow);
-    expect(play().color, isNot(AraColors.accentConnected));
+    expect(fill(), isNot(AraColors.selectionBg));
     await tester.tap(_hub);
     await tester.pump();
     expect(r.calls, isEmpty);
     await _turn(tester, 17.5);
-    expect(play().color, AraColors.accentConnected);
+    expect(fill(), AraColors.selectionBg);
+    expect(play().color, AraColors.selectionFg);
     expect(find.descendant(of: _hub, matching: find.byType(SimpleStopSquare)), findsNothing);
   });
 
@@ -434,7 +436,12 @@ void main() {
     await tester.pump();
     expect(find.text('Moving to 75°…'), findsOneWidget);
     final square = tester.widget<SimpleStopSquare>(find.descendant(of: _hub, matching: find.byType(SimpleStopSquare)));
-    expect(square.color, AraColors.accentError, reason: 'Start became Stop');
+    expect(square.color, AraColors.onEmergencyStop, reason: 'Start became Stop');
+    expect(
+      tester.widget<Material>(find.ancestor(of: _hub, matching: find.byType(Material)).first).color,
+      AraColors.emergencyStop,
+      reason: 'on red, as the Stop button that it is sideways',
+    );
     expect(_goLabel(tester), 'Stop the rotator');
     await tester.tap(_hub);
     await tester.pump();

@@ -25,7 +25,11 @@ enum EquipmentDeviceType {
   safetyMonitor,
   // Multi-instance: unlike the others, several Switch devices can be connected at
   // once (addressed by Alpaca device number). The selection/connect UI handles that.
-  switchDevice,
+  switchDevice;
+
+  /// After a bad reading the rig waits for it until somebody disconnects it, so
+  /// a lost one offers Disconnect too (#1901).
+  bool get watchesWeather => this == weather || this == safetyMonitor;
 }
 
 class EquipmentConnectionSettings {

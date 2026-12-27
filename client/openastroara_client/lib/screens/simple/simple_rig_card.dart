@@ -183,7 +183,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
         padding: const EdgeInsets.fromLTRB(AraSpace.s12, AraSpace.s4, AraSpace.s4, AraSpace.s4),
         // Sideways the rows are on one card.
         decoration: side ? null : BoxDecoration(
-          color: AraColors.tileFill,
+          color: AraColors.bgPanel,
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
         ),
         // The button goes under the words once beside them they'd have too

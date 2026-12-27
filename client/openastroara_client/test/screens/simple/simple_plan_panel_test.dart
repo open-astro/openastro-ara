@@ -221,8 +221,13 @@ class _Seq implements SequenceClient {
   @override
   Future<String> pauseAfterFrame(String id) async => _op('pause-after-frame $id');
   @override
-  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async =>
-      _op('resume $id${recenter ? '' : ' no-recenter'}${refocus ? ' refocus' : ''}');
+  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async {
+    if (resumeError case final e?) throw e;
+    return _op('resume $id${recenter ? '' : ' no-recenter'}${refocus ? ' refocus' : ''}');
+  }
+
+  /// What resume throws instead.
+  Object? resumeError;
   /// What skipTarget throws instead.
   Object? skipError;
   @override
@@ -1571,21 +1576,6 @@ void main() {
       expect(c.read(planetariumSearchProvider), 'M42');
     });
 
-    testWidgets('Add to queue is a solid button (button-primary, white words), not an outline', (tester) async {
-      // User, 2026-11-04: the outline read too faintly beside the green Create and start.
-      await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
-      final button = tester.widget<FilledButton>(find.byKey(const Key('simple-run-queue')));
-      expect(button.style?.backgroundColor?.resolve({}), AraColors.buttonPrimary);
-      expect(button.style?.foregroundColor?.resolve({}), AraColors.selectionFg);
-    });
-
-    testWidgets("the queue panel's Add target is solid too (button-primary, white words)", (tester) async {
-      await _pump(tester, _Seq(), SimpleRunPanel(onAdd: () {}, onEdit: (_) {}));
-      final button = tester.widget<FilledButton>(find.byKey(const Key('simple-run-add')));
-      expect(button.style?.backgroundColor?.resolve({}), AraColors.buttonPrimary);
-      expect(button.style?.foregroundColor?.resolve({}), AraColors.selectionFg);
-    });
-
     testWidgets('a picked filter chip reads white on the solid selection blue, not dark on a dim tint', (tester) async {
       await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
       final chip = tester.widget<FilterChip>(find.byKey(const Key('simple-run-filter-L')));
@@ -2124,7 +2114,7 @@ void main() {
       String go(WidgetTester tester) =>
           (tester.widget<FilledButton>(find.byKey(const Key('simple-run-start'))).child! as Text).data!;
 
-      testWidgets('before dark the green button starts at dark; the plan waits on the rig, cooling 15 min early',
+      testWidgets('before dark the main button starts at dark; the plan waits on the rig, cooling 15 min early',
           (tester) async {
         final seq = _Seq();
         await _pump(tester, seq,
@@ -2156,8 +2146,7 @@ void main() {
         expect(go(tester), 'Start at ${hhmm(kept)}');
       });
 
-      testWidgets('Start now instead: today\'s Create and start; Wait for dark brings it back; Pick a time shows '
-          'the wheel', (tester) async {
+      testWidgets('the start: Now reads Create and start, Dark brings its time back, Time shows the wheel', (tester) async {
         final seq = _Seq();
         await _pump(tester, seq,
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
@@ -2165,10 +2154,10 @@ void main() {
         await tester.tap(find.byKey(const Key('simple-run-start-now')));
         await tester.pump();
         expect(go(tester), 'Create and start');
-        await tester.tap(find.byKey(const Key('simple-run-wait-dark')));
+        await tester.tap(find.byKey(const Key('simple-run-start-dark')));
         await tester.pump();
         expect(go(tester), 'Start at ${hhmm(dark)}');
-        await tester.tap(find.byKey(const Key('simple-run-pick-time')));
+        await tester.tap(find.byKey(const Key('simple-run-start-time')));
         await tester.pump();
         expect(find.byKey(const Key('simple-run-time-picker')), findsOneWidget);
         await tester.tap(find.byKey(const Key('simple-run-start-now')));
@@ -2279,7 +2268,7 @@ void main() {
         await _pump(tester, _Seq(),
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
             overrides: overrides);
-        await tester.tap(find.byKey(const Key('simple-run-pick-time')));
+        await tester.tap(find.byKey(const Key('simple-run-start-time')));
         await tester.pump();
         expect(await _tabToLabel(tester, 'simple-run-time-wheel'), isTrue);
         // The wheel starts at dark on its 5-minute grid.
@@ -2306,7 +2295,7 @@ void main() {
             clockProvider.overrideWithValue(() => morning.toLocal()),
           ]);
       expect((tester.widget<FilledButton>(find.byKey(const Key('simple-run-start'))).child! as Text).data, 'Create and start');
-      expect(find.byKey(const Key('simple-run-pick-time')), findsNothing);
+      expect(find.byKey(const Key('simple-run-start-time')), findsNothing);
       await tester.tap(find.byKey(const Key('simple-run-start')));
       await tester.pumpAndSettle();
       expect(seq.calls, ['create M31', 'start seq-1'], reason: 'no waits the daemon would read as yesterday');
@@ -3788,6 +3777,19 @@ void main() {
       expect(find.text('Pausing…'), findsOneWidget);
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
       expect(find.text('Paused'), findsOneWidget);
+      seq.resumeError = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 409, data: const {
+          'title': 'The dome is not open',
+          'reason': 'dome-not-open',
+          'detail': 'THE DAEMON SENTENCE',
+          'dome': 'closed',
+        }),
+      );
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title, 'The dome is closed. Open it, then press Resume.');
+      seq.resumeError = null;
       await tester.tap(find.byKey(const Key('simple-shutter')));
       await tester.pumpAndSettle();
       expect(seq.calls.last, 'resume seq-1');

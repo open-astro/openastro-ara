@@ -8,6 +8,7 @@ import '../../state/polar_align/polar_align_state.dart';
 import '../../state/polar_align/polar_aligner_state.dart';
 import '../../state/settings/polar_align_settings_state.dart';
 import '../../state/settings/site_settings_state.dart';
+import '../../state/simple_mode_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
@@ -120,6 +121,7 @@ class PolarAlignerBlock extends ConsumerWidget {
     final settings = ref.watch(polarAlignSettingsProvider).value;
     final southern = (ref.watch(siteSettingsProvider).value?.latitudeDeg ?? 0) < 0;
     final busy = ref.watch(polarAlignActionProvider).busy;
+    final simple = ref.watch(simpleModeActiveProvider);
     var titled = true;
     final aligner = ref.read(polarAlignerProvider.notifier);
 
@@ -202,9 +204,10 @@ class PolarAlignerBlock extends ConsumerWidget {
             Expanded(
               child: FilledButton(
                 key: const Key('polar-aligner-resume'),
+                // In Simple the blue of its main buttons, from the theme.
                 style: FilledButton.styleFrom(
-                  backgroundColor: AraColors.accentConnected,
-                  foregroundColor: AraColors.bgPrimary,
+                  backgroundColor: simple ? null : AraColors.accentConnected,
+                  foregroundColor: simple ? null : AraColors.bgPrimary,
                   minimumSize: const Size(0, 44),
                 ),
                 // Offered after a lost link too: only the daemon can tell whether the device answers again.

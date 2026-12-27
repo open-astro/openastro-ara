@@ -13,6 +13,7 @@ import 'package:openastroara/state/focus/focus_presets.dart';
 import 'package:openastroara/state/settings/autofocus_settings_state.dart';
 import 'package:openastroara/state/settings/panel_save_registry.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/settings/editable_field.dart';
 
 import '../../../support/fake_section_rig.dart';
@@ -122,6 +123,15 @@ void main() {
     await tester.tap(find.byKey(const Key('af-reset-calibration')));
     await tester.pumpAndSettle();
     expect(api.recalibrates, 0, reason: 'it asks first');
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('af-reset-calibration-confirm')))
+          .style
+          ?.backgroundColor
+          ?.resolve({}),
+      AraColors.emergencyStop,
+      reason: 'red: it deletes',
+    );
 
     await tester.tap(find.byKey(const Key('af-reset-calibration-confirm')));
     await tester.pumpAndSettle();

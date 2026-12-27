@@ -203,8 +203,8 @@ const _chosen = {
   },
   'Rotator': {'Range': '350° – 10°'},
   'Safety': {
-    'When it turns unsafe': 'Pause the plan and park',
-    'When it is safe again': 'Carry on after 25 min',
+    'When it turns unsafe': 'Pause the plan, park and close the dome',
+    'When it is safe again': 'Carry on after 25 min; with a dome, only if it is open',
   },
   'Site preferences': {
     'Lowest target altitude': '33°',
@@ -249,8 +249,8 @@ void main() {
     });
     expect(page['Imaging defaults'], {'Exposure': '5 s', 'Frame type': 'Light'});
     expect(page['Safety'], {
-      'When it turns unsafe': 'Pause the plan and park',
-      'When it is safe again': 'Carry on after 10 min',
+      'When it turns unsafe': 'Pause the plan, park and close the dome',
+      'When it is safe again': 'Carry on after 10 min; with a dome, only if it is open',
     });
     expect(page['Site preferences'], {
       'Lowest target altitude': '20°',
@@ -729,7 +729,7 @@ void main() {
     tester,
   ) async {
     for (final (action, said, resumes) in [
-      ('pause_and_park', 'Pause the plan and park', true),
+      ('pause_and_park', 'Pause the plan, park and close the dome', true),
       ('park_only', 'Park; the plan carries on', false),
       ('abort_and_park', 'Stop the plan and park', false),
       ('ignore', 'Nothing; imaging carries on', false),
@@ -737,7 +737,7 @@ void main() {
       await _pump(tester, _Rig({'safety': {'on_unsafe': action}}));
       expect(readReview(tester)['Safety'], {
         'When it turns unsafe': said,
-        if (resumes) 'When it is safe again': 'Carry on after 10 min',
+        if (resumes) 'When it is safe again': 'Carry on after 10 min; with a dome, only if it is open',
       });
       await tester.pumpWidget(const SizedBox());
     }

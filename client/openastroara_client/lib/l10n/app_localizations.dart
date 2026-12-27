@@ -1092,6 +1092,12 @@ abstract class AppLocalizations {
   /// **'Resumes {minutes} min after Safe'**
   String deviceResumesAfterSafe(int minutes);
 
+  /// Safety monitor window while unsafe, on a rig with a dome: Ara closed the dome and never opens it
+  ///
+  /// In en, this message translates to:
+  /// **'When it is safe again, open the dome and press Resume'**
+  String get deviceOpenDomeAfterSafe;
+
   /// Safety monitor window while unsafe: the safety policy does not resume the plan by itself
   ///
   /// In en, this message translates to:
@@ -3570,7 +3576,7 @@ abstract class AppLocalizations {
   /// **'Name'**
   String get shellName;
 
-  /// Simple Mode Settings › Rig: screen reader label of the Change button beside the rig name
+  /// Simple Mode Settings › Rig: screen reader label of the row that shows the rig and changes it
   ///
   /// In en, this message translates to:
   /// **'Change rig'**
@@ -3582,7 +3588,7 @@ abstract class AppLocalizations {
   /// **'Profile'**
   String get shellProfile;
 
-  /// Simple Mode Settings › Rig: screen reader label of the Change button beside the profile
+  /// Simple Mode Settings › Rig: screen reader label of the row that shows the profile and changes it
   ///
   /// In en, this message translates to:
   /// **'Change profile'**
@@ -4571,18 +4577,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Starts at {time}'**
   String planStartsAt(String time);
-
-  /// Plan sheet button: don't wait, start right away
-  ///
-  /// In en, this message translates to:
-  /// **'Start now instead'**
-  String get planStartNowInstead;
-
-  /// Plan sheet button: wait for dark to start (HH:MM)
-  ///
-  /// In en, this message translates to:
-  /// **'Wait for dark ({time})'**
-  String planWaitForDark(String time);
 
   /// Plan sheet button: choose a start time
   ///
@@ -7032,19 +7026,19 @@ abstract class AppLocalizations {
   /// **'Guide'**
   String get focusScopeGuide;
 
-  /// Preflight plan step: green button, on to focusing
+  /// Preflight plan step: main button, on to focusing
   ///
   /// In en, this message translates to:
   /// **'Next: Focus'**
   String get preflightNextFocus;
 
-  /// Preflight plan step: green button, on to polar alignment
+  /// Preflight plan step: main button, on to polar alignment
   ///
   /// In en, this message translates to:
   /// **'Next: Polar align'**
   String get preflightNextPolarAlign;
 
-  /// Preflight plan step: green button when focus and polar alignment are done already
+  /// Preflight plan step: main button when focus and polar alignment are done already
   ///
   /// In en, this message translates to:
   /// **'Start imaging'**
@@ -7056,7 +7050,7 @@ abstract class AppLocalizations {
   /// **'Imaging starts after focus and polar alignment.'**
   String get preflightImagingStartsAfter;
 
-  /// Preflight: the last setup step's green Done, which starts imaging
+  /// Preflight: the last setup step's Done, which starts imaging
   ///
   /// In en, this message translates to:
   /// **'Done · Start imaging'**
@@ -14565,7 +14559,7 @@ abstract class AppLocalizations {
   /// Wizard step 5 (review): row value
   ///
   /// In en, this message translates to:
-  /// **'Pause the plan and park'**
+  /// **'Pause the plan, park and close the dome'**
   String get wizardReviewUnsafePause;
 
   /// Wizard step 5 (review): row value
@@ -14595,7 +14589,7 @@ abstract class AppLocalizations {
   /// Wizard step 5 (review): row value
   ///
   /// In en, this message translates to:
-  /// **'Carry on after {minutes} min'**
+  /// **'Carry on after {minutes} min; with a dome, only if it is open'**
   String wizardReviewResumeAfter(int minutes);
 
   /// Wizard step 5 (review): row value
@@ -15749,7 +15743,7 @@ abstract class AppLocalizations {
   /// **'Home'**
   String get polarAlignerHome;
 
-  /// Polar Aligner block: green button that corrects with the motors again after a stop
+  /// Polar Aligner block: main button that corrects with the motors again after a stop
   ///
   /// In en, this message translates to:
   /// **'Resume'**
@@ -16606,6 +16600,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The Bahtinov readout is running. Finish it and take the mask off, then try again.'**
   String get refusalBahtinovFocusActive;
+
+  /// Refusal (dome-not-open): Resume of a plan that bad weather paused, while the dome does not read fully open; dome is what the rig reads, or still_unsafe while the weather is still bad
+  ///
+  /// In en, this message translates to:
+  /// **'{dome, select, closed{The dome is closed. Open it, then press Resume.} not_seen{Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.} still_unsafe{It is still unsafe. When it is safe again, open the dome and press Resume.} other{The dome is not fully open. Open it fully, then press Resume.}}'**
+  String refusalDomeNotOpen(String dome);
+
+  /// Settings, Unattended running: under Auto-resume when safe
+  ///
+  /// In en, this message translates to:
+  /// **'With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.'**
+  String get safetyAutoResumeDomeHint;
 
   /// Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running
   ///
@@ -18293,12 +18299,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions'**
   String get searchWordsSettingsAll;
-
-  /// Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit
-  ///
-  /// In en, this message translates to:
-  /// **'Change the clearance limit'**
-  String get deviceClearanceLimitChange;
 
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type
   ///
