@@ -143,6 +143,7 @@ void main() {
       rig.answers['$_guider/live'] = {'connected': true, 'app_state': 'Looping', 'has_frame': false};
       await tester.tap(loop());
       await settle(tester);
+      expect(find.text('Starting…'), findsOneWidget, reason: 'nothing is left to press but Stop');
       await tester.tap(stop());
       await settle(tester);
       expect(rig.told.where((p) => p.startsWith('$_guider/live/')), ['$_guider/live/loop', '$_guider/live/stop']);

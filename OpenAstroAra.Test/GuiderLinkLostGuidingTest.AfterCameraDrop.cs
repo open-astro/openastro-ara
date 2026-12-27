@@ -485,6 +485,61 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => GuiderState(rig) == "stopped" && rig.Service.Custody.Holder is null).ConfigureAwait(false), Is.True);
         }
 
+        [TestCase(false)]
+        [TestCase(true)] // it was asked for and showed no picture yet
+        public async Task A_live_view_is_over_when_its_guider_restarts(bool noPictureYet) {
+            using var rig = new Rig();
+            NoRun(rig);
+            var guider = new PluggedGuider(await ConnectedFakeAsync(rig, guiding: false).ConfigureAwait(false)) { SilentLoop = noPictureYet };
+            await using var fake = guider.Fake;
+            await new GuiderLiveService(rig.Service, Mock.Of<IPolarAlignFrameFetcher>()).LoopAsync(CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => noPictureYet || Pictures(rig)).ConfigureAwait(false), Is.True, "precondition: it loops");
+            Assert.That(rig.Service.Custody.Holder, Is.EqualTo(CameraUse.LiveView), "precondition: it holds the camera");
+
+            await DropAndReconnectStoppedAsync(rig, fake).ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => rig.Service.Custody.Holder is null).ConfigureAwait(false), Is.True, "nothing loops, and nobody can end it");
+        }
+
+        [Test]
+        public async Task A_live_view_goes_on_when_only_the_link_to_its_guider_was_lost() {
+            using var rig = new Rig();
+            var (guider, _) = await LiveViewAsync(rig).ConfigureAwait(false);
+            await using var fake = guider.Fake;
+            var before = rig.Service.ConnectedGuiderOrNull();
+            fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Looping"));
+            var asked = guider.Asked("get_app_state");
+            fake.DropConnections();
+
+            Assert.That(await WaitUntilAsync(() => rig.Service.ConnectedGuiderOrNull() is { } now && !ReferenceEquals(now, before) && guider.Asked("get_app_state") > asked)
+                .ConfigureAwait(false), Is.True, "precondition: the link is back");
+            await Task.Delay(300).ConfigureAwait(false); // room for an end that must not come
+            Assert.That((rig.Service.Custody.Holder, GuiderState(rig)), Is.EqualTo(((CameraUse?)CameraUse.LiveView, "looping")));
+        }
+
+        [Test]
+        public async Task The_late_end_of_an_earlier_loop_does_not_end_the_live_view_asked_for_since() {
+            // The guider answers a Stop at once, and says that its loop ended when the exposure has ended.
+            using var rig = new Rig();
+            NoRun(rig);
+            var guider = new PluggedGuider(await ConnectedFakeAsync(rig, guiding: false).ConfigureAwait(false)) {
+                HoldLoop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            };
+            await using var fake = guider.Fake;
+            var asked = new GuiderLiveService(rig.Service, Mock.Of<IPolarAlignFrameFetcher>()).LoopAsync(CancellationToken.None);
+            Assert.That(await WaitUntilAsync(() => guider.Asked("loop") == 1).ConfigureAwait(false), Is.True, "precondition: the request is under way");
+            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Service.ConnectedGuiderOrNull()!.LoopStopped += (_, _) => ended.TrySetResult(); // after the service's own handler
+
+            await fake.BroadcastAsync(PhdEvents.LoopingExposuresStopped()).ConfigureAwait(false);
+            await ended.Task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            guider.HoldLoop.SetResult();
+            await asked.ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => Pictures(rig)).ConfigureAwait(false), Is.True, "precondition: it loops");
+            Assert.That(rig.Service.Custody.Holder, Is.EqualTo(CameraUse.LiveView), "it loops without an owner, and does not come back after a camera drop");
+        }
+
         [Test]
         public async Task Guiding_lost_with_the_camera_is_not_asked_for_while_the_Guiding_step_runs() {
             using var rig = new Rig();

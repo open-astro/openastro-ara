@@ -204,6 +204,8 @@ class GuideCameraPanel extends ConsumerWidget {
                 (live.connected
                     ? (live.hasFrame
                           ? 'Tap a star to guide on it.'
+                          : live.isLooping
+                          ? context.l10n.guideFocusStarting
                           : 'Press Loop to see the guide camera.')
                     : 'Connect the guider first.'),
             key: const Key('guide-camera-hint'),

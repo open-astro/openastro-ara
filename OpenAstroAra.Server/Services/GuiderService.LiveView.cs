@@ -153,16 +153,39 @@ public sealed partial class GuiderService {
     }
 
     // The guider's loop ended, whoever or whatever ended it: a live view that does not wait for its camera is over, and
-    // keeps the camera from nobody.
+    // keeps the camera from nobody. While a request for the loop is under way, the end is that of an earlier one: the
+    // guider answers a Stop before its exposure has ended.
     private void OnLoopStopped(object? sender, EventArgs e) {
         GuideCameraCustody.Claim? claim;
         lock (_gate) {
-            if (!ReferenceEquals(sender, _guider) || _liveViewWaits) {
+            if (!ReferenceEquals(sender, _guider) || _liveViewWaits || _liveViewRpc.CurrentCount == 0) {
                 return;
             }
             claim = TakeLiveViewLocked();
         }
         _ = claim?.ReleaseAsync();
+    }
+
+    // The link to the guider is new. A guider that restarted has no loop and says no word about the old one: that live
+    // view is over too. One that only lost the link loops on.
+    private async Task EndLiveViewOfRestartedGuiderAsync(PHD2Guider guider) {
+        bool LeftOver() => ReferenceEquals(guider, _guider) && _liveView is not null && !_liveViewWaits && !_liveViewStarting;
+        lock (_gate) {
+            if (!LeftOver()) {
+                return;
+            }
+        }
+        await guider.PingAsync().ConfigureAwait(false); // the guider's own word: its first event may still be on its way
+        GuideCameraCustody.Claim? claim;
+        lock (_gate) {
+            if (!LeftOver() || guider.State != PhdAppState.STOPPED) {
+                return;
+            }
+            claim = TakeLiveViewLocked();
+        }
+        if (claim is not null) {
+            await claim.ReleaseAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Ara asked for the loop and its first picture is still to come. The guider calls itself stopped until
