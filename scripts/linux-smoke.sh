@@ -37,6 +37,8 @@ fi
 
 stub="$(mktemp -d)"
 trap 'rm -r "$stub"' EXIT
+# The app runs as another user, who has the number of this one on Ubuntu only.
+chmod 755 "$stub"
 cc -shared -fPIC -o "$stub/gbm.so" "$here/linux-smoke-gbm.c"
 cc -shared -fPIC -o "$stub/exit.so" "$here/linux-smoke-exit.c"
 # A download can fail for a moment. If this one does three times, docker run says why.

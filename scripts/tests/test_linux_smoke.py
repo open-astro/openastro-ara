@@ -644,6 +644,7 @@ class ContainerTest(unittest.TestCase):
             docker = root / "bin/docker"
             docker.write_text(
                 '#!/bin/sh\necho "$@" >>"$TOLD"\n[ "$1" = run ] && echo box\n'
+                'for one in "$@"; do case "$one" in *:/stub:ro) ls -ld "${one%:/stub:ro}" >"$TOLD.stub";; esac; done\n'
                 'case "$*" in *"${FAIL:-nothing at all}"*) [ "$(grep -c -e "$FAIL" "$TOLD")" -gt "$TIMES" ] || exit 1;; esac\nexit 0\n'
             )
             # The compiler and the pauses are not what is looked at.
@@ -658,6 +659,7 @@ class ContainerTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            self.stub = (root / "told.stub").read_text() if (root / "told.stub").exists() else ""
             return run.returncode, (root / "told").read_text().splitlines()
 
     def test_the_app_starts_as_a_plain_user_after_the_network_is_cut(self):
@@ -672,6 +674,10 @@ class ContainerTest(unittest.TestCase):
         self.assertEqual(told[3], "network disconnect bridge box")
         self.assertEqual(told[4], "exec box /smoke/linux-smoke-container.sh probes")
         self.assertEqual(told[5], "exec --user smoke box /smoke/linux-smoke-container.sh run")
+
+    def test_the_plain_user_can_read_the_libraries_it_starts_the_app_with(self):
+        self.smoke()
+        self.assertTrue(self.stub.startswith("drwxr-xr-x"), self.stub)
 
     def test_a_folder_without_the_one_package_of_the_family_fails_at_once(self):
         for packages in ((), ("openastroara-client-1.x86_64.rpm",), ("openastroara-client_1_amd64.deb", "openastroara-client_2_amd64.deb")):
