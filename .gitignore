@@ -35,6 +35,7 @@ client/openastroara_client/windows/flutter/ephemeral/
 
 # === ARA-specific runtime + dev paths ===
 /publish/
+/dist/
 /artifacts/
 /coverage/
 OpenAstroAra.Server/openapi.yaml.bak

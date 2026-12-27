@@ -222,15 +222,23 @@ class CiRunTimeTest(unittest.TestCase):
         leg = steps(job(self.text, "client-build"))
         names = list(leg)
         smoke = names.index("flutter build (Linux smoke bundle)")
-        for gate in ("Linux bundle needs no libjvm and glibc 2.39 or older", "Linux release bundle has no smoke start"):
+        gates = ("Linux bundle needs no libjvm and glibc 2.39 or older", "Linux release bundle has no smoke start")
+        for gate in gates:
             self.assertLess(names.index(gate), smoke, gate)
+        # The packages hold the bundle that passed, and not the smoke build (#1203).
+        packages = names.index("Linux packages and tarball")
+        self.assertLess(max(map(names.index, gates)), packages)
+        self.assertLess(packages, smoke)
         self.assertIn("--dart-define=ARA_SMOKE=true\n", leg[names[smoke]])
         self.assertNotIn("ARA_SMOKE", leg["flutter build (release)"])
         self.assertIn("check-linux-smoke.py no-start ", leg["Linux release bundle has no smoke start"])
 
     def test_the_linux_leg_smokes_every_distro_and_fails_if_one_does(self):
         leg = steps(job(self.text, "client-build"))
-        step = leg["Linux app starts and draws the sky in a clean container"]
+        step = leg["Linux packages install, and the app draws the sky, in a clean container"]
+        self.assertIn('/bundle "$RUNNER_TEMP/linux-packages"\n', leg["Linux packages and tarball"])
+        # Nobody can download them: they are tried and then gone.
+        self.assertNotIn("upload-artifact", job(self.text, "client-build"))
         self.assertIn("if: matrix.target == 'linux'\n", step)
         rows = re.search(r"DISTROS: \|\n((?: {12}\S.*\n)+)", step)[1].split("\n")[:-1]
         self.assertEqual([r.split()[0] for r in rows], ["debian", "fedora", "arch"])
@@ -247,7 +255,7 @@ class CiRunTimeTest(unittest.TestCase):
             smoke.write_text(
                 '#!/bin/sh\ncat >/dev/null\ntouch "$RUNNER_TEMP/on-$2"\nfor _ in $(seq 100); do\n'
                 '  [ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && break\n  sleep 0.1\ndone\n'
-                '[ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && echo "smoked $1 $2"\n[ "$1" != bad ]\n'
+                '[ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && [ "$4" = "$RUNNER_TEMP/linux-packages" ] && echo "smoked $1 $2"\n[ "$1" != bad ]\n'
             )
             smoke.chmod(0o755)
             for distros, passes in (("good a:1\ngood b:2\n", True), ("bad a:1\ngood b:2\n", False)):

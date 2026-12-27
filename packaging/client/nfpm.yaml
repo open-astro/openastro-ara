@@ -1,0 +1,35 @@
+# The Linux app as a .deb, an .rpm and an Arch package (#1203). build.sh fills in the
+# variables and writes the lists `depends` and `recommends` under this text, from the
+# table in docs/RUNNING.md. Reference: https://nfpm.goreleaser.com/docs/configuration/
+name: openastroara-client
+version: ${APP_VERSION}
+version_schema: none
+release: 1
+arch: ${APP_ARCH}
+section: science
+maintainer: OpenAstro <noreply@openastro.net>
+vendor: OpenAstro
+homepage: https://github.com/open-astro/openastro-ara
+license: AGPL-3.0-or-later
+description: |-
+  Plan and run a night of astrophotography on your rig
+  OpenAstro Ara is the app for a telescope that runs Ara Server. It needs a
+  Wayland session, as GNOME and KDE Plasma have. Ara Server itself is the
+  package openastroara-server, for the computer at the telescope.
+umask: 0o022
+archlinux:
+  packager: OpenAstro <noreply@openastro.net>
+contents:
+  - src: ${APP_FILES}/app
+    dst: /opt/openastroara-client
+    type: tree
+    expand: true
+  # The desktop entry, the icon and the licences. No type: the folders stay the system's.
+  - src: ${APP_FILES}/share/
+    dst: /usr/share
+    expand: true
+  - dst: /usr/share/doc/openastroara-client
+    type: dir
+  - src: /opt/openastroara-client/openastroara
+    dst: /usr/bin/openastroara
+    type: symlink
