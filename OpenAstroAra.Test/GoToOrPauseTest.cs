@@ -165,11 +165,25 @@ namespace OpenAstroAra.Test {
             await UntilPaused(plan.Gate);
             Assert.That(tries, Is.EqualTo(1));
             Assert.That(plan.Frame.Ran, Is.Zero);
-            Assert.That(said.Last, Is.EqualTo("The mount did not reach the target. The mount was stopped before it moved. Press Resume to try again"));
+            Assert.That(said.Last, Is.EqualTo("The mount did not reach the target. The mount was stopped. Press Resume to try again"));
             plan.Gate.Resume();
             await run.WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.That((tries, plan.Frame.Ran), Is.EqualTo((2, 1)));
+        }
+
+        // A step that ends the run on a failure does not pause: its own attempts must not move the mount after that stop either.
+        [Test]
+        public async Task A_stopped_slew_is_not_tried_again_by_the_steps_own_attempts() {
+            var tries = 0;
+            var goTo = Slew(() => { tries++; throw new MountStoppedException(); });
+            (goTo.ErrorBehavior, goTo.Attempts) = (InstructionErrorBehavior.AbortOnError, 3);
+            var plan = TwoTargets(goTo);
+
+            await plan.Run();
+
+            Assert.That(tries, Is.EqualTo(1));
+            Assert.That(goTo.Status, Is.EqualTo(SequenceEntityStatus.FAILED));
         }
 
         [Test]

@@ -20,6 +20,9 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -306,6 +309,108 @@ namespace OpenAstroAra.Test {
                 Assert.That(_log.Lines, Has.Some.Contains("the pier-side hint was refused"));
                 Assert.That(mount!.Gotos, Is.EqualTo(1), "the goto runs after the abandoned write");
             }, svc => svc.SlewCommandPolicy = Slew(hardTimeoutMs: 100), expectFault: false);
+        }
+
+        // ── #2067: a stop while a GoTo is under way ends it at once, and nothing sends the mount off again ───────────
+
+        private static readonly Coordinates There = new(Angle.ByHours(6.0), Angle.ByDegree(40.0), Epoch.JNOW);
+
+        // The real bound is 6000 polls of 100 ms: this one, 60 s, is far over the 15 s the test gives the GoTo to end in.
+        private static void KeepTheLongSettleBound(TelescopeService svc) => svc.SlewCommandPolicy = Slew(maxPolls: 6000, pollMs: 10);
+
+        /// <summary>The mount moves from its GoTo until a stop; the test waits here until it does.</summary>
+        private static async Task UntilItSlewsAsync(FakeTelescopeDevice mount) {
+            var watch = Stopwatch.StartNew();
+            while (mount.Gotos == 0) {
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(15)), "no GoTo went out");
+                await Task.Delay(5);
+            }
+        }
+
+        private static void SlewUntilStopped(FakeTelescopeDevice mount) {
+            mount.OnSlew = (_, _) => mount.IsSlewing = true;
+            mount.OnAbort = () => mount.IsSlewing = false;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)] // Emergency Stop counts its stop first; its AbortSlew comes seconds later
+        public async Task A_GoTo_that_is_stopped_under_way_ends_at_once_as_stopped_with_no_fault(bool countedOnly) {
+            using var mount = new FakeTelescopeDevice();
+            SlewUntilStopped(mount);
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+
+            var goTo = svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None);
+            await UntilItSlewsAsync(mount);
+            if (countedOnly) {
+                svc.FenceMotion(MountStopReasons.EmergencyStop);
+            } else {
+                await svc.AbortSlewAsync(CancellationToken.None);
+            }
+
+            await Assert.ThatAsync(() => goTo.WaitAsync(TimeSpan.FromSeconds(15)), Throws.InstanceOf<MountStoppedException>());
+            Assert.That(mount.Gotos, Is.EqualTo(1));
+            Assert.That(_faults.Faults, Is.Empty, "three faults in a row park the mount");
+        }
+
+        // The driver ends the call of a GoTo that is stopped with an error.
+        [Test]
+        public async Task A_GoTo_whose_call_fails_after_a_stop_is_a_stopped_one_with_no_fault() {
+            using var mount = new FakeTelescopeDevice();
+            using var stopped = new ManualResetEventSlim();
+            mount.OnSlew = (_, _) => { stopped.Wait(TimeSpan.FromSeconds(15)); throw new InvalidOperationException("the slew was aborted"); };
+            mount.OnAbort = stopped.Set;
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+
+            var goTo = svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None);
+            await UntilItSlewsAsync(mount);
+            await svc.AbortSlewAsync(CancellationToken.None);
+
+            await Assert.ThatAsync(() => goTo.WaitAsync(TimeSpan.FromSeconds(15)), Throws.InstanceOf<MountStoppedException>());
+            Assert.That(_faults.Faults, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_plan_whose_GoTo_is_stopped_under_way_pauses_and_slews_again_only_after_Resume() {
+            using var mount = new FakeTelescopeDevice();
+            SlewUntilStopped(mount);
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            root.Add(new SlewScopeToRaDec(svc, Mock.Of<IGuiderMediator>()) { Coordinates = new InputCoordinates(There) });
+
+            var run = root.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
+            await UntilItSlewsAsync(mount);
+            await svc.AbortSlewAsync(CancellationToken.None);
+            var watch = Stopwatch.StartNew();
+            while (!gate.IsPauseRequested) {
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(15)), "the run never paused");
+                await Task.Delay(5);
+            }
+            await Task.Delay(200);
+            Assert.That(mount.Gotos, Is.EqualTo(1), "the mount moved again after the stop");
+
+            mount.OnSlew = null;
+            mount.ArrivesAtTarget = true;
+            gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.That(mount.Gotos, Is.EqualTo(2));
+        }
+
+        // Some mounts start the flip on the write of the pier side: a stop then ends that move, and the GoTo must not follow it.
+        [Test]
+        public async Task A_stop_while_the_pier_side_write_moves_the_mount_drops_the_flips_GoTo() {
+            using var mount = new FakeTelescopeDevice { CanSetPierSideValue = true };
+            SlewUntilStopped(mount);
+            using var written = new ManualResetEventSlim();
+            mount.OnSideOfPierWrite = () => { mount.IsSlewing = true; written.Set(); };
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound, useSideOfPier: true);
+
+            var flip = svc.MeridianFlip(Here, CancellationToken.None);
+            Assert.That(written.Wait(TimeSpan.FromSeconds(15)), Is.True, "the pier side was never written");
+            await svc.AbortSlewAsync(CancellationToken.None);
+
+            await Assert.ThatAsync(() => flip.WaitAsync(TimeSpan.FromSeconds(15)), Throws.InstanceOf<MountStoppedException>());
+            Assert.That(mount.Gotos, Is.Zero);
         }
 
         // ── Stall: the motion flag never clears ──────────────────────────────────────────────────────────────

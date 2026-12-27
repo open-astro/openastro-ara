@@ -828,7 +828,8 @@ Ara assumes you're asleep while it works:
   - If Ara cannot bring the mount back, the run waits for you again and says what happened. A
     mount that the failed flip had parked is parked again.
   - **Stop Mount while Ara brings the mount back** ends the move at once. Ara leaves the mount as
-    you stopped it, and the run waits for you.
+    you stopped it, and the run waits for you. The same holds for Stop Mount during the flip
+    itself, and during any GoTo of a plan: the mount moves again only after you press Resume.
   - **A park made after the flip failed** (from the app, by the weather reaction or by the
     unattended shutdown) is not undone: Resume keeps the run waiting until you unpark the mount
     yourself. Ara cannot see a park made with the hand controller.

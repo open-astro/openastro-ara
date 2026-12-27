@@ -348,6 +348,17 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 + "The guider is stopped, and the sequence is paused awaiting your attention. Check the mount, then press Resume.");
             GuidingLeftStopped = wasGuiding;
             return false;
+        } catch (MountStoppedException) {
+            token.ThrowIfCancellationRequested(); // the run was stopped too: nothing failed, and nothing is sent
+            // #2067 — somebody stopped the mount during the flip's slew or its re-center. A safe rest would park it, a restore
+            // would start the guider on it, right after that stop: it is left as the stop left it, as a Resume's go-to leaves it.
+            // (The watchdog's own stop does not come here: it ends the flip with its reason, and the safe rest follows.)
+            Logger.Error("Meridian Flip - The mount was stopped during the flip. The flip did not finish; leaving the mount and the guider alone.");
+            await NotifyCritical("Meridian flip failed",
+                "The mount was stopped during the flip, and Ara left it where it is. "
+                + "The guider is stopped, and the sequence is paused awaiting your attention. Check the mount, then press Resume.");
+            GuidingLeftStopped = wasGuiding;
+            return false;
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             // Cancellation is not a flip failure — restore a safe tracking state, then let it propagate so the
             // sequence engine records CANCELLED (not FAILED). Only restore tracking if we actually disabled it

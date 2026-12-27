@@ -16,11 +16,11 @@ using System;
 
 namespace OpenAstroAra.Core.Model {
 
-    /// <summary>#2067 — the mount was stopped while a move waited to go out, so the move was not sent. Nobody asks for it again but
-    /// the user.</summary>
+    /// <summary>#2067 — the mount was stopped while a move waited to go out, so the move was not sent, or while a GoTo was on its
+    /// way, so it does not arrive. Nobody asks for it again but the user.</summary>
     public class MountStoppedException : SequenceEntityFailedException {
 
-        public MountStoppedException() : base("The mount was stopped before it moved.") {
+        public MountStoppedException() : base("The mount was stopped.") {
         }
 
         public MountStoppedException(string message) : base(message) {

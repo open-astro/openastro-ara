@@ -317,6 +317,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                 success = false;
                                 lastAttemptException = ex;
                                 root?.RaiseFailureEvent(this, ex);
+                                if (ex is MountStoppedException) {
+                                    break; // #2067 — another attempt would move the mount after the user stopped it
+                                }
                             } finally {
                                 try {
                                     await checkTokenSource.CancelAsync();

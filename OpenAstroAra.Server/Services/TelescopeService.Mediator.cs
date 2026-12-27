@@ -394,8 +394,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // (record 0026). #2140 — this replaces the old "no horizon check here" note: a Session's, Center's and the flip's GoTo
     // are checked for the position limits too (lowest altitude, counterweight); a refusal fails the instruction carrying the
     // Refusal and posts a notice. Target recenter and the resume refinement still ask the horizon up front and skip.
-    private Task<bool> GotoAsync(Coordinates coords, MoveAsker asker, CancellationToken token) {
-        var abortEpoch = AbortEpoch; // #2067 — a stop from here on wins over this GoTo, however long its checks take
+    private Task<bool> GotoAsync(Coordinates coords, MoveAsker asker, CancellationToken token, long? askedAt = null) {
+        var abortEpoch = askedAt ?? AbortEpoch; // #2067 — a stop from here on wins over this GoTo, however long its checks take
         var parkedBinds = MoveAdmission.Binds(asker, MoveKind.Slew, MoveRule.Parked);
         ITelescopeDevice client;
         bool parked;
@@ -718,17 +718,27 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         var poseMove = BeginPoseMove(gotoTargetDecDeg);
         // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
         DeviceCommandStop? LeftStop(bool there) => noted is not null && (!there || op == "telescope.slew") ? LeftMotionStop(noted, there) : null;
+        // #2067 — a GoTo that a stop ended never arrives: it fails at once, not after the whole settle bound, and as the stop
+        // that it is, so nobody sends the mount off again. No op fault either (below).
+        bool GoToStopped() => op == "telescope.slew" && AbortedSince(abortEpoch);
         var arrived = false;
         try {
-            await Command(policy).RunAsync(MountRequest(client, op, () => {
+            var request = MountRequest(client, op, () => {
                 if (motion is not long token) {
                     action(client);
                 } else if (!SendMotion(token, client, op, () => action(client), tracks: op != "telescope.findhome")) {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
                     throw new MountStoppedException();
                 }
-            }, isDone, LeftStop), ct).ConfigureAwait(false);
+            }, isDone, LeftStop);
+            var terminal = request.Terminal!;
+            await Command(policy).RunAsync(request with {
+                Terminal = () => GoToStopped() ? throw new MountStoppedException() : terminal(),
+                FaultWhen = _ => !GoToStopped(),
+            }, ct).ConfigureAwait(false);
             arrived = true;
+        } catch (SequenceEntityFailedException ex) when (ex is not MountStoppedException && GoToStopped()) {
+            throw new MountStoppedException("The mount was stopped.", ex);
         } finally {
             // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
             EndPoseMove(poseMove, arrived);
@@ -1018,6 +1028,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // not the 2 s-old one.
     public async Task<bool> MeridianFlip(Coordinates targetCoordinates, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(targetCoordinates);
+        var abortEpoch = AbortEpoch; // #2067 — a stop while the pier-side write moves the mount drops the GoTo after it
         var client = ConnectedClientOrNull();
         if (client is null) {
             return false;
@@ -1058,7 +1069,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         if (_profileService?.ActiveProfile?.MeridianFlipSettings.UseSideOfPier == true) {
             await CommandDestinationPierSideAsync(client, targetCoordinates, token).ConfigureAwait(false);
         }
-        var slewed = await GotoAsync(targetCoordinates, flip, token).ConfigureAwait(false);
+        var slewed = await GotoAsync(targetCoordinates, flip, token, abortEpoch).ConfigureAwait(false);
         RefreshCacheOnce();
         return slewed;
     }
