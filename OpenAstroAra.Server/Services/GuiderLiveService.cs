@@ -123,7 +123,7 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
             : default;
         return new GuiderLiveDto(
             Connected: true,
-            AppState: state,
+            AppState: state is null or "Stopped" && _guider.LiveViewStarting ? "Looping" : state,
             FrameWidth: size?.Width,
             FrameHeight: size?.Height,
             LockX: lockPos is null ? null : Math.Round(lockPos.X, 2),

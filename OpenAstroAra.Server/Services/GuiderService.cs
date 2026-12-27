@@ -271,6 +271,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             var (rmsTotal, rmsRa, rmsDec) = ComputeRms(_guideSteps);
             var pixelScale = _guider.PixelScale;
             var state = MapGuidingState(_guider.State, _guider.Settling, _guider.GuidingAssistantActive);
+            if (_liveViewStarting && state == "stopped") {
+                state = "looping"; // the guider says so only with the first picture
+            }
             // The leg is reported only while calibrating: after a link drop the guider can come back
             // already guiding, with no CalibrationComplete this client saw (review of #1365).
             var calibration = state == "calibrating" ? _guider.Calibration : null;
@@ -379,6 +382,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             guider.PHD2ConnectionLost += OnConnectionLost;
             guider.GuideEvent += OnGuideStep;
             guider.FrameArrived += OnGuiderFrame;
+            guider.LoopStopped += OnLoopStopped;
             guider.MarkerEvent += OnGuiderMarker;
             // §42.2: a structured device fault (guide camera dropped) — the link stays up, so this runs
             // the on_guider_lost policy without dropping to Error or starting §63.3 recovery.
@@ -1187,6 +1191,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             _guider.PHD2ConnectionLost -= OnConnectionLost;
             _guider.GuideEvent -= OnGuideStep;
             _guider.FrameArrived -= OnGuiderFrame;
+            _guider.LoopStopped -= OnLoopStopped;
+            _liveViewStarting &= _liveViewRpc.CurrentCount == 0; // a request still under way says itself how it ends
             _guider.MarkerEvent -= OnGuiderMarker;
             _guider.EquipmentFault -= OnEquipmentFault;
             _guider.EquipmentReconnected -= OnEquipmentReconnected;
