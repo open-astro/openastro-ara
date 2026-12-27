@@ -3415,13 +3415,15 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `axis_fit_failed` stays for what only the fit can tell. A turn that used to reach the fit and fail there now ends the run one turn earlier, with its own reason.
 - From Home a turn the other way is still measured: ASCOM leaves the direction of a positive rate to the driver, and from Home both ways are safe.
 - The daemon remembers until it ends which way the mount turned, and turns it accordingly on the next start from here. While it does not know and a full first step the wrong way would not be safe, that start turns 5° first and takes one photo.
+- On a run from here a turn that ran long is taken off the turns after it, so the sweep ends where it was checked to be safe. When too little is left to measure and one more turn would break the counterweight, horizon or clearance limit, the run ends as `not_safe_here` (an older reason) with a sentence of its own; a check that has three points finishes with them (`check_solves_total` goes from 4 to 3). An overrun of the last turn itself cannot be prevented.
+- A Stop or an Emergency Stop while the mount is slow to answer the tracking command before Find Home no longer lets that Find Home go out.
 - Between the two turns back of Measure again, and of a repeat test with an odd count, one photo is taken and judged. Measure again also takes one photo before the first of them: the bolts may have been turned since the last live photo, and that is no part of the turn.
 
-**Reasoning:** the plan of a start from here checks one side only, and two turns ran before anything looked at the first. A Find Home that stood still was waited for for minutes.
+**Reasoning:** the plan of a start from here checks one side only, and two turns ran before anything looked at the first. A Find Home that stood still was waited for for minutes. Each turn that ran long was added to a sweep whose limits were checked once, before the first turn.
 
 **Compatibility:** additive. An older app shows the daemon's English sentence, as for every reason it does not know.
 
-**Spec ref:** `Services/PolarAlignTurnJudge.cs`, `Services/PolarAlignService.TurnJudge.cs`, `Services/PolarAlignHomeWatch.cs`, `Services/PolarAlignService.HomeWatch.cs`; client `lib/util/polar_align_error_text.dart`; tests `PolarAlignTurnJudgeTest`, `PolarAlignHomeWatchTest`, `PolarAlignServiceTest.TurnJudge.cs`; playbook §45.18, §45.19.
+**Spec ref:** `Services/PolarAlignTurnJudge.cs`, `Services/PolarAlignService.TurnJudge.cs`, `Services/PolarAlignHomeWatch.cs`, `Services/PolarAlignService.HomeWatch.cs`; client `lib/util/polar_align_error_text.dart`; tests `PolarAlignTurnJudgeTest`, `PolarAlignHomeWatchTest`, `PolarAlignServiceTest.TurnJudge.cs`, `PolarAlignServiceTest.Overrun.cs`; playbook §45.18, §45.19.
 
 **Related:** ADR 0022, ADR 0024, #2067.
 
