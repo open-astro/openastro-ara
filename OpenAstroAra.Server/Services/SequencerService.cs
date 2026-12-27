@@ -122,7 +122,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // back on after a tracking_lost hold.
             Func<ITelescopeService?>? telescopeServiceResolver = null,
             // #1589 — a Resume waits for a start of guiding (a calibration) that still runs.
-            Func<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator?>? guiderResolver = null) {
+            Func<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator?>? guiderResolver = null,
+            // #2344 — a Resume ends the by-hand rotation readout first: both take pictures with the main camera.
+            Func<IRotationAssistService?>? rotationAssistResolver = null) {
         _deserializer = deserializer;
         _ws = ws;
         _sequencesResolver = sequencesResolver;
@@ -143,6 +145,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         _safetyReactionResolver = safetyReactionResolver;
         _telescopeServiceResolver = telescopeServiceResolver;
         _guiderResolver = guiderResolver;
+        _rotationAssistResolver = rotationAssistResolver;
     }
 
     // 2026-12-03 — the mount service: a user's Resume re-arms its tracking watch, and turns tracking back on
@@ -421,15 +424,22 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (!_runs.TryGetValue(id, out var asked)) {
             return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
         }
+        var asksForTheCamera = asked.CameraTurn is not null;
         var leavesTheWeatherPark = AskTheDome(asked, out var settleTheClosing); // #1901 — refuses before anything changes
         try {
-            return await ResumeRunAsync(id, leavesTheWeatherPark, request, idempotencyKey).ConfigureAwait(false);
+            if (request?.KeepCameraAngle == true && !asked.Gate.CameraTurns.KeepAngle()) {
+                throw CameraTurnNotAsked();
+            }
+            if (IsPaused(asked.State)) {
+                await StopTheRotationReadoutAsync(id).ConfigureAwait(false);
+            }
+            return await ResumeRunAsync(id, leavesTheWeatherPark, asksForTheCamera, request, idempotencyKey).ConfigureAwait(false);
         } finally {
             settleTheClosing?.Invoke(asked.State == SequenceRunState.Running || asked.ResumeRefinementInFlight);
         }
     }
 
-    private async Task<OperationAcceptedDto> ResumeRunAsync(Guid id, bool leavesTheWeatherPark, SequenceResumeRequestDto? request, string? idempotencyKey) {
+    private async Task<OperationAcceptedDto> ResumeRunAsync(Guid id, bool leavesTheWeatherPark, bool asksForTheCamera, SequenceResumeRequestDto? request, string? idempotencyKey) {
         if (_runs.TryGetValue(id, out var run)) {
             Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
@@ -495,7 +505,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // optionally refocus — BEFORE the gate releases, while the engine
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
-                if (TryBeginResumeRefinement(id, run, request) || TryHoldResumeForGuider(id, run)) {
+                // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
+                var refinement = asksForTheCamera ? (request ?? new SequenceResumeRequestDto(null, null)) with { Recenter = false } : request;
+                if (TryBeginResumeRefinement(id, run, refinement) || TryHoldResumeForGuider(id, run)) {
                     return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
             }
@@ -609,6 +621,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
         WriteCheckpointIfOwner(run, id);
+        if (run.CameraTurn is not null && run.Gate.CameraTurns.Pending is { } turn) {
+            _ = NotifyQuietlyAsync("Turn the camera", turn.Text + ".", condition: NotificationConditions.CameraTurn);
+        }
     }
 
     public Task<OperationAcceptedDto> SkipAsync(Guid id, string? idempotencyKey, CancellationToken ct) {
@@ -1766,7 +1781,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never delay the run's teardown. Log-and-recover boundary.")]
     private async Task NotifyQuietlyAsync(string title, string message,
-            NotificationSeverity severity = NotificationSeverity.Warning, Guid? sequenceId = null) {
+            NotificationSeverity severity = NotificationSeverity.Warning, Guid? sequenceId = null, string? condition = null) {
         if (_notifications is null) {
             return;
         }
@@ -1783,8 +1798,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 DismissedUtc: null,
                 Payload: null,
                 // The session summary lists the run's own notifications among its incidents.
-                RelatedEntityType: sequenceId is null ? null : "sequence",
-                RelatedEntityId: sequenceId?.ToString()), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityType: condition is not null ? NotificationConditions.RelatedEntityType : sequenceId is null ? null : "sequence",
+                RelatedEntityId: condition ?? sequenceId?.ToString()), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogSequenceNotifyFailed(ex, title);
         }
@@ -1869,6 +1884,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             payload["estimated_remaining_seconds"] = estimatedRemaining;
             payload["meridian_flip"] = run.MeridianFlipStatus() is { } flip
                 ? new JsonObject { ["expected_utc"] = flip.ExpectedUtc, ["state"] = flip.State, ["target"] = flip.Target }
+                : null;
+            // #2344 — always there: null takes the question back.
+            payload["camera_turn"] = run.CameraTurn is { } turn
+                ? new JsonObject {
+                    ["target_name"] = turn.TargetName,
+                    ["position_angle_deg"] = turn.PositionAngleDeg,
+                    ["camera_angle_deg"] = turn.CameraAngleDeg,
+                    ["turn_deg"] = turn.TurnDeg,
+                    ["tolerance_deg"] = turn.ToleranceDeg,
+                    ["rotator_not_connected"] = turn.RotatorNotConnected,
+                }
                 : null;
             using var doc = JsonDocument.Parse(payload.ToJsonString());
             await _ws.PublishAsync(eventType, doc.RootElement.Clone(), CancellationToken.None);
@@ -2631,6 +2657,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return FlipStatus(top, target, remaining, DateTimeOffset.UtcNow);
         }
 
+        /// <summary>#2344 — what the run asks about the camera's angle, while it waits for that.</summary>
+        public SequenceCameraTurnDto? CameraTurn => State == SequenceRunState.PausedAwaitingUser && Gate.CameraTurns.Pending is { } t
+            ? new(t.TargetName, t.PositionAngleDeg, t.CameraAngleDeg, t.TurnDeg, t.ToleranceDeg, t.RotatorNotConnected)
+            : null;
+
         public SequenceRunStateDto ToDto(Guid sequenceId) {
             SequenceRunStateDto dto;
             lock (_gate) {
@@ -2655,7 +2686,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     ReasonText: _reasonText,
                     MeridianWaitSecondsLeft: _meridianWaitSecondsLeft,
                     MeridianFlipUnconfirmed: MeridianFlipUnconfirmed,
-                    GivesWay: OwnFlats);
+                    GivesWay: OwnFlats,
+                    CameraTurn: CameraTurn);
             }
             var plan = PlanSnapshot();
             return dto with { MeridianFlip = MeridianFlipStatus(), PlanFramesDone = plan?.FramesDone ?? 0, CurrentBlockName = plan?.CurrentBlockName };

@@ -347,8 +347,23 @@ namespace OpenAstroAra.Test {
 
             var ok = await sut.CenterAsync(Target, NoProgress, CancellationToken.None);
 
-            Assert.That(ok, Is.EqualTo(CenteringResult.Ok));
+            Assert.That(ok.Success, Is.True);
             Assert.That(h.Calls, Is.EqualTo(SlewCentre));
+        }
+
+        [Test]
+        public async Task A_centering_that_worked_says_how_the_camera_stands() {
+            // #2344 — the plan compares it with its own angle, so no second picture is needed.
+            var h = new RotateHarness(rotationTolerance: 1.5, solvedAngles: 0.0);
+            h.CenteringSolver
+                .Setup(s => s.Center(It.IsAny<CaptureSequence>(), It.IsAny<CenterSolveParameter>(),
+                    It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PlateSolveResult { Success = true, PositionAngle = 211.4 });
+            using var sut = h.CreateSUT();
+
+            var centred = await sut.CenterAsync(Target, NoProgress, CancellationToken.None);
+
+            Assert.That(centred.Camera, Is.EqualTo(new OpenAstroAra.Sequencer.Utility.CameraAngle(211.4, 1.5)), "as solved, with the profile's rotation tolerance");
         }
 
         [Test]

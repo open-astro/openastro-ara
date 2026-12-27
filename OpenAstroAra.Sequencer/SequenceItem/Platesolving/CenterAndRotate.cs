@@ -17,6 +17,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.Utility;
 using System;
@@ -35,24 +36,29 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     /// EXECUTION: the centre half runs for real through <see cref="ICenteringExecutor"/> (the §28
     /// capture → plate-solve → sync → re-slew loop). With a rotator connected the ROTATE half
     /// runs first (§38 rotation fidelity, NINA's order — solve → sync rotator → folded relative
-    /// move until within the profile's rotation tolerance) and then the centre; with no rotator
-    /// — the common case — the position angle is preserved in the plan but deliberately not
-    /// applied, matching NINA's no-rotator behaviour. Originally tracked in PORT_TODO
-    /// alongside the framing position-angle item.
+    /// move until within the profile's rotation tolerance) and then the centre. With no rotator
+    /// — the common case — a person turns the camera (#2344): the solve that centred the target also
+    /// says how the camera stands, and when that is not the plan's angle the run waits before the
+    /// first frame (<see cref="CameraTurns"/>). Resume centres and looks again.
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
     public class CenterAndRotate : SequenceItem, IGoToTargetStep {
 
-        public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null, IAutofocusExecutor? autofocusExecutor = null) {
+        public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null, IAutofocusExecutor? autofocusExecutor = null,
+                IEquipmentConnections? connections = null, IGuiderMediator? guiderMediator = null) {
             this.centeringExecutor = centeringExecutor;
             this.rotatorMediator = rotatorMediator;
             this.autofocusExecutor = autofocusExecutor;
+            this.connections = connections;
+            this.guiderMediator = guiderMediator;
             Coordinates = new InputCoordinates();
         }
 
         private readonly ICenteringExecutor? centeringExecutor;
         private readonly IRotatorMediator? rotatorMediator;
         private readonly IAutofocusExecutor? autofocusExecutor;
+        private readonly IEquipmentConnections? connections;
+        private readonly IGuiderMediator? guiderMediator;
 
         private bool inherited;
 
@@ -93,12 +99,51 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 // fail loudly rather than silently skipping the centre.
                 throw new SequenceEntityFailedException("Center-and-rotate is not wired for sequence execution on this daemon.");
             }
-            var target = Coordinates?.Coordinates
-                ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
-            await GoToOrPause.RunAsync(this, atTarget => GoToTarget(centeringExecutor, target, atTarget, progress, token), progress, token, autofocusExecutor);
+            var gate = ItemUtility.GetPauseGate(Parent);
+            var stoppedGuiding = false;
+            while (true) {
+                var target = Coordinates?.Coordinates
+                    ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
+                CameraAngle? camera = null;
+                await GoToOrPause.RunAsync(this, async atTarget => camera = await GoToTarget(centeringExecutor, target, atTarget, progress, token),
+                    progress, token, autofocusExecutor);
+                if (gate is null || camera is not { } angle || !HasFramingAngle
+                        || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
+                    break;
+                }
+                if (guiderMediator?.GetInfo()?.Connected == true) {
+                    // A camera turned by hand takes an off-axis guider with it.
+                    stoppedGuiding |= await guiderMediator.StopGuiding(token);
+                }
+                await WaitForTheCameraTurn(gate, turn, progress, token);
+            }
+            if (stoppedGuiding) {
+                await Guider.StartGuiding.RestartAfterSlew(guiderMediator!, Parent, progress, token);
+            }
         }
 
-        private async Task GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        /// <summary>NINA writes 0° on every Center and Rotate that takes the angle of its target, and its target has 0° until
+        /// somebody turns the frame. So an inherited 0° is an angle nobody chose; Ara's own plans never inherit it.</summary>
+        private bool HasFramingAngle => !Inherited || PositionAngle != 0;
+
+        /// <summary>The rig has a rotator that should be there: not one the user disconnected.</summary>
+        private bool RotatorIsMissing() =>
+            connections?.IsKnown(EquipmentRole.Rotator) == true && !connections.IsDisconnectedByUser(EquipmentRole.Rotator);
+
+        private static async Task WaitForTheCameraTurn(PauseGate gate, CameraTurn turn, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            Logger.Warning($"Center-and-rotate: {turn.Text} (plan {turn.PositionAngleDeg:0.##}°, camera {turn.CameraAngleDeg:0.##}°, tolerance {turn.ToleranceDeg:0.##}°)");
+            progress?.Report(new ApplicationStatus() { Status = turn.Text });
+            gate.CameraTurns.Ask(turn);
+            try {
+                gate.RequestPause(PauseKind.AwaitingUser);
+                await gate.WaitWhilePausedAsync(token);
+            } catch (OperationCanceledException) when (!gate.InterruptToken.IsCancellationRequested) {
+                gate.CameraTurns.Withdraw(); // the target was skipped, or the run ended
+                throw;
+            } // a pause on top of this one (unsafe weather) runs the step again after Resume: until then the question stands
+        }
+
+        private async Task<CameraAngle?> GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (rotatorMediator?.GetInfo()?.Connected == true) {
                 // §38 rotation fidelity — the executor rotates to the plan's position angle
                 // (solve → sync → folded relative move, rotate-first like NINA) then centres.
@@ -110,11 +155,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                     // A mis-rotated or un-centred target would quietly ruin every subsequent frame.
                     throw CenteringFailedException.For(result);
                 }
-                return;
+                return null; // the rotator turned the camera
             }
-            // No rotator — the common case, and the only case NINA itself skips rotation in:
-            // the position angle stays in the plan but is deliberately not applied.
-            Logger.Info($"Center-and-rotate: centering on {target} (position angle {PositionAngle}° preserved; no rotator connected, rotation skipped — matches NINA without a rotator)");
+            Logger.Info($"Center-and-rotate: centering on {target}; no rotator connected, so the camera's angle is only compared with the plan's {PositionAngle}°");
             var centred = atTarget
                 ? await centeringExecutor.CenterAgainAsync(target, null, progress, token)
                 : await centeringExecutor.CenterAsync(target, progress, token);
@@ -122,10 +165,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 // An un-centred target would quietly ruin every subsequent frame.
                 throw CenteringFailedException.For(centred);
             }
+            return centred.Camera;
         }
 
         public override object Clone() {
-            return new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor) {
+            return new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor, connections, guiderMediator) {
                 Icon = Icon,
                 Name = Name,
                 Category = Category,

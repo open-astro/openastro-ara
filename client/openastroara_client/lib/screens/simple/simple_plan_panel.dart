@@ -57,6 +57,10 @@ import '../../state/sky_atlas/sky_atlas_state.dart'
     show planetariumCommandProvider;
 import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../widgets/sky_atlas/rotation_assist_panel.dart';
+import '../../models/sequence/camera_turns.dart' show cameraTurnsAt;
+import '../../state/rig_prompts_state.dart' show cameraTurnProvider;
+import '../../state/turns_by_hand_state.dart';
+import '../../widgets/camera_turn_page.dart';
 import '../../widgets/sky_atlas/target_coordinates_form.dart';
 import '../../widgets/sky_atlas/target_preview.dart'
     show SurveyThumb, surveyPicture;
@@ -2495,7 +2499,11 @@ class _FramingRow extends StatelessWidget {
     required this.onClear,
     this.onRotate,
     this.onOpen,
+    this.byHand = false,
   });
+
+  /// No rotator is connected: the run asks for the camera to be turned (#2344).
+  final bool byHand;
 
   /// Opens the Sky Map on the frame; null where it can't.
   final VoidCallback? onOpen;
@@ -2513,17 +2521,16 @@ class _FramingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final angle = angleDeg.toStringAsFixed(0);
+    final framing = offCenter
+        ? l10n.planFramingOffCenter(angle)
+        : l10n.planFraming(angle);
+    final line = byHand ? l10n.planFramingByHand(framing) : framing;
     if (PhoneLook.sidewaysOf(context)) {
       return PhoneLines(
         key: const Key('simple-run-framing'),
         line: true,
         children: [
-          PhoneRow(
-            label: offCenter
-                ? l10n.planFramingOffCenter(angle)
-                : l10n.planFraming(angle),
-            onTap: onOpen,
-          ),
+          PhoneRow(label: line, onTap: onOpen),
           if (onRotate != null)
             PhoneRow(
               key: const Key('simple-run-rotate'),
@@ -2545,10 +2552,7 @@ class _FramingRow extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: AraSpace.s8,
       children: [
-        Text(
-          offCenter ? l10n.planFramingOffCenter(angle) : l10n.planFraming(angle),
-          style: kSimpleText,
-        ),
+        Text(line, style: kSimpleText),
         if (onRotate != null)
           TextButton.icon(
             key: const Key('simple-run-rotate'),
@@ -2609,6 +2613,7 @@ class _Framing extends ConsumerWidget {
     }
     final rotator = ref.watch(rotatorProvider).value?.isConnected ?? false;
     return _FramingRow(
+      byHand: ref.watch(turnsByHandProvider),
       angleDeg: f.rotationDeg,
       offCenter: _offCenter(
         f.raDeg!,
@@ -2640,6 +2645,7 @@ class _EditedFraming extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     return _FramingRow(
+      byHand: ref.watch(turnsByHandProvider),
       angleDeg: angle,
       offCenter: _offCenter(
         target.framingRaDeg ?? target.raDeg,
@@ -2888,6 +2894,7 @@ class _QueueList extends ConsumerWidget {
     required int got,
     required double left,
     required String when,
+    required bool turn,
     required VoidCallback? onEdit,
     required VoidCallback? onRemove,
   }) {
@@ -2904,7 +2911,8 @@ class _QueueList extends ConsumerWidget {
             )
           : l10n.planFrameCount(total),
       if (filters.isNotEmpty) filters,
-      if (t.positionAngleDeg case final angle?) '${angle.round()}°',
+      if (t.positionAngleDeg case final angle?)
+        turn ? l10n.planTurnTo('${angle.round()}') : '${angle.round()}°',
       if (!t.guide) l10n.planNotGuided,
     ].join(' · ');
     final row = ConstrainedBox(
@@ -3019,6 +3027,12 @@ class _QueueList extends ConsumerWidget {
     // A target that hasn't started can be edited, removed and moved.
     bool open(int i) => !run.started || i > cur;
     bool finished(int i) => run.started && i < cur;
+    // #2344 — where the run will ask for the camera to be turned by hand.
+    final turns = ref.watch(turnsByHandProvider)
+        ? cameraTurnsAt([
+            for (final t in run.targets) t.positionAngleDeg,
+          ]).where(open).toSet()
+        : const <int>{};
     // The Calibration block has no rows to edit and stays last.
     bool editable(int i) => open(i) && !run.targets[i].calibration;
 
@@ -3064,6 +3078,7 @@ class _QueueList extends ConsumerWidget {
                         ? context.l10n.planQueueNow
                         : context.l10n.planQueueFirst)
                   : context.l10n.planQueueThen,
+              turn: turns.contains(i),
               onEdit: editable(i) ? () => onEdit(i) : null,
               onRemove: open(i) && !run.busy ? () => remove(i) : null,
             )
@@ -3107,10 +3122,10 @@ class _QueueList extends ConsumerWidget {
                   ),
                   Text(
                     '$got / ${simplePlanTotal(t.steps)} · ${simpleRunDuration(left)}'
-                    '${t.positionAngleDeg == null ? '' : ' · ${t.positionAngleDeg!.round()}°'}'
+                    '${t.positionAngleDeg == null ? '' : turns.contains(i) ? ' · ${context.l10n.planTurnTo('${t.positionAngleDeg!.round()}')}' : ' · ${t.positionAngleDeg!.round()}°'}'
                     '${t.guide ? '' : ' · ${context.l10n.planNotGuided}'}',
                     style: _dim.copyWith(fontSize: AraFontSize.simpleCaption),
-                    maxLines: 1,
+                    maxLines: turns.contains(i) ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -3584,6 +3599,9 @@ class SimpleRunPanel extends ConsumerWidget {
     final paused = simpleRunPaused(info?.state);
     final mountStopped = ref.watch(simpleMountStoppedProvider);
     final limitReason = ref.watch(simpleMountLimitProvider);
+    // #2344 — the way to the readout once the question was closed.
+    final asked = ref.watch(cameraTurnProvider);
+    final turn = asked?.sequenceId == run.sequenceId ? asked : null;
     final imaging = info?.state?.isActive ?? false;
     final liveStackShown = ref.watch(
       simpleLiveStackProvider.select(simpleLiveStackRowShown),
@@ -3700,6 +3718,19 @@ class SimpleRunPanel extends ConsumerWidget {
                 context.l10n.planHintResume,
                 style: _dim.copyWith(fontSize: AraFontSize.simpleCaption),
               ),
+              // Before the first frame Resume centers and checks by itself.
+              if (turn != null) ...[
+                Text(
+                  cameraTurnWords(context.l10n, turn.turn!).ask,
+                  style: kSimpleText.copyWith(color: AraColors.accentBusy),
+                ),
+                TextButton(
+                  key: const Key('simple-run-turn-camera'),
+                  style: _line,
+                  onPressed: () => unawaited(openCameraTurn(context, turn)),
+                  child: Text(context.l10n.planRotateCamera),
+                ),
+              ] else ...[
               TextButton(
                 style: _line,
                 onPressed: () => ref
@@ -3713,6 +3744,7 @@ class SimpleRunPanel extends ConsumerWidget {
                     ref.read(simpleRunProvider.notifier).resume(refocus: true),
                 child: Text(context.l10n.planRecenterAndRefocus),
               ),
+              ],
             ] else if (imaging) ...[
               Text(
                 context.l10n.planHintPause,
@@ -3866,6 +3898,9 @@ class _SideRunState extends ConsumerState<_SideRun> {
     final paused = simpleRunPaused(info?.state);
     final mountStopped = ref.watch(simpleMountStoppedProvider);
     final limitReason = ref.watch(simpleMountLimitProvider);
+    // #2344 — the way to the readout once the question was closed.
+    final asked = ref.watch(cameraTurnProvider);
+    final turn = asked?.sequenceId == run.sequenceId ? asked : null;
     final at = ref.watch(simpleRunAtProvider);
     final steps = at.target?.steps ?? const <FilterPlanStep>[];
     final total = simplePlanTotal(steps);
@@ -3988,6 +4023,18 @@ class _SideRunState extends ConsumerState<_SideRun> {
           ),
         if (paused) ...[
           PhoneNote(l10n.planHintResume),
+          // Before the first frame Resume centers and checks by itself.
+          if (turn != null) ...[
+            PhoneNote(
+              cameraTurnWords(l10n, turn.turn!).ask,
+              color: AraColors.accentBusy,
+            ),
+            PhoneRow(
+              key: const Key('simple-run-turn-camera'),
+              label: l10n.planRotateCamera,
+              onTap: () => unawaited(openCameraTurn(context, turn)),
+            ),
+          ] else ...[
           PhoneRow(
             label: l10n.planResumeWithoutRecenter,
             chevron: false,
@@ -3998,6 +4045,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
             chevron: false,
             onTap: () => notifier.resume(refocus: true),
           ),
+          ],
           if (mountStopped)
             const PhoneCell(
               padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),

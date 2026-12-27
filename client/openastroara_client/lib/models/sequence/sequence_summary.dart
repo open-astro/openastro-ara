@@ -324,6 +324,73 @@ class MeridianFlipInfo {
   int get hashCode => Object.hash(expectedUtc, state, target);
 }
 
+/// #2344 — the run waits for the camera to be turned by hand (the daemon's
+/// `SequenceCameraTurnDto`).
+class CameraTurnInfo {
+  const CameraTurnInfo({
+    this.targetName,
+    required this.positionAngleDeg,
+    required this.cameraAngleDeg,
+    required this.turnDeg,
+    this.toleranceDeg = 1,
+    this.rotatorNotConnected = false,
+  });
+
+  final String? targetName;
+
+  /// The angle in the plan and the one the camera has, in degrees east of
+  /// north.
+  final double positionAngleDeg;
+  final double cameraAngleDeg;
+
+  /// The shortest way from the camera's angle to the plan's: + toward the
+  /// larger angle, as the Rotate camera readout has it.
+  final double turnDeg;
+  final double toleranceDeg;
+
+  /// The rig has a rotator, which is not connected.
+  final bool rotatorNotConnected;
+
+  /// Null where the daemon sent none, or one without its angles.
+  static CameraTurnInfo? tryParse(Object? json) {
+    if (json is! Map) return null;
+    double? deg(String key) => (json[key] as num?)?.toDouble();
+    final wanted = deg('position_angle_deg');
+    final camera = deg('camera_angle_deg');
+    final turn = deg('turn_deg');
+    if (wanted == null || camera == null || turn == null) return null;
+    final name = _str(json['target_name'])?.trim();
+    return CameraTurnInfo(
+      targetName: name == '' ? null : name,
+      positionAngleDeg: wanted,
+      cameraAngleDeg: camera,
+      turnDeg: turn,
+      toleranceDeg: deg('tolerance_deg') ?? 1,
+      rotatorNotConnected: json['rotator_not_connected'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CameraTurnInfo &&
+      other.targetName == targetName &&
+      other.positionAngleDeg == positionAngleDeg &&
+      other.cameraAngleDeg == cameraAngleDeg &&
+      other.turnDeg == turnDeg &&
+      other.toleranceDeg == toleranceDeg &&
+      other.rotatorNotConnected == rotatorNotConnected;
+
+  @override
+  int get hashCode => Object.hash(
+    targetName,
+    positionAngleDeg,
+    cameraAngleDeg,
+    turnDeg,
+    toleranceDeg,
+    rotatorNotConnected,
+  );
+}
+
 /// Live run state of an active sequence — daemon's `SequenceRunStateDto`
 /// (`GET /api/v1/sequences/{id}/state`). null from the API means no active run.
 class SequenceRunStateInfo {
@@ -391,6 +458,10 @@ class SequenceRunStateInfo {
   /// older daemon.
   final bool givesWay;
 
+  /// #2344 — the camera must be turned by hand before this target goes on;
+  /// null otherwise or from an older daemon.
+  final CameraTurnInfo? cameraTurn;
+
   /// #1589 — paused with nothing under way: only Resume moves it on. A flip
   /// that has begun runs through a pause, so such a run is not waiting yet.
   bool get waitsForResume =>
@@ -423,6 +494,7 @@ class SequenceRunStateInfo {
     this.currentBlockName,
     this.planFramesDone = 0,
     this.givesWay = false,
+    this.cameraTurn,
   });
 
   factory SequenceRunStateInfo.fromJson(Map<String, dynamic> json) {
@@ -452,6 +524,7 @@ class SequenceRunStateInfo {
       currentBlockName: _str(json['current_block_name']),
       planFramesDone: _int(json['plan_frames_done']),
       givesWay: json['gives_way'] == true,
+      cameraTurn: CameraTurnInfo.tryParse(json['camera_turn']),
     );
   }
 
@@ -525,6 +598,10 @@ class SequenceRunStateInfo {
           : currentBlockName,
       planFramesDone: _intOrNull(payload['plan_frames_done']) ?? planFramesDone,
       givesWay: givesWay,
+      // A null clears it (the camera is right, or the run ended).
+      cameraTurn: payload.containsKey('camera_turn')
+          ? CameraTurnInfo.tryParse(payload['camera_turn'])
+          : cameraTurn,
     );
   }
 
@@ -553,6 +630,7 @@ class SequenceRunStateInfo {
       other.currentBlockName == currentBlockName &&
       other.planFramesDone == planFramesDone &&
       other.givesWay == givesWay &&
+      other.cameraTurn == cameraTurn &&
       other.meridianFlip == meridianFlip &&
       other.meridianFlipUnconfirmed == meridianFlipUnconfirmed &&
       other.stopAfterFrame == stopAfterFrame;
@@ -579,6 +657,7 @@ class SequenceRunStateInfo {
       currentBlockName,
       planFramesDone,
       givesWay,
+      cameraTurn,
       meridianFlip,
       meridianFlipUnconfirmed,
       stopAfterFrame,

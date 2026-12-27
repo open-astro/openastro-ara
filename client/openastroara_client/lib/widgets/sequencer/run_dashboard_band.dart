@@ -8,6 +8,7 @@ import '../../models/sequence/run_eta.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/library/live_library_state.dart';
+import '../../state/rig_prompts_state.dart';
 import '../../state/sequencer/run_event_ticker.dart';
 import '../../state/sequencer/run_latest_frame_state.dart';
 import '../../models/sequence/sequence_summary.dart';
@@ -21,6 +22,7 @@ import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/reduce_motion.dart';
+import '../camera_turn_page.dart';
 import '../status_indicator.dart';
 import 'run_state_badge.dart';
 
@@ -94,6 +96,10 @@ class _RunDashboardBandState extends ConsumerState<RunDashboardBand> {
         : null;
     final needsAttention =
         state == SequenceRunState.pausedAwaitingUser || handSwap != null;
+
+    // #2344 — the way to the readout once the question was closed.
+    final asked = ref.watch(cameraTurnProvider);
+    final turn = asked?.sequenceId == run.sequenceId ? asked : null;
 
     // #1911 — a light frame of the app's own plan in the same words as Plan's
     // line in Simple; any other step, and any other run, in the rig's text.
@@ -213,6 +219,8 @@ class _RunDashboardBandState extends ConsumerState<RunDashboardBand> {
                       child: Text(
                         handSwap != null
                             ? 'The rig needs you — install the $handSwap filter'
+                            : turn != null
+                            ? cameraTurnWords(context.l10n, turn.turn!).ask
                             : needsAttention
                             ? 'The rig needs you — ${run.currentInstructionDescription ?? 'check the mount/guider and resume'}'
                             : (step?.isNotEmpty == true
@@ -226,6 +234,12 @@ class _RunDashboardBandState extends ConsumerState<RunDashboardBand> {
                       ),
                     ),
                   ),
+                  if (turn != null)
+                    TextButton(
+                      key: const Key('run-band-turn-camera'),
+                      onPressed: () => unawaited(openCameraTurn(context, turn)),
+                      child: Text(context.l10n.planRotateCamera),
+                    ),
                   // Frames landed so far — the number the user actually watches — then the
                   // instruction count (a loop's exposure stays one instruction for all its frames).
                   if (run.framesCaptured > 0)

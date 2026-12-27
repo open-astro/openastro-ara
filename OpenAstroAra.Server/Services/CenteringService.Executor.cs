@@ -20,6 +20,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.Utility;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,7 +51,10 @@ public sealed partial class CenteringService : ICenteringExecutor {
         var result = await CenterCoreAsync(target, StarCheck.StopWhenBlurred, options: null, solveProgress: null, progress, token);
         orientation?.Record(result);
         if (result.Success) {
-            return CenteringResult.Ok;
+            // #2344 — the picture that centred the target also says how the camera stands.
+            return new CenteringResult(Camera: double.IsFinite(result.PositionAngle) && profileService.ActiveProfile is { } profile
+                ? new CameraAngle(result.PositionAngle, profile.PlateSolveSettings.RotationTolerance)
+                : null);
         }
         // The solver answers "not solved" when a Stop kills it: that is a cancel, not a picture that failed.
         token.ThrowIfCancellationRequested();
@@ -183,13 +187,8 @@ public sealed partial class CenteringService : ICenteringExecutor {
     /// <summary>
     /// The signed shortest rotation from the solved to the target position angle, folded into
     /// (-90°, +90°]: a frame rotated by 180° is the SAME framing (the sensor is a rectangle),
-    /// so 350° → 172° is an 2° move, not 178°. Extracted for direct unit testing.
+    /// so 350° → 172° is an 2° move, not 178°. The plan's own check of the angle uses the same one.
     /// </summary>
-    internal static double FoldRotationDelta(double targetPositionAngleDeg, double solvedPositionAngleDeg) {
-        var delta = AstroUtil.EuclidianModulus(targetPositionAngleDeg - solvedPositionAngleDeg, 180);
-        if (delta > 90) {
-            delta -= 180;
-        }
-        return delta;
-    }
+    internal static double FoldRotationDelta(double targetPositionAngleDeg, double solvedPositionAngleDeg) =>
+        CameraTurns.Fold(targetPositionAngleDeg, solvedPositionAngleDeg);
 }

@@ -14,6 +14,7 @@ import '../../state/settings/equipment_connection_state.dart'
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../util/friendly_error.dart';
+import '../../widgets/camera_turn_page.dart';
 import '../../widgets/rig_prompts_listener.dart'
     show answerRigPromptSwap, rigPromptDeviceName, rigPromptSwapWords;
 
@@ -207,6 +208,7 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
           SimpleMessageAction(l10n.planResume, () => _resume(prompt)),
         ],
       ),
+      RigPromptKind.turnCamera => _askTurn(prompt),
       RigPromptKind.filterSwap => _askSwap(prompt),
       RigPromptKind.guideStartFailed => _messages.show(
         SimpleMessageKind.error,
@@ -260,11 +262,28 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
     if (_pills[prompt] case final id?) _messages.raise(id);
   }
 
+  int _askTurn(RigPrompt prompt) {
+    final l10n = context.l10n;
+    final words = cameraTurnWords(l10n, prompt.turn!);
+    return _messages.show(
+      SimpleMessageKind.question,
+      words.ask,
+      detail: words.detail,
+      actions: [
+        SimpleMessageAction(l10n.planResume, () => _resume(prompt)),
+        // The other answer, "Use this angle", is on that page.
+        SimpleMessageAction(
+          l10n.planRotateCamera,
+          () => unawaited(openCameraTurn(context, prompt)),
+        ),
+      ],
+    );
+  }
+
   Future<void> _resume(RigPrompt prompt) async {
+    final prompts = ref.read(rigPromptsProvider.notifier);
     try {
-      await ref
-          .read(rigPromptsProvider.notifier)
-          .resume(prompt, recenter: false);
+      await prompts.resume(prompt, recenter: false);
     } catch (e) {
       if (!mounted) return;
       final l10n = context.l10n;
@@ -272,6 +291,8 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         SimpleMessageKind.error,
         friendlyError(l10n, e, action: l10n.planActionResume),
       );
+      // The tap put the question away, and the run still waits for its answer.
+      if (prompt.kind == RigPromptKind.turnCamera) prompts.askAgain(prompt);
     }
   }
 

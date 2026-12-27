@@ -242,6 +242,12 @@ class _Api implements SequenceClient {
   }
 
   @override
+  Future<String> resumeAtCameraAngle(String id) async {
+    calls.add('resume $id at the angle of the camera');
+    return id;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -488,6 +494,45 @@ void main() {
     run.now(_waits('s', code: 'tracking_lost', why: 'Tracking stopped.'));
     await pumpEventQueue();
     expect(prompts(), isEmpty);
+  });
+
+  test('a run that waits for the camera asks for the turn, and keeps it for its page when closed', () async {
+    const turn = CameraTurnInfo(
+      targetName: 'M 31',
+      positionAngleDeg: 35,
+      cameraAngleDeg: 2.6,
+      turnDeg: 32.4,
+    );
+    const asks = SequenceRunStateInfo(
+      sequenceId: 's',
+      state: SequenceRunState.pausedAwaitingUser,
+      currentInstructionDescription: "in the rig's words",
+      cameraTurn: turn,
+    );
+    const asked = RigPrompt(RigPromptKind.turnCamera, sequenceId: 's', turn: turn);
+    await start();
+    c.listen(cameraTurnProvider, (_, _) {});
+    final notifier = c.read(rigPromptsProvider.notifier);
+    run.now(asks);
+    await pumpEventQueue();
+    expect(prompts(), [asked]);
+    expect(c.read(cameraTurnProvider), asked);
+
+    close(asked);
+    await pumpEventQueue();
+    expect(prompts(), isEmpty);
+    expect(c.read(cameraTurnProvider), asked, reason: 'the run still waits');
+    notifier.askAgain(asked);
+    expect(prompts(), [asked]);
+
+    await notifier.keepCameraAngle(asked);
+    expect(api.calls, ['resume s at the angle of the camera']);
+    close(asked);
+    run.now(const SequenceRunStateInfo(sequenceId: 's', state: SequenceRunState.running));
+    await pumpEventQueue();
+    expect(c.read(cameraTurnProvider), isNull);
+    notifier.askAgain(asked);
+    expect(prompts(), isEmpty, reason: 'nobody waits any more');
   });
 
   test('a waiting run that is not the open sequence is told too, and read once', () async {

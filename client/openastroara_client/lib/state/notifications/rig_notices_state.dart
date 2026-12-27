@@ -48,6 +48,7 @@ abstract final class RigCondition {
     'dew_formation',
     'guider.calibration.failed',
     'filter_wheel.manual_swap',
+    'sequence.camera_turn',
   };
 
   /// The condition [n] is about, or null.

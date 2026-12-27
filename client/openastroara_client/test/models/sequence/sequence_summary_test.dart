@@ -10,6 +10,37 @@ void main() {
     expect(info.applyWsProgress(const {'stop_after_frame': false}).stopAfterFrame, isFalse);
   });
 
+  group('the turn of the camera a run waits for (#2344)', () {
+    const turn = {
+      'target_name': 'M 31',
+      'position_angle_deg': 35,
+      'camera_angle_deg': 2.6,
+      'turn_deg': 32.4,
+      'tolerance_deg': 1.5,
+      'rotator_not_connected': true,
+    };
+
+    test('is read with its target, angles and rotator', () {
+      final read = SequenceRunStateInfo.fromJson(const {'camera_turn': turn}).cameraTurn!;
+      expect((read.targetName, read.positionAngleDeg, read.cameraAngleDeg), ('M 31', 35, 2.6));
+      expect((read.turnDeg, read.toleranceDeg, read.rotatorNotConnected), (32.4, 1.5, true));
+    });
+
+    test('an older daemon sends none, and one without its angles is none', () {
+      expect(SequenceRunStateInfo.fromJson(const {}).cameraTurn, isNull);
+      expect(SequenceRunStateInfo.fromJson(const {'camera_turn': {'target_name': 'M 31'}}).cameraTurn, isNull);
+    });
+
+    test('an event sets it, takes it back with null, and keeps it when it says nothing', () {
+      const before = SequenceRunStateInfo();
+      final asked = before.applyWsProgress(const {'camera_turn': turn});
+      expect(asked.cameraTurn?.turnDeg, 32.4);
+      expect(asked, isNot(before), reason: 'a new question is a new state');
+      expect(asked.applyWsProgress(const {}).cameraTurn?.turnDeg, 32.4);
+      expect(asked.applyWsProgress(const {'camera_turn': null}).cameraTurn, isNull);
+    });
+  });
+
   group('the run state\'s meridian flip (#1597)', () {
     const flip = {'expected_utc': '2026-11-09T10:30:00+00:00', 'state': 'due_at', 'target': 'M 31'};
 

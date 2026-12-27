@@ -11,6 +11,7 @@ import '../state/settings/equipment_connection_state.dart'
 import '../state/settings/settings_nav.dart';
 import '../theme/ara_colors.dart';
 import '../util/friendly_error.dart';
+import 'camera_turn_page.dart';
 import 'emergency_stop_button.dart';
 import 'equipment/manual_filter_wheel_body.dart' show manualSwapDetail;
 import 'sequencer/sequencer_toolbar.dart' show askResume;
@@ -249,6 +250,7 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
             : '${l.rigPromptRunWaits}\n${p.rigWords}',
         [button(l.planResume, () => _resume(p))],
       ),
+      RigPromptKind.turnCamera => _sayTurn(p, button),
       RigPromptKind.filterSwap => _saySwap(p, button),
       RigPromptKind.guideStartFailed => (
         friendlyError(l, GuideStartFailed(p.rigWords)),
@@ -285,6 +287,33 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
         ],
       ),
     };
+  }
+
+  (String, List<Widget>) _sayTurn(
+    RigPrompt p,
+    Widget Function(String label, VoidCallback go) button,
+  ) {
+    final l = context.l10n;
+    final words = cameraTurnWords(l, p.turn!);
+    return (
+      '${words.ask}\n${words.detail}',
+      [
+        // It centers again by itself, so there is nothing to choose.
+        button(
+          l.planResume,
+          () => _do(
+            p,
+            l.planActionResume,
+            (prompts) => prompts.resume(p, recenter: false),
+          ),
+        ),
+        // The other answer, "Use this angle", is on that page.
+        FilledButton(
+          onPressed: _busy == null ? () => openCameraTurn(context, p) : null,
+          child: Text(l.planRotateCamera),
+        ),
+      ],
+    );
   }
 
   (String, List<Widget>) _saySwap(
@@ -356,7 +385,9 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
   }
 
   static int _rank(RigPrompt p) => switch (p.kind) {
-    RigPromptKind.runWaits || RigPromptKind.filterSwap => 0,
+    RigPromptKind.runWaits ||
+    RigPromptKind.turnCamera ||
+    RigPromptKind.filterSwap => 0,
     _ => 1,
   };
 }
