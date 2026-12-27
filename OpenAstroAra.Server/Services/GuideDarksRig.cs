@@ -72,7 +72,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         return facts with { KeepsCopies = facts.Library?.Path is { } path && await CanKeepCopiesAsync(path, ct).ConfigureAwait(false) };
     }
 
-    public Task<int> SetBinningAsync(int binning, CancellationToken ct) => _guider.SetGuideCameraBinningAsync(binning, ct);
+    public Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false) => _guider.SetGuideCameraBinningAsync(binning, ct, quiet);
 
     public Task<int?> ExposureAsync(CancellationToken ct) => _guider.GuideExposureNowAsync(ct);
 

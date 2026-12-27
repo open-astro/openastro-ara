@@ -47,7 +47,8 @@ public interface IGuideDarksRig {
     /// <summary>What the connected guider says about its camera and its darks; null without a guider that answers.</summary>
     Task<GuideDarksFacts?> FactsAsync(CancellationToken ct);
     /// <summary>Set the guide camera's binning; returns the binning the guider runs at afterwards.</summary>
-    Task<int> SetBinningAsync(int binning, CancellationToken ct);
+    /// <param name="quiet">A failure posts no notification: the person heard of the first one, and the page tells the rest.</param>
+    Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false);
     /// <summary>The guide exposure the guider uses now (ms), or null when it does not say.</summary>
     Task<int?> ExposureAsync(CancellationToken ct);
     Task SetExposureAsync(int exposureMs, CancellationToken ct);

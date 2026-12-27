@@ -146,7 +146,7 @@ namespace OpenAstroAra.Test {
             return Task.FromResult<GuideDarksFacts?>(new GuideDarksFacts(CameraOff ? null : Binning, Exposures, library, KeepsCopies));
         }
 
-        public async Task<int> SetBinningAsync(int binning, CancellationToken ct) {
+        public async Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false) {
             ThrowWithoutLink();
             Add($"bin {binning}");
             if (OnBinning is { } during) {

@@ -26,10 +26,12 @@ namespace OpenAstroAra.Test {
     /// through the daemon's own rig. Only the light check is not taken: the fake guider makes no frames.</summary>
     internal static class DarksOnGuider {
 
-        public static GuideDarksService Service(GuiderService guider, IProfileStore? store = null) {
+        public static GuideDarksService Service(GuiderService guider, IProfileStore? store = null, TimeSpan? cameraRetry = null) {
             var rig = new Rig(new GuideDarksRig(guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(),
                 Mock.Of<IFlatDeviceService>(), store ?? new InMemoryProfileStore()));
-            return new GuideDarksService(rig, store) { PutBackRetry = TimeSpan.FromMilliseconds(100) };
+            return new GuideDarksService(rig, store) {
+                PutBackRetry = TimeSpan.FromMilliseconds(100), CameraRetry = cameraRetry ?? TimeSpan.FromMinutes(1),
+            };
         }
 
         private sealed class Rig(GuideDarksRig real) : IGuideDarksRig {
@@ -44,7 +46,7 @@ namespace OpenAstroAra.Test {
             public bool SharesMainOptics() => real.SharesMainOptics();
             public Task<double?> CoolerSetpointAsync(CancellationToken ct) => real.CoolerSetpointAsync(ct);
             public Task<GuideDarksFacts?> FactsAsync(CancellationToken ct) => real.FactsAsync(ct);
-            public Task<int> SetBinningAsync(int binning, CancellationToken ct) => real.SetBinningAsync(binning, ct);
+            public Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false) => real.SetBinningAsync(binning, ct, quiet);
             public Task<int?> ExposureAsync(CancellationToken ct) => real.ExposureAsync(ct);
             public Task SetExposureAsync(int exposureMs, CancellationToken ct) => real.SetExposureAsync(exposureMs, ct);
             public string CoverKind() => real.CoverKind();

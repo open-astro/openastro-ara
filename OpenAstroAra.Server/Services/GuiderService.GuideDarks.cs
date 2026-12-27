@@ -38,8 +38,8 @@ public sealed partial class GuiderService {
     internal Task<double?> GuideCameraCoolerSetpointAsync(CancellationToken ct) =>
         ConnectedGuiderOrNull() is { } guider ? guider.GetCoolerSetpointAsync(ct) : Task.FromResult<double?>(null);
 
-    internal async Task<int> SetGuideCameraBinningAsync(int binning, CancellationToken ct) =>
-        await RequireConnectedGuider().SetCameraBinningAsync(binning, ct).ConfigureAwait(false)
+    internal async Task<int> SetGuideCameraBinningAsync(int binning, CancellationToken ct, bool quiet = false) =>
+        await RequireConnectedGuider().SetCameraBinningAsync(binning, ct, notifyOnError: !quiet).ConfigureAwait(false)
             ?? throw new GuiderRpcException("get_camera_binning", PHD2Guider.NoAnswerCode, "the guider did not say the binning after the change.");
 
     /// <summary>The pause before the guider is asked again to take its noise reduction back. Settable for tests.</summary>

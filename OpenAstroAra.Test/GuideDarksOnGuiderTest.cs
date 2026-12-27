@@ -13,6 +13,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -36,6 +37,7 @@ namespace OpenAstroAra.Test {
 
         private static readonly int[] Offered = [500, 1000, 2000];
         private static readonly int[] OnlyOne = [1];
+        private static readonly int[] OnlyTwo = [2];
         private static readonly string[] OnlyBinOne = ["bin1"];
         private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
@@ -446,6 +448,59 @@ namespace OpenAstroAra.Test {
                 Assert.That(await File.ReadAllTextAsync(library), Is.EqualTo("old darks"));
             } finally {
                 Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        private sealed class RecordingSink : INotifierSink {
+            public readonly ConcurrentQueue<string> Messages = new();
+            public void Notify(bool isError, string? header, string message) => Messages.Enqueue(message);
+        }
+
+        // A guide camera switched off for the night: a try each minute must not fill the list of notifications.
+        [Test]
+        [NonParallelizable] // Notifier.Use is process-global
+        public async Task A_guide_camera_that_stays_away_after_a_build_is_told_once() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Darks.Dispose();
+            b.Darks = DarksOnGuider.Service(b.Guider, b.Store, cameraRetry: TimeSpan.FromMilliseconds(100));
+            var (binning, connected, on, away, tries) = (1, true, true, false, 0);
+            static string Answer(string id, int result) => $"{{\"jsonrpc\":\"2.0\",\"result\":{result},\"id\":{id}}}";
+            b.Fake.OnRpc("get_connected", _ => connected);
+            b.Fake.OnAnyRequest(r => on = (string?)r["method"] == "set_connected" ? r["params"]!.AsArray()[0]!.GetValue<bool>() : on);
+            b.Fake.OnRawRpc("set_connected", id => {
+                if (on && away) {
+                    Interlocked.Increment(ref tries);
+                    return Error(1, "equipment failed to connect: camera (not found)")(id);
+                }
+                connected = on;
+                return Answer(id, 0);
+            });
+            b.Fake.OnRpc("set_profile_setup", request => { binning = request["params"]!["camera_binning"]!.GetValue<int>(); return 0; });
+            b.Fake.OnRawRpc("get_camera_binning", id => connected ? Answer(id, binning) : Error(1, "camera not connected")(id));
+            var sink = new RecordingSink();
+            var previous = Notifier.Current;
+            Notifier.Use(sink);
+            try {
+                await b.BuildingAsync(new GuideDarksBuildRequestDto(Binnings: OnlyTwo));
+                Assert.That((binning, sink.Messages.Count), Is.EqualTo((2, 0)));
+                away = true;
+                await b.Darks.StopAsync();
+                var until = DateTimeOffset.UtcNow + Patience;
+                while (Volatile.Read(ref tries) < 4) {
+                    Assert.That(DateTimeOffset.UtcNow, Is.LessThan(until), "Ara stopped trying");
+                    await Task.Delay(20);
+                }
+                Assert.That(sink.Messages.Count(m => m.Contains("camera (not found)", StringComparison.Ordinal)), Is.EqualTo(1));
+                Assert.That(sink.Messages, Is.Unique, "Ara's own words for it too");
+
+                away = false;
+                while (!connected || b.Darks.IsRunning) {
+                    Assert.That(DateTimeOffset.UtcNow, Is.LessThan(until), "the camera was never connected again");
+                    await Task.Delay(20);
+                }
+                Assert.That(binning, Is.EqualTo(1));
+            } finally {
+                Notifier.Use(previous);
             }
         }
 

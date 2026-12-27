@@ -159,7 +159,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// is made at the new binning. Returns the binning the guider runs at afterwards (null when it cannot say): a
         /// camera that cannot bin answers 1. An answer that did not come, so that the binning is not known, throws with
         /// <see cref="NoAnswerCode"/>; a refusal throws with the guider's own code.</summary>
-        public async Task<int?> SetCameraBinningAsync(int binning, CancellationToken ct) {
+        /// <param name="notifyOnError">false for a try that is made again and again: it posts no notification.</param>
+        public async Task<int?> SetCameraBinningAsync(int binning, CancellationToken ct, bool notifyOnError = true) {
             ArgumentOutOfRangeException.ThrowIfLessThan(binning, 1);
             ct.ThrowIfCancellationRequested();
             if (!Connected) {
@@ -169,9 +170,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             if (state == PhdAppState.GUIDING || state == PhdAppState.CALIBRATING || state == PhdAppState.LOSTLOCK || state == PhdAppState.PAUSED) {
                 throw new GuiderBusyException("The guide camera's binning is set with the guider's equipment disconnected: stop guiding first.");
             }
-            var disconnectError = await DisconnectPHD2Equipment(ct).ConfigureAwait(false);
-            var response = await SendMessage(new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }).ConfigureAwait(false);
-            var connectError = await ConnectPHD2Equipment().ConfigureAwait(false);
+            var disconnectError = await DisconnectPHD2Equipment(notifyOnError, ct).ConfigureAwait(false);
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }, notifyOnError: notifyOnError).ConfigureAwait(false);
+            var connectError = await ConnectPHD2Equipment(notifyOnError).ConfigureAwait(false);
             // A guider that did not get the disconnect, or did not make it, refuses the binning for that alone.
             if (response.error != null && disconnectError != null) {
                 throw new GuiderRpcException("set_connected", disconnectError.code, disconnectError.message);

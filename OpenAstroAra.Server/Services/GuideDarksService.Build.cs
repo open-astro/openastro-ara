@@ -60,6 +60,7 @@ public sealed partial class GuideDarksService {
         /// <summary>The guide camera did not connect again after the change of binning. While the guider goes on without it,
         /// Ara tries only from this moment on (<see cref="Environment.TickCount64"/>).</summary>
         public long NextTryWithoutCamera { get; set; }
+        public bool CameraStaysAway => NextTryWithoutCamera != 0;
         /// <summary>A call or a change of binning began: the darks that were loaded may be out of use.</summary>
         public bool Unloaded { get; set; }
         /// <summary>A call wrote the guider's file, or may have: the guider never said how it ended.</summary>
@@ -427,7 +428,8 @@ public sealed partial class GuideDarksService {
             changes.Unloaded = true;
             var answered = true;
             try {
-                binningBack = await _rig.SetBinningAsync(changes.StartBinning, CancellationToken.None).ConfigureAwait(false) == changes.StartBinning;
+                // The first try that fails says so in a notification; the ones after it, once a minute, do not.
+                binningBack = await _rig.SetBinningAsync(changes.StartBinning, CancellationToken.None, quiet: changes.CameraStaysAway).ConfigureAwait(false) == changes.StartBinning;
                 if (binningBack) {
                     changes.Binning = changes.StartBinning;
                 }
