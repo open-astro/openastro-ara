@@ -2982,7 +2982,7 @@ abstract class AppLocalizations {
   /// **'Name'**
   String get shellName;
 
-  /// Simple Mode Settings › Rig: screen reader label of the Change button beside the rig name
+  /// Simple Mode Settings › Rig: screen reader label of the row that shows the rig and changes it
   ///
   /// In en, this message translates to:
   /// **'Change rig'**
@@ -2994,7 +2994,7 @@ abstract class AppLocalizations {
   /// **'Profile'**
   String get shellProfile;
 
-  /// Simple Mode Settings › Rig: screen reader label of the Change button beside the profile
+  /// Simple Mode Settings › Rig: screen reader label of the row that shows the profile and changes it
   ///
   /// In en, this message translates to:
   /// **'Change profile'**

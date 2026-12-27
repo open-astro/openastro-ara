@@ -2169,7 +2169,7 @@
   },
   "shellChangeRig": "Change rig",
   "@shellChangeRig": {
-    "description": "Simple Mode Settings › Rig: screen reader label of the Change button beside the rig name"
+    "description": "Simple Mode Settings › Rig: screen reader label of the row that shows the rig and changes it"
   },
   "shellProfile": "Profile",
   "@shellProfile": {
@@ -2177,7 +2177,7 @@
   },
   "shellChangeProfile": "Change profile",
   "@shellChangeProfile": {
-    "description": "Simple Mode Settings › Rig: screen reader label of the Change button beside the profile"
+    "description": "Simple Mode Settings › Rig: screen reader label of the row that shows the profile and changes it"
   },
   "shellPlanRunning": "A plan is running. It keeps running on the rig; pick this profile again to come back to it.",
   "@shellPlanRunning": {

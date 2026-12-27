@@ -2141,8 +2141,7 @@ void main() {
         expect(go(tester), 'Start at ${hhmm(kept)}');
       });
 
-      testWidgets('Start now instead: today\'s Create and start; Wait for dark brings it back; Pick a time shows '
-          'the wheel', (tester) async {
+      testWidgets('the start: Now reads Create and start, Dark brings its time back, Time shows the wheel', (tester) async {
         final seq = _Seq();
         await _pump(tester, seq,
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
