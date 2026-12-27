@@ -116,6 +116,15 @@ namespace OpenAstroAra.Test {
             Assert.That(marker.Distance, Is.Null);
         }
 
+        [TestCase("LoopingExposures", "LostLock")]
+        [TestCase("LoopingExposuresStopped", "Stopped")] // the order of a dropped guide camera (#1871)
+        public async Task A_lost_lock_position_after_the_capture_has_ended_still_reads_stopped(string before, string state) {
+            await _fake.BroadcastAsync(Event(before, e => e["Frame"] = 1)).ConfigureAwait(false);
+            await PushAndReceive(Event("LockPositionLost")).ConfigureAwait(false);
+
+            Assert.That(_guider.State, Is.EqualTo(state));
+        }
+
         // ── Events that carry fields ──
 
         [Test]

@@ -13915,6 +13915,9 @@ components:
             $ref: '#/components/schemas/GuiderLiveStarDto'
         has_frame:
           type: boolean
+        live_view_waits:
+          type: boolean
+          default: false
     GuiderLiveLockDto:
       required:
         - x

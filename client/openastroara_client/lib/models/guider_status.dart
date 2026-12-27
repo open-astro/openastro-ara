@@ -106,6 +106,24 @@ String? guideCameraLostText(AppLocalizations l, GuiderStatus? status, {String? n
   return next == null ? why : '$why $next';
 }
 
+/// #1871 — the guide camera on the guider's own pages: why it is gone, and what
+/// becomes of the live view or the guiding it ended. Guiding a person started
+/// stays named once the camera is back, until they guide again: Ara does not
+/// move the mount by itself. Null with nothing to say.
+String? guideCameraNote(AppLocalizations l, GuiderStatus? status) {
+  if (status == null || !status.isConnected) return null;
+  if (status.cameraGone) {
+    return guideCameraLostText(l, status, next: switch (status.afterCameraDrop) {
+      'live_view_waits' => l.guideCameraLostLiveViewWaits,
+      'guiding_ended' => l.guideCameraLostGuidingEnded,
+      _ => null,
+    });
+  }
+  return status.afterCameraDrop == 'guiding_ended' && !status.stopEndsPhase
+      ? l.guideCameraBackGuidingEnded
+      : null;
+}
+
 /// The sentence for the daemon's token; one this app does not know reads as the
 /// plain "disconnected".
 String guideCameraLostWhy(AppLocalizations l, String? token) => switch (token) {
@@ -155,6 +173,9 @@ class GuiderStatus {
   /// #1871 — the guider runs without its camera (`runtime.guide_camera_lost`):
   /// why, as the daemon's token; null while it has it.
   final String? guideCameraLost;
+  /// #1871 — what a dropped guide camera ended (`runtime.after_camera_drop`):
+  /// `live_view_waits` or `guiding_ended`; null for neither.
+  final String? afterCameraDrop;
   /// The guider's profiles, id → name (`runtime.profiles`), for the Settings
   /// profile picker. Empty until a guider has connected.
   final Map<int, String> profiles;
@@ -178,6 +199,7 @@ class GuiderStatus {
     this.calibrationTargetPx,
     this.outOfStepReason,
     this.guideCameraLost,
+    this.afterCameraDrop,
     this.profiles = const {},
   });
 
@@ -220,6 +242,10 @@ class GuiderStatus {
 
   /// The guider is there and its camera is not (#1871).
   bool get cameraGone => isConnected && guideCameraLost != null;
+
+  /// The live view is on and starts again when the camera is back: a Stop ends
+  /// it as it ends a running one (#1871).
+  bool get liveViewWaits => isConnected && afterCameraDrop == 'live_view_waits';
 
   /// Correcting the mount now, or about to be back at it (a dither's settle):
   /// the RMS means something, and Preflight's Guide step is done.
@@ -280,6 +306,7 @@ class GuiderStatus {
       calibrationTargetPx: _asDouble(runtimeMap['calibration_target_px']),
       outOfStepReason: _str(runtimeMap['out_of_step_reason']),
       guideCameraLost: _str(runtimeMap['guide_camera_lost']),
+      afterCameraDrop: _str(runtimeMap['after_camera_drop']),
       profiles: _profiles(runtimeMap['profiles']),
     );
   }
@@ -334,10 +361,11 @@ class GuiderStatus {
       other.paResidual == paResidual &&
       other.outOfStepReason == outOfStepReason &&
       other.guideCameraLost == guideCameraLost &&
+      other.afterCameraDrop == afterCameraDrop &&
       mapEquals(other.profiles, profiles);
 
   @override
   int get hashCode => Object.hash(deviceId, name, connectionState, runtimeState,
       rmsTotal, rmsRa, rmsDec, rmsTotalArcsec, rmsRaArcsec, rmsDecArcsec,
-      currentProfile, paResidual, outOfStepReason, guideCameraLost, Object.hashAll(profiles.entries.map((e) => Object.hash(e.key, e.value))));
+      currentProfile, paResidual, outOfStepReason, guideCameraLost, afterCameraDrop, Object.hashAll(profiles.entries.map((e) => Object.hash(e.key, e.value))));
 }

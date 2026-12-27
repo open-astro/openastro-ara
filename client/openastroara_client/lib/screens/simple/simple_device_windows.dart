@@ -3544,7 +3544,7 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
         }),
       );
     }
-    if (guideCameraLostText(context.l10n, g, next: context.l10n.guideCameraLostStartAgain) case final lost?) {
+    if (guideCameraNote(context.l10n, g) case final lost?) {
       children.add(
         PhoneLook.sidewaysOf(context)
             ? PhoneNote(

@@ -72,6 +72,26 @@ void main() {
         expect(says('not_connected', state: 'disconnected').runtimeSummary(_en), 'Not connected');
       });
 
+      test("the guider's own pages say what becomes of what it ended, and guiding also once the camera is back", () {
+        GuiderStatus after(String? what, {String? lost, String runtime = 'stopped', String state = 'connected'}) => GuiderStatus.fromJson({
+              'name': 'PHD2',
+              'state': state,
+              'runtime': {'state': runtime, 'guide_camera_lost': lost, 'after_camera_drop': what},
+            });
+        final lost = _en.guideCameraLostNotConnected;
+        expect(guideCameraNote(_en, after('live_view_waits', lost: 'not_connected')), '$lost ${_en.guideCameraLostLiveViewWaits}');
+        expect(guideCameraNote(_en, after('guiding_ended', lost: 'not_connected')), '$lost ${_en.guideCameraLostGuidingEnded}');
+        expect(guideCameraNote(_en, after(null, lost: 'not_connected')), lost);
+        expect(guideCameraNote(_en, after('guiding_ended')), _en.guideCameraBackGuidingEnded);
+        expect(guideCameraNote(_en, after('guiding_ended', runtime: 'calibrating')), isNull);
+        expect(guideCameraNote(_en, after('live_view_waits')), isNull, reason: 'it is about to start');
+        expect(guideCameraNote(_en, after('guiding_ended', state: 'disconnected')), isNull);
+        expect(guideCameraNote(_en, null), isNull);
+        expect(after('live_view_waits').liveViewWaits, isTrue);
+        expect(after('live_view_waits', state: 'disconnected').liveViewWaits, isFalse);
+        expect(after('live_view_waits') == after(null), isFalse);
+      });
+
       test('a camera that goes makes a new status', () {
         expect(says('not_connected'), isNot(says(null)));
         expect(says('not_connected'), says('not_connected'));

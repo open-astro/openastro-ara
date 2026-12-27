@@ -90,9 +90,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             reason is not null && (reason.Contains("Calibration Failed", StringComparison.OrdinalIgnoreCase)
                 || reason.StartsWith("Backlash Clearing Failed", StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>The guider refuses a guide while an earlier guide or dither request is open.</summary>
+        /// <summary>The guider refuses a guide or a dither while an earlier guide or dither request is open.</summary>
         private static bool IsRefusedByOpenRequest(string? error) =>
-            error?.StartsWith("Cannot initiate guide while", StringComparison.OrdinalIgnoreCase) == true;
+            error is not null && (error.StartsWith("Cannot initiate guide while", StringComparison.OrdinalIgnoreCase)
+                || error.StartsWith("Cannot initiate dither while", StringComparison.OrdinalIgnoreCase));
 
         // The same words also mean a camera that failed (#1664), so they count as ours only after our own stop.
         private bool IsAnswerToOwnStop(string error) =>

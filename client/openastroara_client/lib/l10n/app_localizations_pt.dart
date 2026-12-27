@@ -3290,8 +3290,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
 
   @override
-  String get guideCameraLostStartAgain =>
-      'If you started guiding or looping by hand, start it again when the camera is back.';
+  String get guideCameraLostLiveViewWaits =>
+      'The live view starts again by itself when the camera is back.';
+
+  @override
+  String get guideCameraLostGuidingEnded =>
+      'Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.';
+
+  @override
+  String get guideCameraBackGuidingEnded =>
+      'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.';
 
   @override
   String get guiderCardUnreachable =>
@@ -18116,8 +18124,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O Ara continua sozinho quando ela voltar.';
 
   @override
-  String get guideCameraLostStartAgain =>
-      'Se você iniciou a guiagem ou o modo contínuo manualmente, inicie de novo quando a câmera voltar.';
+  String get guideCameraLostLiveViewWaits =>
+      'A visualização ao vivo recomeça sozinha quando a câmera voltar.';
+
+  @override
+  String get guideCameraLostGuidingEnded =>
+      'A guiagem parou. Quando a câmera voltar, inicie-a de novo manualmente, porque ela move a montagem.';
+
+  @override
+  String get guideCameraBackGuidingEnded =>
+      'A guiagem parou quando a câmera de guiagem foi perdida. A câmera voltou: inicie a guiagem de novo quando quiser.';
 
   @override
   String get guiderCardUnreachable =>

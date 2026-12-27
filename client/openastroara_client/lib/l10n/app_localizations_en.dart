@@ -3290,8 +3290,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
 
   @override
-  String get guideCameraLostStartAgain =>
-      'If you started guiding or looping by hand, start it again when the camera is back.';
+  String get guideCameraLostLiveViewWaits =>
+      'The live view starts again by itself when the camera is back.';
+
+  @override
+  String get guideCameraLostGuidingEnded =>
+      'Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.';
+
+  @override
+  String get guideCameraBackGuidingEnded =>
+      'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.';
 
   @override
   String get guiderCardUnreachable =>
