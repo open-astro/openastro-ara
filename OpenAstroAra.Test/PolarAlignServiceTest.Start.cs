@@ -53,8 +53,15 @@ namespace OpenAstroAra.Test {
         private static async Task FineRunToAdjustingAsync(PolarAlignService svc) {
             var mark = Mark(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That((await PollStateAsync(svc, mark, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"));
+            var state = (await PollStateAsync(svc, mark, "adjusting", "failed").ConfigureAwait(false)).State;
+            Assert.That(state, Is.EqualTo("adjusting"), () => WhyItFailed(svc, mark));
         }
+
+        /// <summary>What the run said as it ended, for the message of a failed test.</summary>
+        private static string WhyItFailed(PolarAlignService svc, int mark) =>
+            Recorders.TryGetValue(svc, out var ws)
+                ? string.Join("; ", ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignError).Select(e => e.Payload.GetRawText()))
+                : "no recorder";
 
         private static double OffsetFrom(double originRaDeg, double raDeg) => ((raDeg - originRaDeg + 540.0) % 360.0) - 180.0;
 

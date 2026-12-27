@@ -46,6 +46,9 @@ namespace OpenAstroAra.Test {
             private readonly TaskCompletionSource _refreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
             private int _states;
 
+            /// <summary>How many whole states were asked for.</summary>
+            public int WholeStates => Volatile.Read(ref _states);
+
             /// <param name="mount">The simulated mount; its fresh readings go through this driver from now on.</param>
             /// <param name="seconds">How long the mount takes for each reply; for a driver that polls, each answer of the driver.</param>
             /// <param name="polls">0: a driver that asks the mount for each state and stamps it with the time of its answer. Else it
@@ -132,7 +135,8 @@ namespace OpenAstroAra.Test {
             }
 
             private TelescopeState? State() {
-                OnState?.Invoke(Interlocked.Increment(ref _states));
+                var number = Interlocked.Increment(ref _states);
+                OnState?.Invoke(number);
                 Ask(2); // the position and Slewing, then the rest
                 var r = _mount.ReadDriver();
                 if (!_polls) {
@@ -155,12 +159,18 @@ namespace OpenAstroAra.Test {
         /// <summary>A test machine that is busy makes no driver a slow one while the stamps are looked at.</summary>
         private static readonly TimeSpan HoweverBusy = TimeSpan.FromSeconds(20);
 
-        private static (PolarAlignService Svc, FrameWatchSolver Frames) NewSlowDriverService(FakeGemMount mount, WsRecorder ws) {
+        /// <param name="stops">The mount stops and the run is to go on: a test machine that hangs must not end it at one of the daemon's
+        /// limits. What a check asks the mount for is counted instead.</param>
+        private static (PolarAlignService Svc, FrameWatchSolver Frames) NewSlowDriverService(FakeGemMount mount, WsRecorder ws, bool stops = false) {
             mount.EventCount = () => ws.Events.Count;
             var frames = new FrameWatchSolver(mount);
             var svc = NewServiceOn(NewFake(), frames, mount, ws, TenDegreeStore());
             svc.AxisRateDegPerSec = 30.0;
             UseTheDaemonsLimits(svc, faster: 10);
+            if (stops) {
+                svc.TurnStopWindow = svc.TurnReadTimeout = svc.StopVerifyWindow = svc.StopReachWindow = HoweverBusy;
+                svc.MotorCommandTimeout = svc.StopCommandTimeout = HoweverBusy;
+            }
             return (svc, frames);
         }
 
@@ -174,12 +184,16 @@ namespace OpenAstroAra.Test {
             await driver.LearnAsync(HoweverBusy).ConfigureAwait(false);
             driver.Quick = false;
             await driver.StartRefreshesAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            var before = driver.WholeStates;
             var ws = new WsRecorder();
-            var (svc, frames) = NewSlowDriverService(mount, ws);
+            var (svc, frames) = NewSlowDriverService(mount, ws, stops: true);
             using var _ = svc;
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            // A reading has 12 s: one whole state fits where a reply takes 0.3 s, and none where it takes 1 s.
+            Assert.That(driver.WholeStates - before, Is.LessThanOrEqualTo(reply < 1.0 ? 1 : 0));
 
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
             Assert.That(ws.Count(WsEventCatalog.PolarAlignStopped), Is.EqualTo(1));
@@ -202,7 +216,7 @@ namespace OpenAstroAra.Test {
             mount.MoveAxisStopIgnored = ignored;
             mount.AbortIgnored = ignored == 1 ? 0 : ignored;
             var ws = new WsRecorder();
-            var (svc, frames) = NewSlowDriverService(mount, ws);
+            var (svc, frames) = NewSlowDriverService(mount, ws, stops: ignored == 1);
             using var _ = svc;
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -264,7 +278,7 @@ namespace OpenAstroAra.Test {
                 }
             };
             var ws = new WsRecorder();
-            var (svc, _) = NewSlowDriverService(mount, ws);
+            var (svc, _) = NewSlowDriverService(mount, ws, stops: true);
             using var __ = svc;
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
