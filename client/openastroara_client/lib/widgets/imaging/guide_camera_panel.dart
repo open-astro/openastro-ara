@@ -196,6 +196,26 @@ class GuideCameraPanel extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          // A line of its own, which wraps: beside the buttons a reason was cut.
+          Text(
+            (state.error == null ? null : failureReason(context.l10n, state.error!)) ??
+                (waits ? context.l10n.guideCameraLostLiveViewWaits : null) ??
+                (guideWaits ? context.l10n.shellMainCameraBusy : null) ??
+                (live.connected
+                    ? (live.hasFrame
+                          ? 'Tap a star to guide on it.'
+                          : live.isLooping
+                          ? context.l10n.guideFocusStarting
+                          : 'Press Loop to see the guide camera.')
+                    : 'Connect the guider first.'),
+            key: const Key('guide-camera-hint'),
+            style: text.bodySmall?.copyWith(
+              color: state.error != null
+                  ? AraColors.accentError
+                  : AraColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             children: [
               FilledButton.tonalIcon(
@@ -232,27 +252,6 @@ class GuideCameraPanel extends ConsumerWidget {
                     : () => unawaited(notifier.deselectStar()),
                 icon: const Icon(Icons.highlight_off, size: 16),
                 label: const Text('Deselect star'),
-              ),
-              const Spacer(),
-              Flexible(
-                child: Text(
-                  (state.error == null ? null : failureReason(context.l10n, state.error!)) ??
-                      (waits ? context.l10n.guideCameraLostLiveViewWaits : null) ??
-                      (guideWaits ? context.l10n.shellMainCameraBusy : null) ??
-                      (live.connected
-                          ? (live.hasFrame
-                                ? 'Tap a star to guide on it.'
-                                : 'Press Loop to see the guide camera.')
-                          : 'Connect the guider first.'),
-                  key: const Key('guide-camera-hint'),
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(
-                    color: state.error != null
-                        ? AraColors.accentError
-                        : AraColors.textSecondary,
-                  ),
-                ),
               ),
             ],
           ),

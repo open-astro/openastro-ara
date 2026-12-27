@@ -38,6 +38,7 @@ public sealed partial class FaultReactionService {
     private readonly SemaphoreSlim _pauseTurn = new(1, 1); // a pause and a resume never overlap
 
     private const string WaitsForOthersText = "The sequence stays paused until the rest of the equipment is back, and then goes on by itself.";
+    private const string StillPausedText = "The sequence is still paused. Press Resume when the rig is ready.";
 
     // The runs this episode holds paused: those it pauses now and, with [join], those another episode under way has paused.
     private async Task<IReadOnlyList<Guid>> PauseOrJoinAsync(object key, bool join, bool adoptable = false, bool interruptFrames = false) {
@@ -118,7 +119,15 @@ public sealed partial class FaultReactionService {
         }
     }
 
-    // Whether these runs go on by themselves once another episode has its device back.
+    // After a resume that left runs out: whether one is still paused, and whether it goes on by itself once another
+    // episode has its device back. The holders are read first: the person can have stopped or resumed the run since
+    // they joined, and the other episode can end meanwhile. Then nothing is paused any more.
+    private async Task<(bool Paused, bool ForOthers)> StillPausedAsync(IReadOnlyList<Guid> ids) {
+        var others = WaitsForOthers(ids);
+        return await AnyStillDaemonPausedAsync(ids).ConfigureAwait(false) ? (true, others) : (false, false);
+    }
+
+    // Whether another episode still needs one of these runs paused, and none has left it to the user.
     private bool WaitsForOthers(IReadOnlyList<Guid> ids) {
         lock (_gate) {
             return ids.Any(id => _sharedPauses.TryGetValue(id, out var pause) && pause.Holders.Count > 0 && !pause.LeftPaused);

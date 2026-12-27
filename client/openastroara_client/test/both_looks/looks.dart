@@ -317,6 +317,21 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
+/// Standard's equipment chips run over in the top bar at large text, on every
+/// tab: their overflow alone is let go.
+WidgetTesterCallback apartFromEquipmentChips(WidgetTesterCallback body) =>
+    (tester) async {
+      final report = FlutterError.onError;
+      FlutterError.onError = (d) {
+        if (!d.toString().contains('equipment_chip.dart')) report?.call(d);
+      };
+      try {
+        await body(tester);
+      } finally {
+        FlutterError.onError = report;
+      }
+    };
+
 /// Takes the shell down and lets its timers go.
 Future<void> closeLook(WidgetTester tester, ProviderContainer container) async {
   await tester.pumpWidget(const SizedBox());

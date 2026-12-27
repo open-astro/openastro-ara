@@ -658,6 +658,8 @@ void main() {
               const AraServer(hostname: 'localhost', port: 5555),
             ),
             guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+            guiderApiFactoryProvider.overrideWithValue((_) => _FakeGuider()),
+            wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
             guidingTuneProvider.overrideWith(() => _Tune(false)),
           ],
           child: const MaterialApp(
