@@ -21140,7 +21140,7 @@ abstract class AppLocalizations {
   /// Guide darks: how a build ended
   ///
   /// In en, this message translates to:
-  /// **'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.'**
+  /// **'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider and its camera are connected and the rig has free space.'**
   String get darksMsgNotBack;
 
   /// Guide darks: how a build ended
@@ -21152,7 +21152,7 @@ abstract class AppLocalizations {
   /// Guide darks: how a build ended
   ///
   /// In en, this message translates to:
-  /// **'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.'**
+  /// **'The guide camera\'s binning is not back to what it was. If the guider or its camera is not connected, connect it, and Ara tries again.'**
   String get darksMsgBinningNotRestored;
 
   /// Guide darks: how a build ended
@@ -21160,6 +21160,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The guide camera can\'t bin 2×2. The darks are for the binning in use.'**
   String get darksMsgNoBinTwo;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The guider still takes the darks of an earlier build. Try again in a few minutes.'**
+  String get darksMsgEarlierBuild;
 
   /// Guide darks: how a build ended
   ///

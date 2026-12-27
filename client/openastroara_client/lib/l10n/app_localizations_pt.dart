@@ -13162,7 +13162,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get darksMsgNotBack =>
-      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.';
+      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider and its camera are connected and the rig has free space.';
 
   @override
   String get darksMsgMayBeGone =>
@@ -13170,11 +13170,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.';
+      'The guide camera\'s binning is not back to what it was. If the guider or its camera is not connected, connect it, and Ara tries again.';
 
   @override
   String get darksMsgNoBinTwo =>
       'The guide camera can\'t bin 2×2. The darks are for the binning in use.';
+
+  @override
+  String get darksMsgEarlierBuild =>
+      'The guider still takes the darks of an earlier build. Try again in a few minutes.';
 
   @override
   String get darksMsgFinishedAnyway =>
@@ -28097,7 +28101,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksMsgNotBack =>
-      'O processo terminou antes da hora, e os darks de antes ainda não voltaram. O Ara guardou uma cópia e a coloca de volta quando o guia estiver conectado e o setup tiver espaço livre.';
+      'O processo terminou antes da hora, e os darks de antes ainda não voltaram. O Ara guardou uma cópia e a coloca de volta quando o guia e a câmera de guiagem estiverem conectados e o setup tiver espaço livre.';
 
   @override
   String get darksMsgMayBeGone =>
@@ -28105,11 +28109,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'O binning da câmera de guiagem não voltou ao que era. Se o guia não estiver conectado, conecte-o, e o Ara tenta de novo.';
+      'O binning da câmera de guiagem não voltou ao que era. Se o guia ou a câmera de guiagem estiver sem conexão, conecte de novo, e o Ara tenta outra vez.';
 
   @override
   String get darksMsgNoBinTwo =>
       'A câmera de guiagem não faz binning 2×2. Os darks são para o binning em uso.';
+
+  @override
+  String get darksMsgEarlierBuild =>
+      'O guia ainda está fazendo os darks de antes. Tente de novo daqui a alguns minutos.';
 
   @override
   String get darksMsgFinishedAnyway =>

@@ -13162,7 +13162,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get darksMsgNotBack =>
-      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.';
+      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider and its camera are connected and the rig has free space.';
 
   @override
   String get darksMsgMayBeGone =>
@@ -13170,11 +13170,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.';
+      'The guide camera\'s binning is not back to what it was. If the guider or its camera is not connected, connect it, and Ara tries again.';
 
   @override
   String get darksMsgNoBinTwo =>
       'The guide camera can\'t bin 2×2. The darks are for the binning in use.';
+
+  @override
+  String get darksMsgEarlierBuild =>
+      'The guider still takes the darks of an earlier build. Try again in a few minutes.';
 
   @override
   String get darksMsgFinishedAnyway =>
