@@ -19,7 +19,6 @@ using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -38,9 +37,9 @@ namespace OpenAstroAra.Server.Services;
 ///
 /// <para>Payload shape (§60.6 lowercase enum tokens, matching the REST wire):
 /// <c>{ "device_type": "telescope", "device_id": ..., "device_name": ...,
-/// "state": "connected" }</c>. Built with JsonObject — the same pattern as
-/// SequencerService.EmitAsync — so values are always escaped and the enum
-/// tokens don't depend on the HTTP pipeline's converter registrations.</para>
+/// "state": "connected" }</c> (<see cref="EquipmentStateChangedPayload"/>). The
+/// tokens are text in the record, so they don't depend on the HTTP pipeline's
+/// converter registrations.</para>
 ///
 /// <para>Fire-and-forget by contract: events are UX freshness, and a slow or
 /// backpressured WS channel must never block or fault a connect path — the
@@ -87,18 +86,8 @@ public sealed partial class EquipmentEventPublisher {
             string? deviceName,
             EquipmentConnectionState state) {
         try {
-            // ToJsonString()+Parse is the AOT-safe way to a JsonElement from a
-            // JsonObject (same as the other WS emitters).
-            var payload = new JsonObject {
-                ["device_type"] = deviceType.ToString().ToLowerInvariant(),
-                ["device_id"] = deviceId,
-                ["device_name"] = deviceName,
-                ["state"] = state.ToString().ToLowerInvariant(),
-            };
-            using var doc = JsonDocument.Parse(payload.ToJsonString());
-            var element = doc.RootElement.Clone();
-
-            Publish(WsEventCatalog.EquipmentStateChanged, element);
+            var (type, token) = (deviceType.ToString().ToLowerInvariant(), state.ToString().ToLowerInvariant());
+            PublishStateChanged(new EquipmentStateChangedPayload(type, deviceId, deviceName, token));
             WsEvent? alias = state switch {
                 EquipmentConnectionState.Connected => WsEventCatalog.EquipmentConnected,
                 EquipmentConnectionState.Disconnected => WsEventCatalog.EquipmentDisconnected,
@@ -106,7 +95,8 @@ public sealed partial class EquipmentEventPublisher {
                 _ => null, // Connecting is visible via state_changed only.
             };
             if (alias is { } declared) {
-                Publish(declared, element);
+                Publish(declared, JsonSerializer.SerializeToElement(new EquipmentConnectionPayload(type, deviceId, deviceName, token),
+                    AraJsonSerializerContext.Default.EquipmentConnectionPayload));
             }
         } catch (Exception ex) {
             LogPublishFailed(ex, WsEventCatalog.EquipmentStateChanged);
@@ -138,15 +128,8 @@ public sealed partial class EquipmentEventPublisher {
         Justification = "Event publication is best-effort UX freshness: serialization or channel faults must be logged and dropped, never propagated into a device connect path. CA1031's log-and-recover boundary applies.")]
     public void DetailsReady(DeviceType deviceType, string? deviceId, string? deviceName) {
         try {
-            var payload = new JsonObject {
-                ["device_type"] = deviceType.ToString().ToLowerInvariant(),
-                ["device_id"] = deviceId,
-                ["device_name"] = deviceName,
-                ["state"] = EquipmentConnectionState.Connected.ToString().ToLowerInvariant(),
-                ["details_ready"] = true,
-            };
-            using var doc = JsonDocument.Parse(payload.ToJsonString());
-            Publish(WsEventCatalog.EquipmentStateChanged, doc.RootElement.Clone());
+            PublishStateChanged(new EquipmentStateChangedPayload(deviceType.ToString().ToLowerInvariant(), deviceId, deviceName,
+                EquipmentConnectionState.Connected.ToString().ToLowerInvariant(), DetailsReady: true));
         } catch (Exception ex) {
             LogPublishFailed(ex, WsEventCatalog.EquipmentStateChanged);
         }
@@ -159,18 +142,9 @@ public sealed partial class EquipmentEventPublisher {
         Justification = "Event publication is best-effort UX freshness: serialization or channel faults must be logged and dropped, never propagated into a filter change. CA1031's log-and-recover boundary applies.")]
     public void ManualFilterSwap(int? pendingSlot, string? pendingName, int? currentSlot, string? currentName, bool askedAgain = false) {
         try {
-            var payload = new JsonObject {
-                ["device_type"] = DeviceType.FilterWheel.ToString().ToLowerInvariant(),
-                ["pending_slot"] = pendingSlot,
-                ["pending_name"] = pendingName,
-                ["current_slot"] = currentSlot,
-                ["current_name"] = currentName,
-            };
-            if (askedAgain) {
-                payload["asked_again"] = true;
-            }
-            using var doc = JsonDocument.Parse(payload.ToJsonString());
-            Publish(WsEventCatalog.FilterWheelManualSwap, doc.RootElement.Clone());
+            var payload = new FilterWheelManualSwapPayload(DeviceType.FilterWheel.ToString().ToLowerInvariant(),
+                pendingSlot, pendingName, currentSlot, currentName, askedAgain ? true : null);
+            Publish(WsEventCatalog.FilterWheelManualSwap, JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.FilterWheelManualSwapPayload));
         } catch (Exception ex) {
             LogPublishFailed(ex, WsEventCatalog.FilterWheelManualSwap);
         }
@@ -186,15 +160,8 @@ public sealed partial class EquipmentEventPublisher {
         Justification = "Event publication is best-effort UX freshness: serialization or channel faults must be logged and dropped, never propagated into a device removal path. CA1031's log-and-recover boundary applies.")]
     public void Removed(DeviceType deviceType, string? deviceId, string? deviceName) {
         try {
-            var payload = new JsonObject {
-                ["device_type"] = deviceType.ToString().ToLowerInvariant(),
-                ["device_id"] = deviceId,
-                ["device_name"] = deviceName,
-                ["state"] = EquipmentConnectionState.Disconnected.ToString().ToLowerInvariant(),
-                ["removed"] = true,
-            };
-            using var doc = JsonDocument.Parse(payload.ToJsonString());
-            Publish(WsEventCatalog.EquipmentStateChanged, doc.RootElement.Clone());
+            PublishStateChanged(new EquipmentStateChangedPayload(deviceType.ToString().ToLowerInvariant(), deviceId, deviceName,
+                EquipmentConnectionState.Disconnected.ToString().ToLowerInvariant(), Removed: true));
         } catch (Exception ex) {
             LogPublishFailed(ex, WsEventCatalog.EquipmentStateChanged);
         }
@@ -261,6 +228,9 @@ public sealed partial class EquipmentEventPublisher {
             LogPublishFailed(ex, WsEventCatalog.CameraExposureFailed);
         }
     }
+
+    private void PublishStateChanged(EquipmentStateChangedPayload payload) => Publish(WsEventCatalog.EquipmentStateChanged,
+        JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.EquipmentStateChangedPayload));
 
     private void Publish(WsEvent eventType, JsonElement payload) {
         var task = _broadcaster.PublishAsync(eventType, payload, CancellationToken.None);

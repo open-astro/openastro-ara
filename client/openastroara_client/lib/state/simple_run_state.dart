@@ -58,7 +58,7 @@ import '../widgets/sequencer/target_plan_dialog.dart'
     show planFrameCount, planOptionsAvailable;
 import 'ws/ws_providers.dart';
 import '../models/ws_event_types.dart';
-import '../widgets/stop_mount_overlay.dart' show SlewWsEvents;
+import '../widgets/stop_mount_overlay.dart' show slewStopPausesPlan;
 
 /// The filters of a first plan: LRGB when the set has any of it, else the
 /// narrowband filters, else every filter; one unnamed row when there is no
@@ -2306,7 +2306,7 @@ class SimpleMountStoppedNotifier extends Notifier<bool> {
   @override
   bool build() {
     ref.listen(wsEventsProvider, (_, next) {
-      if (SlewWsEvents.stopsAPlan(next.value) &&
+      if (slewStopPausesPlan(next.value) &&
           (ref.read(sequenceRunStateProvider).value?.state?.isActive ??
               false)) {
         state = true;

@@ -604,6 +604,25 @@ void main() {
       expect(prompts(), isEmpty);
     });
 
+    test('an event that cannot be read changes nothing', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      for (final payload in [
+        const <String, dynamic>{},
+        const {'device_type': 'filterwheel', 'pending_slot': '2', 'pending_name': 'OIII'},
+      ]) {
+        events.add(
+          WsEvent(
+            type: 'equipment.filter_wheel.manual_swap',
+            ts: DateTime.utc(2026, 10, 7),
+            seq: 1,
+            payload: payload,
+          ),
+        );
+        await pumpEventQueue();
+        expect(prompts(), [swapToHa]);
+      }
+    });
+
     test('stays closed after Later, and the next swap asks again', () async {
       await start(wheelSays: _Wheel.waits(1));
       close(prompts().single);

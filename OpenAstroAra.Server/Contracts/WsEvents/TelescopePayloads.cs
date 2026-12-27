@@ -14,8 +14,20 @@
 
 namespace OpenAstroAra.Server.Contracts.WsEvents;
 
-// ADR 0014 step 2: the typed payload of telescope.limit_reached, tied to its token in WsEventCatalog.Payloads.
+// ADR 0014 step 2, family telescope.*: the typed payloads, tied to their tokens in WsEventCatalog.Payloads.
 // Property names serialize snake_case through AraJsonSerializerContext.
+
+/// <summary>Payload of <c>telescope.slew_started</c>: the target (null for a slew nobody aimed: park, home) and where
+/// the mount points now, in hours and degrees. A position the mount does not give is null.</summary>
+public sealed record TelescopeSlewStartedPayload(
+    double? TargetRaHours, double? TargetDecDegrees, double? RaHours, double? DecDegrees);
+
+/// <summary>Payload of <c>telescope.slew_complete</c>: where the mount ended and how long the slew took.</summary>
+public sealed record TelescopeSlewCompletePayload(double? FinalRaHours, double? FinalDecDegrees, double DurationSeconds);
+
+/// <summary>Payload of <c>telescope.slew_aborted</c>: where the mount stopped, and why (a
+/// <c>MountStopReasons</c> token).</summary>
+public sealed record TelescopeSlewAbortedPayload(double? HaltedRaHours, double? HaltedDecDegrees, string Reason);
 
 /// <summary>Payload of <c>telescope.limit_reached</c> (#2044). <c>limit</c> names the limit that tripped: today only
 /// <c>stop_before_meridian</c> (the flip is off and the meridian is <c>minutes</c> away). <c>tracking_stopped</c> is

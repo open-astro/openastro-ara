@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
 import '../../models/ws_event.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/equipment_device_api.dart';
 import '../settings/equipment_connection_state.dart';
 import '../sky_atlas/tonight_sky_state.dart' show clockProvider;
@@ -112,8 +113,10 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   /// Whether [event] says that this device has something new to read.
   @protected
   bool isPush(WsEvent event) =>
-      event.type == 'equipment.state_changed' &&
-      DiscoveredDevice.tryParseDeviceType(event.payload['device_type']) ==
+      event.type == WsEventTypes.equipmentStateChanged &&
+      DiscoveredDevice.tryParseDeviceType(
+            event.payloadAs(EquipmentStateChangedPayload.fromJson)?.deviceType,
+          ) ==
           deviceType;
 
   /// The rig answered a read, maybe with the same as before: [state] is new.
