@@ -102,6 +102,7 @@ class Refusal implements Exception {
     'title',
     'status',
     'detail',
+    'error',
     'instance',
     'reason',
     'traceId',
@@ -122,7 +123,8 @@ class Refusal implements Exception {
     }
     if (body is! Map) return null;
     final reason = body['reason'];
-    final detail = body['detail'];
+    // A refused plan edit has no problem body, only its sentence.
+    final detail = body['detail'] ?? body['error'];
     final title = body['title'];
     return Refusal(
       cause: reason is String ? RefusalCause.fromToken(reason) : null,

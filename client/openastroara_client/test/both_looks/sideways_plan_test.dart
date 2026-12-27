@@ -128,7 +128,7 @@ class _Run extends SimpleRunNotifier {
   }
 
   @override
-  Future<void> readFromRig() async {}
+  Future<void> readFromRig({bool openWaiting = true}) async {}
 
   @override
   Future<void> stop() async => stops++;

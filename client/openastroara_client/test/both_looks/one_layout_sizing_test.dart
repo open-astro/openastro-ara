@@ -54,7 +54,7 @@ class _OneTarget extends SimpleRunNotifier {
   }
 
   @override
-  Future<void> readFromRig() async {}
+  Future<void> readFromRig({bool openWaiting = true}) async {}
 }
 
 Future<ProviderContainer> _open(

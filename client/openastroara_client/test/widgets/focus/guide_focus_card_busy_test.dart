@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/guide_focus.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/state/focus/guide_focus_state.dart';
@@ -16,8 +17,10 @@ class _StubAutofocus extends AutofocusLiveNotifier {
 }
 
 class _StubGuideFocus extends GuideFocusNotifier {
+  _StubGuideFocus([this.live = GuideFocusLive.idle]);
+  final GuideFocusLive live;
   @override
-  GuideFocusLive build() => GuideFocusLive.idle;
+  GuideFocusLive build() => live;
   @override
   Future<void> refresh() async {}
 }
@@ -38,12 +41,13 @@ Future<void> _pump(
   WidgetTester t,
   GuiderRuntimeState runtime, {
   GuiderConnectionState connection = GuiderConnectionState.connected,
+  GuideFocusLive live = GuideFocusLive.idle,
 }) async {
   await t.pumpWidget(
     ProviderScope(
       overrides: [
         autofocusLiveProvider.overrideWith(_StubAutofocus.new),
-        guideFocusProvider.overrideWith(_StubGuideFocus.new),
+        guideFocusProvider.overrideWith(() => _StubGuideFocus(live)),
         guiderStatusProvider.overrideWith(
           () => _Guider(runtime, connection: connection),
         ),
@@ -88,6 +92,31 @@ void main() {
     await _pump(t, GuiderRuntimeState.stopped);
     expect(_start(t).onPressed, isNotNull);
     expect(find.textContaining('Stop the guider first'), findsNothing);
+  });
+
+  testWidgets('the locked exposure picker shows the time the live focus runs with', (t) async {
+    await _pump(
+      t,
+      GuiderRuntimeState.stopped,
+      live: const GuideFocusLive(
+        status: GuideFocusStatus(active: true, state: 'running', exposureSec: 2),
+      ),
+    );
+    final picker = find.byType(SegmentedButton<double>);
+    expect(t.widget<SegmentedButton<double>>(picker).onSelectionChanged, isNull);
+    double fill(String label) => t
+        .widget<Material>(
+          find
+              .ancestor(
+                of: find.descendant(of: picker, matching: find.text(label)),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color
+        ?.a ?? 0;
+    expect(fill('2 s'), greaterThan(0));
+    expect(fill('1 s'), 0);
   });
 
   // #1364 item 4 — the Guiding Assistant entry under Setup → Smart Focus →

@@ -229,7 +229,7 @@ class _LiveView extends StatelessWidget {
               bottom: 8,
               left: 8,
               right: 8,
-              child: Text('Live View: ${state.error}',
+              child: Text('Live View: ${failureReason(context.l10n, state.error!)}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: AraColors.accentError)),
             ),

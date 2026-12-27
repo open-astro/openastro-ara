@@ -391,6 +391,33 @@ void main() {
       }
     });
 
+    testWidgets('at text ${text}x four messages over the full picture leave the buttons of a lost rig in reach', (tester) async {
+      for (final size in const [Size(360, 640), _phone, Size(667, 375), Size(844, 390)]) {
+        final link = RigLink();
+        final shell = await _show(tester, size: size, text: text, link: link);
+        await _tapPicture(tester);
+        link.drop();
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 3));
+        await settle(tester);
+        final messages = shell.read(simpleMessagesProvider.notifier);
+        for (final device in ['camera', 'mount', 'focuser', 'guider']) {
+          messages.show(SimpleMessageKind.error, 'The $device does not answer');
+        }
+        await settle(tester);
+        expect(_hint, findsOneWidget, reason: 'the picture is full');
+        for (final button in ['simple-rig-card-reconnect', 'simple-rig-card-address-open']) {
+          expect(await _inReach(tester, _key(button)), isTrue, reason: '$button at ${_at(size)}');
+        }
+        // The first of them is a scroll away at most.
+        for (final m in shell.read(simpleMessagesProvider)) {
+          expect(await _inReach(tester, _key('simple-message-${m.id}')), isTrue, reason: '${m.title} at ${_at(size)}');
+        }
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, shell);
+      }
+    });
+
     testWidgets("at text ${text}x a message on a tablet leaves a rig's address that is typed over the full picture in reach", (tester) async {
       for (final (size, keyboard) in const [
         (Size(1024, 768), 398.0),

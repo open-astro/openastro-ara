@@ -2408,6 +2408,15 @@
   "@planTapShutter": {
     "description": "Plan with a target: hint in the middle of the screen before the first picture"
   },
+  "planWaitsForRise": "The target rises at {time}. You can start the plan then.",
+  "@planWaitsForRise": {
+    "description": "Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "planStartImaging": "Start imaging",
   "@planStartImaging": {
     "description": "Shutter screen-reader label: start the run"
@@ -7000,6 +7009,10 @@
   },
   "actionResumeSequence": "resume the sequence",
   "@actionResumeSequence": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "actionChangeRunningPlan": "change the running plan",
+  "@actionChangeRunningPlan": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
   },
   "actionSave": "save that",
