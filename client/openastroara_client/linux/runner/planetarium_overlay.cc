@@ -19,9 +19,18 @@
 namespace {
 
 // Set when every planetarium frame still goes through a CPU copy in this
-// process (the shm renderer, or NVIDIA where GTK3 copies the DMABUF frame on
-// the UI thread); the page then caps its backing resolution on large views.
+// process (the shm renderer), and on NVIDIA; the page then caps its backing
+// resolution on large views. NVIDIA's copy was GTK3 reading Flutter's frame
+// back; that ended when the sky got a surface of its own, so the cap may no
+// longer be needed there. Not measured on a card yet (#1204): sky_limits_off()
+// is how to compare.
 bool g_heavy_compositing = false;
+
+// ARA_SKY_LIMITS=0 draws the sky at full detail and rate where
+// g_heavy_compositing would limit it (docs/RUNNING.md, "sky on an NVIDIA card").
+bool sky_limits_off() {
+  return g_strcmp0(g_getenv("ARA_SKY_LIMITS"), "0") == 0;
+}
 
 // The sky's container: a GtkBin whose GdkWindow is a Wayland subsurface of the
 // app window. Since Flutter 3.50 FlView presents on a subsurface of its own,
@@ -112,7 +121,8 @@ struct OverlayState {
 };
 
 // ARA_OVERLAY_DEBUG=1 logs every bounds/visibility call and the webview's
-// actual allocation, for chasing geometry bugs on a real compositor.
+// actual allocation, for chasing geometry bugs on a real compositor, and once
+// a second how many sky frames GTK painted and how long they took.
 bool overlay_debug() {
   static const bool on = g_getenv("ARA_OVERLAY_DEBUG") != nullptr;
   return on;
@@ -126,6 +136,42 @@ void webview_allocated_cb(GtkWidget* widget, GdkRectangle* allocation,
     g_message("planetarium_overlay: allocated %d,%d %dx%d", allocation->x,
               allocation->y, allocation->width, allocation->height);
   }
+}
+
+// What GTK spends on the UI thread for the sky's frames. The sky's window has a
+// frame clock of its own, so Flutter's frames are not in these figures.
+struct SkyFrameTimes {
+  gint64 paint_started = 0;
+  gint64 second_started = 0;
+  gint64 total_us = 0;
+  gint64 longest_us = 0;
+  int frames = 0;
+};
+SkyFrameTimes g_sky_frames;
+
+void sky_before_paint_cb(GdkFrameClock* clock, gpointer user_data) {
+  (void)clock;
+  (void)user_data;
+  g_sky_frames.paint_started = g_get_monotonic_time();
+}
+
+void sky_after_paint_cb(GdkFrameClock* clock, gpointer user_data) {
+  (void)clock;
+  (void)user_data;
+  SkyFrameTimes& t = g_sky_frames;
+  const gint64 now = g_get_monotonic_time();
+  const gint64 took = now - t.paint_started;
+  if (t.frames == 0) t.second_started = t.paint_started;
+  t.frames++;
+  t.total_us += took;
+  t.longest_us = MAX(t.longest_us, took);
+  const gint64 span = now - t.second_started;
+  if (span < G_USEC_PER_SEC) return;
+  g_message("planetarium_overlay: sky %.1f frames/s, paint %.1f ms average, "
+            "%.1f ms longest",
+            t.frames * static_cast<double>(G_USEC_PER_SEC) / span,
+            t.total_us / 1000.0 / t.frames, t.longest_us / 1000.0);
+  t = SkyFrameTimes();
 }
 
 // Read a numeric arg that Dart may encode as float or int.
@@ -277,10 +323,15 @@ void load_changed_cb(WebKitWebView* view,
   if (event == WEBKIT_LOAD_FINISHED && state->night) {
     run_js(view, kNightOnJs);
   }
-  // Where every frame still costs a CPU copy (shm renderer, NVIDIA), let the
-  // page cap its backing resolution and interactive rate on very large views.
+  // Where a frame costs a CPU copy (see g_heavy_compositing), let the page cap
+  // its backing resolution and interactive rate on very large views.
   if (event == WEBKIT_LOAD_FINISHED && g_heavy_compositing) {
-    run_js(view, "araViewCaps.enable()");
+    if (sky_limits_off()) {
+      g_message("planetarium_overlay: ARA_SKY_LIMITS=0, the sky draws at full "
+                "detail");
+    } else {
+      run_js(view, "araViewCaps.enable()");
+    }
   }
 }
 
@@ -622,6 +673,14 @@ void ensure_webview(OverlayState* state) {
   // Relying on the async show→map→realize cycle didn't work: hiding the
   // child before it kept Planning hidden races the realize.
   gtk_widget_realize(sky_surface);
+  if (overlay_debug()) {
+    GdkFrameClock* clock =
+        gdk_window_get_frame_clock(gtk_widget_get_window(sky_surface));
+    g_signal_connect(clock, "before-paint", G_CALLBACK(sky_before_paint_cb),
+                     nullptr);
+    g_signal_connect(clock, "after-paint", G_CALLBACK(sky_after_paint_cb),
+                     nullptr);
+  }
   // #1200: never gdk_window_ensure_native() here. On GDK3's Wayland backend it
   // makes a parentless xdg_toplevel that never receives a buffer.
   g_message("planetarium_overlay: Wayland display, using a subsurface");

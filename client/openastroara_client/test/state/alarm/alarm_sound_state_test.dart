@@ -130,6 +130,10 @@ void main() {
 
   test('the Linux runner answers the look with the words Dart knows', () {
     final runner = File('linux/runner/alarm_sound.cc').readAsStringSync();
+    expect(
+      File('lib/state/alarm/alarm_sound_state.dart').readAsStringSync(),
+      contains("MethodChannel('${_look.name}')"),
+    );
     expect(runner, contains('kChannelName = "${_look.name}"'));
     expect(runner, contains('fl_method_call_get_name(method_call), "missing"'));
     expect(runner, contains('{"playbin", "base"}'));
@@ -139,5 +143,26 @@ void main() {
       File('linux/runner/my_application.cc').readAsStringSync(),
       contains('alarm_sound_register('),
     );
+
+    // docs/RUNNING.md quotes what it prints. A long literal is split over
+    // lines in the runner, and the page wraps its lines.
+    String flat(String text) => text.replaceAll(RegExp(r'\s+'), ' ');
+    final prints = flat(runner).replaceAll('" "', '');
+    final doc = flat(File('../../docs/RUNNING.md').readAsStringSync());
+    const missing = "alarm_sound: GStreamer can't make ";
+    const noOutput = 'alarm_sound: no sound output found, so alarms are silent.';
+    expect(
+      prints,
+      contains('"$missing%s, so alarms are silent. Install its \\"%s\\" plugins."'),
+    );
+    expect(
+      doc,
+      contains(
+        '`$missing<element>, so alarms are silent. '
+        'Install its "<base or good>" plugins.`',
+      ),
+    );
+    expect(prints, contains('"$noOutput"'));
+    expect(doc, contains('`$noOutput`'));
   });
 }
