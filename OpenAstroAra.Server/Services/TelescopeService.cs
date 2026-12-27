@@ -134,6 +134,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // through GetInfo for its pier-side projection and the §58.5 flip verification compares it
     // before/after the flip slew. pierUnknown until read, and whenever the mount cannot say.
     private PierSide _sideOfPier = PierSide.pierUnknown;
+    // #1134 — the driver's own word for it, which can differ (PierSideWatch). The guider asks the driver itself and turns
+    // its calibration by this one.
+    private PierSide _driverSideOfPier = PierSide.pierUnknown;
     // Latched (under _gate) once the driver answers SideOfPier with a not-implemented error, so the
     // 2 s refresh stops spending a GET per tick on a property it will never get (#1238 review);
     // reset with the rest of the per-device state on connect.
@@ -291,7 +294,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         _positionFrameReadAttempted = false; // #1222 — one on-demand read per connection
         _runtime = IdleRuntime;     // don't serve a prior device's runtime
         _slewingUnread = _trackingUnread = true; // nothing is read yet
-        _sideOfPier = PierSide.pierUnknown; // #1229 — nor its pier side
+        _sideOfPier = _driverSideOfPier = PierSide.pierUnknown; // #1229 — nor its pier side
         _sideOfPierUnsupported = false;      // the new device may answer it
         _latchedSlewHoldSince = null;
         _latchedSlewHoldExpiredLogged = false;
@@ -1687,7 +1690,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // A driver that does not have the read answered: a mount like that must not read as busy for good.
                 _slewingUnread = slewingError is not (null or ASCOM.NotImplementedException);
                 _trackingUnread = trackingError is not (null or ASCOM.NotImplementedException);
-                _sideOfPier = sideOfPier;
+                _driverSideOfPier = sideOfPier;
+                _sideOfPier = PierSideNowLocked(sideOfPier, runtime);
                 if (pierSideUnsupported && !_sideOfPierUnsupported) {
                     _sideOfPierUnsupported = true;
                     LogSideOfPierUnsupported(_lifecycle.Device?.Name ?? "?");
@@ -2113,8 +2117,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var canMoveAxis = reads.Read(nameof(c.CanMoveAxis),
             () => c.CanMoveAxis(TelescopeAxis.Primary) && c.CanMoveAxis(TelescopeAxis.Secondary), false, previous?.CanMoveAxis == true);
         // All or nothing: a list torn by a failure half way is never reported. Empty = the mount didn't say.
-        var rates = reads.Read<IReadOnlyList<string>>(nameof(c.TrackingRates),
-            () => [.. ((System.Collections.IEnumerable)c.TrackingRates).Cast<DriveRate>().Select(rate => rate.ToString())], [], previous?.SupportedSiderealRates ?? []);
+        var rates = reads.Read(nameof(c.TrackingRates), () => TrackingRateNames(c.TrackingRates), [], previous?.SupportedSiderealRates ?? []);
         var padBands = PadBandsFrom(pad);
         return new TelescopeCapabilitiesDto(
             CanSlew: canSlewAsync || canSlewSync, CanSync: canSync, CanPark: canPark, CanUnpark: canUnpark,
@@ -2129,6 +2132,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // #2173 — the same once-per-connect read: does the driver's FindHome search a home sensor?
             HomeIsSensorSearch: ReadHomeIsSensorSearch(c) || previous?.HomeIsSensorSearch == true);
     }
+
+    /// <summary>The names of the rates a mount lists. Read by index (from 1): the Alpaca client's own walk of the list
+    /// keeps its place in one field for the whole process, so two walks at the same time each lose rates.</summary>
+    internal static IReadOnlyList<string> TrackingRateNames(ITrackingRates rates) =>
+        [.. Enumerable.Range(1, rates.Count).Select(i => rates[i].ToString())];
 
     /// <summary>#1971 — the connected mount's driver actions, or null when it is not connected.</summary>
     internal IDriverActions? MountActions() {

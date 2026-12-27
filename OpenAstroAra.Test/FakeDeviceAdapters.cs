@@ -645,7 +645,7 @@ namespace OpenAstroAra.Test {
         private sealed class FakeTrackingRates : ITrackingRates {
             private readonly DriveRate[] _rates = [DriveRate.Sidereal];
             public int Count => _rates.Length;
-            public DriveRate this[int index] => _rates[index];
+            public DriveRate this[int index] => _rates[index - 1]; // from 1, as ASCOM has it
             public System.Collections.IEnumerator GetEnumerator() => _rates.GetEnumerator();
             public void Dispose() { }
         }

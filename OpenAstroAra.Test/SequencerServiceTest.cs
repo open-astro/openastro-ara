@@ -2644,19 +2644,20 @@ namespace OpenAstroAra.Test {
                 });
                 await flipping.Task;
                 p.Report(new OpenAstroAra.Core.Model.ApplicationStatus { Source = "MeridianFlip", Status = "Flipping scope" });
-                // Progress<T> posts to the pool: hold the flip until the frame is out, or the run can end first.
+                // Hold the flip until the frame is out, or the run can end first.
                 await flipFrameSeen.Task;
                 return true;
             }, ws);
 
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
-            await PollUntil(svc, id, s => s?.ReasonCode is not null);
-            await Task.Delay(100);
+            bool Sent(string field, string value) => ws.Records.Any(e => e.Type == "sequence.progress"
+                && e.Payload.TryGetProperty(field, out var v) && v.GetString() == value);
+            // The wait's frame first, then the flip: a frame says what is so when it is sent, and one sent late says "flipping".
+            await Poll.UntilAsync(() => Task.FromResult(Sent("reason_code", "meridian")), TimeSpan.FromSeconds(30),
+                "a frame that tells of the meridian wait", TimeSpan.FromMilliseconds(10));
             flipping.SetResult();
-            for (var i = 0; i < 500 && !ws.Records.Any(e => e.Type == "sequence.progress"
-                    && e.Payload.TryGetProperty("current_instruction_description", out var d) && d.GetString() == "Flipping scope"); i++) {
-                await Task.Delay(10);
-            }
+            await Poll.UntilAsync(() => Task.FromResult(Sent("current_instruction_description", "Flipping scope")), TimeSpan.FromSeconds(30),
+                "a frame that tells of the flip", TimeSpan.FromMilliseconds(10));
             flipFrameSeen.SetResult();
             await WaitForTerminalAsync(svc, id);
 

@@ -30,6 +30,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using PierSide = OpenAstroAra.Core.Enums.PierSide;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -115,6 +116,7 @@ public sealed partial class GuiderService : IGuiderMediator {
         // a stop: whoever stopped the guider does not want it guiding.
         var guider = MediatorGuider();
         if (guider is null || guider.LastStartFailure == GuiderStartFailure.Stopped
+            || CalibrationSideMisleadsTheGuider() // #1134: on that one the guider would guide the wrong way
             || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)
             // The calibration just put back, as it is: the rule would only calibrate again.
             || !await StartGuidingCore(forceCalibration: false, progress, token).ConfigureAwait(false)) {
@@ -143,8 +145,42 @@ public sealed partial class GuiderService : IGuiderMediator {
     }
 
     /// <summary>#1589 field report — the mount's side of the pier, "East" or "West"; null when it is unknown or
-    /// the mount is not connected. Program.cs wires it to the telescope.</summary>
+    /// the mount is not connected. <see cref="ReadPierSidesFrom"/> wires it to the telescope.</summary>
     public Func<string?>? MountPierSide { get; set; }
+
+    /// <summary>#1134 — the same as the mount's driver reports it. The guider asks the driver itself, stores its
+    /// calibration under this side and turns it over when this side changes.</summary>
+    public Func<string?>? DriverPierSide { get; set; }
+
+    // #1134 — the guider's last completed calibration was made while the driver named the wrong side, so the guider keeps
+    // it under that side: right until the mount flips, wrong from then on. Not forgotten when the guider's link drops: its
+    // profile still holds the calibration. Guarded by _gate.
+    private bool _calibrationUnderTheWrongSide;
+
+    internal void ReadPierSidesFrom(Func<TelescopeService?> mount) {
+        static string? Name(PierSide? side) => side switch {
+            PierSide.pierEast => "East",
+            PierSide.pierWest => "West",
+            _ => null,
+        };
+        MountPierSide = () => mount()?.GetInfo() is { Connected: true } t ? Name(t.SideOfPier) : null;
+        DriverPierSide = () => Name(mount()?.DriverSideOfPier);
+    }
+
+    // A driver that works its side out from the hour angle, on a mount held past the meridian without its flip.
+    private bool PierSideNotAsTheDriverSays() =>
+        MountPierSide?.Invoke() is { } mount && DriverPierSide?.Invoke() is { } driver && mount != driver;
+
+    // True when the guider would guide the wrong way on the calibration it holds, whatever is known of the Dec direction:
+    // it turns it over with the mount unflipped, or does not with the mount flipped.
+    private bool CalibrationSideMisleadsTheGuider() {
+        lock (_gate) {
+            if (_calibrationUnderTheWrongSide) {
+                return true;
+            }
+        }
+        return PierSideNotAsTheDriverSays();
+    }
 
     /// <summary>#1589 field report (2026-12-12): a park and return left the mount on the East side with a West
     /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
@@ -153,9 +189,14 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// <para>The Checklist's Guiding step (2026-12-18): once a flip has taught Ara whether it reverses Dec on this
     /// mount (<c>CalFlipRequiresDecFlip</c>), the guider flips the calibration itself and the other side's is reused.
     /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider turned.</para>
+    /// <para>#1134: none is reused while the mount is not on the side its driver names, nor the one made then.</para>
     public async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (!forceCalibration && CalibrationTonightStale() is { } stale and not "none") {
             LogCalibrationTonightStale(stale);
+            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
+        }
+        if (!forceCalibration && CalibrationSideMisleadsTheGuider()) {
+            LogCalibrationSideMisleads();
             return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
         }
         if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
@@ -191,6 +232,10 @@ public sealed partial class GuiderService : IGuiderMediator {
             return null;
         }
     }
+
+    [LoggerMessage(EventId = 6394, Level = LogLevel.Warning,
+        Message = "The mount's driver names another pier side than the one the mount is on, or did when the guider calibrated: calibrating again")]
+    private partial void LogCalibrationSideMisleads();
 
     [LoggerMessage(EventId = 6390, Level = LogLevel.Warning,
         Message = "The guider's calibration was taken on the {CalibrationSide} side of the pier and the mount is on the {MountSide} side: calibrating again")]

@@ -3218,6 +3218,62 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.LastStartError, Is.EqualTo("calibration failed"));
         }
 
+        // #1134 — a driver that works its pier side out from the hour angle, on a mount held past the meridian: the guider asks
+        // the driver, so it would turn a West calibration over, and keeps the one made there as East.
+        [TestCase(null)]
+        [TestCase(true)]
+        public async Task No_calibration_is_reused_while_the_driver_names_the_wrong_pier_side_nor_the_one_made_then(bool? flipReversesDec) {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = flipReversesDec });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var (mountSide, driverSide) = ("West", "East");
+            svc.MountPierSide = () => mountSide;
+            svc.DriverPierSide = () => driverSide;
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            async Task StartAsync() {
+                stop();
+                Assert.That(await SettlingAsync(fake, svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None)).ConfigureAwait(false), Is.True);
+            }
+            async Task CalibratedAsync() {
+                now = now.AddMinutes(1);
+                fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = driverSide });
+                await fake.BroadcastAsync(PhdEvents.CalibrationComplete()).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => svc.CalibrationTonight()?.AtUtc == now).ConfigureAwait(false), Is.True, "Ara saw the calibration complete");
+            }
+
+            await StartAsync().ConfigureAwait(false);
+            await CalibratedAsync().ConfigureAwait(false);
+            mountSide = "East"; // the late flip
+            await StartAsync().ConfigureAwait(false);
+            await CalibratedAsync().ConfigureAwait(false);
+            await StartAsync().ConfigureAwait(false);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True,False"), "held, after the flip, and from then on the new one");
+        }
+
+        [Test]
+        public async Task A_failed_calibration_does_not_fall_back_while_the_driver_names_the_wrong_pier_side() {
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRawRpc("guide", id => RpcError(id, 1, "calibration failed"));
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            svc.DriverPierSide = () => "East";
+
+            Assert.That(await svc.RecalibrateAndGuide(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None).ConfigureAwait(false), Is.False);
+
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"), "the guider would guide the wrong way on it");
+        }
+
         [Test]
         public async Task Any_calibration_that_completes_clears_the_calibration_warning() {
             // #1716: Simple Mode's Recalibrate now calibrates through the guider's own start.

@@ -586,13 +586,7 @@ public partial class Program {
             guider.PolarAlignmentLog = sp.GetService<IPolarAlignmentLog>();
             guider.ActiveRunSession = () => sp.GetService<ActiveRunSessionRegistry>()?.Current;
             guider.MountTracking = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t ? t.TrackingEnabled : null;
-            guider.MountPierSide = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
-                ? t.SideOfPier switch {
-                    OpenAstroAra.Core.Enums.PierSide.pierEast => "East",
-                    OpenAstroAra.Core.Enums.PierSide.pierWest => "West",
-                    _ => null,
-                }
-                : null;
+            guider.ReadPierSidesFrom(() => sp.GetService<TelescopeService>());
             // The Guiding step: an off-axis guider's rotator that turned since tonight's calibration calibrates again.
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
