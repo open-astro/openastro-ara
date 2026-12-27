@@ -116,6 +116,8 @@ void main() {
     final cases = <String, String Function(AppLocalizations)>{
       'tracking_off': (l) => l.polarAlignErrorTrackingOff,
       'mount_parked': (l) => l.refusalPolarAlignMountParked,
+      'guide_camera_lost': (l) => l.polarAlignErrorCameraLost,
+      'mount_moved': (l) => l.polarAlignErrorMountMoved,
       'mount_did_not_stop': (l) => l.polarAlignStopNotConfirmed,
       'aligner_did_not_stop': (l) => l.polarAlignerStopNotConfirmed,
     };

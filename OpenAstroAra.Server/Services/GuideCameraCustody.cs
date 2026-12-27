@@ -282,6 +282,16 @@ public sealed partial class GuideCameraCustody {
             }
         }
 
+        /// <summary>#1871 — releases the lease and keeps the camera's custody: the guider brings a dropped camera back
+        /// by itself, but not while the lease is held. The next <see cref="RenewIfDueAsync"/> takes the lease again.</summary>
+        public async Task LendLeaseAsync() {
+            if (Use == CameraUse.LiveView || !IsCurrent) {
+                return;
+            }
+            _lastRenew = DateTimeOffset.MinValue;
+            await ReleaseLeaseAsync().ConfigureAwait(false);
+        }
+
         /// <summary>Gives the camera back and releases the lease (best-effort; it expires on its own). Does
         /// nothing for a claim another request has already replaced.</summary>
         public async Task ReleaseAsync() {

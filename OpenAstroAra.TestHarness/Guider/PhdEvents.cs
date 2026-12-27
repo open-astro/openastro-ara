@@ -64,6 +64,15 @@ public static class PhdEvents {
         return e;
     }
 
+    /// <summary>The guider's quick reconnect ended without the camera; it goes on trying slowly (openastro-guider #57, #104).</summary>
+    public static JsonObject EquipmentReconnectFailed(string deviceType = "camera", int attempts = 1, string reason = "the camera did not reconnect") {
+        var e = Base("EquipmentReconnectFailed");
+        e["device_type"] = deviceType;
+        e["attempts"] = attempts;
+        e["reason"] = reason;
+        return e;
+    }
+
     /// <summary>Guiding started (after calibration / on resume).</summary>
     public static JsonObject StartGuiding() => Base("StartGuiding");
 

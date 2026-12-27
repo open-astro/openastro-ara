@@ -257,21 +257,27 @@ namespace OpenAstroAra.Server.Services {
         /// from Home. From here, as on a mount that cannot find Home, each measurement turns back the way the last came.</summary>
         private bool HomeFlow(PolarAlignSettingsDto settings) => _mount.GetInfo().CanFindHome && !IsFromHere(settings);
 
+        /// <summary>One reading of <see cref="ReadPointingAsync"/>. <paramref name="OwnHaHours"/>: the hour angle of the mount's
+        /// own numbers, for a mount that does not report RA/Dec of date and points within 1° of the pole; null otherwise.</summary>
+        private readonly record struct Pointing(double RaDeg, double DecDeg, PierSide Side, double HaHours, double? OwnHaHours);
+
         /// <summary>Where the mount says it points now: RA (degrees, of date) and Dec folded to ±90°, its pier side, and its
         /// hour angle by its own sidereal time (else the site's). A fresh read; the cached state when that fails; null when
         /// neither says.</summary>
-        private async Task<(double RaDeg, double DecDeg, PierSide Side, double HaHours)?> ReadPointingAsync(SiteSettingsDto site, CancellationToken ct) {
+        private async Task<Pointing?> ReadPointingAsync(SiteSettingsDto site, CancellationToken ct) {
             var info = _mount.GetInfo();
             var reading = await _motionControl.ReadNowAsync(ct).ConfigureAwait(false);
             double raHours;
             double decDeg;
             PierSide side;
             DateTimeOffset at;
+            double? ownRaHours = null;
             if (reading is not null && PoseSolveCheckService.FoldPose(reading.RaHours, reading.DecDegrees) is { } folded) {
                 var jnow = reading.Frame == Epoch.JNOW
                     ? new Coordinates(folded.RaHours, folded.DecDeg, Epoch.JNOW, Coordinates.RAType.Hours)
                     : new Coordinates(folded.RaHours, folded.DecDeg, reading.Frame, Coordinates.RAType.Hours).Transform(Epoch.JNOW);
                 (raHours, decDeg, side, at) = (jnow.RA, jnow.Dec, reading.SideOfPier, reading.ReadAtUtc);
+                ownRaHours = reading.Frame != Epoch.JNOW && Math.Abs(jnow.Dec) > 89.0 ? folded.RaHours : null;
             } else if (info is { Connected: true, Coordinates: { } coordinates }) {
                 var jnow = coordinates.Transform(Epoch.JNOW);
                 (raHours, decDeg, side, at) = (jnow.RA, jnow.Dec, info.SideOfPier, DateTimeOffset.UtcNow);
@@ -281,7 +287,7 @@ namespace OpenAstroAra.Server.Services {
             var lstHours = double.IsFinite(info.SiderealTime) && info.SiderealTime is > 0 and < 24
                 ? info.SiderealTime
                 : SiteAstrometry.LocalSiderealTimeDeg(at, site.LongitudeDeg) / 15.0;
-            return (raHours * 15.0, decDeg, side, WrapHours(lstHours - raHours));
+            return new Pointing(raHours * 15.0, decDeg, side, WrapHours(lstHours - raHours), ownRaHours is { } own ? WrapHours(lstHours - own) : null);
         }
 
         /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.
@@ -342,6 +348,20 @@ namespace OpenAstroAra.Server.Services {
         /// points now (<see cref="NotSafeHere"/> when it is no longer safe).
         /// </summary>
         private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveFirstPointFromHereAsync(
+                LiveCapture capture, string frameId, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen, CancellationToken ct) {
+            while (true) {
+                var waits = Volatile.Read(ref _measurementCameraWaits);
+                try {
+                    return await SolveAndCheckFirstPointFromHereAsync(capture, frameId, settings, site, gen, ct).ConfigureAwait(false);
+                } catch (RoutineFailedException ex) when (ex.Reason is PoseMismatch or NotSafeHere && Volatile.Read(ref _measurementCameraWaits) != waits) {
+                    // #1871 — the run waited for its guide camera in between: the sky turned past the standing mount, so the
+                    // solve does not belong to the reading it was compared with. Nothing has turned: read and check afresh.
+                    LogFromHereCheckedAgain(ex.Message);
+                }
+            }
+        }
+
+        private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveAndCheckFirstPointFromHereAsync(
                 LiveCapture capture, string frameId, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen, CancellationToken ct) {
             (PolarAlignSolveOutcome Point, DateTimeOffset At)? point = null;
             var reason = await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false);
@@ -407,7 +427,7 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>A first solve <paramref name="apartDeg"/> from a trusted mount reading: the planned turn must be safe from
         /// where the solve says the scope points, at the same spread and way (<see cref="NotSafeHere"/> otherwise).</summary>
-        private void CheckFromHereSafeAtSolve((double RaDeg, double DecDeg, PierSide Side, double HaHours) read,
+        private void CheckFromHereSafeAtSolve(Pointing read,
                 PolarAlignSolveOutcome solved, double apartDeg, PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements) {
             var solvedHa = WrapHours(read.HaHours + (read.RaDeg - solved.RaDegJnow) / 15.0);
             var (plan, refusal, _) = PlanFromHere(solvedHa, solved.DecDegJnow, read.Side, _motionControl.MountAlignmentMode, site,
@@ -435,6 +455,9 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align from here: the first solve checked the mount's position: {Outcome} ({SeparationDeg}°): {Detail}")]
         private partial void LogFromHerePoseCheck(string outcome, double? separationDeg, string detail);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align from here: the first point is checked again after the wait for the guide camera ({Why})")]
+        private partial void LogFromHereCheckedAgain(string why);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the start mode could not be stored in the profile")]
         private partial void LogStartModeNotStored(Exception exception);

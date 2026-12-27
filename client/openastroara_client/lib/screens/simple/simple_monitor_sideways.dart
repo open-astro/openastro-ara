@@ -431,7 +431,9 @@ class MonitorSideways extends ConsumerWidget {
               n(g.rms, 2, '″'),
               switch (g.word) {
                 MonitorGuiderWord.starLost => l10n.monitorStarLostWord,
-                MonitorGuiderWord.disconnected => l10n.monitorDisconnected,
+                // Short here: the top line names the camera.
+                MonitorGuiderWord.disconnected ||
+                MonitorGuiderWord.cameraGone => l10n.monitorDisconnected,
                 _ => l10n.monitorFactGuiding,
               },
               MonitorDestination.guider,
@@ -481,6 +483,7 @@ class MonitorSideways extends ConsumerWidget {
       MonitorGuiderWord.guiding => l10n.shellGuiding,
       MonitorGuiderWord.starLost => l10n.monitorStarLostWord,
       MonitorGuiderWord.disconnected => l10n.monitorDisconnected,
+      MonitorGuiderWord.cameraGone => l10n.guiderStateCameraGone,
       MonitorGuiderWord.working => l10n.monitorRunning,
       MonitorGuiderWord.idle => l10n.monitorIdle,
     };
@@ -529,9 +532,11 @@ class MonitorSideways extends ConsumerWidget {
                               ? l10n.monitorTraceKey
                               : word,
                           style: kSimpleCaption.copyWith(
-                            color: g.word == MonitorGuiderWord.starLost
-                                ? AraColors.accentWarning
-                                : null,
+                            color: switch (g.word) {
+                              MonitorGuiderWord.starLost => AraColors.accentWarning,
+                              MonitorGuiderWord.cameraGone => AraColors.errorText,
+                              _ => null,
+                            },
                           ),
                         ),
                       ),
