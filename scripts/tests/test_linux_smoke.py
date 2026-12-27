@@ -381,12 +381,6 @@ class ContainerTest(unittest.TestCase):
         for store in ("gnome-keyring", "kwallet"):
             self.assertNotIn(store, named)
 
-    def test_no_package_of_the_smoke_is_a_password_store(self):
-        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
-        named = script + " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian"))
-        for store in ("gnome-keyring", "kwallet"):
-            self.assertNotIn(store, named)
-
     def test_a_failure_in_the_container_fails_and_leaves_no_container(self):
         for part in (" install ", "disconnect", "container.sh probes", "container.sh run"):
             with self.subTest(part=part):
