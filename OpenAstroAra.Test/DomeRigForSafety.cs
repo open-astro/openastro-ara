@@ -52,6 +52,8 @@ namespace OpenAstroAra.Test {
         public volatile string OnUnsafe = "pause_and_park";
         public volatile bool AutoResume = true;
         private bool? _safe = true;
+        /// <summary>A monitor that gives no reading stopped answering: the person did not disconnect it.</summary>
+        public volatile bool MonitorLost;
         /// <summary>What the weather station answers; null = the rig has none, and the weather limits are switched off.</summary>
         public ObservingConditionsDto? Station { get; set; }
 
@@ -94,7 +96,7 @@ namespace OpenAstroAra.Test {
             var monitor = new Mock<ISafetyMonitorService>();
             monitor.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _safe is { } safe
                 ? new SafetyMonitorDto("sm1", "Cloudwatcher", EquipmentConnectionState.Connected, safe, DateTimeOffset.UtcNow.ToString("O"))
-                : null);
+                : MonitorLost ? new SafetyMonitorDto("sm1", "Cloudwatcher", EquipmentConnectionState.Error, false, DateTimeOffset.UtcNow.ToString("O")) : null);
             var profiles = new Mock<IProfileStore>();
             _station.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => Station);
             profiles.Setup(p => p.GetSafetyPolicies()).Returns(() => new SafetyPoliciesDto(

@@ -3361,7 +3361,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - Resume of a run that the bad weather paused answers 409 `dome-not-open` while the dome does not read fully open, and nothing moves. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen` (no contact). While the conditions still read unsafe, `dome` is `still_unsafe`: nobody opens the dome yet. An app takes a value it does not know as `not_fully_open`.
 - When the dome reads fully open, Resume of such a run answers 202 as before. The daemon then unparks the mount, turns tracking on, centers the target again and lets the run go on. If that fails, the run is `paused_awaiting_user` with the reason.
 - `park_only`, `abort_and_park`, a rig without a dome, a dome without a shutter, and a run that the weather did not pause do not change.
-- A weather sensor that read over its limit and then gives no reading keeps the conditions unsafe, until it reads within its limit or the person disconnects the station.
+- A weather sensor that read over its limit and then gives no reading keeps the conditions unsafe, until it reads within its limit or the person disconnects the station. If no safety monitor is connected then, `safety.safe` is sent on the person's word, and the notice says that nothing watches the weather.
 
 **Reasoning:** the app promised to close the dome and the daemon did not. A roof that closes on a mount that is up breaks it, so only a mount that reads parked counts. Only a person can see that it is right to open, so the daemon does not open.
 

@@ -38,8 +38,9 @@ public sealed partial class SafetyReactionService {
     private readonly Func<long>? _emergencyStops;
     private readonly Func<bool>? _shutdownLadderRuns;
 
-    // All three under _lock. The last unsafe reaction found a dome with a shutter.
+    // All under _lock. The last unsafe reaction found a dome with a shutter.
     private bool _behindDome;
+    private bool _nothingWatches; // the last poll found that the person disconnected the monitor and the station
     [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "Owned by the closing task, which nulls this field and disposes its own reference in a finally (the _resumeCountdown pattern).")]
     private CancellationTokenSource? _closingWaits; // the closing in hand still waits for the park: it can be ended
@@ -58,6 +59,7 @@ public sealed partial class SafetyReactionService {
     internal const string DomeStillOpenTitle = "Unsafe — the dome is still open";
     internal const string DomeNotClosedTitle = "Unsafe — the dome did not close";
     internal const string OpenTheDomeTitle = "Safe again — open the dome";
+    internal const string NothingWatchesTitle = "Nothing watches the weather now";
 
     /// <summary>As the daemon wired them (tests).</summary>
     internal IDomeMediator? DomeForWeather => _dome?.Invoke();
@@ -226,7 +228,8 @@ public sealed partial class SafetyReactionService {
     // Who stopped the mount since the park was asked for, or null. A park (this one, or another reaction's) is no stop, nor
     // is what a park takes the mount away from.
     private string? StoppedSince(long stopsBefore) => _telescope?.AbortReasonsSince(stopsBefore)?.LastOrDefault(reason =>
-        reason is not (MountStopReasons.Park or MountStopReasons.PolarAlign or MountStopReasons.SafetyPark or MountStopReasons.FaultPark));
+        reason is not (MountStopReasons.Park or MountStopReasons.PolarAlign or MountStopReasons.SafetyPark or MountStopReasons.FaultPark
+            or MountStopReasons.Shutdown)); // the next round of the wait says "the rig is shutting down"
 
     private long EmergencyStopCount() => _emergencyStops?.Invoke() ?? 0;
 
@@ -324,15 +327,22 @@ public sealed partial class SafetyReactionService {
 
     /// <summary>The person resumes a run the weather paused. <c>Line</c>: why it cannot go on now. Else a closing that still
     /// waits for the park ends: the plan may move the mount from here on. <c>Unsafe</c>: conditions read unsafe now, so the
-    /// mount is not brought out of its park.</summary>
+    /// mount is not brought out of its park. A source that is lost, or misses a poll, leaves them unsafe; when the person
+    /// disconnected every source, it is theirs to say.</summary>
     internal (string? Line, bool Unsafe) ThePersonResumes() {
         var line = DomeInTheWay();
         bool ended, unsafeNow;
         lock (_lock) {
-            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe != true);
+            var theirsToSay = _lastSafe is null && _nothingWatches;
+            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe is null && !theirsToSay);
             line ??= _shutterCloses ? DomeNotFullyOpenLine : null;
             if (line is not null) {
                 return (unsafeNow ? StillUnsafeLine : line, unsafeNow); // nobody opens a dome in the rain because Ara said so
+            }
+            if (theirsToSay) {
+                // Their Resume ends the episode: a source that comes back and reads unsafe gets its own reaction.
+                _unsafeReactionLatched = false;
+                _pausedRunIds.Clear();
             }
             ended = _closingWaits is not null;
             EndTheWaitingClosingLocked();
@@ -346,22 +356,25 @@ public sealed partial class SafetyReactionService {
     }
 
     /// <summary>The person's Resume brought the mount out of its park: "open the dome" is over.</summary>
-    internal Task TellThatThePlanGoesOnAsync() => NotifyQuietlyAsync(NotificationSeverity.Info, "Safe again — sequence resumed",
-        "The dome is open, so Ara unparked the mount and the plan goes on.", NotificationConditions.Unsafe);
+    internal Task TellThatThePlanGoesOnAsync() => NotifyQuietlyAsync(NotificationSeverity.Info, "Sequence resumed",
+        "Ara unparked the mount and the plan goes on.", NotificationConditions.Unsafe);
 
     /// <summary>The runs stay paused behind a dome that is not open: Ara lets go of them, and the person's Resume takes them
     /// on. A run whose last frame still runs counts; one that somebody ended meanwhile does not.</summary>
     private async Task WaitForThePersonAsync(IReadOnlyCollection<Guid> ids, string line) {
+        var (title, why) = _theirWord
+            ? (NothingWatchesTitle, "The weather station is disconnected, so Ara does not know the weather.")
+            : (OpenTheDomeTitle, "It is safe again.");
         ids = await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false);
         if (ids.Count == 0) {
-            await NotifyQuietlyAsync(NotificationSeverity.Info, OpenTheDomeTitle,
-                "It is safe again. No plan waits. Ara never opens the dome: open it yourself when you need it.", NotificationConditions.Unsafe).ConfigureAwait(false);
+            await NotifyQuietlyAsync(NotificationSeverity.Info, title,
+                $"{why} Ara never opens the dome: open it yourself when you need it.", NotificationConditions.Unsafe).ConfigureAwait(false);
             return;
         }
         await MarkBehindTheDomeAsync(ids).ConfigureAwait(false);
         LogDomeHoldsResume(line);
-        await NotifyQuietlyAsync(NotificationSeverity.Warning, OpenTheDomeTitle,
-            $"It is safe again. {line} The plan stays paused and Ara does not move the mount until then. Ara never opens the dome.", NotificationConditions.Unsafe).ConfigureAwait(false);
+        await NotifyQuietlyAsync(NotificationSeverity.Warning, title,
+            $"{why} {line} The plan stays paused and Ara does not move the mount until then. Ara never opens the dome.", NotificationConditions.Unsafe).ConfigureAwait(false);
     }
 
     // The automatic resume finds the dome no longer open after the mount left its park: back to the park, and the person decides.

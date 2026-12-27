@@ -25,6 +25,7 @@ namespace OpenAstroAra.Server.Services;
 public sealed partial class SafetyReactionService {
 
     internal const string SensorSilentTitle = "Still unsafe — a weather sensor does not answer";
+    internal const string ResumedWithoutTheStationTitle = "Sequence resumed without the weather station";
 
     /// <summary>One failed read is no silence: the person hears of it after this many polls.</summary>
     private const int PollsUntilSilent = 3;
@@ -32,6 +33,20 @@ public sealed partial class SafetyReactionService {
     // Touched by the poll alone.
     private readonly HashSet<string> _overLimit = new();
     private int _silentPolls;
+    private bool _toldOfSilence;
+
+    /// <summary>Not a reading but the person's word stands for "safe" now (<see cref="WithThePersonsWord"/>).</summary>
+    private volatile bool _theirWord;
+
+    /// <summary>"To go on without it, disconnect the station": the person did, and no other source is left. Their word then
+    /// counts as safe until a source gives a reading; else the plan would wait for ever.</summary>
+    private bool? WithThePersonsWord(bool? nowSafe, bool nothingWatches) {
+        if (nowSafe is not null) {
+            _toldOfSilence = _silentPolls >= PollsUntilSilent; // they were asked, and nothing else read unsafe
+        }
+        _theirWord = nowSafe is null && nothingWatches && _toldOfSilence;
+        return _theirWord ? true : nowSafe;
+    }
 
     // Over = null: no number now.
     private static IEnumerable<(string Sensor, bool? Over)> ReadLimits(ObservingConditionsDto? weather, SafetyPoliciesDto policy) => [

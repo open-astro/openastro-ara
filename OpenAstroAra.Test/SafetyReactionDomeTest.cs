@@ -287,6 +287,19 @@ namespace OpenAstroAra.Test {
             Assert.That(Told(SafetyReactionService.DomeStillOpenTitle).Message, Does.Contain(why));
         }
 
+        // The stop comes after the look for a shutdown and before the look for who stopped the mount.
+        [Test]
+        public async Task A_shutdown_that_stops_the_mount_between_two_looks_is_named_as_the_shutdown() {
+            rig.Telescope.Setup(t => t.ReadParkedNowAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                rig.MountStoppedBy = MountStopReasons.Shutdown;
+                return false;
+            });
+            await rig.WeatherAsync(safe: false);
+            await rig.ToldAsync(SafetyReactionService.DomeStillOpenTitle);
+
+            Assert.That(Told(SafetyReactionService.DomeStillOpenTitle).Message, Does.Contain("the rig is shutting down"));
+        }
+
         [Test]
         public async Task An_emergency_stop_while_the_shutter_closes_stops_it_and_nothing_moves_it_again() {
             rig.Moving = () => Task.Delay(Timeout.Infinite);
@@ -468,7 +481,8 @@ namespace OpenAstroAra.Test {
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
 
-            Assert.That(Told(SafetyReactionService.OpenTheDomeTitle).Message, Does.Contain("No plan waits"));
+            Assert.That(Told(SafetyReactionService.OpenTheDomeTitle).Message, Does.Contain("It is safe again").And.Not.Contain("Resume").And.Not.Contain("plan"),
+                "a plan the person paused themself may still wait");
         }
 
         [Test]
@@ -557,6 +571,44 @@ namespace OpenAstroAra.Test {
             await rig.StationAsync(Reads(null));
             await rig.StationAsync(Reads(null, EquipmentConnectionState.Disconnected));
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
+        }
+
+        // A rig with a station and no monitor: "to go on without it, disconnect the station" must hold there too.
+        private async Task SilentStationDisconnectedAsync(int silentPolls) {
+            await rig.WeatherAsync(safe: null);
+            await rig.StationAsync(Reads(95));
+            await DomeRigForSafety.UntilAsync(() => rig.Commands.Contains("park"), "the park");
+            for (var i = 0; i < silentPolls; i++) {
+                await rig.StationAsync(Reads(null));
+            }
+            for (var i = 0; i < 5; i++) {
+                await rig.StationAsync(Reads(null, EquipmentConnectionState.Disconnected));
+            }
+        }
+
+        [Test]
+        public async Task Without_a_dome_the_plan_goes_on_after_the_person_disconnected_the_only_source() {
+            rig.DomeConnected = false;
+            await SilentStationDisconnectedAsync(silentPolls: 5);
+            await rig.ToldAsync(SafetyReactionService.ResumedWithoutTheStationTitle);
+
+            Assert.That(rig.Commands, Is.EqualTo(ParkUnparkResume));
+            Assert.That(rig.Titles, Does.Not.Contain(Resumed), "nothing read safe");
+
+            // The station is back, and it still rains.
+            await rig.StationAsync(Reads(95));
+            Assert.That(rig.Commands.Count(c => c == "park"), Is.EqualTo(2));
+        }
+
+        [TestCase("they were not told yet that a sensor is silent")]
+        [TestCase("the monitor is lost, not disconnected")]
+        public async Task A_station_the_person_disconnected_is_no_word_to_go_on_while(string what) {
+            rig.DomeConnected = false;
+            rig.MonitorLost = what.StartsWith("the monitor", StringComparison.Ordinal);
+            await SilentStationDisconnectedAsync(silentPolls: rig.MonitorLost ? 5 : 1);
+            await AWhileAsync();
+
+            Assert.That(rig.Commands, Is.EqualTo(ParkOnly));
         }
 
         [Test]

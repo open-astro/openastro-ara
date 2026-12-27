@@ -211,6 +211,62 @@ namespace OpenAstroAra.Test {
             Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
         }
 
+        // A station and no monitor: nothing can read "safe" after the person disconnected the station with the silent sensor.
+        [Test]
+        public async Task A_silent_station_the_person_disconnected_leaves_the_dome_and_the_Resume_to_them([Values] bool autoResume) {
+            rig.AutoResume = autoResume;
+            await StartAsync();
+            await rig.WeatherAsync(safe: null);
+            await rig.StationAsync(Humidity(95));
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+            await PausedAsync();
+            for (var i = 0; i < 5; i++) {
+                await rig.StationAsync(Humidity(null));
+            }
+            Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.StillUnsafeLine), "Ara still waits for the sensor");
+
+            for (var i = 0; i < 5; i++) {
+                await rig.StationAsync(Humidity(null, EquipmentConnectionState.Disconnected));
+            }
+            await rig.ToldAsync(SafetyReactionService.NothingWatchesTitle);
+            Assert.That(rig.Notices[^1].Message, Does.Contain("Ara does not know the weather").And.Contain(SafetyReactionService.DomeClosedLine).And.Not.Contain("safe again"));
+            Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.DomeClosedLine));
+            NothingMoved("the dome is closed");
+
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        // The person disconnects a source that still reads unsafe: nothing goes on by itself, their Resume does, and a source
+        // that comes back in the rain is heard.
+        [Test]
+        public async Task With_every_source_disconnected_the_persons_Resume_goes_on_and_the_next_rain_closes_the_dome_again() {
+            await StartAsync();
+            await ItRainsAsync();
+            rig.MonitorLost = true;
+            await rig.WeatherAsync(safe: null);
+            Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.StillUnsafeLine), "a lost monitor is no word of the person");
+            rig.MonitorLost = false;
+            await rig.WeatherAsync(safe: null);
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await DomeRigForSafety.AWhileAsync();
+            NothingMoved("nobody pressed Resume");
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+            Assert.That(rig.Safety.IsHoldingRig, Is.False);
+
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => gear.Shutter.Commands.Count == 2, "the dome to close again");
+            Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedTwiceOnTheParkedMount));
+        }
+
+        private static ObservingConditionsDto Humidity(double? percent, EquipmentConnectionState state = EquipmentConnectionState.Connected) =>
+            new("ws", "Station", state, 12, percent, 1, null, null, 2, 3, null, null, false, string.Empty);
+
         [Test]
         public async Task A_dome_the_person_disconnected_is_theirs_and_does_not_hold_their_Resume() {
             await StartAsync();

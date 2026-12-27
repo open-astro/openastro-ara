@@ -214,12 +214,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         }
         try {
             SafetyMonitorDto? dto = null;
+            var monitorFailed = false;
             if (_safetyMonitor is not null) {
                 try {
                     dto = await _safetyMonitor.GetAsync(CancellationToken.None).ConfigureAwait(false);
                 } catch (Exception ex) {
                     LogMonitorReadFailed(ex);
                     dto = null;
+                    monitorFailed = true;
                 }
             }
             bool? monitorSafe = dto is { State: EquipmentConnectionState.Connected } ? dto.Safe : null;
@@ -261,6 +263,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 _ => (monitorSafe ?? true) && (weatherSafe ?? true),
             };
 
+            // #1901 — the person disconnected every source: no reading can come any more, and no poll can say "safe".
+            var nothingWatches = tickPolicy is not null && stationGone && !monitorFailed && dto is null or { State: EquipmentConnectionState.Disconnected };
+            nowSafe = WithThePersonsWord(nowSafe, nothingWatches);
+
             // #1901 — only "Pause + park + close dome" knows a dome.
             var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
             Transition transition;
@@ -279,6 +285,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     transition = Transition.None; // the reaction in hand ends first, and turns to it then
                 }
                 _lastSafe = nowSafe;
+                _nothingWatches = nothingWatches;
                 if (nowSafe == true) {
                     EndTheWaitingClosingLocked(); // a dome that is still open stays open
                 }
@@ -636,8 +643,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     _ =>
                         "Verify the pointing: unless your sequence re-centers the target, frames after an unsafe pause may need the target re-slewed.",
                 };
-                await NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — sequence resumed",
-                    "Conditions stayed safe through the configured delay, so the mount was unparked and the paused sequence resumed. "
+                await NotifyQuietlyAsync(NotificationSeverity.Warning, _theirWord ? ResumedWithoutTheStationTitle : "Safe again — sequence resumed",
+                    (_theirWord ? "You disconnected the weather station, so the mount was unparked after the configured delay and the paused sequence resumed. Nothing watches the weather now. "
+                        : "Conditions stayed safe through the configured delay, so the mount was unparked and the paused sequence resumed. ")
                     + pointing
                     + (unparked ? string.Empty : " NOTE: the mount did not confirm it unparked in time — check it before trusting new frames."), NotificationConditions.Unsafe).ConfigureAwait(false);
             } else {
