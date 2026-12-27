@@ -372,6 +372,32 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(' ', calls), Is.EqualTo("stop start"));
         }
 
+        /// <summary>An off-axis guider turns with the camera. The guider is told from where to where, also when a rotator that
+        /// came back made the turn, and also when the run was stopped meanwhile (its next look is the next run's).</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task The_guider_is_told_how_the_camera_stood_and_how_it_stands(bool rotatorComesBack) {
+            var night = new Night();
+            night.Camera.Angle = 2;
+            var told = new List<string>();
+            night.Guider.Setup(g => g.CameraTurnAsked(It.IsAny<double>())).Callback<double>(deg => told.Add($"asked at {deg}"));
+            night.Guider.Setup(g => g.CameraAngleSeen(It.IsAny<double>())).Callback<double>(deg => told.Add($"seen at {deg}"));
+            night.Target("M 31", 35);
+
+            night.Start();
+            await night.UntilAsked();
+            Assert.That(string.Join(", ", told), Is.EqualTo("seen at 2, asked at 2"));
+            if (rotatorComesBack) {
+                night.Rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
+            } else {
+                night.Camera.Angle = 35;
+            }
+            night.Gate.Resume();
+            await night.UntilEnd();
+
+            Assert.That(string.Join(", ", told), Is.EqualTo("seen at 2, asked at 2, seen at 35"));
+        }
+
         [Test]
         public async Task Stopping_the_run_while_it_waits_ends_it_and_takes_the_question_back() {
             using var stop = new CancellationTokenSource();

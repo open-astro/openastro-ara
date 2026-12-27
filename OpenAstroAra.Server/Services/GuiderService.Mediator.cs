@@ -78,7 +78,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// <summary>Every guiding (re)start goes through here: a Dither's restart, guiding restore, star-lost recovery,
     /// a slew's resume and the flip's resume as well as a run's Start Guiding. Without a forced calibration it keeps
     /// the Guiding step's rule (<see cref="StartGuidingOnThisPierSide"/>): tonight's calibration is reused unless the
-    /// guide rig changed, an off-axis guider's rotator turned, or it is from the other pier side while the flip's
+    /// guide rig changed, an off-axis guider turned, or it is from the other pier side while the flip's
     /// Dec direction is unknown.</summary>
     public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
         forceCalibration
@@ -126,7 +126,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     }
 
     /// <summary>The Checklist's Guiding step: tonight's calibration (the step's, or the night's first start's) is
-    /// reused while the guide rig is the same and an off-axis guider's rotator has not turned; otherwise the guider
+    /// reused while the guide rig is the same and an off-axis guider has not turned; otherwise the guider
     /// calibrates again here.</summary>
     public async Task<bool> StartGuidingCalibratedTonight(IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (CalibrationTonightStale() is not { } stale) {
@@ -134,6 +134,10 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
         if (stale != "none") {
             LogCalibrationTonightStale(stale);
+        }
+        if (stale == StaleByCamera) {
+            // The earlier calibration is wrong by the angle of the turn: no falling back to it.
+            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
         }
         return await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
     }
@@ -148,9 +152,9 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// again. If that fails the run does not fall back to the other side's calibration.</summary>
     /// <para>The Checklist's Guiding step (2026-12-18): once a flip has taught Ara whether it reverses Dec on this
     /// mount (<c>CalFlipRequiresDecFlip</c>), the guider flips the calibration itself and the other side's is reused.
-    /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider's rotator turned.</para>
+    /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider turned.</para>
     public async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (!forceCalibration && CalibrationTonight() is not null && CalibrationTonightStale() is { } stale) {
+        if (!forceCalibration && CalibrationTonightStale() is { } stale and not "none") {
             LogCalibrationTonightStale(stale);
             return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
         }

@@ -112,14 +112,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 CameraAngle? camera = null;
                 await GoToOrPause.RunAsync(this, async atTarget => camera = await GoToTarget(centeringExecutor, target, atTarget, progress, token),
                     progress, token, autofocusExecutor);
+                // A rotator that came back during the wait turned the camera to the plan's angle. Without an angle nobody knows.
+                var stands = camera?.PositionAngleDeg ?? (RotatorIsConnected ? PositionAngle : (double?)null);
+                if (stands is { } seen) {
+                    guiderMediator?.CameraAngleSeen(seen);
+                }
                 if (gate is null || camera is not { } angle || !HasFramingAngle
                         || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
                     break;
                 }
                 if (guiderMediator?.GetInfo()?.Connected == true) {
-                    // A camera turned by hand takes an off-axis guider with it.
                     stoppedGuiding |= await guiderMediator.StopGuiding(token);
                 }
+                guiderMediator?.CameraTurnAsked(angle.PositionAngleDeg);
                 await WaitForTheCameraTurn(gate, turn, progress, token);
             }
             if (stoppedGuiding) {
@@ -130,6 +135,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         /// <summary>NINA writes 0° on every Center and Rotate that takes the angle of its target, and its target has 0° until
         /// somebody turns the frame. So an inherited 0° is an angle nobody chose, as is one that Simple Mode marks so.</summary>
         private bool HasFramingAngle => PositionAngle != 0 || !(Inherited || AngleChosen == false);
+
+        private bool RotatorIsConnected => rotatorMediator?.GetInfo()?.Connected == true;
 
         /// <summary>The rig has a rotator that should be there: not one the user disconnected.</summary>
         private bool RotatorIsMissing() =>
@@ -149,7 +156,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         private async Task<CameraAngle?> GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (rotatorMediator?.GetInfo()?.Connected == true) {
+            if (RotatorIsConnected) {
                 // §38 rotation fidelity — the executor rotates to the plan's position angle
                 // (solve → sync → folded relative move, rotate-first like NINA) then centres.
                 Logger.Info($"Center-and-rotate: rotating to position angle {PositionAngle}° then centering on {target}");

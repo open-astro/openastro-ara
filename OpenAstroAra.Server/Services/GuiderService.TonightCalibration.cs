@@ -12,6 +12,7 @@
 
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Profile;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -47,18 +48,49 @@ public static class GuidingRigKey {
 /// <summary>
 /// The Checklist's Guiding step (2026-12-18): the guider calibrates once a night, near the meridian and the
 /// equator, and every target that night reuses it (the guider reads the mount's Dec and side of the pier). Ara
-/// calibrates again by itself only when the guide rig changed, an off-axis guider's rotator turned, or the
-/// calibration is from the other side of the pier while nobody knows yet whether a flip reverses Dec on this mount.
+/// calibrates again by itself only when the guide rig changed, an off-axis guider turned (with its rotator, or
+/// with a camera turned by hand), or the calibration is from the other side of the pier while nobody knows yet
+/// whether a flip reverses Dec on this mount.
 /// </summary>
 public sealed partial class GuiderService {
 
-    /// <summary>An off-axis guider's rotator that turned more than this since the calibration: calibrate again.</summary>
+    /// <summary>An off-axis guider that turned more than this since the calibration, with its rotator or with a camera
+    /// turned by hand: calibrate again.</summary>
     internal const double RotatorTurnedDeg = 1.0;
 
     /// <summary>The rotator's mechanical angle, or null without a connected rotator. Program.cs wires it.</summary>
     public Func<double?>? RotatorMechanicalDeg { get; set; }
 
     private GuidingTuneRecordDto? _tonight; // guarded by _gate
+
+    // #2344, guarded by _gate; not kept across a daemon restart.
+    private double? _cameraAskedAtDeg; // a run asked a person to turn the camera from here, and nobody looked since
+    private bool _cameraTurned; // the camera was turned since the calibration
+
+    /// <inheritdoc/>
+    public void CameraTurnAsked(double positionAngleDeg) {
+        lock (_gate) {
+            _cameraAskedAtDeg ??= positionAngleDeg;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void CameraAngleSeen(double positionAngleDeg) {
+        lock (_gate) {
+            if (_cameraAskedAtDeg is not { } asked) {
+                return; // nobody was asked to turn it
+            }
+            // Half a turn is the mount on the other side of the pier.
+            _cameraTurned |= Math.Abs(CameraTurns.Fold(asked, positionAngleDeg)) > RotatorTurnedDeg;
+            _cameraAskedAtDeg = null;
+        }
+    }
+
+    private bool CameraTurnedByHand() {
+        lock (_gate) {
+            return _cameraTurned || _cameraAskedAtDeg is not null;
+        }
+    }
 
     /// <summary>The guide rig as the profile names it now.</summary>
     internal string CurrentRigKey() => GuidingRigKey.Of(ReadQuietly(() => _profileStore?.GetPhd2Settings()));
@@ -78,10 +110,18 @@ public sealed partial class GuiderService {
         return record is not null && PreflightChecklistService.NightStart(record.AtUtc) == night ? record : null;
     }
 
-    /// <summary>Why tonight's calibration may not be reused, or null when it may. "none" = no calibration tonight;
+    /// <summary><see cref="CalibrationTonightStale"/>: the camera was turned by hand. No calibration in the guider fits
+    /// then, one of another night neither.</summary>
+    private const string StaleByCamera = "camera";
+
+    /// <summary>Why tonight's calibration may not be reused, or null when it may. "camera" = an off-axis guider turned with
+    /// a camera that a run asked a person to turn (#2344); "none" = no calibration tonight;
     /// "rig" = the guide camera, guide optics or guider mount changed since; "rotator" = an off-axis guider's rotator
     /// turned since.</summary>
     internal string? CalibrationTonightStale() {
+        if (CameraTurnedByHand() && IsOffAxisGuider()) {
+            return StaleByCamera;
+        }
         if (CalibrationTonight() is not { } record) {
             return "none";
         }
@@ -111,6 +151,8 @@ public sealed partial class GuiderService {
                 RotatorDeg: RotatorMechanicalDeg?.Invoke());
             lock (_gate) {
                 _tonight = record;
+                _cameraTurned = false;
+                _cameraAskedAtDeg = null;
             }
             if (keep) {
                 _profileStore?.PutCalibrationState(_profileStore.GetCalibrationState() with { GuiderCalibration = record });

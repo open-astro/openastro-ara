@@ -81,6 +81,14 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
             StartGuiding(forceCalibration, progress, token);
 
+        /// <summary>#2344: a run asks a person to turn the camera, which stands at this position angle now. An off-axis
+        /// guider turns with it, so the calibration no longer counts until <see cref="CameraAngleSeen"/> says that
+        /// nobody turned it.</summary>
+        void CameraTurnAsked(double positionAngleDeg) { }
+
+        /// <summary>#2344: a run saw the camera at this position angle.</summary>
+        void CameraAngleSeen(double positionAngleDeg) { }
+
         /// <summary>#1589: the calibration the guider holds now, or null when it cannot say. The meridian flip
         /// compares the ones from the two sides of the pier.</summary>
         Task<GuiderCalibrationData?> GetCalibration(CancellationToken token) => Task.FromResult<GuiderCalibrationData?>(null);
