@@ -1,0 +1,417 @@
+#region "copyright"
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+#endregion "copyright"
+
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Guider;
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>#2321 — a guide dark build over a real guider connection: how it is stopped on a guider that knows
+    /// <c>cancel_dark_build</c> and on one that does not, and what holds the guide camera meanwhile.</summary>
+    [TestFixture]
+    [Category("IO")] // #1265 — loopback TCP: not part of the quick unit run
+    public class GuideDarksOnGuiderTest {
+
+        private static readonly int[] Offered = [500, 1000, 2000];
+        private static readonly int[] OnlyOne = [1];
+        private static readonly string[] OnlyBinOne = ["bin1"];
+        private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+        /// <summary>A guider whose build ends when the test says so.</summary>
+        private sealed class Bench : IAsyncDisposable {
+            public readonly FakeGuider Fake = FakeGuider.Start();
+            public readonly ConcurrentQueue<JsonObject> Builds = new();
+            public readonly SemaphoreSlim BuildBegan = new(0);
+            public readonly SemaphoreSlim EndBuild = new(0);
+            public readonly InMemoryProfileStore Store = new();
+            public readonly ConcurrentQueue<string> Events = new();
+            public volatile bool Cancelled;
+            public volatile int Exposure = 1000;
+            public string LibraryPath = "/no-such-folder/PHD2_dark_lib_1.fit";
+            public GuiderService Guider = null!;
+            public GuideDarksService Darks = null!;
+
+            public static async Task<Bench> StartAsync(bool knowsCancel, string? libraryPath = null) {
+                var b = new Bench();
+                b.LibraryPath = libraryPath ?? b.LibraryPath;
+                b.Fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
+                b.Fake.OnRpc("get_exposure_durations", new JsonArray(500, 1000, 2000));
+                b.Fake.OnRpc("get_camera_binning", 1);
+                b.Fake.OnRpc("get_exposure", _ => b.Exposure);
+                b.Fake.OnRpc("set_exposure", p => { b.Exposure = p["params"]!.AsArray()[0]!.GetValue<int>(); return 0; });
+                b.Fake.OnRpc("get_dark_build_progress", _ => new JsonObject { ["active"] = b.Builds.Count > b.Ended });
+                JsonObject Status(JsonObject _) => new() {
+                    ["profile_id"] = 1, ["dark_library_path"] = b.LibraryPath, ["dark_library_exists"] = true, ["dark_library_compatible"] = true,
+                    ["dark_library_loaded"] = true, ["dark_count_loaded"] = 3,
+                    ["dark_min_exposure_seconds_loaded"] = 0.5, ["dark_max_exposure_seconds_loaded"] = 2.0,
+                };
+                b.Fake.OnRpc("get_calibration_files_status", Status);
+                b.Fake.OnRpc("set_dark_library_enabled", Status);
+                b.Fake.OnRpc("cancel_dark_build", _ => {
+                    if (!knowsCancel) {
+                        throw new InvalidOperationException("method not found");
+                    }
+                    var running = b.Builds.Count > b.Ended;
+                    if (running) {
+                        b.Cancelled = true;
+                        b.EndBuild.Release();
+                    }
+                    return new JsonObject { ["cancelling"] = running };
+                });
+                b.Fake.OnRpc("build_dark_library", request => {
+                    b.Builds.Enqueue((JsonObject)request["params"]!.DeepClone());
+                    b.BuildBegan.Release();
+                    b.EndBuild.Wait(Patience);
+                    if (File.Exists(b.LibraryPath) && !b.Cancelled) {
+                        File.WriteAllText(b.LibraryPath, "new darks"); // also when nobody listens any more
+                    }
+                    b.Ended++;
+                    if (b.Cancelled) {
+                        throw new InvalidOperationException(PHD2Guider.DarkBuildCancelledText);
+                    }
+                    return new JsonObject {
+                        ["profile_id"] = 1, ["dark_library_path"] = b.LibraryPath, ["frame_count"] = 5, ["exposure_count"] = 1, ["exposures_ms"] = new JsonArray(1000),
+                    };
+                });
+                var ws = new Mock<IWsBroadcaster>();
+                ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                    .Callback((OpenAstroAra.Server.Contracts.WsEvents.WsEvent type, JsonElement _, CancellationToken _) => b.Events.Enqueue(type.Token))
+                    .Returns(Task.CompletedTask);
+                b.Guider = new GuiderService(new HeadlessProfileService(), GuiderServiceTest.NewRecovery(), NullLogger<GuiderService>.Instance,
+                    Mock.Of<IGuiderProcessSupervisor>(), ws.Object, b.Store);
+                await b.Guider.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", b.Fake.Port), idempotencyKey: null, CancellationToken.None);
+                var until = DateTimeOffset.UtcNow + Patience;
+                while ((await b.Guider.GetAsync(CancellationToken.None))?.State != EquipmentConnectionState.Connected) {
+                    Assert.That(DateTimeOffset.UtcNow, Is.LessThan(until), "the guider never connected");
+                    await Task.Delay(50);
+                }
+                b.Darks = DarksOnGuider.Service(b.Guider, b.Store);
+                return b;
+            }
+
+            public volatile int Ended;
+
+            public async Task BuildingAsync() {
+                await Darks.StartAsync(null, CancellationToken.None);
+                Darks.Continue();
+                Assert.That(await BuildBegan.WaitAsync(Patience), Is.True, "the guider was never asked to build");
+            }
+
+            public async ValueTask DisposeAsync() {
+                EndBuild.Release(100);
+                Darks?.Dispose();
+                Guider?.Dispose();
+                await Fake.DisposeAsync();
+                BuildBegan.Dispose();
+                EndBuild.Dispose();
+            }
+        }
+
+        [Test]
+        public async Task Stop_cancels_the_build_on_a_guider_that_can() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            await b.BuildingAsync();
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Stopping, Is.Null);
+
+            await b.Darks.StopAsync().WaitAsync(Patience);
+
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).State, Is.EqualTo(GuideDarksService.Stopped));
+            Assert.That(b.Cancelled, Is.True);
+            Assert.That(b.Builds.Single()["min_exposure_ms"]!.GetValue<int>(), Is.EqualTo(500), "one call for the whole range");
+            Assert.That(b.Events.Last(), Is.EqualTo("guider.dark_library.failed"));
+            Assert.That(b.Store.GetCalibrationState().GuideDarks, Is.Null);
+            Assert.That(b.Guider.DarkBuildRunning, Is.False);
+        }
+
+        [Test]
+        public async Task Stop_ends_the_build_after_the_exposure_on_an_older_guider() {
+            await using var b = await Bench.StartAsync(knowsCancel: false);
+            // Darks of the same camera on the record: each exposure joins them.
+            b.Store.PutCalibrationState(b.Store.GetCalibrationState() with {
+                GuideDarks = new GuideDarksRecordDto(GuideDarksRules.CameraKey(b.Store.GetPhd2Settings()), b.Store.GetPhd2Settings().GuideCameraGain, null,
+                    [new GuideDarkSetDto(1, 500, 2000, DateTimeOffset.UtcNow)]),
+            });
+            await b.BuildingAsync();
+            var stop = b.Darks.StopAsync();
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Stopping, Is.EqualTo("after_frame_set"));
+
+            b.EndBuild.Release();
+            await stop.WaitAsync(Patience);
+
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).State, Is.EqualTo(GuideDarksService.Stopped));
+            var only = b.Builds.Single();
+            Assert.That((only["min_exposure_ms"]!.GetValue<int>(), only["max_exposure_ms"]!.GetValue<int>(), only["clear_existing"]!.GetValue<bool>()),
+                Is.EqualTo((500, 500, false)));
+        }
+
+        [Test]
+        public async Task The_guide_camera_belongs_to_the_build_until_it_ends() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            await b.BuildingAsync();
+
+            await Assert.ThatAsync(() => b.Guider.StartGuidingAsync(null, CancellationToken.None), GuideDarksBuildTest.Refuses("guide_darks"));
+            IGuideCapture capture = b.Guider;
+            await Assert.ThatAsync(() => capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None), GuideDarksBuildTest.Refuses("guide_darks"));
+            await Assert.ThatAsync(() => b.Guider.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(2000, 10), null, CancellationToken.None),
+                Throws.InstanceOf<CalibrationBuildInProgressException>());
+            await b.Darks.StopAsync().WaitAsync(Patience);
+            await (await capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None)).ReleaseAsync();
+        }
+
+        [Test]
+        public async Task The_guide_exposure_the_guider_had_is_set_again() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            await b.BuildingAsync();
+            b.Exposure = 2000; // a guider that leaves the last dark's exposure behind
+            b.EndBuild.Release();
+            await b.Darks.RunTask.WaitAsync(Patience);
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).State, Is.EqualTo(GuideDarksService.Done));
+            Assert.That(b.Exposure, Is.EqualTo(1000));
+        }
+
+        [Test]
+        public async Task The_guiders_darks_and_exposures_are_read_from_it() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var dto = await b.Darks.GetAsync(CancellationToken.None);
+            Assert.That(dto.Choices!.ExposuresMs, Is.EqualTo(Offered));
+            Assert.That(dto.Loaded, Is.EqualTo(new GuideDarksLoadedDto(3, 500, 2000)));
+            Assert.That(dto.Choices.OneBinning, Is.True, "Ara cannot write in the guider's folder");
+        }
+
+        [Test]
+        public async Task A_binnings_darks_are_kept_beside_the_guiders_file_where_Ara_may_write() {
+            var folder = Directory.CreateTempSubdirectory("ara-darks-").FullName;
+            try {
+                var library = Path.Combine(folder, "PHD2_dark_lib_1.fit");
+                await File.WriteAllTextAsync(library, "darks of 1x1");
+                await using var b = await Bench.StartAsync(knowsCancel: true, library);
+                Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Choices!.OneBinning, Is.False);
+                Assert.That(Directory.GetFiles(folder), Has.Length.EqualTo(1), "the try leaves nothing");
+
+                var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), Mock.Of<IFlatDeviceService>(), b.Store);
+                Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin1"), Is.True);
+                await File.WriteAllTextAsync(Path.Combine(folder, "PHD2_dark_lib_10_ara_bin2.fit"), "of another profile");
+                Assert.That(rig.Copies(library), Is.EqualTo(OnlyBinOne));
+                File.Delete(Path.Combine(folder, "PHD2_dark_lib_10_ara_bin2.fit"));
+                await File.WriteAllTextAsync(library, "other darks");
+                Assert.That(await rig.CopyAsync(library, "bin1", GuideDarksRules.GuiderFile), Is.True);
+                Assert.That(await File.ReadAllTextAsync(library), Is.EqualTo("darks of 1x1"));
+                Assert.That(await rig.CopyAsync(library, "bin2", GuideDarksRules.GuiderFile), Is.False, "there is no such copy");
+                await rig.RemoveCopyAsync(library, "bin1");
+                Assert.That(Directory.GetFiles(folder), Is.EqualTo(new[] { library }));
+            } finally {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        // Ara or the computer can end in the middle of a copy.
+        [Test]
+        public async Task A_copy_has_its_name_only_once_it_is_whole() {
+            var folder = Directory.CreateTempSubdirectory("ara-darks-").FullName;
+            try {
+                var library = Path.Combine(folder, "PHD2_dark_lib_1.fit");
+                await File.WriteAllTextAsync(library, "new darks");
+                await using var b = await Bench.StartAsync(knowsCancel: true, library);
+                var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), Mock.Of<IFlatDeviceService>(), b.Store);
+                await File.WriteAllTextAsync(GuideDarksRig.UnfinishedCopy(library), "half a co");
+                Assert.That(rig.Copies(library), Is.Empty, "half a copy is no copy");
+
+                // Whoever has the earlier copy open goes on reading all of it: the new one is another file.
+                var copy = GuideDarksRig.CopyPath(library, "bin1");
+                await File.WriteAllTextAsync(copy, "old darks");
+                using (var earlier = new StreamReader(new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))) {
+                    Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin1"), Is.True);
+                    Assert.That(await earlier.ReadToEndAsync(), Is.EqualTo("old darks"));
+                }
+                Assert.That(await File.ReadAllTextAsync(copy), Is.EqualTo("new darks"));
+                Assert.That(Directory.GetFiles(folder), Is.EquivalentTo(new[] { library, copy }), "the half copy is gone");
+
+                Directory.CreateDirectory(Path.Combine(GuideDarksRig.CopyPath(library, "bin2"), "in the way"));
+                Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin2"), Is.False);
+                Assert.That(Directory.GetFiles(folder), Is.EquivalentTo(new[] { library, copy }), "nor does one stay after a fault");
+            } finally {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        // What Ara does next hangs on it: a guider that refused is not asked again, one that is gone is.
+        [Test]
+        public async Task A_refused_binning_does_not_read_as_no_answer() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("get_connected", true);
+            b.Fake.OnRawRpc("set_profile_setup", id => $"{{\"jsonrpc\":\"2.0\",\"error\":{{\"code\":1,\"message\":\"not now\"}},\"id\":{id}}}");
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(1).And.Message.Contains("not now"));
+            b.Fake.OnRawRpc("set_profile_setup", _ => { b.Fake.DropConnections(); return "{}"; });
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+        }
+
+        // Each question goes over its own connection, so one answer can be lost while the link stays up.
+        [TestCase("disconnect")]
+        [TestCase("set_profile_setup")]
+        [TestCase("get_connected")]
+        [TestCase("connect")]
+        [TestCase("connect", true)]
+        [TestCase("get_camera_binning")]
+        public async Task One_lost_answer_does_not_read_as_a_refused_binning(string lost, bool alsoRefused = false) {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var (connected, binning) = (true, 1);
+            var losing = true;
+            var on = false;
+            b.Fake.OnAnyRequest(r => on = (string?)r["method"] == "set_connected" ? r["params"]!.AsArray()[0]!.GetValue<bool>() : on);
+            void Answer(string method, Func<string> result) => b.Fake.OnRawRpc(method, id => {
+                if (losing && lost == (method != "set_connected" ? method : on ? "connect" : "disconnect")) {
+                    return "{"; // cut off, and the guider never got the question
+                }
+                if (method == "set_connected") {
+                    connected = on;
+                }
+                return $"{{\"jsonrpc\":\"2.0\",{result()},\"id\":{id}}}";
+            });
+            Answer("set_connected", () => "\"result\":0");
+            Answer("get_connected", () => $"\"result\":{(connected ? "true" : "false")}");
+            Answer("get_camera_binning", () => $"\"result\":{binning}");
+            Answer("set_profile_setup", () => {
+                // openastro-guider refuses it while its equipment is connected
+                if (connected || (losing && alsoRefused)) {
+                    return "\"error\":{\"code\":1,\"message\":\"cannot change setup profile settings while equipment is connected\"}";
+                }
+                binning = 2;
+                return "\"result\":0";
+            });
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+            losing = false;
+            Assert.That(await b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None), Is.EqualTo(2));
+            Assert.That(connected, Is.True);
+        }
+
+        [Test]
+        public async Task A_binning_the_guider_did_not_say_is_not_taken_for_one_by_one() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRawRpc("get_camera_binning", _ => "{");
+            await Assert.ThatAsync(() => b.Guider.GuideDarksFactsAsync(CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+        }
+
+        private static Func<string, string> Error(int code, string message) =>
+            id => $"{{\"jsonrpc\":\"2.0\",\"error\":{{\"code\":{code},\"message\":\"{message}\"}},\"id\":{id}}}";
+
+        // openastro-guider answers so while its camera is off. The camera can come back at 2×2 while the build waits for the cap.
+        [Test]
+        public async Task A_guider_whose_camera_is_not_connected_gets_no_build() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRawRpc("get_camera_binning", Error(1, "camera not connected"));
+            await Assert.ThatAsync(() => b.Darks.StartAsync(null, CancellationToken.None), GuideDarksBuildTest.RefusesForTheBinning());
+            await Assert.ThatAsync(() => b.Darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), GuideDarksBuildTest.RefusesForTheBinning());
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Choices!.ExposuresMs, Is.EqualTo(Offered), "the rest of what it says still counts");
+        }
+
+        [Test]
+        public async Task A_guider_without_the_binning_command_still_gets_a_build_at_one_by_one() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRawRpc("get_camera_binning", Error(-32601, "method not found"));
+            Assert.That((await b.Darks.StartAsync(null, CancellationToken.None)).Binnings, Is.EqualTo(OnlyOne));
+        }
+
+        [Test]
+        public async Task A_camera_that_is_gone_after_the_change_does_not_read_as_one_that_cannot_bin() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("get_connected", true);
+            b.Fake.OnRawRpc("get_camera_binning", Error(1, "camera not connected"));
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+        }
+
+        // The guider goes on with a build whose link dropped, and writes its file at the end of it.
+        [Test]
+        public async Task A_link_lost_in_a_build_does_not_cost_the_darks_from_before() {
+            var folder = Directory.CreateTempSubdirectory("ara-darks-").FullName;
+            try {
+                var library = Path.Combine(folder, "PHD2_dark_lib_1.fit");
+                await File.WriteAllTextAsync(library, "old darks");
+                await using var b = await Bench.StartAsync(knowsCancel: false, library);
+                await b.Darks.StartAsync(new GuideDarksBuildRequestDto(Binnings: OnlyOne), CancellationToken.None);
+                b.Darks.Continue();
+                Assert.That(await b.BuildBegan.WaitAsync(Patience), Is.True);
+                b.EndBuild.Release();
+                Assert.That(await b.BuildBegan.WaitAsync(Patience), Is.True, "the second exposure");
+                Assert.That(await File.ReadAllTextAsync(library), Is.EqualTo("new darks"));
+                b.Fake.DropConnections();
+                await b.Darks.RunTask.WaitAsync(Patience);
+                var dto = await b.Darks.GetAsync(CancellationToken.None);
+                Assert.That((dto.State, dto.MessageReason), Is.EqualTo((GuideDarksService.Failed, "darks_not_back")));
+                Assert.That(Directory.GetFiles(folder), Has.Length.EqualTo(2), "the copy stays");
+
+                b.EndBuild.Release();
+                await b.Guider.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", b.Fake.Port), idempotencyKey: null, CancellationToken.None);
+                var until = DateTimeOffset.UtcNow + Patience;
+                while (Directory.GetFiles(folder).Length > 1) {
+                    Assert.That(DateTimeOffset.UtcNow, Is.LessThan(until), "the darks never came back");
+                    await Task.Delay(50);
+                }
+                Assert.That(await File.ReadAllTextAsync(library), Is.EqualTo("old darks"));
+            } finally {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        // Between two guided parts or frames the guider itself reads as free.
+        [Test]
+        public async Task The_guider_is_not_free_while_a_setup_activity_has_the_guide_camera() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("set_pa_session", _ => new JsonObject { ["active"] = true });
+            Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.True);
+            IGuideCapture capture = b.Guider;
+            var claim = await capture.TakeCameraAsync(CameraUse.GuideFocus, _ => Task.CompletedTask, CancellationToken.None);
+            Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.False);
+            await claim.ReleaseAsync();
+            Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.True);
+        }
+
+        [TestCase("cover_open", true, true)]
+        [TestCase("cover_closed", false, false)]
+        [TestCase("light_on", false, false)]
+        public async Task The_covers_place_is_read_once_it_stands_still(string state, bool open, bool said) {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var flat = new Mock<IFlatDeviceService>();
+            var reads = 0;
+            flat.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new FlatDeviceDto("cover-1", "Cover", EquipmentConnectionState.Connected,
+                ++reads == 1 ? new FlatDeviceStateDto("cover_moving", false, false, 0) : new FlatDeviceStateDto(state, open, state == "light_on", 0)));
+            var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), flat.Object, b.Store);
+            Assert.That(await rig.CoverOpenAsync(CancellationToken.None), Is.EqualTo(said));
+            Assert.That(reads, Is.EqualTo(2));
+        }
+
+        // The guider's fields are in seconds; guiders up to 2.2.0 put milliseconds in them.
+        [TestCase(0.5, 4.0, 500)]
+        [TestCase(500.0, 4000.0, 500)]
+        [TestCase(null, null, 0)]
+        public void A_loaded_darks_exposure_reads_right_from_both_kinds_of_guider(double? value, double? longest, int ms) {
+            Assert.That(GuiderService.LoadedExposureMs(value, longest), Is.EqualTo(ms));
+        }
+    }
+}

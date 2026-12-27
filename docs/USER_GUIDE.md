@@ -149,12 +149,26 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
 - **Guider** — Ara drives a separate guiding daemon (openastro-guider, a PHD2 fork) over its own
   port. The top-bar Guider button opens its Settings page: connect it from the connection card
   there, and the page's Calibration section builds its **dark library / defect
-  map** — you'll be asked to confirm the scope is covered first, and the build shows live progress —
-  and can also **delete** either artifact (with confirmation). The daemon's own equipment (guide
+  map** and can also **delete** either artifact (with confirmation). The daemon's own equipment (guide
   camera, mount, rotator, Alpaca server) is configured entirely from **Settings → Guider → Guider
   equipment**: refresh the daemon's device choices, discover Alpaca servers on its network, pick
   devices, and **Apply to guider** — no visit to the daemon's web portal is ever needed. If you
   change the guide camera, Ara flags the existing dark library as stale and recommends a rebuild.
+- **Guide darks** — the guide camera's dark library is the same build everywhere: in the Checklist's
+  Guiding step, Rig setup, the setup wizard, Simple's Calibration page and Settings → Guider. Build it
+  once and every page knows it. **Build again** takes them anew at any time. Press **Build guide darks**: Ara asks for the cap on the guide scope
+  (or closes a cover that it can close, and leaves it as it was after), checks that no light gets in, and takes darks for the
+  exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
+  or 1×1, 2×2 or both, and the time follows your choice. Ara then guides only with what the darks
+  cover. **Stop** keeps the darks that you had; an older guider first finishes the frames of its current
+  exposure. If the link to the guider drops during a build, the guider ends that build by itself. Where
+  Ara can keep a copy of the darks that you had, it puts them back when the guider is connected again
+  and nothing uses the guide camera. With the packages Ara cannot keep a copy, because the guider runs
+  as another user: it then says that the darks from before may be gone, and asks for a build when they
+  no longer match. When Ara asks for new darks it says why: another camera, gain, temperature, binning or
+  exposure, or darks older than 90 days. For darks that Ara did not build, it cannot know the gain and
+  the temperature, so it asks for a build. Where the guider keeps darks for one binning at a time, you
+  choose one. No plan and no guiding starts during a build.
 - **Dome / flat panel / switches / safety monitor / observing conditions** — each has a panel with
   the controls its capabilities report.
 

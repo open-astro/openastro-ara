@@ -16682,7 +16682,7 @@ abstract class AppLocalizations {
   /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser, or guiding was started while the Guiding step runs; routine is the rig's name for it
   ///
   /// In en, this message translates to:
-  /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
+  /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} guiding{Guiding is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
   String refusalAnotherRoutineRunning(String routine);
 
   /// Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three
@@ -16720,6 +16720,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.'**
   String get refusalGuideCameraInUse;
+
+  /// Refusal (guide-binning-unknown, #2321): a guide dark build while the guider gives no answer about the guide camera's binning, or its camera is not connected
+  ///
+  /// In en, this message translates to:
+  /// **'The guider does not say which binning the guide camera uses, so Ara builds no darks. Check that the guide camera is connected, then try again.'**
+  String get refusalGuideBinningUnknown;
 
   /// Refusal (offset-calibration-not-running): a cancel of the focus offset calibration while none runs
   ///
@@ -20828,7 +20834,7 @@ abstract class AppLocalizations {
   /// Guide darks (guide camera dark frames per binning)
   ///
   /// In en, this message translates to:
-  /// **'Ara closes the cover for this and opens it again after.'**
+  /// **'Ara closes the cover for this, and leaves it as it was after.'**
   String get darksCoverAuto;
 
   /// Guide darks (guide camera dark frames per binning)
@@ -20956,6 +20962,198 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.'**
   String get darksWizardDoneBody;
+
+  /// Guide darks: the button on the quiet line that says what a build covers: opens the exposure and binning choices
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get darksChange;
+
+  /// Guide darks: the shortest guide exposure a build takes darks for
+  ///
+  /// In en, this message translates to:
+  /// **'Shortest exposure'**
+  String get darksShortest;
+
+  /// Guide darks: the longest guide exposure a build takes darks for
+  ///
+  /// In en, this message translates to:
+  /// **'Longest exposure'**
+  String get darksLongest;
+
+  /// Guide darks: the binning a build takes darks for
+  ///
+  /// In en, this message translates to:
+  /// **'Binning'**
+  String get darksBinning;
+
+  /// Guide darks: both binnings, 1×1 and 2×2
+  ///
+  /// In en, this message translates to:
+  /// **'Both'**
+  String get darksBothBinnings;
+
+  /// Guide darks: under the binning choice
+  ///
+  /// In en, this message translates to:
+  /// **'The guider keeps darks for one binning at a time. Ara guides with the one you choose.'**
+  String get darksOneBinningNote;
+
+  /// Guide darks: the person chose fewer exposures or binnings than Ara may use
+  ///
+  /// In en, this message translates to:
+  /// **'Ara then guides only with what these darks cover.'**
+  String get darksNarrowNote;
+
+  /// Guide darks: after a build that is done
+  ///
+  /// In en, this message translates to:
+  /// **'Build again'**
+  String get darksBuildAgain;
+
+  /// Guide darks: the exposure a build takes now, which one of how many
+  ///
+  /// In en, this message translates to:
+  /// **'Taking darks: {binning}, {exposure} ({n} of {count})…'**
+  String darksProgress(String binning, String exposure, int n, int count);
+
+  /// Guide darks: the person pressed Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping…'**
+  String get darksStopping;
+
+  /// Guide darks: the person pressed Stop on a guider that first ends the frames of its current exposure
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping after this frame set…'**
+  String get darksStoppingAfterSet;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'There are no guide darks yet.'**
+  String get darksReasonNone;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guide darks are from another guide camera.'**
+  String get darksReasonCamera;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guide darks were taken with another camera gain.'**
+  String get darksReasonGain;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guide darks were taken at another camera temperature.'**
+  String get darksReasonTemperature;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guide darks are for another binning.'**
+  String get darksReasonBinning;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guide darks do not cover the exposures Ara guides with.'**
+  String get darksReasonExposure;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guide darks are more than 90 days old.'**
+  String get darksReasonOld;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'Ara wants to guide with a binning or exposure that has no darks yet.'**
+  String get darksReasonPending;
+
+  /// Guide darks: why Ara asks for guide darks
+  ///
+  /// In en, this message translates to:
+  /// **'The guider has darks that Ara did not build. Ara can\'t tell if they match.'**
+  String get darksReasonUnrecorded;
+
+  /// Guide darks: why Ara asks for guide darks; {range} as 0.5–4 s
+  ///
+  /// In en, this message translates to:
+  /// **'The guider has darks for {range} that Ara did not build. Ara can\'t tell if they match.'**
+  String darksReasonUnrecordedRange(String range);
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The cover did not close. Close it, or cap the guide scope, then try again.'**
+  String get darksMsgCoverNotClosed;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera sees stars. Cover the guide scope fully, then try again.'**
+  String get darksMsgStars;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera sees light. Cover the guide scope fully, then try again.'**
+  String get darksMsgLight;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'Ara could not keep a copy of the darks that the guider has. Check the free space on the rig, then try again.'**
+  String get darksMsgNoCopy;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.'**
+  String get darksMsgNotBack;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The build ended early, and the darks from before may be gone. Ara can\'t keep a copy of them on this rig.'**
+  String get darksMsgMayBeGone;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.'**
+  String get darksMsgBinningNotRestored;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera can\'t bin 2×2. The darks are for the binning in use.'**
+  String get darksMsgNoBinTwo;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'It was too late to stop: the darks are built.'**
+  String get darksMsgFinishedAnyway;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'Another profile was opened during the build, so Ara did not note these darks for it.'**
+  String get darksMsgProfileChanged;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The cover did not open again. Open it before you image.'**
+  String get darksMsgCoverNotOpened;
 
   /// Checklist Guiding step / Get guiding ready card
   ///

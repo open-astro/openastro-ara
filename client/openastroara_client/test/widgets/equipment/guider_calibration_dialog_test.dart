@@ -5,15 +5,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/calibration_status.dart';
+import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/guider_calibration_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
+import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/guider/guider_build_activity_state.dart';
 import 'package:openastroara/state/guider/guider_calibration_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/equipment/guider_calibration_dialog.dart';
 
+import '../../support/fake_guide_darks.dart';
 import '../../support/screen_words.dart';
 
 class _FakeSavedServerService implements SavedServerService {
@@ -126,9 +129,11 @@ Widget _host(
   Map<CalibrationArtifact, CalibrationBuildActivity> builds = const {},
   bool invalidated = false,
   Locale? locale,
+  FakeGuideDarks? darks,
 }) =>
     ProviderScope(
       overrides: [
+        guideDarksApiFactoryProvider.overrideWithValue((_) => darks ?? (FakeGuideDarks(missing: false)..tooOld = true)),
         savedServerServiceProvider.overrideWithValue(_FakeSavedServerService()),
         guiderCalibrationApiFactoryProvider.overrideWithValue((_) => fake),
         guiderBuildActivityProvider.overrideWith(() => _StubBuildActivity(builds)),
@@ -259,7 +264,35 @@ void main() {
     expect(find.text('Connect the guider to manage calibration.'), findsNothing);
   });
 
-  testWidgets('tapping Build dispatches a dark-library build', (tester) async {
+  testWidgets('Build opens the one guide dark build, also while it runs', (tester) async {
+    final fake = _FakeCalibrationClient(_connected());
+    final darks = FakeGuideDarks();
+    await tester.pumpWidget(_host(fake, darks: darks));
+    await _open(tester);
+    await tester.tap(find.widgetWithText(TextButton, 'Build').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guide-darks-build')));
+    await tester.pumpAndSettle();
+    expect(darks.calls, ['build']);
+    await tester.tap(find.byKey(const Key('guide-darks-continue')));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const Key('guide-darks-later')));
+    await tester.pumpAndSettle();
+    expect(fake.darkBuilds, 0, reason: 'not the build without a record');
+
+    await tester.tap(find.widgetWithText(TextButton, 'Build').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('guide-darks-progress')), findsOneWidget, reason: 'its progress and Stop');
+  });
+
+  testWidgets('the dark library says what it covers, from when, and what is wrong with it', (tester) async {
+    final darks = FakeGuideDarks(sets: [GuideDarkSet(1, 500, 4000, DateTime(2026, 12, 18, 21))])..missingReason = 'gain';
+    await tester.pumpWidget(_host(_FakeCalibrationClient(_connected(darkExists: true, darkLoaded: true)), darks: darks));
+    await _open(tester);
+    expect(find.text('Guide darks: 1×1, 0.5–4 s, built Dec 18\nThe guide darks were taken with another camera gain.'), findsOneWidget);
+  });
+
+  testWidgets('tapping Build dispatches a dark-library build on a server from before guide darks', (tester) async {
     final fake = _FakeCalibrationClient(_connected());
     await tester.pumpWidget(_host(fake));
     await _open(tester);

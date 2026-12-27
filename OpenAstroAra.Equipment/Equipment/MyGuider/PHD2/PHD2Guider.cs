@@ -1369,7 +1369,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
             var genericError = Activator.CreateInstance<T>();
             genericError.id = msg.Id.ToString();
-            genericError.error = new PhdError() { code = -1, message = "Unable to get response from phd2" };
+            genericError.error = new PhdError() { code = NoAnswerCode, message = "Unable to get response from phd2" };
             return genericError;
         }
 
@@ -1785,12 +1785,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             SelectedProfile = AvailableProfiles.FirstOrDefault(x => x.Id == _activeProfile?.id);
         }
 
-        private async Task<bool> EnsurePHD2EquipmentConnected() {
+        private async Task<bool> EnsurePHD2EquipmentConnected() => await ConnectPHD2Equipment() is null;
+
+        /// <summary>Connects the guider's equipment when it is not; null once it is, else the error.</summary>
+        private async Task<PhdError?> ConnectPHD2Equipment() {
             var getConnected = new Phd2GetConnected();
             var getConnectedResult = await SendMessage(getConnected, EquipmentRpcTimeoutMs);
             if (getConnectedResult.error != null) {
                 Notifier.ShowWarning(Loc.Instance["LblPhd2FailedEquipmentConnection"]);
-                return false;
+                return getConnectedResult.error;
             }
 
             if (!(bool)getConnectedResult.result) {
@@ -1800,14 +1803,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 var setConnectedResult = await SendMessage(setConnected, EquipmentRpcTimeoutMs);
                 if (setConnectedResult.error != null) {
                     Notifier.ShowWarning(Loc.Instance["LblPhd2FailedEquipmentConnection"]);
-                    return false;
+                    return setConnectedResult.error;
                 }
             }
 
-            return true;
+            return null;
         }
 
-        private async Task DisconnectPHD2Equipment(CancellationToken ct = default) {
+        /// <summary>Returns the error when the guider did not say that its equipment is disconnected.</summary>
+        private async Task<PhdError?> DisconnectPHD2Equipment(CancellationToken ct = default) {
             await StopCapture(ct);
             ct.ThrowIfCancellationRequested();
             var setDisconnected = new Phd2SetConnected() {
@@ -1817,6 +1821,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             if (setDisconnectedResult.error != null) {
                 Logger.Error($"Failed to disconnect PHD2equipment: {setDisconnectedResult.error}");
             }
+            return setDisconnectedResult.error;
         }
 
         // Enable TCP keepalive so a half-open connection (cable pull / host crash with no FIN, where

@@ -251,7 +251,8 @@ namespace OpenAstroAra.Test {
         public async Task A_swapped_guide_camera_invalidates_darks_and_the_guider_calibration() {
             using var rig = Rig.Start();
             rig.Store.PutCalibrationState(new CalibrationStateDto(
-                new GuiderCalibrationEntryDto(true, Now.AddDays(-3)), new GuiderCalibrationEntryDto(true, Now.AddDays(-2))));
+                new GuiderCalibrationEntryDto(true, Now.AddDays(-3)), new GuiderCalibrationEntryDto(true, Now.AddDays(-2)),
+                GuideDarks: new GuideDarksRecordDto("ZWO ASI120MM Mini|", 50, null, [new GuideDarkSetDto(1, 500, 4000, Now)], PendingBinnings: [2])));
             var first = await rig.Svc.ObserveAsync(GearSlot.GuideCamera, new("ZWO ASI120MM Mini", "ZWO_MINI_1"), CancellationToken.None).ConfigureAwait(false);
             Assert.That(first, Is.EqualTo(EquipmentIdentityOutcome.FirstSeen));
             Assert.That(rig.Store.GetCalibrationState().DarkLibrary.Valid, Is.True);
@@ -262,6 +263,8 @@ namespace OpenAstroAra.Test {
             Assert.That(state.DarkLibrary.Valid, Is.False);
             Assert.That(state.DarkLibrary.LastBuiltAt, Is.EqualTo(Now.AddDays(-3)), "the build time is history, kept");
             Assert.That(state.DefectMap.Valid, Is.False);
+            Assert.That(state.GuideDarks!.CameraKey, Is.EqualTo("ZWO ASI120MM Mini|"), "kept, so that the page can say: another guide camera");
+            Assert.That(state.GuideDarks.PendingBinnings, Is.Empty, "the other camera waited for that binning");
             rig.GuiderLive.Verify(g => g.ClearCalibrationAsync(It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(rig.Posted.Single().Title, Is.EqualTo("Guide camera changed: ZWO ASI120MM Mini → QHY5III585M"));
             Assert.That(rig.Posted.Single().Message, Does.Contain("guide focal length").And.Contain("dark library"));
