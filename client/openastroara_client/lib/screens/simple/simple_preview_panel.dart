@@ -82,7 +82,7 @@ import 'simple_guide_panel.dart'
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
-import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunProvider;
+import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunErrorWords, simpleRunProvider, simpleStartAhead;
 import 'simple_device_windows.dart'
     show
         SimpleGainSlider,
@@ -209,7 +209,7 @@ String simpleSettingsSummary(BuildContext context, WidgetRef ref) {
     return '${context.l10n.focusScopeGuide}\n$exposure · ${phd2?.guideCameraGain ?? '—'}';
   }
   final p = ref.watch(exposureControllerProvider);
-  return '${formatExposure(p.exposure)} · ${p.gain}';
+  return '${formatExposure(context.l10n, p.exposure)} · ${p.gain}';
 }
 
 /// "3 h 12 min", "5 min", "2 d 4 h": uptime as Simple Mode writes time.
@@ -236,16 +236,16 @@ String simpleCountdown(int seconds) {
 String simpleFree(AppLocalizations l10n, int? bytes) {
   if (bytes == null) return l10n.previewUnplugged;
   final gb = bytes / 1073741824;
-  return l10n.previewFree(gb.toStringAsFixed(gb >= 100 ? 0 : 1));
+  return l10n.previewFree(l10n.decimal(gb, gb >= 100 ? 0 : 1));
 }
 
 /// "512 MB" under 1 GB, "1.5 GB" from there: memory in use. Pure —
 /// unit-tested.
-String simpleMemory(int bytes) {
+String simpleMemory(AppLocalizations l10n, int bytes) {
   const mb = 1048576;
   return bytes < 1024 * mb
       ? '${(bytes / mb).round()} MB'
-      : '${(bytes / (1024 * mb)).toStringAsFixed(1)} GB';
+      : '${l10n.decimal(bytes / (1024 * mb), 1)} GB';
 }
 
 /// The server's figures as tiles in Settings › Rig: storage free, CPU, memory
@@ -290,7 +290,7 @@ class _SimpleSystemPanelState extends ConsumerState<SimpleSystemPanel> {
       (l10n.previewCpu, cpu == null ? '—' : '${cpu.round()} %'),
       (
         l10n.previewMemory,
-        state == null ? '—' : simpleMemory(state.workingSetBytes),
+        state == null ? '—' : simpleMemory(context.l10n, state.workingSetBytes),
       ),
       (l10n.previewUp, state == null ? '—' : simpleUptime(state.uptimeSeconds)),
     ];
@@ -339,7 +339,7 @@ class SimpleInfoPanel extends ConsumerWidget {
       (l10n.previewStars, analysed?.stars?.toString() ?? '—'),
       (
         l10n.previewExposure,
-        '${formatExposure(params.exposure)} · ${params.filterSlot}',
+        '${formatExposure(l10n, params.exposure)} · ${params.filterSlot}',
       ),
       (l10n.previewClipped, clipped),
       (l10n.deviceGain, analysed?.gain?.toString() ?? '—'),
@@ -377,6 +377,7 @@ class _GuideInfoTiles extends ConsumerWidget {
           l10n.previewExposure,
           status.active
               ? formatExposure(
+                  l10n,
                   Duration(milliseconds: (status.exposureSec * 1000).round()),
                 )
               : simpleGuiderExposureText(l10n, guiderMs),
@@ -544,7 +545,7 @@ class _SimpleSettingsPopoverState extends ConsumerState<SimpleSettingsPopover> {
           minSec: caps?.minExposureSec ?? 0,
           maxSec: caps?.maxExposureSec ?? 0,
         ),
-        format: formatExposure,
+        format: (d) => formatExposure(context.l10n, d),
         onSelected: ctrl.setExposure,
       ),
     );
@@ -1015,11 +1016,11 @@ class SimpleShutter extends ConsumerWidget {
 }
 
 /// "5 s", "0.5 s", "2 min" — how the exposure reads on its tile and list.
-String formatExposure(Duration d) {
+String formatExposure(AppLocalizations l10n, Duration d) {
   final ms = d.inMilliseconds;
   if (ms >= 60000 && ms % 60000 == 0) return '${ms ~/ 60000} min';
   if (ms % 1000 == 0) return '${ms ~/ 1000} s';
-  return '${(ms / 1000).toString()} s';
+  return '${l10n.decimalSign('${ms / 1000}')} s';
 }
 
 const _kExposurePresetsMs = [
@@ -2049,8 +2050,13 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final looping = ref.watch(liveViewControllerProvider);
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
-    final startAt = ref.watch(simpleRunProvider.select((r) => r.startAt));
-    final waitsToStart = startAt != null && startAt.isAfter(DateTime.now());
+    final startAt = simpleStartAhead(
+      ref.watch(simpleRunProvider.select((r) => r.sequenceId)),
+      ref.watch(simpleRunProvider.select((r) => r.startAt)),
+      run,
+      DateTime.now(),
+    );
+    final waitsToStart = startAt != null;
     final planFrame = waitsToStart ? null : ref.watch(planFrameProvider);
     final l10n = context.l10n;
     final step = waitsToStart
@@ -2065,7 +2071,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // A failed step or a failed run: the short line in the app's words;
         // the red end-of-run pill and Night done carry the rig's reason.
         : simpleRunEndedWithErrors(run)
-        ? l10n.planSomeStepsFailed
+        ? simpleRunErrorWords(l10n, run)
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))
@@ -2679,7 +2685,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           SimpleStatusOrigin.guide,
           l10n.shellGuiding,
           switch (guider!.rmsTotalArcsec) {
-            final r? => '${r.toStringAsFixed(2)}″',
+            final r? => '${l10n.decimal(r, 2)}″',
             null => null,
           },
           simpleGuiderColour(guider),

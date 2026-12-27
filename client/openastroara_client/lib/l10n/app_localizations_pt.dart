@@ -224,6 +224,41 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceNoFilters => 'This wheel reports no filters.';
 
   @override
+  String get wheelPanelHomeOnConnect => 'Park on slot 0 on first connect';
+
+  @override
+  String get wheelPanelUseOffsets =>
+      'Move the focuser by each filter\'s offset';
+
+  @override
+  String get wheelPanelManualFilters => 'Filters (manual filter wheel)';
+
+  @override
+  String get wheelPanelSlotLabels => 'Slot labels (for sequences)';
+
+  @override
+  String get wheelPanelEmptyUnused => 'Empty = unused';
+
+  @override
+  String get wheelPanelChanging => 'Changing…';
+
+  @override
+  String wheelPanelCurrentSlot(String filter, int position) {
+    return '$filter (slot $position)';
+  }
+
+  @override
+  String get wheelPanelCurrentFilter => 'Current filter';
+
+  @override
+  String get wheelPanelNoSlots => 'This filter wheel reports no slots.';
+
+  @override
+  String wheelPanelFocusOffset(int steps) {
+    return 'focus offset $steps';
+  }
+
+  @override
   String get deviceCouldntChangeFilter => 'Couldn\'t change the filter';
 
   @override
@@ -307,6 +342,60 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get deviceCoverMoving => 'Cover moving…';
+
+  @override
+  String get flatPanelCapture => 'Flat capture';
+
+  @override
+  String get flatPanelBrightnessTarget => 'Auto-brightness target';
+
+  @override
+  String flatPanelOfCameraRange(String percent) {
+    return '$percent% of the camera\'s range';
+  }
+
+  @override
+  String get flatPanelTolerance => 'Target tolerance (%)';
+
+  @override
+  String get flatPanelFramesPerFilter => 'Frames per filter';
+
+  @override
+  String get flatPanelCoverOpen => 'Cover open';
+
+  @override
+  String get flatPanelCoverClosed => 'Cover closed';
+
+  @override
+  String get flatPanelOpen => 'Open';
+
+  @override
+  String get flatPanelLightOnAfterCover =>
+      'Waiting for the cover, then turning the light on…';
+
+  @override
+  String get flatPanelLightOffAfterCover =>
+      'Waiting for the cover, then turning the light off…';
+
+  @override
+  String get flatPanelLightWarming => 'Light warming up…';
+
+  @override
+  String get flatPanelTurningOn => 'Turning the light on…';
+
+  @override
+  String get flatPanelTurningOff => 'Turning the light off…';
+
+  @override
+  String flatPanelLightOn(int level) {
+    return 'Light on · brightness $level';
+  }
+
+  @override
+  String get flatPanelLightOff => 'Light off';
+
+  @override
+  String get flatPanelReadingRange => 'Reading the panel\'s brightness range…';
 
   @override
   String get deviceLightWarmingUp => 'Light warming up…';
@@ -433,6 +522,35 @@ class AppLocalizationsPt extends AppLocalizations {
   String get domePanelSlewing => 'Slewing…';
 
   @override
+  String get domePanelAutoConnectHint =>
+      'Off by default — dome connect actuates shutter';
+
+  @override
+  String get domePanelOpenShutter => 'Open shutter';
+
+  @override
+  String get domePanelCloseShutter => 'Close shutter';
+
+  @override
+  String get domePanelSetParkHere => 'Set park here';
+
+  @override
+  String get domePanelFindHome => 'Find home';
+
+  @override
+  String get domePanelAzimuthField => 'Azimuth (°)';
+
+  @override
+  String get domePanelAzimuthRange => '0 to <360';
+
+  @override
+  String get domePanelSlew => 'Slew';
+
+  @override
+  String get domePanelEnterAzimuth =>
+      'Enter an azimuth from 0 up to (not including) 360.';
+
+  @override
   String get deviceDomeReadFailed => 'Dome read failed — check the device.';
 
   @override
@@ -551,7 +669,91 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceSensorReadFailed => 'Sensor read failed — check the device.';
 
   @override
+  String get safetyPanelBehavior => 'Behavior';
+
+  @override
+  String get safetyPanelOnUnsafe => 'On unsafe';
+
+  @override
+  String get safetyPanelAutoResume => 'Auto-resume when safe';
+
+  @override
+  String get safetyPanelResumeDelay => 'Resume delay (min)';
+
+  @override
+  String get safetyPanelPauseAndPark => 'Pause + park + close dome';
+
+  @override
+  String get safetyPanelParkOnly => 'Park only';
+
+  @override
+  String get safetyPanelAbortAndPark => 'Abort sequence + park';
+
+  @override
+  String get safetyPanelIgnore => 'Ignore (not recommended)';
+
+  @override
   String get deviceCloudCover => 'Cloud cover';
+
+  @override
+  String get weatherPanelThresholds => 'Thresholds';
+
+  @override
+  String get weatherPanelTriggers => 'Weather triggers safety';
+
+  @override
+  String get weatherPanelWindMax => 'Wind speed max (km/h)';
+
+  @override
+  String get weatherPanelHumidityMax => 'Humidity max (%)';
+
+  @override
+  String get weatherPanelDewMargin => 'Dew-point margin (°C)';
+
+  @override
+  String get weatherPanelPressure => 'Pressure';
+
+  @override
+  String get weatherPanelWindSpeed => 'Wind speed';
+
+  @override
+  String get weatherPanelWindGust => 'Wind gust';
+
+  @override
+  String get weatherPanelWindDirection => 'Wind direction';
+
+  @override
+  String get weatherPanelRainRate => 'Rain rate';
+
+  @override
+  String get weatherPanelSkyQuality => 'Sky quality (SQM)';
+
+  @override
+  String get weatherPanelSqmTemperature => 'SQM sensor temp';
+
+  @override
+  String get weatherPanelNelm => 'Limiting magnitude (NELM)';
+
+  @override
+  String get weatherPanelLuminance => 'Sky luminance';
+
+  @override
+  String get weatherPanelNsu => 'Night sky units (NSU)';
+
+  @override
+  String get weatherPanelSunAltitude => 'Sun altitude';
+
+  @override
+  String get weatherPanelMoonAltitude => 'Moon altitude';
+
+  @override
+  String weatherPanelMoonLit(int percent, String phase) {
+    return '$percent% lit — $phase';
+  }
+
+  @override
+  String get weatherPanelNoSensors =>
+      'This weather station reports no sensors — showing computed sky data only.';
 
   @override
   String get deviceSkyQuality => 'Sky quality';
@@ -770,6 +972,19 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get deviceSkyAngle => 'Sky angle';
+
+  @override
+  String get rotatorPanelFramingNote =>
+      'Rotator angle is set by the center-and-rotate step whenever a target carries a position angle; there is no separate toggle.';
+
+  @override
+  String get rotatorPanelAngleField => 'Angle (°)';
+
+  @override
+  String get rotatorPanelSkyAngleBox => 'Move to sky angle (off = mechanical)';
+
+  @override
+  String get rotatorPanelEnterAngle => 'Enter an angle in 0–360.';
 
   @override
   String get deviceMechanicalAngle => 'Mechanical angle';
@@ -1049,6 +1264,132 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarAzimuth => 'Azimuth';
+
+  @override
+  String get polarOffsetArcseconds => 'arcseconds from the pole';
+
+  @override
+  String get polarOffsetArcminutes => 'arcminutes from the pole';
+
+  @override
+  String get polarOffsetDegrees => 'degrees from the pole';
+
+  @override
+  String get polarRatingGoodMeaning =>
+      'Fine with guiding; keep unguided exposures short.';
+
+  @override
+  String get polarRatingRoughMeaning =>
+      'Keep adjusting — stars will drift in longer exposures.';
+
+  @override
+  String get polarRatingFarOffMeaning =>
+      'Keep turning the knobs toward the arrows.';
+
+  @override
+  String get polarMoonNone => '0 × the Moon\'s width';
+
+  @override
+  String polarMoonTimes(String times) {
+    return '$times× the Moon\'s width';
+  }
+
+  @override
+  String polarMoonPart(int part) {
+    return '1/$part of the Moon\'s width';
+  }
+
+  @override
+  String get polarExposureRange =>
+      'Exposure must be more than 0 and at most 60 seconds.';
+
+  @override
+  String get polarConnectFirst => 'Connect to your rig first.';
+
+  @override
+  String get polarNoSolveRetrying =>
+      'No solve — check sky and focus. Retrying…';
+
+  @override
+  String polarNoSolveCount(int count) {
+    return 'No solve ($count) — check sky and focus.';
+  }
+
+  @override
+  String polarReticle(String size) {
+    return 'Reticle $size′ · rings 30″';
+  }
+
+  @override
+  String polarRing(String size) {
+    return 'Ring $size';
+  }
+
+  @override
+  String get polarAlignmentHeader => 'Alignment';
+
+  @override
+  String get polarTotalError => 'Total error';
+
+  @override
+  String get polarQualityHeader => 'Alignment quality';
+
+  @override
+  String get polarWaitingSolve => 'waiting for a solve';
+
+  @override
+  String get polarStarDrift => 'Star drift in a 5-min exposure';
+
+  @override
+  String polarDriftUpTo(String drift) {
+    return 'up to $drift';
+  }
+
+  @override
+  String get polarMoonCompare => 'Compared with the Moon';
+
+  @override
+  String get polarUnitsNote =>
+      '1° = 60′ (arcminutes)  ·  1′ = 60″ (arcseconds)  ·  the Moon is about 30′ across';
+
+  @override
+  String get polarTapEnlarge => 'Tap to enlarge';
+
+  @override
+  String polarFrameExposing(String elapsed, String total) {
+    return 'Exposing $elapsed / $total s…';
+  }
+
+  @override
+  String polarFrameSolving(String elapsed) {
+    return 'Downloading and solving… $elapsed s';
+  }
+
+  @override
+  String polarFrameTimes(String exposure, String capture, String solve) {
+    return '$exposure · capture $capture · solve $solve';
+  }
+
+  @override
+  String polarLastFrame(String exposure, String capture, String solve) {
+    return 'Last frame: $exposure exposure · capture $capture · solve $solve';
+  }
+
+  @override
+  String polarFramePointing(String ra, String dec) {
+    return 'RA $ra  Dec $dec';
+  }
+
+  @override
+  String get polarFrameNotSolved => 'did not solve';
+
+  @override
+  String get polarDidNotSolve => 'Did not solve';
+
+  @override
+  String polarSolvedAt(String pointing) {
+    return 'Solved: $pointing';
+  }
 
   @override
   String polarBoltWorse(String axis) {
@@ -2094,6 +2435,14 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get rotateOverlayMatch => 'framing matches';
+
+  @override
+  String rotateOverlayPlanned(String angle) {
+    return 'planned framing · $angle°';
+  }
+
+  @override
   String get rotateHintChecking => 'Checking at full resolution';
 
   @override
@@ -2407,6 +2756,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get planSomeStepsFailed =>
       'Something failed, so not all of the plan ran.';
+
+  @override
+  String get planNeverBegan =>
+      'The rig was not free in time, so the plan did not start.';
 
   @override
   String planStoppedAt(String step) {
@@ -2916,6 +3269,19 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guiderStateNotConnected => 'Not connected';
 
   @override
+  String get guiderCardUnreachable =>
+      'Could not reach the guider. Check the connection and try again.';
+
+  @override
+  String get guiderCardNone => 'No guider configured on this server.';
+
+  @override
+  String get guiderCardState => 'State';
+
+  @override
+  String get guiderCardProfile => 'Profile';
+
+  @override
   String guiderStateCalibrationStep(String direction, String step) {
     return '$direction step $step';
   }
@@ -2981,6 +3347,9 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get errorServer =>
       'your rig hit an error. Support → Logs has the details.';
+
+  @override
+  String get errorUnknown => 'Unknown error';
 
   @override
   String get errorRefused => 'your rig refused the request.';
@@ -3054,6 +3423,31 @@ class AppLocalizationsPt extends AppLocalizations {
   String get focusAutofocusSettings => 'Autofocus settings';
 
   @override
+  String get focuserPanelAutofocusLink =>
+      'Autofocus settings (Imaging → Autofocus)';
+
+  @override
+  String get focuserPanelTempComp => 'Temp. compensation';
+
+  @override
+  String get focuserPanelSteps => 'Steps (±)';
+
+  @override
+  String focuserPanelRange(int min, int max) {
+    return 'Range $min–$max';
+  }
+
+  @override
+  String get focuserPanelRelative => 'Relative move (− inward)';
+
+  @override
+  String get focuserPanelUseTempComp =>
+      'Use temperature compensation for this move';
+
+  @override
+  String get focuserPanelEnterTarget => 'Enter a target position.';
+
+  @override
   String get focusAutofocusCancelled => 'Autofocus was canceled.';
 
   @override
@@ -3082,6 +3476,87 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get focusBadgeLive => 'LIVE';
+
+  @override
+  String get liveViewFailed => 'Couldn\'t start Live View';
+
+  @override
+  String get liveViewStarting => 'Starting Live View…';
+
+  @override
+  String liveViewError(String reason) {
+    return 'Live View: $reason';
+  }
+
+  @override
+  String get captureNoServer => 'Not connected to a server.';
+
+  @override
+  String get captureTimedOut => 'Capture timed out.';
+
+  @override
+  String get viewerNoFrame => 'No frame yet';
+
+  @override
+  String get viewerNoFrameHint =>
+      'Take One to capture, or start a sequence in the Sequence tab';
+
+  @override
+  String exposureExposing(String subject) {
+    return 'Exposing · $subject';
+  }
+
+  @override
+  String exposureDownloading(String subject) {
+    return 'Downloading · $subject';
+  }
+
+  @override
+  String get exposureReadingOut => 'Reading out the sensor…';
+
+  @override
+  String get exposureFocusProbe => 'Focus probe';
+
+  @override
+  String get exposurePlateSolve => 'Plate solve';
+
+  @override
+  String get exposureSeconds => 'Exposure (s)';
+
+  @override
+  String get captureTakeOne => 'Take One';
+
+  @override
+  String get captureBin => 'Bin';
+
+  @override
+  String get captureDownloading => 'Downloading frame…';
+
+  @override
+  String get captureReady => 'Frame ready';
+
+  @override
+  String captureExposing(String seconds, String percent) {
+    return 'Exposing ${seconds}s… $percent%';
+  }
+
+  @override
+  String captureLeft(String seconds) {
+    return '~$seconds s left';
+  }
+
+  @override
+  String captureReadyIn(String seconds) {
+    return 'ready in ~$seconds s';
+  }
+
+  @override
+  String get captureWriting => 'Writing the FITS and registering…';
+
+  @override
+  String captureSoFar(String seconds) {
+    return '$seconds s so far';
+  }
 
   @override
   String get focusBadgeLast => 'LAST';
@@ -4356,6 +4831,62 @@ class AppLocalizationsPt extends AppLocalizations {
       'Choose your camera\'s cooling fan in Settings › Camera so it runs with the cooler.';
 
   @override
+  String get cameraPanelSensorType => 'Sensor type';
+
+  @override
+  String cameraPanelColor(String pattern) {
+    return 'Color ($pattern)';
+  }
+
+  @override
+  String get cameraPanelMono => 'Mono';
+
+  @override
+  String get cameraPanelGainRange => 'Gain range';
+
+  @override
+  String get cameraPanelOffsetRange => 'Offset range';
+
+  @override
+  String get cameraPanelMaxBinning => 'Max binning';
+
+  @override
+  String get cameraPanelReadoutMode => 'Readout mode';
+
+  @override
+  String get coolerNotSupported => 'Does not support cooling';
+
+  @override
+  String get coolerTargetHeader => 'Cooling target';
+
+  @override
+  String get coolerTargetLabel => 'Target temperature (°C)';
+
+  @override
+  String get coolerCustom => 'Custom (°C)';
+
+  @override
+  String get coolerSet => 'Set';
+
+  @override
+  String get coolerHeader => 'Cooling';
+
+  @override
+  String get coolerPower => 'Cooler power';
+
+  @override
+  String get coolerCoolingTo => 'Cooling to';
+
+  @override
+  String get coolerEnterTarget => 'Enter a target temperature.';
+
+  @override
+  String get coolingFanNeeded => 'Cooling fan (needed while cooling)';
+
+  @override
+  String get coolingFanBusy => 'Another switch action is in progress.';
+
+  @override
   String get coolingFanChoose => 'Choose';
 
   @override
@@ -4707,6 +5238,27 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get switchUnavailable => 'Unavailable';
+
+  @override
+  String get switchReadings => 'Readings';
+
+  @override
+  String get switchAttached => 'Attached';
+
+  @override
+  String get switchAbsent => 'Absent';
+
+  @override
+  String get switchAlwaysOn => 'Always on';
+
+  @override
+  String get switchOutput => 'Output';
+
+  @override
+  String get switchMode => 'Mode';
+
+  @override
   String get switchRemoveTip => 'Remove this switch';
 
   @override
@@ -4727,6 +5279,96 @@ class AppLocalizationsPt extends AppLocalizations {
   String equipmentRemoveTitle(String name) {
     return 'Remove $name?';
   }
+
+  @override
+  String get equipmentConnect => 'Connect…';
+
+  @override
+  String equipmentTypeWord(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'camera',
+      'mount': 'mount',
+      'focuser': 'focuser',
+      'filterWheel': 'filter wheel',
+      'rotator': 'rotator',
+      'flatPanel': 'flat panel',
+      'dome': 'dome',
+      'weather': 'weather station',
+      'safetyMonitor': 'safety monitor',
+      'switchDevice': 'switch',
+      'other': 'device',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String equipmentChipName(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Camera',
+      'mount': 'Mount',
+      'guider': 'Guider',
+      'focuser': 'Focuser',
+      'filterWheel': 'Filter Wheel',
+      'rotator': 'Rotator',
+      'flatPanel': 'Flat Panel',
+      'switchDevice': 'Switch',
+      'weather': 'Weather',
+      'safetyMonitor': 'Safety',
+      'dome': 'Dome',
+      'other': 'Device',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String equipmentNone(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'No camera connected.',
+      'mount': 'No mount connected.',
+      'focuser': 'No focuser connected.',
+      'filterWheel': 'No filter wheel connected.',
+      'rotator': 'No rotator connected.',
+      'flatPanel': 'No flat panel connected.',
+      'dome': 'No dome connected.',
+      'weather': 'No weather station connected.',
+      'safetyMonitor': 'No safety monitor connected.',
+      'other': 'No device connected.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String equipmentReadFailed(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Camera read failed',
+      'mount': 'Mount read failed',
+      'focuser': 'Focuser read failed',
+      'filterWheel': 'Filter wheel read failed',
+      'rotator': 'Rotator read failed',
+      'flatPanel': 'Flat panel read failed',
+      'other': 'Device read failed',
+    });
+    return '$_temp0 — check the device.';
+  }
+
+  @override
+  String get equipmentAutoConnect => 'Auto-connect on boot';
+
+  @override
+  String get equipmentEditStopRules =>
+      'Edit in Settings → Unattended running → When to stop';
+
+  @override
+  String get equipmentEditCalibration =>
+      'Edit in Settings → Your night → Calibration';
+
+  @override
+  String equipmentUpdatedAt(String time) {
+    return 'Updated: $time';
+  }
+
+  @override
+  String get equipmentMove => 'Move';
 
   @override
   String get switchRemoveBody =>
@@ -5288,6 +5930,56 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get deviceTrackingSpeed => 'Tracking speed';
+
+  @override
+  String get mountPanelManualControl => 'Manual control';
+
+  @override
+  String get mountPanelRa => 'RA (Right Ascension)';
+
+  @override
+  String get mountPanelDec => 'Dec (Declination)';
+
+  @override
+  String get mountPanelTargetRa => 'Target RA';
+
+  @override
+  String get mountPanelTargetDec => 'Target Dec';
+
+  @override
+  String get mountPanelSlewing => 'Slewing…';
+
+  @override
+  String get mountPanelRaField => 'RA (h)';
+
+  @override
+  String get mountPanelDecField => 'Dec (°)';
+
+  @override
+  String get mountPanelGoTo => 'GoTo';
+
+  @override
+  String get mountPanelEnterRaDec => 'Enter RA 0–24 h and Dec −90 to 90°.';
+
+  @override
+  String get mountPanelRunTitle => 'A run is in progress';
+
+  @override
+  String get mountPanelRunBody =>
+      'Slewing now stops guiding and pauses the run; it waits for you to resume it afterwards.';
+
+  @override
+  String get mountPanelLeaveRun => 'Leave the run';
+
+  @override
+  String get mountPanelSlewAnyway => 'Slew anyway';
+
+  @override
+  String get mountPanelNoRates => 'This mount reports no manual slew rates.';
+
+  @override
+  String get mountPanelPadHint =>
+      'Hold a direction to move; release to stop. Center stops all motion.';
 
   @override
   String get trackingRateSidereal => 'Sidereal';
@@ -5977,6 +6669,48 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get actionSave => 'save that';
+
+  @override
+  String get actionChangeThat => 'change that';
+
+  @override
+  String get actionMoveIt => 'move';
+
+  @override
+  String get actionSyncIt => 'sync';
+
+  @override
+  String get actionStopIt => 'stop';
+
+  @override
+  String get actionParkIt => 'park';
+
+  @override
+  String get actionUnparkIt => 'unpark';
+
+  @override
+  String get actionHomeIt => 'home';
+
+  @override
+  String get actionSlewIt => 'slew';
+
+  @override
+  String get actionNudgeMount => 'nudge the mount';
+
+  @override
+  String get actionSetTracking => 'set tracking';
+
+  @override
+  String get actionSetTrackingSpeed => 'set the tracking speed';
+
+  @override
+  String get actionSetParkPosition => 'set park position';
+
+  @override
+  String get actionSetReverse => 'set reverse';
+
+  @override
+  String get actionSetFan => 'set the fan';
 
   @override
   String get actionSaveHorizon => 'save the horizon skyline';
@@ -6811,6 +7545,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get calibrationStartQueueNow => 'Start queue';
 
   @override
+  String get calibrationQueueWaits =>
+      'The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.';
+
+  @override
   String imagingMosaicHelp(int min, int max) {
     return 'Ranks Tonight\'s Sky framing for a mosaic of this many tiles ($min–$max each way). 1×1 is a single frame.';
   }
@@ -6978,6 +7716,40 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get checklistConnect => 'Connect equipment';
+
+  @override
+  String get checklistConnectAbout =>
+      'A session needs at least the mount and the main camera. Use the equipment chips along the top bar to connect; each row below jumps to that device\'s settings.';
+
+  @override
+  String get checklistGuiderNotSetUp =>
+      'The guider hasn\'t been set up yet — polar alignment and guiding both need it. The wizard walks through camera, optics, mount and darks in a couple of minutes.';
+
+  @override
+  String get checklistGuiderNeeded =>
+      'Polar alignment also needs the guide camera (through the guider).';
+
+  @override
+  String get checklistGuiderSetUp => 'Set up the guider…';
+
+  @override
+  String get checklistGuiderAgain => 'Re-run guider wizard…';
+
+  @override
+  String get checklistGuiderSettings => 'All guider settings…';
+
+  @override
+  String get checklistConnecting => 'Connecting…';
+
+  @override
+  String get checklistConfigure => 'Configure…';
+
+  @override
+  String get checklistCalibrationPane =>
+      'Darks, flats and the dark library live in the calibration screen. A good library is reusable across nights — capture when your optical train or camera settings change.';
+
+  @override
+  String get checklistOpenCalibration => 'Open Calibration';
 
   @override
   String get checklistMountCameraConnected => 'Mount and camera connected';
@@ -7502,7 +8274,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wizardBasicsGpsTip =>
-      'Tip: plug a USB GPS dongle into this computer and turn on Settings → Site → GPS on this computer. No mount GPS needed.';
+      'Tip: plug a USB GPS dongle into this computer and turn on Settings → Where you observe → GPS on this computer. No mount GPS needed.';
 
   @override
   String get wizardBasicsGpsEdited =>
@@ -7512,6 +8284,92 @@ class AppLocalizationsPt extends AppLocalizations {
   String wizardBasicsGpsFilled(String source) {
     return 'Filled from $source.';
   }
+
+  @override
+  String gpsFillDongle(String device) {
+    return 'the GPS dongle on $device';
+  }
+
+  @override
+  String gpsFillDongleEnabled(String device) {
+    return 'the GPS dongle on $device (now enabled in Settings → Where you observe → Time sync)';
+  }
+
+  @override
+  String gpsFillRigPosition(String source) {
+    return 'the rig\'s last known position (source: $source)';
+  }
+
+  @override
+  String gpsFillOwnLocation(String device) {
+    return '$device\'s own location';
+  }
+
+  @override
+  String gpsFillNoServer(String what) {
+    return 'No server connected, $what';
+  }
+
+  @override
+  String gpsFillRigUnread(String what) {
+    return 'Couldn\'t read the rig\'s position, $what';
+  }
+
+  @override
+  String gpsFillRigNone(String what) {
+    return 'The rig has no position yet, $what';
+  }
+
+  @override
+  String gpsFillNoLocation(String device) {
+    return '$device couldn\'t provide a location.';
+  }
+
+  @override
+  String gpsFillBlocked(String device) {
+    return '$device\'s location permission is blocked.';
+  }
+
+  @override
+  String gpsFillStale(String device, int minutes) {
+    return '$device\'s location is stale ($minutes min old), so it was not filled.';
+  }
+
+  @override
+  String gpsFillTooSlow(String device) {
+    return '$device couldn\'t fix a position in time.';
+  }
+
+  @override
+  String get gpsFillAllowMac =>
+      'Open System Settings → Privacy & Security → Location Services and allow OpenAstro Ara, then click Fill from GPS again.';
+
+  @override
+  String get gpsFillAllowWindows =>
+      'Open Settings → Privacy & security → Location and allow desktop apps to access your location, then click Fill from GPS again.';
+
+  @override
+  String get gpsFillAllowLinux =>
+      'On Linux there is no system location service to fall back on — plug a USB GPS dongle into this computer (Settings → Where you observe → GPS on this computer).';
+
+  @override
+  String get gpsFillAllowAndroid =>
+      'Open Settings → Apps → OpenAstro Ara → Permissions → Location and allow it while using the app, then tap Fill from GPS again.';
+
+  @override
+  String get gpsFillAllowApple =>
+      'Open Settings → Privacy & Security → Location Services → OpenAstro Ara and allow While Using the App, then tap Fill from GPS again.';
+
+  @override
+  String get gpsFillNoFixPhone =>
+      'Make sure Location is on and try again with a clear view of the sky.';
+
+  @override
+  String get gpsFillNoFixDesktop =>
+      'Desktop location needs a network connection — connect to one, or plug a USB GPS dongle into this computer (Settings → Where you observe → GPS on this computer).';
+
+  @override
+  String get gpsFillSave => 'Press Save to persist.';
 
   @override
   String get wizardBasicsLatitude => 'Latitude (°)';
@@ -9418,6 +10276,27 @@ class AppLocalizationsPt extends AppLocalizations {
       'End Night is already running. Wait for it to finish, or cancel it, before starting it again.';
 
   @override
+  String refusalAnotherPlanRunning(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is not over yet. Stop it first.',
+      'other': 'Not started: another plan is not over yet. Stop it first.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String refusalAnotherPlanStopping(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is still stopping. Try again in a moment.',
+      'other':
+          'Not started: another plan is still stopping. Try again in a moment.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get refusalMountPositionUnverified =>
       'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
@@ -10319,6 +11198,7 @@ class AppLocalizationsPt extends AppLocalizations {
       locale: localeName,
       other: '$count minutes ago',
       one: '1 minute ago',
+      zero: 'less than 1 minute ago',
     );
     return '$_temp0';
   }
@@ -10377,7 +11257,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get noticeSkyFlatsOtherPlan =>
-      'Twilight flats canceled: another plan is running';
+      'Flats canceled: another plan is running';
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
@@ -11268,6 +12148,25 @@ class AppLocalizationsPt extends AppLocalizations {
   String get solveFrameLastFrame => 'LAST FRAME';
 
   @override
+  String get solvePanelSolving => 'Solving with ASTAP…';
+
+  @override
+  String get solvePanelReady =>
+      'Solve the captured frame for its sky coordinates.';
+
+  @override
+  String get solvePanelNoFrame => 'Capture a frame, then solve it.';
+
+  @override
+  String get solvePanelNoSolution =>
+      'No solution — too few stars or wrong field. Try a longer exposure.';
+
+  @override
+  String solvePanelResult(String ra, String dec, String angle, String scale) {
+    return 'RA $ra Dec $dec Rot $angle Scale $scale';
+  }
+
+  @override
   String get guideGraphOpen => 'Guiding graph';
 
   @override
@@ -11644,6 +12543,53 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get stepUndo => 'Undo';
+
+  @override
+  String sequencerDeleted(String label) {
+    return 'Deleted $label';
+  }
+
+  @override
+  String get liveEditLocked =>
+      'Items at or before the running one are locked while it runs.';
+
+  @override
+  String get liveEditSaved =>
+      'Saved. Frames that start now use the new settings.';
+
+  @override
+  String liveEditItemGone(String keys) {
+    return 'The plan changed on the rig and an item you edited is gone, so your change to $keys was not kept.';
+  }
+
+  @override
+  String get liveEditBusy =>
+      'Hold on — the previous change is still being applied.';
+
+  @override
+  String liveEditFixedValue(String key) {
+    return '$key can\'t be changed while the run is going. Stop the run to change it.';
+  }
+
+  @override
+  String get liveEditUnsavedLayout =>
+      'Your unsaved changes add, remove or move items, and the running plan can\'t take them. Undo them, then try again.';
+
+  @override
+  String get liveEditStructure =>
+      'While the run is going you can change settings and add, remove or reorder upcoming items. Adding or removing a loop rule or trigger needs the run to finish.';
+
+  @override
+  String get liveEditSpotPassed =>
+      'That spot has already run — add after the current item.';
+
+  @override
+  String get liveEditItemStarted =>
+      'That item has already started — use Skip to drop the current one, or wait for it to finish.';
+
+  @override
+  String get liveEditOtherGroup =>
+      'While running, items can be reordered within their group — moving into a different group needs the run to finish.';
 
   @override
   String get stepDetails => 'Details';
@@ -13882,6 +14828,42 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceNoFilters => 'Esta roda não informa filtros.';
 
   @override
+  String get wheelPanelHomeOnConnect =>
+      'Ir para a posição 0 na primeira conexão';
+
+  @override
+  String get wheelPanelUseOffsets =>
+      'Mover o focalizador pelo offset de cada filtro';
+
+  @override
+  String get wheelPanelManualFilters => 'Filtros (roda de filtros manual)';
+
+  @override
+  String get wheelPanelSlotLabels => 'Nomes das posições (para sequências)';
+
+  @override
+  String get wheelPanelEmptyUnused => 'Vazio = não usada';
+
+  @override
+  String get wheelPanelChanging => 'Trocando…';
+
+  @override
+  String wheelPanelCurrentSlot(String filter, int position) {
+    return '$filter (posição $position)';
+  }
+
+  @override
+  String get wheelPanelCurrentFilter => 'Filtro atual';
+
+  @override
+  String get wheelPanelNoSlots => 'Esta roda de filtros não informa posições.';
+
+  @override
+  String wheelPanelFocusOffset(int steps) {
+    return 'offset de foco $steps';
+  }
+
+  @override
   String get deviceCouldntChangeFilter => 'Não foi possível trocar o filtro';
 
   @override
@@ -13965,6 +14947,60 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceCoverMoving => 'Tampa em movimento…';
+
+  @override
+  String get flatPanelCapture => 'Captura de flats';
+
+  @override
+  String get flatPanelBrightnessTarget => 'Alvo do brilho automático';
+
+  @override
+  String flatPanelOfCameraRange(String percent) {
+    return '$percent% da faixa da câmera';
+  }
+
+  @override
+  String get flatPanelTolerance => 'Tolerância do alvo (%)';
+
+  @override
+  String get flatPanelFramesPerFilter => 'Quadros por filtro';
+
+  @override
+  String get flatPanelCoverOpen => 'Tampa aberta';
+
+  @override
+  String get flatPanelCoverClosed => 'Tampa fechada';
+
+  @override
+  String get flatPanelOpen => 'Abrir';
+
+  @override
+  String get flatPanelLightOnAfterCover =>
+      'Aguardando a tampa para depois ligar a luz…';
+
+  @override
+  String get flatPanelLightOffAfterCover =>
+      'Aguardando a tampa para depois desligar a luz…';
+
+  @override
+  String get flatPanelLightWarming => 'Luz aquecendo…';
+
+  @override
+  String get flatPanelTurningOn => 'Ligando a luz…';
+
+  @override
+  String get flatPanelTurningOff => 'Desligando a luz…';
+
+  @override
+  String flatPanelLightOn(int level) {
+    return 'Luz ligada · brilho $level';
+  }
+
+  @override
+  String get flatPanelLightOff => 'Luz desligada';
+
+  @override
+  String get flatPanelReadingRange => 'Lendo a faixa de brilho do painel…';
 
   @override
   String get deviceLightWarmingUp => 'Luz aquecendo…';
@@ -14097,6 +15133,35 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get domePanelSlewing => 'Girando…';
 
   @override
+  String get domePanelAutoConnectHint =>
+      'Desligado por padrão — conectar a cúpula move a janela';
+
+  @override
+  String get domePanelOpenShutter => 'Abrir a janela';
+
+  @override
+  String get domePanelCloseShutter => 'Fechar a janela';
+
+  @override
+  String get domePanelSetParkHere => 'Definir estacionamento aqui';
+
+  @override
+  String get domePanelFindHome => 'Buscar posição inicial';
+
+  @override
+  String get domePanelAzimuthField => 'Azimute (°)';
+
+  @override
+  String get domePanelAzimuthRange => '0 a <360';
+
+  @override
+  String get domePanelSlew => 'Girar';
+
+  @override
+  String get domePanelEnterAzimuth =>
+      'Digite um azimute de 0 até 360 (360 não incluído).';
+
+  @override
   String get deviceDomeReadFailed =>
       'Falha ao ler a cúpula — verifique o dispositivo.';
 
@@ -14219,7 +15284,91 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Falha ao ler os sensores — verifique o dispositivo.';
 
   @override
+  String get safetyPanelBehavior => 'Comportamento';
+
+  @override
+  String get safetyPanelOnUnsafe => 'Ao ficar inseguro';
+
+  @override
+  String get safetyPanelAutoResume => 'Retomar sozinho quando seguro';
+
+  @override
+  String get safetyPanelResumeDelay => 'Espera para retomar (min)';
+
+  @override
+  String get safetyPanelPauseAndPark => 'Pausar + estacionar + fechar a cúpula';
+
+  @override
+  String get safetyPanelParkOnly => 'Só estacionar';
+
+  @override
+  String get safetyPanelAbortAndPark => 'Abortar a sequência + estacionar';
+
+  @override
+  String get safetyPanelIgnore => 'Ignorar (não recomendado)';
+
+  @override
   String get deviceCloudCover => 'Nebulosidade';
+
+  @override
+  String get weatherPanelThresholds => 'Limites';
+
+  @override
+  String get weatherPanelTriggers => 'O clima aciona a segurança';
+
+  @override
+  String get weatherPanelWindMax => 'Vento máximo (km/h)';
+
+  @override
+  String get weatherPanelHumidityMax => 'Umidade máxima (%)';
+
+  @override
+  String get weatherPanelDewMargin => 'Margem do ponto de orvalho (°C)';
+
+  @override
+  String get weatherPanelPressure => 'Pressão';
+
+  @override
+  String get weatherPanelWindSpeed => 'Velocidade do vento';
+
+  @override
+  String get weatherPanelWindGust => 'Rajada de vento';
+
+  @override
+  String get weatherPanelWindDirection => 'Direção do vento';
+
+  @override
+  String get weatherPanelRainRate => 'Intensidade da chuva';
+
+  @override
+  String get weatherPanelSkyQuality => 'Qualidade do céu (SQM)';
+
+  @override
+  String get weatherPanelSqmTemperature => 'Temp. do sensor SQM';
+
+  @override
+  String get weatherPanelNelm => 'Magnitude limite (NELM)';
+
+  @override
+  String get weatherPanelLuminance => 'Luminância do céu';
+
+  @override
+  String get weatherPanelNsu => 'Unidades de céu noturno (NSU)';
+
+  @override
+  String get weatherPanelSunAltitude => 'Altitude do Sol';
+
+  @override
+  String get weatherPanelMoonAltitude => 'Altitude da Lua';
+
+  @override
+  String weatherPanelMoonLit(int percent, String phase) {
+    return '$percent% iluminada — $phase';
+  }
+
+  @override
+  String get weatherPanelNoSensors =>
+      'Esta estação do clima não informa sensores — mostrando só dados do céu calculados.';
 
   @override
   String get deviceSkyQuality => 'Qualidade do céu';
@@ -14441,6 +15590,20 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceSkyAngle => 'Ângulo no céu';
+
+  @override
+  String get rotatorPanelFramingNote =>
+      'O ângulo do rotador é definido pela etapa que centraliza e gira, sempre que um alvo tem um ângulo de posição; não há uma opção separada.';
+
+  @override
+  String get rotatorPanelAngleField => 'Ângulo (°)';
+
+  @override
+  String get rotatorPanelSkyAngleBox =>
+      'Mover para o ângulo no céu (desmarcado = mecânico)';
+
+  @override
+  String get rotatorPanelEnterAngle => 'Digite um ângulo de 0 a 360.';
 
   @override
   String get deviceMechanicalAngle => 'Ângulo mecânico';
@@ -14724,6 +15887,132 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarAzimuth => 'Azimute';
+
+  @override
+  String get polarOffsetArcseconds => 'segundos de arco do polo';
+
+  @override
+  String get polarOffsetArcminutes => 'minutos de arco do polo';
+
+  @override
+  String get polarOffsetDegrees => 'graus do polo';
+
+  @override
+  String get polarRatingGoodMeaning =>
+      'Bom com guiagem; mantenha curtas as exposições sem guiagem.';
+
+  @override
+  String get polarRatingRoughMeaning =>
+      'Continue ajustando — as estrelas vão derivar em exposições longas.';
+
+  @override
+  String get polarRatingFarOffMeaning =>
+      'Continue girando os parafusos no sentido das setas.';
+
+  @override
+  String get polarMoonNone => '0 × a largura da Lua';
+
+  @override
+  String polarMoonTimes(String times) {
+    return '$times× a largura da Lua';
+  }
+
+  @override
+  String polarMoonPart(int part) {
+    return '1/$part da largura da Lua';
+  }
+
+  @override
+  String get polarExposureRange =>
+      'A exposição deve ser maior que 0 e de no máximo 60 segundos.';
+
+  @override
+  String get polarConnectFirst => 'Conecte-se ao seu setup primeiro.';
+
+  @override
+  String get polarNoSolveRetrying =>
+      'Sem plate solve — verifique o céu e o foco. Tentando de novo…';
+
+  @override
+  String polarNoSolveCount(int count) {
+    return 'Sem plate solve ($count) — verifique o céu e o foco.';
+  }
+
+  @override
+  String polarReticle(String size) {
+    return 'Retículo $size′ · anéis de 30″';
+  }
+
+  @override
+  String polarRing(String size) {
+    return 'Anel $size';
+  }
+
+  @override
+  String get polarAlignmentHeader => 'Alinhamento';
+
+  @override
+  String get polarTotalError => 'Erro total';
+
+  @override
+  String get polarQualityHeader => 'Qualidade do alinhamento';
+
+  @override
+  String get polarWaitingSolve => 'aguardando um plate solve';
+
+  @override
+  String get polarStarDrift => 'Deriva das estrelas em uma exposição de 5 min';
+
+  @override
+  String polarDriftUpTo(String drift) {
+    return 'até $drift';
+  }
+
+  @override
+  String get polarMoonCompare => 'Comparado com a Lua';
+
+  @override
+  String get polarUnitsNote =>
+      '1° = 60′ (minutos de arco)  ·  1′ = 60″ (segundos de arco)  ·  a Lua tem cerca de 30′ de largura';
+
+  @override
+  String get polarTapEnlarge => 'Toque para ampliar';
+
+  @override
+  String polarFrameExposing(String elapsed, String total) {
+    return 'Expondo $elapsed / $total s…';
+  }
+
+  @override
+  String polarFrameSolving(String elapsed) {
+    return 'Baixando e fazendo o plate solve… $elapsed s';
+  }
+
+  @override
+  String polarFrameTimes(String exposure, String capture, String solve) {
+    return '$exposure · captura $capture · plate solve $solve';
+  }
+
+  @override
+  String polarLastFrame(String exposure, String capture, String solve) {
+    return 'Último quadro: exposição de $exposure · captura $capture · plate solve $solve';
+  }
+
+  @override
+  String polarFramePointing(String ra, String dec) {
+    return 'AR $ra  Dec $dec';
+  }
+
+  @override
+  String get polarFrameNotSolved => 'sem plate solve';
+
+  @override
+  String get polarDidNotSolve => 'Sem plate solve';
+
+  @override
+  String polarSolvedAt(String pointing) {
+    return 'Resolvido: $pointing';
+  }
 
   @override
   String polarBoltWorse(String axis) {
@@ -15373,7 +16662,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String shellSiteFrom(String source) {
-    return 'Local obtido de $source';
+    return 'Local obtido com $source';
   }
 
   @override
@@ -15777,6 +17066,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get rotateOverlayMatch => 'o enquadramento bate';
+
+  @override
+  String rotateOverlayPlanned(String angle) {
+    return 'enquadramento planejado · $angle°';
+  }
+
+  @override
   String get rotateHintChecking => 'Conferindo em resolução total';
 
   @override
@@ -16094,6 +17391,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get planSomeStepsFailed =>
       'Algo falhou, então nem todo o plano rodou.';
+
+  @override
+  String get planNeverBegan =>
+      'O setup não ficou livre a tempo, então o plano não começou.';
 
   @override
   String planStoppedAt(String step) {
@@ -16607,6 +17908,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get guiderStateNotConnected => 'Não conectado';
 
   @override
+  String get guiderCardUnreachable =>
+      'Não foi possível falar com o guia. Verifique a conexão e tente de novo.';
+
+  @override
+  String get guiderCardNone => 'Nenhum guia configurado neste servidor.';
+
+  @override
+  String get guiderCardState => 'Estado';
+
+  @override
+  String get guiderCardProfile => 'Perfil';
+
+  @override
   String guiderStateCalibrationStep(String direction, String step) {
     return '$direction passo $step';
   }
@@ -16672,6 +17986,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get errorServer =>
       'seu setup teve um erro. Suporte → Logs tem os detalhes.';
+
+  @override
+  String get errorUnknown => 'Erro desconhecido';
 
   @override
   String get errorRefused => 'seu setup recusou a solicitação.';
@@ -16745,6 +18062,31 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get focusAutofocusSettings => 'Configurações do foco automático';
 
   @override
+  String get focuserPanelAutofocusLink =>
+      'Configurações do foco automático (Imaging → Autofocus)';
+
+  @override
+  String get focuserPanelTempComp => 'Compensação de temp.';
+
+  @override
+  String get focuserPanelSteps => 'Passos (±)';
+
+  @override
+  String focuserPanelRange(int min, int max) {
+    return 'Faixa $min–$max';
+  }
+
+  @override
+  String get focuserPanelRelative => 'Movimento relativo (− para dentro)';
+
+  @override
+  String get focuserPanelUseTempComp =>
+      'Usar compensação de temperatura neste movimento';
+
+  @override
+  String get focuserPanelEnterTarget => 'Digite uma posição alvo.';
+
+  @override
   String get focusAutofocusCancelled => 'O foco automático foi cancelado.';
 
   @override
@@ -16773,6 +18115,87 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get focusBadgeLive => 'AO VIVO';
+
+  @override
+  String get liveViewFailed => 'Não foi possível iniciar o Live View';
+
+  @override
+  String get liveViewStarting => 'Iniciando o Live View…';
+
+  @override
+  String liveViewError(String reason) {
+    return 'Live View: $reason';
+  }
+
+  @override
+  String get captureNoServer => 'Sem conexão com um servidor.';
+
+  @override
+  String get captureTimedOut => 'A captura não terminou a tempo.';
+
+  @override
+  String get viewerNoFrame => 'Nenhum quadro ainda';
+
+  @override
+  String get viewerNoFrameHint =>
+      'Use Fazer um quadro para capturar ou inicie uma sequência na aba Sequência';
+
+  @override
+  String exposureExposing(String subject) {
+    return 'Expondo · $subject';
+  }
+
+  @override
+  String exposureDownloading(String subject) {
+    return 'Baixando · $subject';
+  }
+
+  @override
+  String get exposureReadingOut => 'Lendo o sensor…';
+
+  @override
+  String get exposureFocusProbe => 'Teste de foco';
+
+  @override
+  String get exposurePlateSolve => 'Plate solve';
+
+  @override
+  String get exposureSeconds => 'Exposição (s)';
+
+  @override
+  String get captureTakeOne => 'Fazer um quadro';
+
+  @override
+  String get captureBin => 'Bin';
+
+  @override
+  String get captureDownloading => 'Baixando o quadro…';
+
+  @override
+  String get captureReady => 'Quadro pronto';
+
+  @override
+  String captureExposing(String seconds, String percent) {
+    return 'Expondo $seconds s… $percent%';
+  }
+
+  @override
+  String captureLeft(String seconds) {
+    return 'faltam ~$seconds s';
+  }
+
+  @override
+  String captureReadyIn(String seconds) {
+    return 'pronto em ~$seconds s';
+  }
+
+  @override
+  String get captureWriting => 'Gravando o FITS e registrando…';
+
+  @override
+  String captureSoFar(String seconds) {
+    return '$seconds s até agora';
+  }
 
   @override
   String get focusBadgeLast => 'ÚLTIMO';
@@ -17652,7 +19075,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guideTipFocusGuideCamera =>
-      'A câmera de guiagem parece fora de foco: ajuste o foco da luneta de guiagem para estrelas menores.';
+      'A câmera de guiagem parece fora de foco: ajuste o foco da luneta guia para estrelas menores.';
 
   @override
   String get guideTipBrighterStar =>
@@ -17668,7 +19091,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guideTipBinGuideCamera =>
-      'Os pixels da câmera de guiagem são muito pequenos para esta luneta: experimente usar binning na câmera de guiagem.';
+      'Os pixels da câmera de guiagem são muito pequenos para esta luneta guia: experimente usar binning na câmera de guiagem.';
 
   @override
   String guideToolFailed(String reason) {
@@ -18060,6 +19483,63 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Escolha a ventoinha de refrigeração da sua câmera em Ajustes › Câmera para que ela funcione com a refrigeração.';
 
   @override
+  String get cameraPanelSensorType => 'Tipo de sensor';
+
+  @override
+  String cameraPanelColor(String pattern) {
+    return 'Colorido ($pattern)';
+  }
+
+  @override
+  String get cameraPanelMono => 'Mono';
+
+  @override
+  String get cameraPanelGainRange => 'Faixa de ganho';
+
+  @override
+  String get cameraPanelOffsetRange => 'Faixa de offset';
+
+  @override
+  String get cameraPanelMaxBinning => 'Binning máximo';
+
+  @override
+  String get cameraPanelReadoutMode => 'Modo de leitura';
+
+  @override
+  String get coolerNotSupported => 'Não tem refrigeração';
+
+  @override
+  String get coolerTargetHeader => 'Alvo da refrigeração';
+
+  @override
+  String get coolerTargetLabel => 'Temperatura alvo (°C)';
+
+  @override
+  String get coolerCustom => 'Outra (°C)';
+
+  @override
+  String get coolerSet => 'Definir';
+
+  @override
+  String get coolerHeader => 'Refrigeração';
+
+  @override
+  String get coolerPower => 'Potência da refrigeração';
+
+  @override
+  String get coolerCoolingTo => 'Resfriando até';
+
+  @override
+  String get coolerEnterTarget => 'Digite uma temperatura alvo.';
+
+  @override
+  String get coolingFanNeeded =>
+      'Ventoinha de refrigeração (necessária ao refrigerar)';
+
+  @override
+  String get coolingFanBusy => 'Outra ação no switch está em andamento.';
+
+  @override
   String get coolingFanChoose => 'Escolher';
 
   @override
@@ -18413,6 +19893,27 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get switchUnavailable => 'Indisponível';
+
+  @override
+  String get switchReadings => 'Leituras';
+
+  @override
+  String get switchAttached => 'Conectado';
+
+  @override
+  String get switchAbsent => 'Ausente';
+
+  @override
+  String get switchAlwaysOn => 'Sempre ligado';
+
+  @override
+  String get switchOutput => 'Saída';
+
+  @override
+  String get switchMode => 'Modo';
+
+  @override
   String get switchRemoveTip => 'Remover este switch';
 
   @override
@@ -18435,6 +19936,96 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String equipmentRemoveTitle(String name) {
     return 'Remover $name?';
   }
+
+  @override
+  String get equipmentConnect => 'Conectar…';
+
+  @override
+  String equipmentTypeWord(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'câmera',
+      'mount': 'montagem',
+      'focuser': 'focalizador',
+      'filterWheel': 'roda de filtros',
+      'rotator': 'rotador',
+      'flatPanel': 'painel de flat',
+      'dome': 'cúpula',
+      'weather': 'estação do clima',
+      'safetyMonitor': 'monitor de segurança',
+      'switchDevice': 'switch',
+      'other': 'dispositivo',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String equipmentChipName(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Câmera',
+      'mount': 'Montagem',
+      'guider': 'Guia',
+      'focuser': 'Focalizador',
+      'filterWheel': 'Roda de filtros',
+      'rotator': 'Rotador',
+      'flatPanel': 'Painel de flat',
+      'switchDevice': 'Switch',
+      'weather': 'Clima',
+      'safetyMonitor': 'Segurança',
+      'dome': 'Cúpula',
+      'other': 'Dispositivo',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String equipmentNone(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Nenhuma câmera conectada.',
+      'mount': 'Nenhuma montagem conectada.',
+      'focuser': 'Nenhum focalizador conectado.',
+      'filterWheel': 'Nenhuma roda de filtros conectada.',
+      'rotator': 'Nenhum rotador conectado.',
+      'flatPanel': 'Nenhum painel de flat conectado.',
+      'dome': 'Nenhuma cúpula conectada.',
+      'weather': 'Nenhuma estação do clima conectada.',
+      'safetyMonitor': 'Nenhum monitor de segurança conectado.',
+      'other': 'Nenhum dispositivo conectado.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String equipmentReadFailed(String device) {
+    String _temp0 = intl.Intl.selectLogic(device, {
+      'camera': 'Falha ao ler a câmera',
+      'mount': 'Falha ao ler a montagem',
+      'focuser': 'Falha ao ler o focalizador',
+      'filterWheel': 'Falha ao ler a roda de filtros',
+      'rotator': 'Falha ao ler o rotador',
+      'flatPanel': 'Falha ao ler o painel de flat',
+      'other': 'Falha ao ler o dispositivo',
+    });
+    return '$_temp0 — verifique o dispositivo.';
+  }
+
+  @override
+  String get equipmentAutoConnect => 'Conectar automaticamente ao ligar';
+
+  @override
+  String get equipmentEditStopRules =>
+      'Edite em Configurações → Unattended running → When to stop';
+
+  @override
+  String get equipmentEditCalibration =>
+      'Edite em Configurações → Your night → Calibration';
+
+  @override
+  String equipmentUpdatedAt(String time) {
+    return 'Atualizado: $time';
+  }
+
+  @override
+  String get equipmentMove => 'Mover';
 
   @override
   String get switchRemoveBody =>
@@ -19009,6 +20600,58 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceTrackingSpeed => 'Velocidade de rastreio';
+
+  @override
+  String get mountPanelManualControl => 'Controle manual';
+
+  @override
+  String get mountPanelRa => 'AR (ascensão reta)';
+
+  @override
+  String get mountPanelDec => 'Dec (declinação)';
+
+  @override
+  String get mountPanelTargetRa => 'AR do alvo';
+
+  @override
+  String get mountPanelTargetDec => 'Dec do alvo';
+
+  @override
+  String get mountPanelSlewing => 'Movendo…';
+
+  @override
+  String get mountPanelRaField => 'AR (h)';
+
+  @override
+  String get mountPanelDecField => 'Dec (°)';
+
+  @override
+  String get mountPanelGoTo => 'Ir até';
+
+  @override
+  String get mountPanelEnterRaDec =>
+      'Digite AR de 0 a 24 h e Dec de −90 a 90°.';
+
+  @override
+  String get mountPanelRunTitle => 'Uma sequência está em andamento';
+
+  @override
+  String get mountPanelRunBody =>
+      'Mover agora para a guiagem e pausa a sequência; depois ela espera você retomar.';
+
+  @override
+  String get mountPanelLeaveRun => 'Não interromper';
+
+  @override
+  String get mountPanelSlewAnyway => 'Mover mesmo assim';
+
+  @override
+  String get mountPanelNoRates =>
+      'Esta montagem não informa velocidades de movimento manual.';
+
+  @override
+  String get mountPanelPadHint =>
+      'Segure uma direção para mover; solte para parar. O centro para todo movimento.';
 
   @override
   String get trackingRateSidereal => 'Sideral';
@@ -19701,6 +21344,48 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get actionSave => 'salvar isso';
+
+  @override
+  String get actionChangeThat => 'mudar isso';
+
+  @override
+  String get actionMoveIt => 'mover';
+
+  @override
+  String get actionSyncIt => 'sincronizar';
+
+  @override
+  String get actionStopIt => 'parar';
+
+  @override
+  String get actionParkIt => 'estacionar';
+
+  @override
+  String get actionUnparkIt => 'desestacionar';
+
+  @override
+  String get actionHomeIt => 'ir para a posição inicial';
+
+  @override
+  String get actionSlewIt => 'mover a montagem';
+
+  @override
+  String get actionNudgeMount => 'mover a montagem';
+
+  @override
+  String get actionSetTracking => 'mudar o rastreamento';
+
+  @override
+  String get actionSetTrackingSpeed => 'mudar a velocidade de rastreio';
+
+  @override
+  String get actionSetParkPosition => 'definir a posição de estacionamento';
+
+  @override
+  String get actionSetReverse => 'inverter a direção';
+
+  @override
+  String get actionSetFan => 'ajustar a ventoinha';
 
   @override
   String get actionSaveHorizon => 'salvar o horizonte';
@@ -20549,6 +22234,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationStartQueueNow => 'Iniciar fila';
 
   @override
+  String get calibrationQueueWaits =>
+      'Os quadros de calibração estão na fila após os seus alvos. Inicie a fila quando o plano em andamento terminar.';
+
+  @override
   String imagingMosaicHelp(int min, int max) {
     return 'Classifica o enquadramento do Céu desta noite para um mosaico com esta quantidade de painéis ($min–$max em cada direção). 1×1 é um único quadro.';
   }
@@ -20661,14 +22350,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get rigSetupOpticsAction => 'Configurar ótica';
 
   @override
-  String get rigSetupGuideScope => 'Luneta de guiagem';
+  String get rigSetupGuideScope => 'Luneta guia';
 
   @override
   String get rigSetupGuideScopeMissing =>
       'A distância focal da guiagem ou o tamanho do pixel da câmera de guiagem não está definido.';
 
   @override
-  String get rigSetupGuideScopeAction => 'Definir luneta de guiagem';
+  String get rigSetupGuideScopeAction => 'Definir luneta guia';
 
   @override
   String get rigSetupCalibration => 'Calibração do guia';
@@ -20719,6 +22408,40 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get checklistConnect => 'Conectar os dispositivos';
+
+  @override
+  String get checklistConnectAbout =>
+      'Uma sessão precisa pelo menos da montagem e da câmera principal. Use os ícones de equipamento na barra superior para conectar; cada linha abaixo leva às configurações daquele dispositivo.';
+
+  @override
+  String get checklistGuiderNotSetUp =>
+      'O guia ainda não foi configurado — o alinhamento polar e a guiagem precisam dele. O assistente passa por câmera, óptica, montagem e darks em poucos minutos.';
+
+  @override
+  String get checklistGuiderNeeded =>
+      'O alinhamento polar também precisa da câmera de guiagem (pelo guia).';
+
+  @override
+  String get checklistGuiderSetUp => 'Configurar o guia…';
+
+  @override
+  String get checklistGuiderAgain => 'Refazer o assistente do guia…';
+
+  @override
+  String get checklistGuiderSettings => 'Todas as configurações do guia…';
+
+  @override
+  String get checklistConnecting => 'Conectando…';
+
+  @override
+  String get checklistConfigure => 'Configurar…';
+
+  @override
+  String get checklistCalibrationPane =>
+      'Os darks, os flats e a biblioteca de darks ficam na tela de calibração. Uma boa biblioteca serve para várias noites — capture quando o seu trem óptico ou as configurações da câmera mudarem.';
+
+  @override
+  String get checklistOpenCalibration => 'Abrir a calibração';
 
   @override
   String get checklistMountCameraConnected => 'Montagem e câmera conectadas';
@@ -21249,7 +22972,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardBasicsGpsTip =>
-      'Dica: conecte um GPS USB a este computador e ative Configurações → Local → GPS neste computador. Não precisa de GPS na montagem.';
+      'Dica: conecte um GPS USB a este computador e ative Configurações → Where you observe → GPS on this computer. Não precisa de GPS na montagem.';
 
   @override
   String get wizardBasicsGpsEdited =>
@@ -21257,8 +22980,94 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String wizardBasicsGpsFilled(String source) {
-    return 'Preenchido a partir de $source.';
+    return 'Preenchido com $source.';
   }
+
+  @override
+  String gpsFillDongle(String device) {
+    return 'o GPS USB ligado a $device';
+  }
+
+  @override
+  String gpsFillDongleEnabled(String device) {
+    return 'o GPS USB ligado a $device (agora ativado em Configurações → Where you observe → Time sync)';
+  }
+
+  @override
+  String gpsFillRigPosition(String source) {
+    return 'a última posição conhecida do setup (fonte: $source)';
+  }
+
+  @override
+  String gpsFillOwnLocation(String device) {
+    return 'a localização que $device informou';
+  }
+
+  @override
+  String gpsFillNoServer(String what) {
+    return 'Sem servidor conectado, $what';
+  }
+
+  @override
+  String gpsFillRigUnread(String what) {
+    return 'Não foi possível ler a posição do setup, $what';
+  }
+
+  @override
+  String gpsFillRigNone(String what) {
+    return 'O setup ainda não tem posição, $what';
+  }
+
+  @override
+  String gpsFillNoLocation(String device) {
+    return 'e $device não informou uma localização.';
+  }
+
+  @override
+  String gpsFillBlocked(String device) {
+    return 'e $device está com a permissão de localização bloqueada.';
+  }
+
+  @override
+  String gpsFillStale(String device, int minutes) {
+    return 'e a localização que $device informou é antiga ($minutes min), então não foi preenchida.';
+  }
+
+  @override
+  String gpsFillTooSlow(String device) {
+    return 'e $device não obteve uma posição a tempo.';
+  }
+
+  @override
+  String get gpsFillAllowMac =>
+      'Abra Ajustes do Sistema → Privacidade e Segurança → Serviços de Localização e permita o OpenAstro Ara; depois clique de novo em Preencher pelo GPS.';
+
+  @override
+  String get gpsFillAllowWindows =>
+      'Abra Configurações → Privacidade e segurança → Localização e permita que aplicativos da área de trabalho acessem sua localização; depois clique de novo em Preencher pelo GPS.';
+
+  @override
+  String get gpsFillAllowLinux =>
+      'No Linux não há um serviço de localização do sistema para usar — conecte um GPS USB a este computador (Configurações → Where you observe → GPS on this computer).';
+
+  @override
+  String get gpsFillAllowAndroid =>
+      'Abra Configurações → Apps → OpenAstro Ara → Permissões → Localização e permita durante o uso do app; depois toque de novo em Preencher pelo GPS.';
+
+  @override
+  String get gpsFillAllowApple =>
+      'Abra Ajustes → Privacidade e Segurança → Serviços de Localização → OpenAstro Ara e permita Durante o Uso do App; depois toque de novo em Preencher pelo GPS.';
+
+  @override
+  String get gpsFillNoFixPhone =>
+      'Verifique se a localização está ligada e tente de novo com o céu visível.';
+
+  @override
+  String get gpsFillNoFixDesktop =>
+      'A localização de um computador precisa de uma rede — conecte-se a uma ou ligue um GPS USB a este computador (Configurações → Where you observe → GPS on this computer).';
+
+  @override
+  String get gpsFillSave => 'Toque em Salvar para manter.';
 
   @override
   String get wizardBasicsLatitude => 'Latitude (°)';
@@ -23180,6 +24989,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O Encerrar noite já está em andamento. Espere terminar, ou cancele, antes de iniciar de novo.';
 
   @override
+  String refusalAnotherPlanRunning(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Não iniciado: o plano \"$name\" ainda não terminou. Pare-o primeiro.',
+      'other': 'Não iniciado: outro plano ainda não terminou. Pare-o primeiro.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String refusalAnotherPlanStopping(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Não iniciado: o plano \"$name\" ainda está parando. Tente de novo em instantes.',
+      'other': 'Não iniciado: outro plano ainda está parando. Tente de novo em instantes.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get refusalMountPositionUnverified =>
       'A posição da montagem não está verificada: ela pode ter perdido energia e diz estar em Home para onde quer que aponte. Toque em Home (pare antes um plano em execução ou pausado) e, depois do Home, confirme com os próprios olhos que a montagem está mesmo em Home: a posição dela pode estar errada, então só o Home não a torna confiável. Se a montagem não tiver Home no Ara, rode a busca de zero pelo controle de mão ou app dela e depois confirme Home.';
 
@@ -24153,7 +25982,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticeSkyFlatsOtherPlan =>
-      'Flats de crepúsculo cancelados: outro plano está em execução';
+      'Flats cancelados: outro plano está em execução';
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
@@ -25062,6 +26891,25 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get solveFrameLastFrame => 'ÚLTIMO QUADRO';
 
   @override
+  String get solvePanelSolving => 'Resolvendo com o ASTAP…';
+
+  @override
+  String get solvePanelReady =>
+      'Resolva o quadro capturado para ver as coordenadas dele no céu.';
+
+  @override
+  String get solvePanelNoFrame => 'Capture um quadro e depois resolva.';
+
+  @override
+  String get solvePanelNoSolution =>
+      'Sem solução — poucas estrelas ou campo errado. Tente uma exposição mais longa.';
+
+  @override
+  String solvePanelResult(String ra, String dec, String angle, String scale) {
+    return 'AR $ra Dec $dec Rot $angle Escala $scale';
+  }
+
+  @override
   String get guideGraphOpen => 'Gráfico de guiagem';
 
   @override
@@ -25441,6 +27289,53 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get stepUndo => 'Desfazer';
 
   @override
+  String sequencerDeleted(String label) {
+    return '$label: excluído';
+  }
+
+  @override
+  String get liveEditLocked =>
+      'Os itens até o que está em andamento ficam bloqueados enquanto ele roda.';
+
+  @override
+  String get liveEditSaved =>
+      'Salvo. Os quadros que começarem agora usam os novos ajustes.';
+
+  @override
+  String liveEditItemGone(String keys) {
+    return 'O plano mudou no setup e um item que você editou não existe mais, então sua alteração em $keys não foi mantida.';
+  }
+
+  @override
+  String get liveEditBusy =>
+      'Aguarde — a alteração anterior ainda está sendo aplicada.';
+
+  @override
+  String liveEditFixedValue(String key) {
+    return '$key não pode ser alterado com o plano em andamento. Pare o plano para alterar.';
+  }
+
+  @override
+  String get liveEditUnsavedLayout =>
+      'Suas alterações não salvas adicionam, removem ou movem itens, e o plano em andamento não pode recebê-las. Desfaça-as e tente de novo.';
+
+  @override
+  String get liveEditStructure =>
+      'Com o plano em andamento, você pode alterar ajustes e adicionar, remover ou reordenar os próximos itens. Para adicionar ou remover uma regra de repetição ou um gatilho, espere o plano terminar.';
+
+  @override
+  String get liveEditSpotPassed =>
+      'Esse ponto do plano já passou — adicione depois do item atual.';
+
+  @override
+  String get liveEditItemStarted =>
+      'Esse item já começou — use Skip para pular o item atual ou espere que ele termine.';
+
+  @override
+  String get liveEditOtherGroup =>
+      'Com o plano em andamento, os itens podem ser reordenados dentro do grupo deles — para mover a outro grupo, espere o plano terminar.';
+
+  @override
   String get stepDetails => 'Detalhes';
 
   @override
@@ -25781,12 +27676,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O Ara fecha a tampa para isso e a abre de novo depois.';
 
   @override
-  String get darksCapNote =>
-      'O Ara pede que você tampe a luneta de guiagem antes.';
+  String get darksCapNote => 'O Ara pede que você tampe a luneta guia antes.';
 
   @override
   String get darksCapAsk =>
-      'Coloque a tampa na luneta de guiagem e toque em Continuar.';
+      'Coloque a tampa na luneta guia e toque em Continuar.';
 
   @override
   String get darksBuild => 'Fazer darks de guiagem';
@@ -25838,14 +27732,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksRigSetupMissing =>
-      'Ainda não feitos. Tampe a luneta de guiagem e faça-os.';
+      'Ainda não feitos. Tampe a luneta guia e faça-os.';
 
   @override
   String get darksWizardToggle => 'Fazer darks de guiagem agora';
 
   @override
   String get darksWizardToggleHint =>
-      'Depois de Salvar, o Ara pede que você tampe a luneta de guiagem (ou fecha a tampa dela) e faz darks para cada binning que pode usar. Você pode pular.';
+      'Depois de Salvar, o Ara pede que você tampe a luneta guia (ou fecha a tampa dela) e faz darks para cada binning que pode usar. Você pode pular.';
 
   @override
   String get darksWizardNotStarted =>

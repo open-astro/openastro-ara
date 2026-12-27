@@ -1,3 +1,4 @@
+import 'dart:ui' show Locale;
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -11,6 +12,7 @@ import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/trigger_catalog.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -882,6 +884,53 @@ void main() {
       n.undo();
       expect(c.read(sequenceEditorProvider)!.isDirty, isFalse);
       expect(await n.applyLiveEdits(), isTrue, reason: 'nothing left in the way');
+    });
+
+    test('what a running plan refuses is said in Brazilian Portuguese (#1751)', () async {
+      final c = liveContainer();
+      c.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      final n = await liveCtrl(c);
+      String? said() => c.read(liveEditNoticeProvider);
+
+      n.removeNode(const [0]);
+      expect(said(), 'Esse item já começou — use Skip para pular o item atual ou espere que ele termine.');
+      n.insertInstruction(const [], 0, takeExposure());
+      expect(said(), 'Esse ponto do plano já passou — adicione depois do item atual.');
+      n.moveNodeTo(const [0], const [], 1);
+      expect(said(), 'Os itens até o que está em andamento ficam bloqueados enquanto ele roda.');
+      n.moveNodeTo(const [0], const [1], 0);
+      expect(said(), startsWith('Com o plano em andamento, os itens podem ser reordenados dentro do grupo'));
+      n.addConditionTo(const [1], conditionCatalog.first);
+      expect(said(), startsWith('Com o plano em andamento, você pode alterar ajustes'));
+      n.setNodeField(const [1, 0], 'ATimeSource', [1]);
+      expect(said(), 'ATimeSource não pode ser alterado com o plano em andamento. Pare o plano para alterar.');
+
+      n.setNodeField(const [1, 0], 'ExposureTime', 180.0);
+      expect(await n.applyLiveEdits(), isTrue);
+      expect(said(), 'Salvo. Os quadros que começarem agora usam os novos ajustes.');
+
+      n.removeNode(const [1]);
+      n.removeNode(const [1]);
+      expect(said(), 'Aguarde — a alteração anterior ainda está sendo aplicada.');
+      await Future<void>.delayed(Duration.zero);
+    });
+
+    test('a plan with no rig to change it says so in Brazilian Portuguese (#1751)', () async {
+      final c = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(null),
+        sequenceRunStateProvider.overrideWith(() => _FakeRunNotifier(const SequenceRunStateInfo(
+            sequenceId: 'seq-1',
+            runId: 'run-1',
+            state: SequenceRunState.running,
+            currentInstructionIndex: 0,
+            instructionsTotal: 2))),
+      ]);
+      addTearDown(c.dispose);
+      c.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      final n = await liveCtrl(c);
+      n.setNodeField(const [1, 0], 'ExposureTime', 180.0);
+      expect(await n.applyLiveEdits(), isFalse);
+      expect(c.read(liveEditNoticeProvider), startsWith('Não foi possível alterar o plano em andamento'));
     });
 
     test('cross-parent drag is refused; same-parent reorder is sent', () async {

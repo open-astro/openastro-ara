@@ -238,7 +238,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
     return showAlpacaChooserDialog(
       context,
       EquipmentDeviceType.switchDevice,
-      deviceTypeLabel: 'switch',
+      deviceTypeLabel: l10n.equipmentTypeWord('switchDevice'),
       // Multi-instance: connect the pick (adding to the list) rather than the
       // default single-selection write. Fire-and-forget by design — the chooser
       // closes on pick; a concurrent second connect (re-opening the chooser before

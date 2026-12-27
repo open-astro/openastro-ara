@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/ws_event_stream.dart';
 import '../ws/ws_providers.dart';
@@ -62,13 +63,13 @@ class ExposureActivity {
 
   /// Human label for the kind, matching the client's existing frame-type
   /// vocabulary.
-  String get kindLabel => switch (kind) {
-        'light' || 'snapshot' => 'Light',
-        'flat' => 'Flat',
-        'dark' || 'darkflat' => 'Dark',
-        'bias' => 'Bias',
-        'analysis' => 'Focus probe',
-        'plate-solve' => 'Plate solve',
+  String kindLabel(AppLocalizations l10n) => switch (kind) {
+        'light' || 'snapshot' => l10n.wizardReviewFrameLight,
+        'flat' => l10n.wizardReviewFrameFlat,
+        'dark' || 'darkflat' => l10n.wizardReviewFrameDark,
+        'bias' => l10n.wizardReviewFrameBias,
+        'analysis' => l10n.exposureFocusProbe,
+        'plate-solve' => l10n.exposurePlateSolve,
         _ => kind,
       };
 

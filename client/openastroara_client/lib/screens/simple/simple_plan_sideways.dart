@@ -677,9 +677,10 @@ List<double> sideSeconds(double seconds) {
 }
 
 /// "120", "0.5": a sub length without its unit.
-String sideSecondsText(double seconds) => seconds == seconds.roundToDouble()
+String sideSecondsText(AppLocalizations l10n, double seconds) =>
+    seconds == seconds.roundToDouble()
     ? seconds.toStringAsFixed(0)
-    : '$seconds';
+    : l10n.decimalSign('$seconds');
 
 /// The filters of a plan in a word: "L", "L R G B", "Ha OIII SII", or the
 /// first and how many more where that is too long. Pure — unit-tested.

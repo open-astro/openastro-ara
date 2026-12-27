@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart' show Locale, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../state/app_locale_state.dart';
 import '../state/client_gps_state.dart';
 import '../state/time_sync_state.dart';
 
@@ -79,9 +80,6 @@ String thisDeviceLabel(AppLocalizations l, ClientPlatform p) => switch (p) {
   ClientPlatform.iOS => l.thisDeviceApple,
 };
 
-/// For this file's own messages, which are still in English only.
-String get _thisDevice => thisDeviceLabel(lookupAppLocalizations(const Locale('en')), clientPlatform);
-
 /// Where the user goes to grant location access, per platform. On Linux
 /// geolocator 14 resolves to `geolocator_linux`, a Dart-only plugin that talks
 /// GeoClue over D-Bus (it never appears in the native plugin registrant).
@@ -89,41 +87,21 @@ String get _thisDevice => thisDeviceLabel(lookupAppLocalizations(const Locale('e
 /// real Linux box, so the Linux hint still sends users to a GPS dongle rather
 /// than a settings path that may not exist.
 @visibleForTesting
-String permissionHint(ClientPlatform p) => switch (p) {
-  ClientPlatform.macOS =>
-    'Open System Settings → Privacy & Security → Location Services and '
-        'allow OpenAstro Ara, then click Fill from GPS again.',
-  ClientPlatform.windows =>
-    'Open Settings → Privacy & security → Location and allow desktop '
-        'apps to access your location, then click Fill from GPS again.',
-  ClientPlatform.linux =>
-    'On Linux there is no system location service to fall back on — '
-        'plug a USB GPS dongle into this computer (Settings → Site → GPS on '
-        'this computer).',
-  ClientPlatform.android =>
-    'Open Settings → Apps → OpenAstro Ara → Permissions → Location and '
-        'allow it while using the app, then tap Fill from GPS again.',
-  ClientPlatform.iOS =>
-    'Open Settings → Privacy & Security → Location Services → OpenAstro '
-        'Ara and allow While Using the App, then tap Fill from GPS again.',
+String permissionHint(AppLocalizations l, ClientPlatform p) => switch (p) {
+  ClientPlatform.macOS => l.gpsFillAllowMac,
+  ClientPlatform.windows => l.gpsFillAllowWindows,
+  ClientPlatform.linux => l.gpsFillAllowLinux,
+  ClientPlatform.android => l.gpsFillAllowAndroid,
+  ClientPlatform.iOS => l.gpsFillAllowApple,
 };
 
 /// Why a fix may be missing or stale, per platform: desktops position by
 /// network, phones and tablets carry a real GPS receiver.
 @visibleForTesting
-String noFixHint(ClientPlatform p) => switch (p) {
-  ClientPlatform.android || ClientPlatform.iOS =>
-    'Make sure Location is on and try again with a clear view of the '
-        'sky.',
-  _ =>
-    'Desktop location needs a network connection — connect to one, or '
-        'plug a USB GPS dongle into this computer (Settings → Site → GPS on '
-        'this computer).',
+String noFixHint(AppLocalizations l, ClientPlatform p) => switch (p) {
+  ClientPlatform.android || ClientPlatform.iOS => l.gpsFillNoFixPhone,
+  _ => l.gpsFillNoFixDesktop,
 };
-
-String get _noFixHint => noFixHint(clientPlatform);
-
-String get _permissionHint => permissionHint(clientPlatform);
 
 /// Try to fill an observing site from GPS, in this order: (0) a fresh fix from
 /// a USB GPS dongle on THIS computer when "GPS on this computer" is enabled;
@@ -135,6 +113,8 @@ String get _permissionHint => permissionHint(clientPlatform);
 /// is shared by the wizard (profile creation) and the Safety → Site panel
 /// (editing), so every "Fill from GPS" behaves the same everywhere.
 Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
+  final l = l10nFor(ref.read(appLocaleProvider));
+  final device = thisDeviceLabel(l, clientPlatform);
   // 0) A fresh fix from a dongle on THIS computer beats asking the server: once the
   // loop has pushed, the server would only echo that same fix back (rounded to 2 dp)
   // labelled as its own.
@@ -153,7 +133,7 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
       lat: fix.latitudeDeg!,
       lng: fix.longitudeDeg!,
       alt: fix.altitudeM,
-      sourceLabel: 'the GPS dongle on $_thisDevice',
+      sourceLabel: l.gpsFillDongle(device),
     );
   }
 
@@ -169,7 +149,7 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
           lat: loc.lat,
           lng: loc.lng,
           alt: loc.alt,
-          sourceLabel: "the rig's last known position (source: ${state.source})",
+          sourceLabel: l.gpsFillRigPosition(state.source),
         );
       }
     } catch (_) {
@@ -191,7 +171,7 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
         lat: fix.latitudeDeg!,
         lng: fix.longitudeDeg!,
         alt: fix.altitudeM,
-        sourceLabel: 'the GPS dongle on $_thisDevice',
+        sourceLabel: l.gpsFillDongle(device),
       );
     }
   } else if (clientGps != null && clientGps.supported) {
@@ -203,17 +183,20 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
         lat: fix.latitudeDeg!,
         lng: fix.longitudeDeg!,
         alt: fix.altitudeM,
-        sourceLabel: 'the GPS dongle on $_thisDevice (now enabled in Settings → Site → Time sync)',
+        sourceLabel: l.gpsFillDongleEnabled(device),
       );
     }
   }
 
   // 3) Fallback: this machine's own location (a fresh fix is required).
-  final baseNote = api == null
-      ? 'No server connected, '
-      : rigStateUnavailable
-      ? "Couldn't read the rig's position, "
-      : 'The rig has no position yet, ';
+  String failed(String what, String hint) =>
+      '${api == null
+          ? l.gpsFillNoServer(what)
+          : rigStateUnavailable
+          ? l.gpsFillRigUnread(what)
+          : l.gpsFillRigNone(what)} $hint';
+  final allow = permissionHint(l, clientPlatform);
+  final noFix = noFixHint(l, clientPlatform);
 
   try {
     // Deterministic test seam first (real platform channels aren't in tests).
@@ -221,15 +204,14 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
       final r = await debugMacLocationProvider!();
       if (r == null) {
         return GpsSiteFill.failed(
-          '$baseNote $_thisDevice couldn\'t provide a location. '
-          '$_permissionHint',
+          failed(l.gpsFillNoLocation(device), allow),
         );
       }
       return GpsSiteFill.success(
         lat: r.lat,
         lng: r.lng,
         alt: r.alt,
-        sourceLabel: '$_thisDevice\'s own location',
+        sourceLabel: l.gpsFillOwnLocation(device),
       );
     }
 
@@ -239,10 +221,7 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      return GpsSiteFill.failed(
-        '$baseNote $_thisDevice\'s location permission is blocked. '
-        '$_permissionHint',
-      );
+      return GpsSiteFill.failed(failed(l.gpsFillBlocked(device), allow));
     }
 
     final pos = await Geolocator.getCurrentPosition(
@@ -254,8 +233,7 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
     final age = DateTime.now().difference(pos.timestamp);
     if (age > const Duration(minutes: 10)) {
       return GpsSiteFill.failed(
-        '$baseNote $_thisDevice\'s location is stale (${age.inMinutes} min '
-        'old), so it was not filled. $_noFixHint',
+        failed(l.gpsFillStale(device, age.inMinutes), noFix),
       );
     }
     // A desktop (Wi-Fi/GPS-less) fix often reports altitude 0.0 or an
@@ -270,21 +248,19 @@ Future<GpsSiteFill> fillSiteFromGps(WidgetRef ref) async {
       lat: pos.latitude,
       lng: pos.longitude,
       alt: altitude,
-      sourceLabel: '$_thisDevice\'s own location',
+      sourceLabel: l.gpsFillOwnLocation(device),
     );
   } on TimeoutException {
     // Permission was already granted by this point, so blaming permissions
     // here sends the user to the wrong settings pane. Desktop location is
     // network-positioned (no network, no fix); a phone or tablet needs sky.
     return GpsSiteFill.failed(
-      '$baseNote $_thisDevice couldn\'t fix a position in time. $_noFixHint',
+      failed(l.gpsFillTooSlow(device), noFix),
     );
   } catch (_) {
     // Any other platform failure (e.g. no registered geolocator backend, as on
     // Linux) → a clear message that tells the user exactly how to make this
     // machine's location available.
-    return GpsSiteFill.failed(
-      '$baseNote $_thisDevice couldn\'t provide a location. $_permissionHint',
-    );
+    return GpsSiteFill.failed(failed(l.gpsFillNoLocation(device), allow));
   }
 }

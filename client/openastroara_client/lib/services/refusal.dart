@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../models/sequence/sequence_summary.dart' show SequenceRunState;
 import 'mount_pose_reason.dart';
 
 /// The causes the daemon declares for a refusal (ADR 0022): the `reason` of a
@@ -18,6 +19,7 @@ enum RefusalCause {
   storageUnavailable('storage-unavailable'),
   belowHorizonLimit('below-horizon-limit'),
   endNightInProgress('end-night-in-progress'),
+  anotherPlanRunning('another-plan-running'),
   mountPositionUnverified('mount-position-unverified'),
   counterweightLimit('counterweight-limit'),
   polarAlignMountParked('polar-align-mount-parked'),
@@ -171,6 +173,44 @@ class Refusal implements Exception {
 
   /// The driver says its Home is a real home-sensor search (#2173).
   bool get homeIsSensorSearch => parameters['home_is_sensor_search'] == true;
+
+  /// #1185 — [error] as the refusal of a Start because another plan is not over
+  /// (decoded from a raw 409 too); null for anything else.
+  static Refusal? anotherPlanOf(Object? error) {
+    final r = of(error);
+    return r?.cause == RefusalCause.anotherPlanRunning ? r : null;
+  }
+
+  /// The same refusal, made here for a rig from before it: the plan [id] is in
+  /// [state].
+  static Refusal anotherPlan(String id, String? name, SequenceRunState state) =>
+      Refusal(
+        cause: RefusalCause.anotherPlanRunning,
+        reason: RefusalCause.anotherPlanRunning.token,
+        detail: null,
+        parameters: {
+          'running_sequence_id': id,
+          'running_sequence_name': name,
+          'running_state': state.name.toLowerCase(),
+        },
+      );
+
+  /// The plan that is not over yet, for a [RefusalCause.anotherPlanRunning];
+  /// null otherwise.
+  String? get runningPlanId => _ofRunningPlan('running_sequence_id');
+
+  /// Its name; null too when the rig could not say it.
+  String? get runningPlanName => _ofRunningPlan('running_sequence_name');
+
+  /// It was stopped already, and its last step has not ended.
+  bool get runningPlanStops => _ofRunningPlan('running_state') == 'aborting';
+
+  String? _ofRunningPlan(String parameter) => switch (parameters[parameter]) {
+    final String s
+        when cause == RefusalCause.anotherPlanRunning && s.isNotEmpty =>
+      s,
+    _ => null,
+  };
 
   @override
   String toString() => detail ?? reason ?? 'Refusal';

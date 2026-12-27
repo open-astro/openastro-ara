@@ -4,7 +4,8 @@ import '../../l10n/l10n.dart';
 import '../../models/guiding/frame_guiding.dart';
 import '../../theme/ara_colors.dart';
 
-String _arcsec(double? v) => v == null ? '—' : v.toStringAsFixed(2);
+String _arcsec(AppLocalizations l10n, double? v) =>
+    v == null ? '—' : l10n.decimal(v, 2);
 
 String _hhmm(DateTime t) {
   final l = t.toLocal();
@@ -20,10 +21,10 @@ List<String> frameGuidingLines(AppLocalizations l10n, FrameGuiding g) {
   if (g.totalRms != null) {
     lines.add(
       l10n.frameGuidingRms(
-        _arcsec(g.totalRms),
-        _arcsec(g.raRms),
-        _arcsec(g.decRms),
-        _arcsec(g.peak),
+        _arcsec(l10n, g.totalRms),
+        _arcsec(l10n, g.raRms),
+        _arcsec(l10n, g.decRms),
+        _arcsec(l10n, g.peak),
       ),
     );
   } else {
@@ -31,18 +32,18 @@ List<String> frameGuidingLines(AppLocalizations l10n, FrameGuiding g) {
   }
   switch (g.axis) {
     case StretchAxis.ra:
-      lines.add(l10n.frameStretchRa(_arcsec(g.raRms)));
+      lines.add(l10n.frameStretchRa(_arcsec(l10n, g.raRms)));
     case StretchAxis.dec:
-      lines.add(l10n.frameStretchDec(_arcsec(g.decRms)));
+      lines.add(l10n.frameStretchDec(_arcsec(l10n, g.decRms)));
     case StretchAxis.between:
-      lines.add(l10n.frameStretchBetween(_arcsec(g.totalRms)));
+      lines.add(l10n.frameStretchBetween(_arcsec(l10n, g.totalRms)));
     case null:
       if (g.elongationAngle case final a?) {
         lines.add(l10n.frameStretchPicture(a.round().toString()));
       }
   }
   if (g.rmsHigh) {
-    lines.add(l10n.frameGuidingHigh(_arcsec(g.nightMedianRms)));
+    lines.add(l10n.frameGuidingHigh(_arcsec(l10n, g.nightMedianRms)));
   }
   if (g.stretchHigh) lines.add(l10n.frameStretchHigh);
   if (g.startedUnsettled == true) lines.add(l10n.frameStartedUnsettled);
@@ -61,7 +62,7 @@ String guidingChangeLine(AppLocalizations l10n, GuidingTuningChange c) {
             : l10n.frameNightAxisDec,
         pct,
       ),
-    _ => l10n.frameNightExposure(_seconds(c.to)),
+    _ => l10n.frameNightExposure(_seconds(l10n, c.to)),
   };
   final outcome = switch ((c.outcome, c.result)) {
     ('reverted', _) => l10n.frameNightReverted,
@@ -73,16 +74,16 @@ String guidingChangeLine(AppLocalizations l10n, GuidingTuningChange c) {
   return l10n.frameNightLine(_hhmm(c.at), change, outcome);
 }
 
-String _seconds(double ms) {
+String _seconds(AppLocalizations l10n, double ms) {
   final s = ms / 1000;
-  return s == s.roundToDouble() ? s.toStringAsFixed(0) : s.toString();
+  return s == s.roundToDouble() ? s.toStringAsFixed(0) : l10n.decimalSign('$s');
 }
 
 /// A flagged frame in the night's record: "23:58 M 31: why it stands out".
 String flaggedFrameLine(AppLocalizations l10n, FlaggedFrame f) {
   final reason = [
     if (f.guiding.rmsHigh)
-      l10n.frameGuidingHigh(_arcsec(f.guiding.nightMedianRms)),
+      l10n.frameGuidingHigh(_arcsec(l10n, f.guiding.nightMedianRms)),
     if (f.guiding.stretchHigh) l10n.frameStretchHigh,
   ].join('; ');
   return l10n.frameNightFlaggedLine(_hhmm(f.captured), f.target, reason);

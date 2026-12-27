@@ -145,7 +145,9 @@ class TopEquipmentChips extends StatelessWidget {
     return <Widget>[
         EquipmentStatusChip(
             icon: Icons.camera_alt,
-            label: simple ? context.l10n.deviceCamera : 'Camera',
+            label: simple
+                ? context.l10n.deviceCamera
+                : context.l10n.equipmentChipName('camera'),
             tileLabel: context.l10n.shellSectionCamera,
             panelId: 'eq.camera',
             device: EquipmentDeviceType.camera,
@@ -154,7 +156,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: Icons.public,
             glyph: const EquipmentGlyph.telescope(color: AraColors.textPrimary),
-            label: 'Mount',
+            label: context.l10n.equipmentChipName('mount'),
             tileLabel: context.l10n.shellSectionMount,
             panelId: 'eq.mount',
             device: EquipmentDeviceType.mount,
@@ -163,7 +165,7 @@ class TopEquipmentChips extends StatelessWidget {
         const GuiderChip(),
         EquipmentStatusChip(
             icon: simple ? Icons.center_focus_strong : Icons.adjust,
-            label: 'Focuser',
+            label: context.l10n.equipmentChipName('focuser'),
             tileLabel: context.l10n.shellSectionFocuser,
             panelId: 'eq.focuser',
             device: EquipmentDeviceType.focuser,
@@ -172,7 +174,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: Icons.filter_alt,
             glyph: const EquipmentGlyph.filterWheel(color: AraColors.textPrimary),
-            label: 'Filter Wheel',
+            label: context.l10n.equipmentChipName('filterWheel'),
             tileLabel: context.l10n.shellFilterWheel,
             panelId: 'eq.filterwheel',
             device: EquipmentDeviceType.filterWheel,
@@ -180,7 +182,7 @@ class TopEquipmentChips extends StatelessWidget {
             watchLevel: (ref) => equipmentChipLevel(ref.watch(filterWheelProvider))),
         EquipmentStatusChip(
             icon: Icons.rotate_right,
-            label: 'Rotator',
+            label: context.l10n.equipmentChipName('rotator'),
             tileLabel: context.l10n.shellRotator,
             panelId: 'eq.rotator',
             device: EquipmentDeviceType.rotator,
@@ -189,7 +191,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: Icons.wb_sunny,
             glyph: simple ? const EquipmentGlyph.flatPanel(color: AraColors.textPrimary) : null,
-            label: 'Flat Panel',
+            label: context.l10n.equipmentChipName('flatPanel'),
             tileLabel: context.l10n.shellFlatPanel,
             panelId: 'eq.flat',
             device: EquipmentDeviceType.flatPanel,
@@ -199,11 +201,11 @@ class TopEquipmentChips extends StatelessWidget {
             watchLevel: (ref) =>
                 equipmentChipLevel(ref.watch(flatPanelProvider))),
         simple
-            ? SwitchStatusChip(icon: Icons.toggle_on, label: 'Switches', tileLabel: context.l10n.shellSwitches)
-            : const SwitchStatusChip(icon: Icons.power, label: 'Switch'),
+            ? SwitchStatusChip(icon: Icons.toggle_on, label: context.l10n.shellSwitches, tileLabel: context.l10n.shellSwitches)
+            : SwitchStatusChip(icon: Icons.power, label: context.l10n.equipmentChipName('switchDevice')),
         EquipmentStatusChip(
             icon: Icons.cloud_outlined,
-            label: 'Weather',
+            label: context.l10n.equipmentChipName('weather'),
             tileLabel: context.l10n.shellWeather,
             panelId: 'eq.weather',
             device: EquipmentDeviceType.weather,
@@ -211,7 +213,7 @@ class TopEquipmentChips extends StatelessWidget {
             watchLevel: (ref) => equipmentChipLevel(ref.watch(weatherProvider))),
         EquipmentStatusChip(
             icon: simple ? Icons.verified_user : Icons.shield_outlined,
-            label: 'Safety',
+            label: context.l10n.equipmentChipName('safetyMonitor'),
             tileLabel: context.l10n.shellSafetyMonitor,
             panelId: 'eq.safety',
             device: EquipmentDeviceType.safetyMonitor,
@@ -220,7 +222,7 @@ class TopEquipmentChips extends StatelessWidget {
         EquipmentStatusChip(
             icon: Icons.home_outlined,
             glyph: simple ? const EquipmentGlyph.dome(color: AraColors.textPrimary) : null,
-            label: 'Dome',
+            label: context.l10n.equipmentChipName('dome'),
             tileLabel: context.l10n.shellDome,
             panelId: 'eq.dome',
             device: EquipmentDeviceType.dome,

@@ -904,6 +904,37 @@ enum SimpleRunPhase { none, ready, imaging, pausing, paused, done }
 bool simpleRunPaused(SequenceRunState? s) =>
     s == SequenceRunState.paused || s == SequenceRunState.pausedAwaitingUser;
 
+/// The run ended: finished, stopped or failed.
+bool simpleRunOver(SequenceRunState? s) => const {
+  SequenceRunState.completed,
+  SequenceRunState.stopped,
+  SequenceRunState.failed,
+}.contains(s);
+
+/// A run that gave up before its first step, because the run before it did not
+/// let go of the rig in time (`rig_not_free`, #1185): its plan did not begin.
+bool simpleRunNeverBegan(SequenceRunStateInfo? info) =>
+    info?.state == SequenceRunState.failed &&
+    info?.reasonCode == 'rig_not_free';
+
+/// The list of this run is over. One that never began is not: it stays ready.
+bool simpleListOver(SequenceRunStateInfo? info) =>
+    simpleRunOver(info?.state) && !simpleRunNeverBegan(info);
+
+/// When the plan [id] with the start time [startAt] starts, while that is still
+/// to come. Null once its run is over (it gave up, failed or was stopped):
+/// nothing starts at that time any more, so nothing may say that it does.
+DateTime? simpleStartAhead(
+  String? id,
+  DateTime? startAt,
+  SequenceRunStateInfo? info,
+  DateTime now,
+) {
+  final over =
+      id != null && info?.sequenceId == id && simpleRunOver(info?.state);
+  return startAt != null && startAt.isAfter(now) && !over ? startAt : null;
+}
+
 /// A finished run in which a step failed (`instruction_failed`) or that
 /// stopped on an error (`run_failed`): the daemon's reason text says why.
 bool simpleRunHadErrors(String? reasonCode) =>
@@ -918,6 +949,10 @@ bool simpleRunEndedWithErrors(SequenceRunStateInfo? info) =>
     (info.state == SequenceRunState.failed ||
         simpleRunHadErrors(info.reasonCode));
 
+/// The short line for a run that [simpleRunEndedWithErrors].
+String simpleRunErrorWords(AppLocalizations l, SequenceRunStateInfo? info) =>
+    simpleRunNeverBegan(info) ? l.planNeverBegan : l.planSomeStepsFailed;
+
 /// Pure — unit-tested. A run in progress wins (Simple Mode's or one adopted
 /// from the daemon); a plan this app started ends once the daemon reports it
 /// finished, stopped or failed (not merely idle, which a just-started run
@@ -929,13 +964,7 @@ SimpleRunPhase simpleRunPhase(SimpleRun run, SequenceRunStateInfo? info) {
   }
   if (run.sequenceId == null) return SimpleRunPhase.none;
   if (!run.started) return SimpleRunPhase.ready;
-  final ended =
-      info?.sequenceId == run.sequenceId &&
-      const {
-        SequenceRunState.completed,
-        SequenceRunState.stopped,
-        SequenceRunState.failed,
-      }.contains(info?.state);
+  final ended = info?.sequenceId == run.sequenceId && simpleListOver(info);
   return ended ? SimpleRunPhase.done : SimpleRunPhase.ready;
 }
 
@@ -1006,6 +1035,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         // Its start time and dawn stop were chosen there, or in the full UI.
         unawaited(readFromRig());
       }
+      // The rig was not free in time: the list waits for another Start.
+      if (state.started &&
+          now?.sequenceId == state.sequenceId &&
+          simpleRunNeverBegan(now)) {
+        state = state.copyWith(started: false);
+      }
       // 2026-12-03 — a refused go-to skipped the only target and the run read
       // "Completed" with nothing saying why. A run that ends with a failed step
       // leaves one error pill with the daemon's reason; Monitor's top line and
@@ -1016,12 +1051,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             SequenceRunState.completed,
             SequenceRunState.failed,
           }.contains(ended?.state) &&
-          simpleRunHadErrors(ended!.reasonCode)) {
+          (simpleRunHadErrors(ended!.reasonCode) ||
+              simpleRunNeverBegan(ended))) {
         ref
             .read(simpleMessagesProvider.notifier)
             .show(
               SimpleMessageKind.error,
-              l10nFor(ref.read(appLocaleProvider)).planSomeStepsFailed,
+              simpleRunErrorWords(l10nFor(ref.read(appLocaleProvider)), ended),
               detail: ended.reasonText,
               origin: SimpleStatusOrigin.plan,
             );
@@ -1033,9 +1069,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The list of the night as the rig holds it (record 0010), started or not:
   /// after a restart, on a second device, and when another device changed it.
   /// The rig's run wins, then the queue shown here, then tonight's newest. An
-  /// ended one does not come back; nothing changes when the rig cannot be read
-  /// or this device changed the queue meanwhile. [openWaiting]: with nothing
-  /// open, a list that does not run is opened too.
+  /// ended one does not come back, unless it never began; nothing changes when
+  /// the rig cannot be read or this device changed the queue meanwhile.
+  /// [openWaiting]: with nothing open, a list that does not run is opened too.
   Future<void> readFromRig({bool openWaiting = true}) async {
     if (state.busy) return;
     // Held open for the reads, as [createImagingRun] does.
@@ -1053,12 +1089,16 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         SequenceRunState.stopped,
         SequenceRunState.failed,
       };
+      Future<bool> neverBegan(SequenceListItem i) async =>
+          i.currentRunState == SequenceRunState.failed &&
+          simpleRunNeverBegan(await runOnRig(api, i.id));
       final queues = [
         for (final i in items)
           if (i.description == kSimpleQueueDescription &&
               (active(i) ||
-                  !ended.contains(i.currentRunState) &&
-                      simpleQueueIsTonights(i.modifiedUtc, site, now)))
+                  simpleQueueIsTonights(i.modifiedUtc, site, now) &&
+                      (!ended.contains(i.currentRunState) ||
+                          await neverBegan(i))))
             i,
       ]..sort(
         (a, b) => (b.modifiedUtc ?? DateTime(0)).compareTo(
@@ -1098,7 +1138,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       state = SimpleRun(
         sequenceId: pick.id,
         targets: targets,
-        started: runs || (same && before.started),
+        // A failed one among [queues] never began.
+        started: runs ||
+            (same &&
+                before.started &&
+                pick.currentRunState != SequenceRunState.failed),
         pausing: same && before.pausing,
         pausingAfterFrame: same && before.pausingAfterFrame,
         error: same ? before.error : null,
@@ -1261,6 +1305,58 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     return ref.read(simpleRunPlanProvider);
   }
 
+  /// The run of another plan than [id] that is open here, or null.
+  SequenceRunStateInfo? _otherOpenRun(String? id) {
+    final info = ref.read(sequenceRunStateProvider).value;
+    return (info?.state?.isActive ?? false) && info!.sequenceId != id
+        ? info
+        : null;
+  }
+
+  /// The refusal of a Start of [id] while the run of another plan is open here
+  /// and not over, as the rig words it (#1185). The rig is asked: this app may
+  /// not have heard of its end. Null for flats that Ara started by itself: they
+  /// give way to the plan.
+  Future<Refusal?> _planInTheWay(SequenceClient api, String? id) async {
+    final open = _otherOpenRun(id)?.sequenceId;
+    if (open == null) return null;
+    final info = await runOnRig(api, open);
+    final run = info?.state;
+    if (run == null || !run.isActive || info!.givesWay) return null;
+    String? name;
+    try {
+      name = (await api.getSequenceDetail(open)).name;
+    } catch (_) {} // said without its name
+    return Refusal.anotherPlan(open, name, run);
+  }
+
+  /// Opens the list [id], unless the run of another plan is open: its Pause and
+  /// Stop stay on the screen (#1185). A Start that the rig takes opens the list.
+  void _openList(String id) {
+    if (_otherOpenRun(id) == null) {
+      ref.read(selectedSequenceIdProvider.notifier).select(id);
+    }
+  }
+
+  /// A list whose run is over takes no more targets: what is added now makes a
+  /// new list, or the next Start would run the whole old one again. The rig is
+  /// asked: the run followed here can be another plan's, and this app may not
+  /// have heard of the end (#1185). False, with the reason, when it does not say.
+  Future<bool> _leaveEndedList() async {
+    final id = state.sequenceId;
+    final api = ref.read(sequenceApiProvider);
+    if (id == null || api == null) return true;
+    final SequenceRunStateInfo? run;
+    try {
+      run = await runOnRig(api, id);
+    } catch (e) {
+      _fail(_why(e, (l) => l.planActionCreate));
+      return false;
+    }
+    if (simpleListOver(run) && state.sequenceId == id && !state.busy) newPlan();
+    return true;
+  }
+
   /// Add to queue: the picked target joins the end of the queue (the one
   /// sequence; live when it is imaging), or makes it. [first] puts it at the
   /// front instead (Start now). A new queue stops at dawn when it starts in
@@ -1274,7 +1370,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final framing = ref.read(planFramingProvider);
     if (sel == null || state.busy) return false;
     final steps = await _loadRows();
-    if (state.busy) return false;
     // No rows: the imaging defaults are not loaded, so there is no sub to
     // plan with (ADR 0015).
     if (steps.isEmpty) {
@@ -1283,6 +1378,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       return false;
     }
+    if (!await _leaveEndedList() || state.busy) return false;
     final framed = simpleFramingFits(framing, sel) ? framing : null;
     // One block per name (the rig finds a target's block by it): a queued
     // target isn't added again; Start now moves it to the front instead.
@@ -1311,10 +1407,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           );
     state = state.copyWith(busy: true);
     try {
-      // The append goes to the selected sequence.
-      if (queue != null) {
-        ref.read(selectedSequenceIdProvider.notifier).select(queue);
-      }
+      if (queue != null) _openList(queue);
       final r = await createImagingRun(
         null,
         container: ref.container,
@@ -1326,6 +1419,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         alwaysCenter: true,
         appendToOpen: queue != null,
         onlyTo: queue,
+        open: _otherOpenRun(queue) == null,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1411,11 +1505,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final n = mosaic.panels.length;
     if (state.busy || n < 2) return false;
     final steps = await _loadRows();
-    if (state.busy) return false;
     if (steps.isEmpty) {
       state = state.copyWith(error: l.settingsSectionNotLoaded);
       return false;
     }
+    if (!await _leaveEndedList() || state.busy) return false;
     final names = [for (var i = 0; i < n; i++) '${mosaic.name} ${i + 1}/$n'];
     // One block per name: a mosaic already queued is not added again.
     if (state.targets.any((t) => names.contains(t.name))) {
@@ -1440,9 +1534,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         : null;
     state = state.copyWith(busy: true);
     try {
-      if (queue != null) {
-        ref.read(selectedSequenceIdProvider.notifier).select(queue);
-      }
+      if (queue != null) _openList(queue);
       final r = await createImagingRun(
         null,
         container: ref.container,
@@ -1456,6 +1548,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         alwaysCenter: true,
         appendToOpen: queue != null,
         onlyTo: queue,
+        open: _otherOpenRun(queue) == null,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1530,6 +1623,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
   }
 
+  /// Whether the queue [id] itself runs, asked of the rig: the run followed
+  /// here can be another plan's (#1185). A change goes to the run then, else
+  /// into the stored plan.
+  Future<bool> _queueRuns(SequenceClient api, String id) async =>
+      (await runOnRig(api, id))?.state?.isActive ?? false;
+
   // The named block (just appended, so last) goes before [before]'s: Start
   // now puts a target first, an edit puts it back. Live while it runs.
   Future<void> _moveBefore(String id, String name, String before) async {
@@ -1539,7 +1638,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final from = indexOfTargetBlock(body, name);
     final to = indexOfTargetBlock(body, before);
     if (from < 0 || to < 0 || from < to) return;
-    if (ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false) {
+    if (await _queueRuns(api, id)) {
       await api.moveRunItem(id, [from], to);
       return;
     }
@@ -1581,7 +1680,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       // would replace: ask before the removal.
       await requireRunSections(ref.container);
       await _removeBlock(api, id, t.name);
-      ref.read(selectedSequenceIdProvider.notifier).select(id);
+      _openList(id);
       final r = await createImagingRun(
         null,
         pauseForFilterSwap: false,
@@ -1660,9 +1759,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // The named target block out of the sequence: live while it runs.
   Future<void> _removeBlock(SequenceClient api, String id, String name) async {
     final body = (await api.getSequenceDetail(id)).body;
-    final active =
-        ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
-    if (active) {
+    if (await _queueRuns(api, id)) {
       final at = indexOfTargetBlock(body, name);
       if (at >= 0) await api.removeRunItem(id, [at]);
     } else if (removeTargetFromRunBody(body, name) case final next?) {
@@ -1688,7 +1785,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
     state = state.copyWith(busy: true);
     try {
-      ref.read(selectedSequenceIdProvider.notifier).select(id);
+      _openList(id);
       final r = await createImagingRun(
         null,
         pauseForFilterSwap: false,
@@ -1814,7 +1911,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final rig = await readRigCapabilities(ref.container);
       final block = endFlatsBlock(filters, rig);
       final body = (await api.getSequenceDetail(id)).body;
-      if (ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false) {
+      if (await _queueRuns(api, id)) {
         await api.addRunItem(
           id,
           parentPath: const [],
@@ -1849,13 +1946,26 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// square like everything that takes a while (user, 2026-11-12). With no
   /// queue, or a finished one, it is a queue of its own and starts. Queued
   /// targets not started yet go first: it joins them and asks whether to
-  /// start. A queue imaging takes it after its targets. Returns the sequence
+  /// start, or says that they wait while another plan is not over. A queue
+  /// imaging takes it after its targets. Returns the sequence
   /// it runs in when it started a queue of its own, else null.
   Future<String?> runCalibration(Map<String, dynamic> block) async {
     final api = ref.read(sequenceApiProvider);
     if (api == null || state.busy) return null;
-    final phase = simpleRunPhase(state, ref.read(sequenceRunStateProvider).value);
-    if (state.sequenceId == null || phase == SimpleRunPhase.done) {
+    // What the queue's own run says: the one open here can be another plan's
+    // (#1185), and the queue can have ended while that one was.
+    final queue = state.sequenceId;
+    final SequenceRunStateInfo? run;
+    final Refusal? other;
+    try {
+      run = queue == null ? null : await runOnRig(api, queue);
+      other = queue == null ? null : await _planInTheWay(api, queue);
+    } catch (e) {
+      _fail(_why(e, (l) => l.calibrationActionShoot));
+      return null;
+    }
+    if (state.busy || state.sequenceId != queue) return null;
+    if (queue == null || simpleListOver(run)) {
       state = const SimpleRun().copyWith(busy: true);
       try {
         final id = await api.create(
@@ -1863,7 +1973,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           calibrationQueueBody(block),
           description: kSimpleQueueDescription,
         );
-        ref.read(selectedSequenceIdProvider.notifier).select(id);
+        _openList(id);
         final time = calibrationBlockTime(block);
         state = SimpleRun(
           sequenceId: id,
@@ -1877,8 +1987,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       }
     }
     if (!await addCalibration(block)) return null;
-    if (phase == SimpleRunPhase.ready) {
-      final l = l10nFor(ref.read(appLocaleProvider));
+    if (run?.state?.isActive ?? false) return null;
+    final l = l10nFor(ref.read(appLocaleProvider));
+    if (other != null) {
+      // No question: the rig would refuse the start until that plan is over.
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            SimpleMessageKind.result,
+            l.calibrationQueueWaits,
+            origin: SimpleStatusOrigin.plan,
+          );
+    } else {
       ref
           .read(simpleMessagesProvider.notifier)
           .show(
@@ -1928,7 +2048,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     state = state.copyWith(busy: true);
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      if (ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false) {
+      final run = await runOnRig(api, id);
+      if (simpleListOver(run)) {
+        _fail(l.calibrationNoQueue); // nothing would start them there
+        return false;
+      }
+      if (run?.state?.isActive ?? false) {
         await api.addRunItem(
           id,
           parentPath: const [],
@@ -1950,15 +2075,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   }
 
   /// Remove target [i] from the queue (one not started yet): live from a
-  /// running sequence, else from the stored body.
-  Future<void> remove(int i) async {
+  /// running sequence, else from the stored body. True once it is off the rig.
+  Future<bool> remove(int i) async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    if (api == null || id == null || i >= state.targets.length) return;
+    if (api == null || id == null || i >= state.targets.length) return false;
     final name = state.targets[i].name;
+    var removed = false;
     try {
       final gone = state.targets[i];
       await _removeBlock(api, id, name);
+      removed = true;
       // By name: the list may have been read again meanwhile.
       state = state.copyWith(
         targets: [
@@ -1976,6 +2103,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     } catch (e) {
       _fail(_why(e, (l) => l.planActionRemove));
     }
+    return removed;
   }
 
   /// Create and start (or ▶ with a target picked and no plan yet); with a
@@ -2066,9 +2194,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<bool> _start() async {
     if (!await _settlePlan()) return false;
     return _op(
-      (api, id) => api.start(id),
+      (api, id) async {
+        // A rig from before #1185 starts the list beside the plan that runs.
+        if (await _planInTheWay(api, id) case final refusal?) throw refusal;
+        return api.start(id);
+      },
       (l) => l.planActionStart,
       before: state.copyWith(started: true),
+      ownQueue: true,
     );
   }
 
@@ -2089,8 +2222,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<bool> _settlePlan() async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    final active =
-        ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
+    final info = ref.read(sequenceRunStateProvider).value;
+    final active = (info?.state?.isActive ?? false) && info!.sequenceId == id;
     if (api == null || id == null || active || state.busy) return true;
     final now = ref.read(clockProvider)();
     // One that has passed starts now.
@@ -2223,15 +2356,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// Night done's New plan: back to the sheet.
   void newPlan() => state = const SimpleRun();
 
+  /// [ownQueue]: a Start is for the queue here, whatever runs. The rig answers
+  /// the Start of a plan that runs already as if it had just started (#1185).
   Future<bool> _op(
     Future<String> Function(SequenceClient api, String id) op,
     String Function(AppLocalizations l) action, {
     SimpleRun? before,
+    bool ownQueue = false,
   }) async {
     final api = ref.read(sequenceApiProvider);
     final info = ref.read(sequenceRunStateProvider).value;
     // A run in progress (perhaps adopted from the daemon), else our plan.
-    final id = (info?.state?.isActive ?? false)
+    final id = !ownQueue && (info?.state?.isActive ?? false)
         ? info!.sequenceId
         : state.sequenceId;
     // One at a time: a second tap while the first is on its way isn't sent.
@@ -2251,7 +2387,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await op(api, id);
       }
       state = state.copyWith(busy: false);
+      if (ownQueue) ref.read(selectedSequenceIdProvider.notifier).select(id);
     } catch (e) {
+      ref.read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);
       _fail(
         _why(e, action),
         undo: undo,

@@ -43,7 +43,7 @@ class SolvePanel extends ConsumerWidget {
                     child: AdaptiveProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.my_location, size: 16),
-            label: Text(solving ? 'Solving…' : 'Solve frame'),
+            label: Text(solving ? context.l10n.solveFrameSolving : context.l10n.solveFrameButton),
           ),
           const SizedBox(width: 12),
           Expanded(child: _resultText(context, result, frameId != null)),
@@ -57,7 +57,7 @@ class SolvePanel extends ConsumerWidget {
     final server = ref.read(activeServerProvider);
     if (server == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Not connected to a server.')),
+        SnackBar(content: Text(context.l10n.captureNoServer)),
       );
       return;
     }
@@ -72,7 +72,7 @@ class SolvePanel extends ConsumerWidget {
         ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
     return result.when(
-      loading: () => Text('Solving with ASTAP…', style: mono),
+      loading: () => Text(context.l10n.solvePanelSolving, style: mono),
       error: (e, _) => Text(
         e is PlateSolveException ? e.message : friendlyError(context.l10n, e, action: context.l10n.actionSolveFrame),
         style: mono?.copyWith(color: AraColors.accentError),
@@ -80,28 +80,31 @@ class SolvePanel extends ConsumerWidget {
       data: (r) {
         if (r == null) {
           return Text(
-            hasFrame ? 'Solve the captured frame for its sky coordinates.'
-                : 'Capture a frame, then solve it.',
+            hasFrame ? context.l10n.solvePanelReady
+                : context.l10n.solvePanelNoFrame,
             style: mono?.copyWith(color: AraColors.textSecondary),
           );
         }
         if (!r.success) {
           return Text(
-            'No solution — too few stars or wrong field. Try a longer exposure.',
+            context.l10n.solvePanelNoSolution,
             style: mono?.copyWith(color: AraColors.accentBusy),
           );
         }
         return Text(
-          'RA ${r.ra == null ? '—' : formatRaHms(r.ra!)} '
-          'Dec ${r.dec == null ? '—' : formatDecDms(r.dec!)} '
-          'Rot ${_deg(r.orientation)} Scale ${_scale(r.pixelScale)}',
+          context.l10n.solvePanelResult(
+            r.ra == null ? '—' : formatRaHms(r.ra!),
+            r.dec == null ? '—' : formatDecDms(r.dec!),
+            _deg(context.l10n, r.orientation),
+            _scale(context.l10n, r.pixelScale),
+          ),
           style: mono,
         );
       },
     );
   }
 
-  static String _deg(double? d) => d == null ? '—' : '${d.toStringAsFixed(1)}°';
-  static String _scale(double? s) =>
-      s == null ? '—' : '${s.toStringAsFixed(2)}"/px';
+  static String _deg(AppLocalizations l10n, double? d) => d == null ? '—' : '${l10n.decimal(d, 1)}°';
+  static String _scale(AppLocalizations l10n, double? s) =>
+      s == null ? '—' : '${l10n.decimal(s, 2)}"/px';
 }

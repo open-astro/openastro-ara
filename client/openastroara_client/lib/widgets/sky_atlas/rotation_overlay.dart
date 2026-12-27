@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 
 /// Screen angle (degrees, 0 = right, clockwise positive — Flutter's y points
@@ -55,6 +56,7 @@ class RotationFrameView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final aspect = frameWidth > 0 && frameHeight > 0
         ? frameWidth / frameHeight
         : 3 / 2;
@@ -73,7 +75,9 @@ class RotationFrameView extends StatelessWidget {
                   key: const Key('rotation-overlay'),
                   painter: RotationOverlayPainter(
                     solvedPositionAngleDeg: solvedPositionAngleDeg,
-                    targetPositionAngleDeg: targetPositionAngleDeg,
+                    caption: onTarget
+                        ? l10n.rotateOverlayMatch
+                        : l10n.rotateOverlayPlanned(l10n.decimal(targetPositionAngleDeg, 1)),
                     deltaDeg: deltaDeg,
                     flipped: flipped,
                     onTarget: onTarget,
@@ -90,14 +94,16 @@ class RotationFrameView extends StatelessWidget {
 
 class RotationOverlayPainter extends CustomPainter {
   final double solvedPositionAngleDeg;
-  final double targetPositionAngleDeg;
+
+  /// What stands under the rectangle, in the app's language.
+  final String caption;
   final double deltaDeg;
   final bool flipped;
   final bool onTarget;
 
   const RotationOverlayPainter({
     required this.solvedPositionAngleDeg,
-    required this.targetPositionAngleDeg,
+    required this.caption,
     required this.deltaDeg,
     required this.flipped,
     required this.onTarget,
@@ -170,9 +176,7 @@ class RotationOverlayPainter extends CustomPainter {
     );
     _label(
       canvas,
-      onTarget
-          ? 'framing matches'
-          : 'planned framing · ${targetPositionAngleDeg.toStringAsFixed(1)}°',
+      caption,
       Offset(10, size.height - 18),
       colour,
       align: false,
@@ -207,7 +211,7 @@ class RotationOverlayPainter extends CustomPainter {
   @override
   bool shouldRepaint(RotationOverlayPainter old) =>
       old.solvedPositionAngleDeg != solvedPositionAngleDeg ||
-      old.targetPositionAngleDeg != targetPositionAngleDeg ||
+      old.caption != caption ||
       old.deltaDeg != deltaDeg ||
       old.flipped != flipped ||
       old.onTarget != onTarget;

@@ -309,11 +309,11 @@ void main() {
     });
 
     test('separations read in seconds, minutes or degrees, rounding at the edges', () {
-      expect(simpleSeparation(0.5), '30″');
-      expect(simpleSeparation(0.999), '1.0′', reason: '59.9″ rounds to a minute, never 60″');
-      expect(simpleSeparation(2.44), '2.4′');
-      expect(simpleSeparation(59.95), '1.0°');
-      expect(simpleSeparation(150), '2.5°');
+      expect(simpleSeparation(l10n, 0.5), '30″');
+      expect(simpleSeparation(l10n, 0.999), '1.0′', reason: '59.9″ rounds to a minute, never 60″');
+      expect(simpleSeparation(l10n, 2.44), '2.4′');
+      expect(simpleSeparation(l10n, 59.95), '1.0°');
+      expect(simpleSeparation(l10n, 150), '2.5°');
     });
 
     test('the Target is the queued one within 1′ of where the mount was sent', () {

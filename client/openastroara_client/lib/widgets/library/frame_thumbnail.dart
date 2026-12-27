@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 
 /// Per-frame thumbnail tile in the session grid per §40.4. Sized by its
@@ -53,7 +54,7 @@ class _FrameThumbnailState extends State<FrameThumbnail> {
     final selected = widget.selected;
     return Semantics(
       label: widget.hfr is double
-          ? 'Frame ${widget.filter} HFR ${widget.hfr!.toStringAsFixed(2)}'
+          ? 'Frame ${widget.filter} HFR ${context.l10n.decimal(widget.hfr!, 2)}'
           : 'Frame ${widget.filter}',
       selected: selected,
       child: MouseRegion(

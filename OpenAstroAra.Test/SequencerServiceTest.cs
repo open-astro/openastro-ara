@@ -24,6 +24,7 @@ using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Polling;
 using System;
@@ -1454,7 +1455,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(night.Told, Is.EqualTo("flats started, flats stopped, plan started, plan complete"), "the flats let go of the mount and the camera first");
             Assert.That(night.Said.Length, Is.EqualTo(2), "the flats are armed, then canceled");
-            Assert.That(night.Said[1].Title, Is.EqualTo("Twilight flats canceled: another plan is running"));
+            Assert.That(night.Said[1].Title, Is.EqualTo("Flats canceled: another plan is running"));
         }
 
         // Two plans run, and the first one ends: its flats would stop the guiding and the tracking of the other at once.
@@ -1473,7 +1474,7 @@ namespace OpenAstroAra.Test {
             Assert.Multiple(() => {
                 Assert.That(run, Is.Null);
                 Assert.That(other!.State, Is.EqualTo(SequenceRunState.Running));
-                Assert.That(notice.Title, Is.EqualTo("Twilight flats canceled: another plan is running"));
+                Assert.That(notice.Title, Is.EqualTo("Flats canceled: another plan is running"));
                 Assert.That(notice.Message, Is.EqualTo("You can start them from Calibration when the other plan is over."));
                 Assert.That((notice.RelatedEntityType, notice.RelatedEntityId), Is.EqualTo(("condition", "flats.sky_other_plan")));
                 Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Warning), "Simple shows nothing less");
@@ -1486,8 +1487,8 @@ namespace OpenAstroAra.Test {
             await night.Service.StartAsync(night.FlatsId, StartReq, null, CancellationToken.None);
             await WaitForStateAsync(night.Service, night.FlatsId, SequenceRunState.Running);
 
-            await night.Service.StartAsync(night.OtherPlanId, StartReq, null, CancellationToken.None);
-            await WaitForTerminalAsync(night.Service, night.OtherPlanId);
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => night.Service.StartAsync(night.OtherPlanId, StartReq, null, CancellationToken.None));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.AnotherPlanRunning));
 
             var flats = await night.Service.GetRunStateAsync(night.FlatsId, CancellationToken.None);
             await night.Service.AbortAsync(night.FlatsId, null, CancellationToken.None);
