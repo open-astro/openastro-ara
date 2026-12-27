@@ -338,15 +338,13 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   void _onSwapEvent(FilterWheelManualSwapPayload? p) {
     if (p == null) return;
     final slot = p.pendingSlot;
-    _onSwap(
-      slot == null
-          ? null
-          : _swapTo(
-              slot,
-              p.pendingName,
-              p.currentName,
-            ),
-    );
+    final swap = slot == null
+        ? null
+        : _swapTo(slot, p.pendingName, p.currentName);
+    _onSwap(swap);
+    // A person or the plan wants the same filter once more: Later was for the
+    // time before.
+    if (swap != null && p.askedAgain == true) _raise(swap);
   }
 
   static RigPrompt _swapTo(int slot, String? target, String? current) =>

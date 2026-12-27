@@ -24,6 +24,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -111,9 +112,9 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     /// filter actually reached (profile/slot-resolved). An UNCONFIRMED change (jam / stalled write /
     /// dropped link) throws <see cref="SequenceEntityFailedException"/> so the instruction's §42.2
     /// retry/failure machinery engages — safe to retry, since re-issuing the same target against a
-    /// wheel that did reach it settles immediately. Not-connected and out-of-range still resolve to
-    /// a logged no-op returning <paramref name="inputFilter"/> (the instruction's Validate has
-    /// already blocked those; a race degrades gracefully). Genuine sequencer cancellation propagates.
+    /// wheel that did reach it settles immediately. A change that cannot be sent throws
+    /// <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
+    /// whatever filter is in. Genuine sequencer cancellation propagates.
     /// </summary>
     public async Task<FilterInfo> ChangeFilter(FilterInfo inputFilter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(inputFilter);
@@ -140,11 +141,15 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
         if (client is not null && slots is null) {
             slots = await WaitForSlotsAsync(client, token).ConfigureAwait(false);
         }
-        // Without the slot count the upper bound can't be validated, so skip explicitly rather than
-        // writing a possibly-out-of-range position to the device.
-        if (client is null || slots is null || target < 0 || target >= slots.Count) {
-            LogFilterChangeSkipped(inputFilter.Name, target);
-            return inputFilter;
+        if (client is null || !_lifecycle.IsLive(client)) {
+            throw NoFilterChange(inputFilter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
+        }
+        // Without the slot count a position out of range could be written to the device.
+        if (slots is null) {
+            throw NoFilterChange(inputFilter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
+        }
+        if (target < 0 || target >= slots.Count) {
+            throw NoSuchFilter(inputFilter, slots.Count);
         }
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
@@ -156,6 +161,13 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
             return ResolveFilter(profileSnapshot, _slots, target) ?? inputFilter;
         }
     }
+
+    // Why a filter change did not go out; the hand-turned wheel says it the same way.
+    internal static EquipmentRefusedException NoFilterChange(FilterInfo filter, EquipmentRefusalCause cause, string why) =>
+        new(cause, $"The filter did not change to {(string.IsNullOrWhiteSpace(filter.Name) ? $"position {filter.Position + 1}" : filter.Name)}: {why}.");
+
+    internal static EquipmentRefusedException NoSuchFilter(FilterInfo filter, int count) =>
+        NoFilterChange(filter, EquipmentRefusalCause.NotSupported, $"the filter wheel has {count} filters, and this is not one of them");
 
     // #1667 — the wheel has landed: compensate the focuser for the filter it was on (exactly once, both paths end here).
     private async Task ApplyFocusOffsetAsync(int target, CancellationToken ct) {
@@ -176,7 +188,7 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
 
     /// <summary>#1079 — the first slot read lands on the seed refresh or the next 2 s tick; wait up
     /// to <see cref="SlotsWaitBudget"/> for it (polling the cache, no device I/O of our own) so a
-    /// SwitchFilter issued right after connect is honoured instead of skipped.</summary>
+    /// SwitchFilter issued right after connect is honoured instead of refused.</summary>
     // #1265 — instance knob (6 s in production): bench fixtures shrink it with the refresh cadence.
     internal TimeSpan SlotsWaitBudget { get; set; } = TimeSpan.FromSeconds(6);
 
@@ -280,7 +292,7 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
                 return true;
             }
         }
-        LogFilterChangeTimedOut(target); // distinct from the pre-check "skipped" log for post-mortem
+        LogFilterChangeTimedOut(target);
         // §42.4 — the §42.2 "EFW jam" row: the write dispatched fine but the wheel still isn't at
         // the target position after the full settle bound.
         PublishOpFault(client, EquipmentFaultKind.StallTimeout,
@@ -450,9 +462,6 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     public event Func<object, EventArgs, Task>? Connected;
     public event Func<object, EventArgs, Task>? Disconnected;
     public event Func<object, FilterChangedEventArgs, Task>? FilterChanged;
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Filter change to '{Name}' (position {Position}) skipped (not connected or position out of range)")]
-    private partial void LogFilterChangeSkipped(string? name, short position);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Imported {Count} filters from the connected wheel into the active profile")]
     private partial void LogProfileFiltersImported(int count);

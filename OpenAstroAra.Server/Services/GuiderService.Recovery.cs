@@ -47,20 +47,28 @@ public sealed partial class GuiderService {
     // The post of "Guider (recovered but) not reconnected" while that notice stands. Guarded by _gate.
     private Task? _notReconnectedNotice;
 
-    // The guider is connected: a notice that it is not, or that it did not recover, is over. The newer notice on the same
-    // condition takes its place in the app. An attempt that outlived the retry window comes here, and so does a connect
-    // by hand.
+    // The post of "Guider connection lost" for a guider on another machine, while that notice stands. Guarded by _gate.
+    private Task? _remoteLostNotice;
+
+    // The guider is connected: a notice that it is lost, not reconnected, or did not recover, is over. The newer notice on
+    // the same condition takes its place in the app. An attempt that outlived the retry window comes here, and so does a
+    // connect by hand, also one that ends a running recovery.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A notice whose post failed or was cancelled needs no taking back; the connect itself went well and must not end in Error over it.")]
     private async Task TakeLinkFailureBackAsync() {
-        Task? notReconnected;
+        Task? standing;
         lock (_gate) {
-            (notReconnected, _notReconnectedNotice) = (_notReconnectedNotice, null);
+            (standing, _notReconnectedNotice) = (_notReconnectedNotice, null);
+            // A recovery that goes on takes its own notice back when its attempt connects.
+            if (_recoveryPassCts is not { IsCancellationRequested: false }) {
+                standing ??= _remoteLostNotice;
+                _remoteLostNotice = null;
+            }
         }
-        if ((notReconnected ?? _recovery.TakeFailedNotice()) is not { } notice) {
+        if ((standing ?? _recovery.TakeStandingNotice()) is not { } notice) {
             return;
         }
-        _ = _recovery.TakeFailedNotice();
+        _ = _recovery.TakeStandingNotice();
         try {
             await notice.ConfigureAwait(false); // never before the notice it takes back
         } catch (Exception) {
@@ -167,9 +175,13 @@ public sealed partial class GuiderService {
                 // expects that — so a dropped remote guider must announce itself, or the user
                 // hears nothing until the grace window expires. Same severity as the coordinator's
                 // identically titled notification (Warning; #1234): the loss is being handled.
-                await NotifyQuietlyAsync(NotificationSeverity.Warning, "Guider connection lost",
+                var lost = NotifyQuietlyAsync(NotificationSeverity.Warning, "Guider connection lost",
                     $"Lost the link to the guider at {target.Host}:{target.Port}. It runs on another machine, so ARA cannot restart it; "
-                    + "retrying the connection within the guider retry window…", NotificationConditions.GuiderLink).ConfigureAwait(false);
+                    + "retrying the connection within the guider retry window…", NotificationConditions.GuiderLink);
+                lock (_gate) {
+                    _remoteLostNotice = lost;
+                }
+                await lost.ConfigureAwait(false);
                 await TryAutoReconnectAsync(target, localUnitRestarted: false, token).ConfigureAwait(false);
                 return;
             }
@@ -271,6 +283,7 @@ public sealed partial class GuiderService {
                     gaveUp = _state != EquipmentConnectionState.Connected;
                     if (gaveUp) {
                         _notReconnectedNotice = posted.Task;
+                        _remoteLostNotice = null; // this one takes its place
                     }
                 }
             }
@@ -304,6 +317,9 @@ public sealed partial class GuiderService {
             state = _state;
             starStillLost = _starLostFault is not null;
             _droppedDuringPass = null; // a drop up to here is this look's: up again, tried again, or given up on
+            if (state == EquipmentConnectionState.Connected) {
+                _remoteLostNotice = null; // taken back below
+            }
         }
         if (state == EquipmentConnectionState.Connected) {
             LogReconnectSucceeded();

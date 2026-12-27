@@ -38,9 +38,11 @@ public sealed record EquipmentFaultPayload(
     string DeviceType, string? DeviceId, string? DeviceName, string Kind, string? Details, string DetectedUtc);
 
 /// <summary>Payload of <c>equipment.filter_wheel.manual_swap</c>: the filter to put in (null once the swap is done or
-/// cancelled) and the one that is in.</summary>
+/// cancelled) and the one that is in. <c>asked_again</c> is true when the filter that is waited for was asked for once more, and is
+/// left out otherwise.</summary>
 public sealed record FilterWheelManualSwapPayload(
-    string DeviceType, int? PendingSlot, string? PendingName, int? CurrentSlot, string? CurrentName);
+    string DeviceType, int? PendingSlot, string? PendingName, int? CurrentSlot, string? CurrentName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AskedAgain = null);
 
 /// <summary>Payload of <c>switch.value_mismatch</c>: the port reads <c>read_back</c>, further from <c>commanded</c>
 /// than <c>tolerance_pct</c> of its range.</summary>

@@ -174,13 +174,15 @@ namespace OpenAstroAra.Test {
         [Test]
         public void WithDefaults_registers_condition_prototypes() {
             var factory = HeadlessSequencerFactory.WithDefaults();
-            Assert.That(factory.Conditions, Has.Count.EqualTo(5));
+            Assert.That(factory.Conditions, Has.Count.EqualTo(7));
             var typeNames = factory.Conditions.Select(c => c.GetType().Name).ToList();
             Assert.That(typeNames, Does.Contain("LoopCondition"));
             Assert.That(typeNames, Does.Contain("TimeSpanCondition"));
             Assert.That(typeNames, Does.Contain("AboveHorizonCondition"));
             Assert.That(typeNames, Does.Contain("AltitudeCondition"));
             Assert.That(typeNames, Does.Contain("TimeCondition"));
+            Assert.That(typeNames, Does.Contain("SafetyMonitorCondition"));
+            Assert.That(typeNames, Does.Contain("LoopWhileUnsafe"));
         }
 
         // Every client-generated target block carries an AboveHorizonCondition; unregistered it
