@@ -18,6 +18,8 @@ using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.PolarAlign;
 using System;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,15 +31,19 @@ namespace OpenAstroAra.Test {
     public partial class PolarAlignServiceTest {
 
         /// <summary>A driver between the check and the simulated mount.</summary>
+        [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "A question or a stop may still wait for them when a test ends.")]
         private sealed class SlowDriver : IDisposable {
             /// <summary>The questions to the mount for one state of the iOptron driver of an AlpacaBridge 5 or 6, one after the other.</summary>
             private const int StateQuestions = 13;
+            private const int RefreshQuestions = 8;
 
             private readonly SemaphoreSlim _line = new(1, 1); // one question or stop at a time gets to the mount
             private readonly FakeGemMount _mount;
             private readonly TimeSpan _reply;
             private readonly bool _polls;
             private readonly FakeTelescopeDevice _device;
+            private readonly CancellationTokenSource _gone = new();
+            private readonly TaskCompletionSource _refreshed = new(TaskCreationOptions.RunContinuationsAsynchronously);
             private int _states;
 
             /// <param name="mount">The simulated mount; its fresh readings go through this driver from now on.</param>
@@ -46,7 +52,7 @@ namespace OpenAstroAra.Test {
             /// answers from its last poll, up to this many seconds old, with that poll's stamp.</param>
             public SlowDriver(FakeGemMount mount, double seconds, double polls) {
                 (_mount, _reply, _polls) = (mount, TimeSpan.FromSeconds(seconds / 10), polls > 0);
-                States = new MountStateReader(State, Values) { SlowStateAfter = TimeSpan.FromSeconds(0.3) };
+                States = new MountStateReader(State, Values) { SlowStateAfter = TimeSpan.FromSeconds(0.3), QuickRefresh = TimeSpan.FromSeconds(0.1) };
                 _device = new FakeTelescopeDevice { States = States };
                 mount.StampsReadings = true;
                 mount.DriverCache = TimeSpan.FromSeconds(polls / 10);
@@ -85,12 +91,33 @@ namespace OpenAstroAra.Test {
             }
 
             public void Dispose() {
+                _gone.Cancel(); // what is still on its way ends by itself: the line and the token stay usable for it
                 _device.Dispose();
-                _line.Dispose();
+            }
+
+            /// <summary>The daemon's own refresh of the mount goes on beside the run: every 2 s eight questions in the same line. Each is
+            /// a request of its own, so whoever waits gets a turn between two of them; between the questions of one state not always.
+            /// Returns once the first refresh is in: a user takes longer than that to start a run.</summary>
+            public Task StartRefreshesAsync() {
+                _ = Task.Run(RefreshAsync);
+                return _refreshed.Task;
+            }
+
+            private async Task RefreshAsync() {
+                while (!_gone.IsCancellationRequested) {
+                    var watch = Stopwatch.StartNew();
+                    for (var i = 0; i < RefreshQuestions; i++) {
+                        Ask(1);
+                        await Task.Delay(2).ConfigureAwait(false);
+                    }
+                    States.RefreshTook(watch.Elapsed);
+                    _refreshed.TrySetResult();
+                    await Task.Delay(TimeSpan.FromSeconds(0.2)).ConfigureAwait(false);
+                }
             }
 
             private void Ask(int questions) {
-                for (var i = 0; i < questions && !Quick; i++) {
+                for (var i = 0; i < questions && !Quick && !_gone.IsCancellationRequested; i++) {
                     if (_polls) {
                         Thread.Sleep(_reply);
                         return;
@@ -146,6 +173,7 @@ namespace OpenAstroAra.Test {
             using var driver = new SlowDriver(mount, reply, polls: 0) { Quick = true };
             await driver.LearnAsync(HoweverBusy).ConfigureAwait(false);
             driver.Quick = false;
+            await driver.StartRefreshesAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
             var ws = new WsRecorder();
             var (svc, frames) = NewSlowDriverService(mount, ws);
             using var _ = svc;
@@ -169,6 +197,7 @@ namespace OpenAstroAra.Test {
             using var driver = new SlowDriver(mount, reply, polls: 0) { Quick = true };
             await driver.LearnAsync(HoweverBusy).ConfigureAwait(false);
             driver.Quick = false;
+            await driver.StartRefreshesAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
             mount.SlewingFalseAfter = TimeSpan.Zero;
             mount.MoveAxisStopIgnored = ignored;
             mount.AbortIgnored = ignored == 1 ? 0 : ignored;

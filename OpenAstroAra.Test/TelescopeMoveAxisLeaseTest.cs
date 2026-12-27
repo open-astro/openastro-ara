@@ -358,6 +358,27 @@ namespace OpenAstroAra.Test {
             Assert.That((alone, Asked(box)), Is.EqualTo((false, "devicestate")));
         }
 
+        // The daemon's refresh of the mount asks about as much as a state does. A slow one tells that a state is slow, before the
+        // first check of a run spends all its time on one.
+        [TestCase(true, 5.0, true)]
+        [TestCase(true, 2.0, false)]
+        [TestCase(false, 5.0, false)]
+        public async Task After_a_slow_refresh_no_whole_state_is_asked_for(bool learnt, double seconds, bool alone) {
+            var since = Stopwatch.StartNew();
+            await using var box = StatefulBox(() => Stamp(since.Elapsed));
+            using var mount = Connected(box);
+            ((AlpacaTelescopeDevice)mount).States.SlowStateAfter = TimeSpan.FromSeconds(3);
+            if (learnt) {
+                await LearnStampAsync(mount);
+            }
+            Asked(box);
+
+            mount.RefreshTook(TimeSpan.FromSeconds(seconds));
+            mount.ReadState(out var valuesAlone);
+
+            Assert.That((valuesAlone, Asked(box)), Is.EqualTo((alone, alone ? "declination rightascension sideofpier slewing" : "devicestate")));
+        }
+
         // The reading that finds the state slow takes whatever comes in first: the state on its way, or the values asked for since.
         [TestCase(true)]
         [TestCase(false)]

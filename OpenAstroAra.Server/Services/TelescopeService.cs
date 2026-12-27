@@ -1938,9 +1938,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // pass after it, so a write that lands mid-tick is reflected without waiting out the next period.
     private void RefreshCacheOnce() => _lifecycle.RequestRefresh();
 
-    /// <summary>A read of the mount's runtime (some ten questions) that is in within this says that it answers quickly.</summary>
-    private static readonly TimeSpan QuickRuntimeRead = TimeSpan.FromSeconds(1);
-
     // The mount's runtime read (ADR 0011): the module has probed the mount, this reads it off the gate and
     // hands back the commit. The essential read is RA/Dec (both mandatory ITelescope members): any failure
     // there, or the #1193 latch on any read, is a failed read for read health and the clean-read gate. A driver
@@ -1956,8 +1953,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var lostStop = stops.Abort is { UntilStill: true } owed ? owed : null; // before the reading
         var asked = Stopwatch.GetTimestamp();
         var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingError, out var trackingError);
-        if (positionError is null && Stopwatch.GetElapsedTime(asked) < QuickRuntimeRead) {
-            client.LearnStamp(); // #2067 — while the mount and the link are quick; nothing to do once it is known
+        if (positionError is null) {
+            client.RefreshTook(Stopwatch.GetElapsedTime(asked)); // #2067
         }
         var slewingUnknown = slewingError is not null;
         var trackingUnknown = trackingError is not null;

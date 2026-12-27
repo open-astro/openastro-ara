@@ -83,9 +83,8 @@ internal interface ITelescopeDevice : IDeviceAdapter {
         valuesAlone = false;
         return null;
     }
-    /// <summary>#2067 — the driver answers quickly now: a chance to learn what its time stamp says, beside whatever comes next
-    /// (<see cref="MountStateReader.LearnStampAsync"/>).</summary>
-    void LearnStamp() { }
+    /// <summary>#2067 — how long the daemon's own refresh of the mount took (<see cref="MountStateReader.RefreshTook"/>).</summary>
+    void RefreshTook(TimeSpan took) { }
     /// <summary>The mount's guide rates, degrees per second (ASCOM GuideRateRightAscension / GuideRateDeclination).
     /// A test double that does not know them throws, which reads as "the mount does not say".</summary>
     double GuideRateRightAscension { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
@@ -264,7 +263,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
 
     public TelescopeState? ReadState(out bool valuesAlone) => States.Read(out valuesAlone);
 
-    public void LearnStamp() => _ = States.LearnStampAsync();
+    public void RefreshTook(TimeSpan took) => States.RefreshTook(took);
 
     /// <summary>All at once: on a slow network they would take a multiple of the time one after the other. With no time stamp: nobody
     /// knows when the driver sampled the mount.</summary>

@@ -542,7 +542,7 @@ namespace OpenAstroAra.Test {
             valuesAlone = false;
             return States?.Read(out valuesAlone);
         }
-        public void LearnStamp() => _ = States?.LearnStampAsync();
+        public void RefreshTook(TimeSpan took) => States?.RefreshTook(took);
         // #2071 — opt-in: Park and FindHome report arriving, so a sequencer park or home completes.
         public volatile bool ReportsArrival;
         private volatile bool _atPark, _atHome;

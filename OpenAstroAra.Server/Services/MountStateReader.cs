@@ -34,6 +34,9 @@ internal sealed class MountStateReader(Func<TelescopeState?> readState, Func<Tel
     /// <summary>A whole state that takes longer than this is slow: one takes 2 to 3 s where the mount answers in 0.3 s.</summary>
     internal TimeSpan SlowStateAfter { get; set; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>A refresh of the mount (some ten questions) that took less than this says that the driver answers at once.</summary>
+    internal TimeSpan QuickRefresh { get; set; } = TimeSpan.FromSeconds(1);
+
     private const int StampStates = 5;
     private const int StampLooks = 2;
     private const int StampTries = 10;
@@ -54,6 +57,16 @@ internal sealed class MountStateReader(Func<TelescopeState?> readState, Func<Tel
     private int _tries;
     private bool _learning;
     private volatile bool _stateIsSlow;
+
+    /// <summary>The daemon's own refresh of the mount took this long, and it asks about as much as a state does. After a quick one
+    /// the driver's stamp is looked at. After a slow one a state is slow too: the first check of a run need not find that out.</summary>
+    public void RefreshTook(TimeSpan took) {
+        if (took < QuickRefresh) {
+            _ = LearnStampAsync();
+        } else if (took > SlowStateAfter && StampIsTheAnswers) {
+            _stateIsSlow = true;
+        }
+    }
 
     /// <summary>Learns whether the driver's stamp is only the time of its answer: five states are asked for right after each other,
     /// and each one's stamp is newer than the last one's. A driver that answers from what it polled gives one poll's stamp to more
