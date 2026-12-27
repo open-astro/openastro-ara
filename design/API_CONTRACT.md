@@ -3394,7 +3394,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - Polar Align and guide focus wait for a lost guide camera and go on by themselves. While they wait they keep the camera's custody (ADR 0016) and give the guider's lease back, because the guider does not look for its camera while a lease is held. The lease is asked for again before the next picture; a lease call that fails is tried again, not a reason to end. In the live loop Polar Align says `polar_align.paused`, as after failed solves, and waits without a limit: its tracking is off already.
 - A Polar Align measurement plans its turns for a mount that tracks for a few minutes only. So it switches tracking off for the wait, switches it on again when the camera is back, and takes the point again. After about 8 minutes without the camera, or when the camera drops at every picture of a point, the run ends: `polar_align.error` with the new `reason` `guide_camera_lost`. No turn follows.
 - A person can move the mount during that wait. So the measurement reads where the mount points when the wait starts and again when the camera is back. When the pier side is another one, an axis differs by more than 0.5°, or the mount does not say where it points, the run ends with the new `reason` `mount_moved`. No turn follows. Near the pole the hour angle is compared, not the distance on the sky. For a mount that reports J2000 within 1° of the pole, an unchanged hour angle of its own numbers, or one that turned with the sky, also counts as standing: the pole of J2000 is about 0.15° from the pole of date. The reading cannot show that the tube was turned by hand with open clutches.
-- Nothing starts guiding or looping again that a person started by hand. Only a run gets its guiding back.
+- Nothing starts guiding or looping again that a person started by hand. Only a run gets its guiding back. (Changed for looping: see the next entry.)
 
 **Reasoning:** the app showed the guider as connected and healthy without a camera, and the reason was only in the guider's log.
 
@@ -3403,6 +3403,28 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/GuideCameraLoss.cs`, `Services/GuiderService.cs` (`OnEquipmentReconnectFailed`), `Services/GuideCameraCustody.cs` (`LendLeaseAsync`), `Services/PolarAlignService.cs` (`WaitOutGuideCameraAsync`, `WaitOutGuideCameraInMeasurementAsync`), `Services/GuideFocusService.cs`; client `lib/models/guider_status.dart` (`guideCameraLostText`), `lib/util/polar_align_error_text.dart`. Tests `GuiderLinkLostGuidingTest`, `GuideCameraLossTest`, `GuideCaptureSeamTest`, `PolarAlignServiceTest`, `guide_camera_lost_test`.
 
 **Related:** #1871, #1191, #2169, ADR 0016
+
+---
+
+## 2026-12-27 — What a dropped guide camera ended: `after_camera_drop`, `live_view_waits`, and the live view starts again by itself (#1871)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/guider` (`GuiderStateDto`), `GET /api/v1/equipment/guider/live` (`GuiderLiveDto`), `POST …/guider/live/loop` and `/live/stop`, `POST /equipment/guider/stop`, `POST …/guider/dither`. No new route.
+
+**Decision:**
+- `runtime.after_camera_drop` (string or null) says what the drop ended: `live_view_waits` (the live view is on and starts again when the camera is back) or `guiding_ended` (a person had started guiding; it stays off). Null for neither, and for a plan, which gets its guiding back.
+- The live view starts again once the guider sends pictures again. It does not when a stop came meanwhile, or when guiding, a plan, Polar Align or another routine has the camera. A start that the guider refuses is tried three times in about 7 seconds.
+- While it waits, `live_view_waits` is true on the live view, and each stop (`/live/stop`, `/guider/stop`, Emergency Stop) ends the wait. `/guider/stop` does so also while the link to the guider is down. `/live/loop` during the wait answers at once and changes nothing.
+- Guiding that a person started is not started again: it moves the mount, and the person can be at the telescope. `guiding_ended` stays after the camera is back, until guiding starts or a stop comes. Then the daemon also posts one notification, "Guiding is off".
+- The dither route waits for a guide or dither request that the guider has still open, and then dithers. Before, the guider's refusal gave a critical "Equipment error".
+- When several devices drop at once (one USB hub), the plan stays paused until the last of them is back, and guiding comes back first.
+
+**Reasoning:** looping moves nothing, so Ara can start it again. Guiding is different.
+
+**Compatibility:** an older app ignores the fields. A newer app on an older rig gets none, and says only why the camera is gone.
+
+**Spec ref:** `Services/GuiderService.LiveView.cs`, `Services/FaultReactionService.SharedPause.cs`, `PHD2Guider.Dither`; client `lib/models/guider_status.dart` (`guideCameraNote`). Tests `GuiderLinkLostGuidingTest` (`AfterCameraDrop`), `GuiderFakeIntegrationTest`, `guide_camera_lost_test`.
+
+**Related:** #1871, #2169, ADR 0016
 
 ---
 

@@ -60,6 +60,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
             switch (kind) {
                 case "guiding_started":
                     _guidingSeen = true;
+                    ForgetLostGuidingLocked();
                     _guidingStoppedUtc = null;
                     break;
                 case "star_lost":
@@ -134,6 +135,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
         lock (_gate) {
             if (ReferenceEquals(fault, _cameraFault)) {
                 _cameraDropPausedNoRun = runIds.Count == 0;
+                NoteCameraDropPausedLocked(guided: ReferenceEquals(fault, _guidedLossFault));
                 return;
             }
             if (NoteDecRunawayPausedLocked(fault, runIds)) {
@@ -198,6 +200,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
     private void NoteGuideStepLocked(IGuideStep step) {
         _guidingSeen = true;
         _guidingStoppedUtc = null;
+        ForgetLostGuidingLocked();
         TrackSettleLocked(step);
         if (_settledSinceUtc is not null) {
             DisarmStarLostWatchLocked(); // settled guiding ends the loss; a star found far from lock does not

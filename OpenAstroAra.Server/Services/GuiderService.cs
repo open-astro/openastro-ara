@@ -290,7 +290,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 CalibrationTargetPx: calibration is null ? null : _guider.CalibrationTargetPx,
                 Profiles: _guider.ProfilesSnapshot.Select(p => new GuiderProfileDto(p.Id, p.Name)).ToList(),
                 OutOfStepReason: _outOfStepReason,
-                GuideCameraLost: GuideCameraLostLocked);
+                GuideCameraLost: GuideCameraLostLocked,
+                AfterCameraDrop: AfterCameraDropLocked);
             return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", ToldStateLocked, runtime,
                 WaitingForDevice: WaitsForGuiderLocked));
         }
@@ -410,10 +411,12 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             CancelRecoveryLocked(); // the user gave up on the guider — stop recovering it
             DisposeGuiderLocked();
             DropOpenFaultsLocked();
+            ForgetLostGuidingLocked();
             Interlocked.Increment(ref _userDisconnects);
             _bootWait = false;
             SetStateLocked(EquipmentConnectionState.Disconnected);
         }
+        _ = GiveUpLiveViewAsync();
         return Task.FromResult(Accepted("guider.disconnect", idempotencyKey));
     }
 
@@ -463,21 +466,32 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     private partial void LogRunNotTold(Exception ex);
 
     public Task<OperationAcceptedDto> StopGuidingAsync(string? idempotencyKey, CancellationToken ct) {
-        var guider = RequireConnectedGuider();
+        // The live view waits for its camera while the guider itself is away: that wait is all there is to stop.
+        var guider = LiveViewWaits ? ConnectedGuiderOrNull() : RequireConnectedGuider();
         var accepted = Accepted("guider.stop", idempotencyKey);
         // StopGuiding acts only while guiding, calibrating or lost: a start still looping or on its star
         // (the routine's first steps), or a paused guider (ALP-5018), was skipped, so Stop and Emergency
         // Stop did nothing. The guider's own Stop (stop_capture) ends those; a guider already idle still
         // reports the refusal (#1156).
         _ = RunAndReportAsync(accepted, async () => {
+            lock (_gate) {
+                ForgetLostGuidingLocked();
+            }
+            // First, so that no restart of the live view can follow this stop.
+            var view = await EndLiveViewWaitAsync().ConfigureAwait(false);
+            if (view == LiveViewStop.Waited || guider is null) {
+                await GiveUpLiveViewAsync().ConfigureAwait(false);
+                return true;
+            }
             if (await guider.StopGuiding(CancellationToken.None).ConfigureAwait(false)) {
                 return true;
             }
-            if (guider.State != PhdAppState.LOOPING && guider.State != PhdAppState.SELECTED
+            if (view != LiveViewStop.Starting && guider.State != PhdAppState.LOOPING && guider.State != PhdAppState.SELECTED
                 && guider.State != PhdAppState.PAUSED) {
                 return false;
             }
             await guider.StopCaptureAsync(CancellationToken.None).ConfigureAwait(false);
+            await GiveUpLiveViewAsync().ConfigureAwait(false);
             return true;
         }, ditherGuider: null);
         return Task.FromResult(accepted);
@@ -742,6 +756,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // guiding restarts (after the camera is back) before the runs resume, as for a link loss.
                 // Guided or calibrated by hand, with no run: no run needs that guiding back.
                 var guided = hasRun && GuidingOnLocked();
+                NoteCameraDropLocked(guidingByHand: !hasRun && GuidingOnLocked());
                 _loopFrameSinceDrop = null; // each drop counts its own frames, a repeat drop too: earlier ones prove nothing
                 _cameraLostWhy = GuideCameraLoss.Of(e.Reason, _cameraFault is null ? null : _cameraLostWhy);
                 if (_cameraFault is null) {
@@ -1185,6 +1200,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 return;
             }
             _disposed = true;
+            _liveViewRpc.Dispose();
             _twinDeleteLock.Dispose(); // §63.4 — no drain can start past _disposed
             ResetStarLostRecoveryLocked();
             // Cancel + dispose the in-flight recovery pass (if any). RunRecoveryAsync's finally also

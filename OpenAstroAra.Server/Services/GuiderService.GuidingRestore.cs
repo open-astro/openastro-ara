@@ -104,6 +104,10 @@ public sealed partial class GuiderService {
         if (_cameraFault is not null) {
             LogCameraFramesBack();
             RecoverFaultLocked(ref _cameraFault);
+            if (_guider is { } guider && (_liveViewWaits || _guidingLostWithCamera)) {
+                var token = _shutdownCts.Token;
+                _ = Task.Run(() => AfterCameraBackAsync(guider, token), token);
+            }
         }
     }
 
@@ -125,6 +129,7 @@ public sealed partial class GuiderService {
     private void OnGuiderFrame(object? sender, GuiderFrameEventArgs e) {
         var loopFrame = e.LoopFrame;
         lock (_gate) {
+            _liveViewStarting &= loopFrame is null || !ReferenceEquals(sender, _guider);
             if (_cameraFault is null || !ReferenceEquals(sender, _guider)) {
                 return;
             }
