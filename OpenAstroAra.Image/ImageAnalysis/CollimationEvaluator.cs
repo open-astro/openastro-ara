@@ -20,7 +20,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
     /// <summary>§59.10 collimation verdict severity, from the aggregate centroid offset as a % of donut diameter:
     /// <see cref="Good"/> &lt; 5%, <see cref="Slight"/> 5–15%, <see cref="Significant"/> &gt; 15%. <see cref="Insufficient"/>
     /// means no verdict, not "collimation is fine": too few near-centre donut stars, stars that do not agree, or a
-    /// shadow that looks centred in a ring that is brighter on one side.</summary>
+    /// shadow that looks centred in a ring that is a little brighter on one side.</summary>
     public enum CollimationSeverity {
         Insufficient,
         Good,
@@ -31,7 +31,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
     /// <summary>§59.10 collimation health verdict aggregated over a calibration's donut stars.</summary>
     /// <param name="Severity">The banded verdict (see <see cref="CollimationSeverity"/>).</param>
     /// <param name="OffsetPercent">Magnitude of the vector-averaged obstruction-shadow decentering, as a percent of
-    /// the donut diameter. 0 when <see cref="CollimationSeverity.Insufficient"/>.</param>
+    /// the donut diameter; what the ring's brighter side implies when the seeing hides the shift itself. 0 when <see cref="CollimationSeverity.Insufficient"/>.</param>
     /// <param name="DirectionDegrees">Where the shadow sits seen from the middle of the donut, as an angle in the RAW
     /// IMAGE frame (0° = +x, 90° = +y, which is DOWN as the pixels are stored), or <see cref="double.NaN"/> when
     /// insufficient. A direction in that one picture: a shadow off the axis changes sides when the focuser crosses
@@ -74,9 +74,15 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         public const int MinStars = 5;
 
         /// <summary>How lopsided the ring's brightness may be, as a percent of the donut diameter, for the word "good".
-        /// Coma that puts the shadow 5% off makes the ring this lopsided; in a small donut the seeing hides the first
-        /// and not the second.</summary>
+        /// Coma that puts the shadow 5% off makes the ring about this lopsided in a small donut that the seeing widened;
+        /// the seeing hides the shadow's shift there, and not the bright side.</summary>
         public const double LopsidedLimitPercent = 2.5;
+
+        /// <summary>How far coma moves the shadow for each percent that it moves the middle of the light. By geometric
+        /// optics coma of c moves the ring's outline by 1.5·c, the shadow by 1.5·c·o² and the light by c·(1 + o²)/2 for an
+        /// obstruction of o. Seen from the outline, shadow and light move to the same side, 1.5·(1 − o²)/(1 − o²/2) to 1:
+        /// 1.45 for o = 0.25 and 1.33 for o = 0.45.</summary>
+        private const double ShadowPerLopsided = 1.4;
 
         /// <summary>Reduce a calibration's donut stars (one or more defocus steps, flattened) into a collimation
         /// verdict. Stars without a closed ring round a shadow (<see cref="DetectedStar.DonutOutlineDiameter"/> is 0 —
@@ -88,7 +94,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
             }
 
             double sumFx = 0, sumFy = 0, sumF2 = 0; // Σ of per-star offset vectors normalised by donut diameter (image frame), and of their squared lengths
-            double sumLx = 0, sumLy = 0;            // Σ of per-star lopsidedness, normalised the same way
+            double sumLx = 0, sumLy = 0, sumL2 = 0; // the same for the lopsidedness of the ring's light
             int used = 0;
             foreach (var s in stars) {
                 // Only a genuine donut with a resolved obstruction shadow carries a collimation signal.
@@ -106,37 +112,59 @@ namespace OpenAstroAra.Image.ImageAnalysis {
                 sumFx += fx;
                 sumFy += fy;
                 sumF2 += (fx * fx) + (fy * fy);
-                sumLx += s.DonutLopsidedX * inv;
-                sumLy += s.DonutLopsidedY * inv;
+                double lx = s.DonutLopsidedX * inv, ly = s.DonutLopsidedY * inv;
+                sumLx += lx;
+                sumLy += ly;
+                sumL2 += (lx * lx) + (ly * ly);
                 used++;
             }
             if (used < MinStars) {
                 return Insufficient(used);
             }
 
-            double meanFx = sumFx / used, meanFy = sumFy / used;
-            double percent = Math.Sqrt((meanFx * meanFx) + (meanFy * meanFy)) * 100.0;
-            if (percent < SlightThresholdPercent) {
-                double lopsided = Math.Sqrt((sumLx * sumLx) + (sumLy * sumLy)) / used * 100.0;
-                if (lopsided >= LopsidedLimitPercent) {
-                    return Insufficient(used);
-                }
-            } else {
-                // Two standard errors of the average: a scatter that could make this offset out of a centred shadow
-                // must not send anybody to the collimation screws.
-                double scatter = Math.Max(0.0, (sumF2 / used) - (meanFx * meanFx) - (meanFy * meanFy));
-                double doubt = 2.0 * Math.Sqrt(scatter / (used - 1)) * 100.0;
-                if (percent - doubt < SlightThresholdPercent) {
-                    return Insufficient(used);
-                }
+            var shadow = new Average(sumFx, sumFy, sumF2, used);
+            var light = new Average(sumLx, sumLy, sumL2, used);
+            // A tilted mirror gives coma: one side of the ring is brighter, and the shadow lies toward that side. In a small
+            // donut the seeing hides the shadow's shift, so read it from the light. A shadow that is off centre without
+            // coma pushes the light to the other side: then only the shadow itself counts.
+            double shadowTowardLight = light.Percent > 0 ? ((shadow.X * light.X) + (shadow.Y * light.Y)) / light.Percent : 0;
+            if (light.IsAtLeast(SlightThresholdPercent / ShadowPerLopsided) && shadowTowardLight > -LopsidedLimitPercent
+                    && ShadowPerLopsided * light.Percent > shadow.Percent) {
+                return Verdict(ShadowPerLopsided * light.Percent, light, used);
             }
-            double direction = Math.Atan2(meanFy, meanFx) * (180.0 / Math.PI);
-            CollimationSeverity severity =
-                percent < SlightThresholdPercent ? CollimationSeverity.Good
-                : percent <= SignificantThresholdPercent ? CollimationSeverity.Slight
-                : CollimationSeverity.Significant;
-            return new CollimationVerdict(severity, percent, direction, used);
+            bool clear = shadow.Percent < SlightThresholdPercent
+                ? light.Percent < LopsidedLimitPercent
+                : shadow.IsAtLeast(SlightThresholdPercent);
+            return clear ? Verdict(shadow.Percent, shadow, used) : Insufficient(used);
         }
+
+        /// <summary>The average of the stars' vectors, in percent of the donut diameter.</summary>
+        private readonly struct Average {
+            private readonly double _standardError;
+
+            internal Average(double sumX, double sumY, double sumOfSquares, int count) {
+                double x = sumX / count, y = sumY / count;
+                X = x * 100.0;
+                Y = y * 100.0;
+                Percent = Math.Sqrt((X * X) + (Y * Y));
+                double scatter = Math.Max(0.0, (sumOfSquares / count) - (x * x) - (y * y));
+                _standardError = Math.Sqrt(scatter / (count - 1)) * 100.0;
+            }
+
+            internal double X { get; }
+            internal double Y { get; }
+            internal double Percent { get; }
+
+            // Two standard errors of the average: a scatter that could make this much out of nothing must not send
+            // anybody to the collimation screws.
+            internal bool IsAtLeast(double percent) => Percent - (2.0 * _standardError) >= percent;
+        }
+
+        private static CollimationVerdict Verdict(double percent, Average toward, int used) =>
+            new(percent < SlightThresholdPercent ? CollimationSeverity.Good
+                    : percent <= SignificantThresholdPercent ? CollimationSeverity.Slight
+                    : CollimationSeverity.Significant,
+                percent, Math.Atan2(toward.Y, toward.X) * (180.0 / Math.PI), used);
 
         /// <summary>Is a star at this place near enough to the middle of the picture to say anything about collimation?</summary>
         internal static bool IsNearCentre(double x, double y, int width, int height) {

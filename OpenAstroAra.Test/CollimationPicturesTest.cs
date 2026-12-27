@@ -80,16 +80,26 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void Coma_from_a_tilted_mirror_is_read_on_the_side_a_person_sees() {
-            // The shadow lies against the coma: 4 px of it move the shadow (1 - 0.35²) × 4 / 2 / 16 px = 11% of the diameter.
+            // The shadow lies against the coma. By geometry 4 px of it put the shadow 1.5 × (1 - 0.35²) × 4 / 2 / 16 px = 16% off.
+            // A picture shows less, because the far edge of the ring is dim: 13% without seeing, and about 10% with it.
             var scope = new DonutSky { TiltComa = Toward(90, 4), StarCount = 70, FaintestFlux = 400_000 };
-            AssertReads(Read(scope.Picture(16)), CollimationSeverity.Slight, 11, -90);
+            AssertReads(Read(scope.Picture(16)), CollimationSeverity.Slight, 10, -90);
         }
 
         [TestCase(8, 4)]
         [TestCase(9, 3)]
-        public void Coma_that_the_seeing_hides_in_a_small_doughnut_is_not_called_good(double defocus, double coma) {
+        public void Coma_that_the_seeing_hides_in_a_small_doughnut_is_read_from_the_bright_side(double defocus, double coma) {
             var scope = new DonutSky { Obstruction = 0.45, TiltComa = Toward(90, coma), StarCount = 150 };
-            Assert.That(Read(scope.Picture(defocus)).Severity, Is.Not.EqualTo(CollimationSeverity.Good));
+            var verdict = Read(scope.Picture(defocus));
+            Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Slight), $"{verdict}");
+            Assert.That(AngleBetween(verdict.DirectionDegrees, -90), Is.LessThan(12), $"{verdict}");
+        }
+
+        [Test]
+        public void A_mount_that_still_settles_raises_no_alarm([Values(-9, 9, 12)] double defocus, [Values(6, 15)] double start) {
+            // The first fifth of the exposure smears every star the same way.
+            var verdict = Read(new DonutSky { Obstruction = 0.4, StarCount = 150, Settling = (start, 0) }.Picture(defocus));
+            Assert.That(verdict.Severity, Is.AnyOf(CollimationSeverity.Good, CollimationSeverity.Insufficient), $"{verdict}");
         }
 
         private static IEnumerable<TestCaseData> OtherCameras() {
@@ -190,6 +200,17 @@ namespace OpenAstroAra.Test {
                 Assert.That(night.Posted[0].Severity, Is.EqualTo(alarm));
                 Assert.That(night.Posted[0].Message, Does.Contain($"toward {hour} in the picture taken at focuser position {position} "));
             }
+        }
+
+        [TestCase(0.35, 3)]
+        [TestCase(0.35, 4)]
+        [TestCase(0.45, 6)]
+        public async Task A_sweep_with_a_tilted_mirror_raises_the_alarm_on_the_right_side(double obstruction, double coma) {
+            var night = await Sweep(new DonutSky { Obstruction = obstruction, TiltComa = Toward(90, coma), StarCount = 120 });
+            Assert.That(night.Verdict, Is.Not.Null);
+            Assert.That(night.Verdict!.Value.GetProperty("offset_percent").GetDouble(), Is.InRange(7, 18));
+            Assert.That(night.Posted, Has.Count.EqualTo(1));
+            Assert.That(night.Posted[0].Message, Does.Contain("toward 12 o'clock in the picture"));
         }
 
         [Test]

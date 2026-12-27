@@ -60,6 +60,10 @@ namespace OpenAstroAra.Test {
         /// <summary>A trailed exposure (wind, tracking): the smear's length and direction as a vector.</summary>
         public (double X, double Y) Trail { get; init; }
 
+        /// <summary>A mount or mirror that still settles when the exposure starts: where the star starts, as a vector
+        /// from the place it settles at. Four fifths of the exposure are at rest.</summary>
+        public (double X, double Y) Settling { get; init; }
+
         public int StarCount { get; init; } = 70;
         public double FaintestFlux { get; init; } = 60_000;
         public double BrightestFlux { get; init; } = 1_200_000;
@@ -163,7 +167,7 @@ namespace OpenAstroAra.Test {
             var comaX = TiltComa.X + (CornerComa * u);
             var comaY = TiltComa.Y + (CornerComa * v);
             var reach = (int)Math.Ceiling(Math.Abs(d) + (3 * Math.Sqrt((comaX * comaX) + (comaY * comaY))) + Math.Abs(Spherical)
-                + (4 * Seeing) + Math.Abs(Trail.X) + Math.Abs(Trail.Y)) + 2;
+                + (4 * Seeing) + Math.Abs(Trail.X) + Math.Abs(Trail.Y) + Math.Abs(Settling.X) + Math.Abs(Settling.Y)) + 2;
             var size = (2 * reach) + 1;
             var stamp = new double[size * size];
             // The aperture as a grid of rays, less than half a picture pixel apart.
@@ -184,7 +188,9 @@ namespace OpenAstroAra.Test {
                     var x = (d * px) + (Spherical * r2 * px) + ((comaX * r2) + (2 * dot * px)) / 2;
                     var y = (d * py) + (Spherical * r2 * py) + ((comaY * r2) + (2 * dot * py)) / 2;
                     var trail = ((rays * 0.6180339887) % 1) - 0.5;
-                    Drop(stamp, size, reach + (starX - Math.Floor(starX)) + x + (trail * Trail.X), reach + (starY - Math.Floor(starY)) + y + (trail * Trail.Y));
+                    var settling = Math.Max(0, 1 - (5 * (trail + 0.5)));
+                    Drop(stamp, size, reach + (starX - Math.Floor(starX)) + x + (trail * Trail.X) + (settling * Settling.X),
+                        reach + (starY - Math.Floor(starY)) + y + (trail * Trail.Y) + (settling * Settling.Y));
                 }
             }
             Blur(stamp, size, Seeing);

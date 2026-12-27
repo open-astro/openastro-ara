@@ -3461,7 +3461,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Endpoint(s) or area:** the event `autofocus.collimation_verdict`. No new routes.
 
-**Decision:** the payload gains `focuser_position` (int), the focuser position of the one probe that was measured. `direction_degrees` belongs to that picture. The daemon reads the probes above best focus first, from the furthest inward, and those below only after them. It publishes nothing when the profile's telescope type is `refractor`.
+**Decision:** the payload gains `focuser_position` (int), the focuser position of the one probe that was measured. `direction_degrees` belongs to that picture. The daemon reads the probes above best focus first, from the furthest inward, and those below only after them. It publishes nothing when the profile's telescope type is `refractor`. When the seeing hides the shift of the shadow but one side of the rings is clearly brighter (coma of a tilted mirror), `offset_percent` and `direction_degrees` come from that brighter side; the size is then a cautious one.
 
 **Reasoning:** a shadow that sits off the axis changes sides when the focuser crosses focus, so a direction without its picture says nothing.
 

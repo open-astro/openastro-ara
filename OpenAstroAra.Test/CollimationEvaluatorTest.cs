@@ -147,6 +147,39 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_ring_much_brighter_on_one_side_reads_as_a_tilted_mirror() {
+            // The light is 1.5 px = 7.5% off toward +y; coma that does this puts the shadow 1.4 times as far that way.
+            var stars = NearCentreStars(8, 0.1, 0.0);
+            foreach (var star in stars) {
+                star.DonutLopsidedY = 1.5;
+            }
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Slight));
+            Assert.That(verdict.OffsetPercent, Is.EqualTo(10.5).Within(0.001));
+            Assert.That(verdict.DirectionDegrees, Is.EqualTo(90.0).Within(0.5));
+        }
+
+        [Test]
+        public void One_star_with_a_bright_side_raises_no_alarm() {
+            // On average 4% lopsided, but only because of one star with a neighbour in its ring.
+            var stars = NearCentreStars(5, 0.0, 0.0);
+            stars[2].DonutLopsidedX = 4.0;
+            Assert.That(CollimationEvaluator.Evaluate(stars, W, H).Severity, Is.EqualTo(CollimationSeverity.Insufficient));
+        }
+
+        [Test]
+        public void The_bright_side_does_not_turn_the_direction_of_a_shadow_that_is_off_centre() {
+            // A shadow off centre without coma pushes the light the other way. The shadows scatter too much for a verdict
+            // of their own here, and the light alone would point to the wrong side.
+            var stars = NearCentreStars(6, 0.0, 0.0);
+            for (int i = 0; i < stars.Count; i++) {
+                stars[i].DonutCentroidOffsetX = i % 2 == 0 ? 6.0 : 0.0;
+                stars[i].DonutLopsidedX = -1.0;
+            }
+            Assert.That(CollimationEvaluator.Evaluate(stars, W, H).Severity, Is.EqualTo(CollimationSeverity.Insufficient));
+        }
+
+        [Test]
         public void Too_few_stars_yields_insufficient_not_a_verdict() {
             // Four donut stars (< MinStars) even with a big coherent offset must NOT raise an alarm.
             var verdict = CollimationEvaluator.Evaluate(NearCentreStars(4, 6.0, 0.0), W, H);
