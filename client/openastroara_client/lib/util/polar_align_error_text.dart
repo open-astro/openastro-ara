@@ -47,6 +47,11 @@ String? _guardText(AppLocalizations l, String? reason) => switch (reason) {
   'aligner_did_not_stop' => l.polarAlignerStopNotConfirmed,
   // The mount refused, or did not finish, going Home after Done.
   'home_failed' => l.polarAlignErrorHomeFailed,
+  // #1871 the guide camera stayed away from a measurement too long.
+  'guide_camera_lost' => l.polarAlignErrorCameraLost,
+  // #1871 somebody moved the mount while the measurement waited for it.
+  'mount_moved' => l.polarAlignErrorMountMoved,
+
   // The mount took Find Home and stood still.
   'home_stalled' => l.polarAlignErrorHomeStalled,
   // What the photo after a turn showed the mount did instead.

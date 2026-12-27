@@ -178,6 +178,29 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_lent_lease_keeps_custody_and_is_taken_back_by_the_next_renewal() {
+            // #1871 — the guider does not look for its lost camera while the lease is held.
+            var custody = new GuideCameraCustody();
+            var port = new FakePort();
+            var claim = await custody.TakeAsync(CameraUse.PolarAlign, port, _ => Task.CompletedTask, CancellationToken.None);
+            port.Calls.Clear();
+
+            await claim.LendLeaseAsync();
+            Assert.That(port.Calls, Is.EqualTo(new List<string> { "lease-off" }));
+            Assert.That(custody.Holder, Is.EqualTo(CameraUse.PolarAlign), "the activity still has the camera");
+
+            await claim.RenewIfDueAsync(CancellationToken.None);
+            await claim.RenewIfDueAsync(CancellationToken.None);
+            Assert.That(port.Calls, Is.EqualTo(new List<string> { "lease-off", "lease-on:600" }), "back at once, then on the interval");
+
+            var newer = await custody.TakeAsync(CameraUse.GuideFocus, port, _ => Task.CompletedTask, CancellationToken.None);
+            port.Calls.Clear();
+            await claim.LendLeaseAsync();
+            Assert.That(port.Calls, Is.Empty, "a replaced claim does not give away its successor's lease");
+            await newer.ReleaseAsync();
+        }
+
+        [Test]
         public async Task A_released_or_replaced_claim_leaves_the_lease_to_its_successor() {
             var custody = new GuideCameraCustody();
             var port = new FakePort();

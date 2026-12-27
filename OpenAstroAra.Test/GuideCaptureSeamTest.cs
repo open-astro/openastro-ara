@@ -316,6 +316,52 @@ namespace OpenAstroAra.Test {
             Assert.That(guider.Subscribers, Is.Zero);
         }
 
+        [Test]
+        public async Task Guide_focus_waits_for_a_lost_guide_camera_and_goes_on_by_itself() {
+            // #1871 — the guider lost its camera: no count of failed frames, and the lease goes back meanwhile, because the
+            // guider does not look for its camera while the lease is held.
+            FakeGuideCapture guider = null!;
+            guider = new FakeGuideCapture {
+                Script = n => {
+                    if (n == 2) {
+                        guider.CameraLost = "not_connected";
+                    }
+                    return guider.CameraLost is null ? FakeCaptureOutcome.Saved : FakeCaptureOutcome.Refused;
+                },
+                RefusalMessage = "cannot capture single frame when camera is not connected",
+            };
+            using var svc = NewGuideFocus(guider);
+
+            await svc.StartAsync(new GuideFocusStartRequestDto(GuideFocusService.MinExposureSec), CancellationToken.None).ConfigureAwait(false);
+            await guider.WhenLeaseReleasedAsync().WaitAsync(Timeout).ConfigureAwait(false);
+            Assert.That(svc.GetStatus().State, Is.EqualTo("running"));
+            Assert.That(guider.Captures, Has.Count.EqualTo(2), "no picture is asked for while the camera is gone");
+            Assert.That(guider.Custody.Holder, Is.EqualTo(CameraUse.GuideFocus));
+            guider.CameraLost = null;
+
+            await guider.WhenCapturedAsync(4).WaitAsync(Timeout).ConfigureAwait(false);
+            var status = svc.GetStatus();
+            Assert.That((status.State, status.ConsecutiveFailures), Is.EqualTo(("running", 0)));
+            Assert.That(guider.LeaseCalls.Select(c => c != "off"), Is.EqualTo(OnOffOn), "the lease is taken again for the pictures");
+            Assert.That(guider.LeaseAtMoves, Is.EqualTo(new[] { guider.LeaseCalls[0] }), "on with the guider connected now, once its lease is back");
+            await svc.StopAsync().ConfigureAwait(false);
+        }
+
+        private static readonly bool[] OnOffOn = [true, false, true];
+
+        [Test]
+        public async Task Guide_focus_can_be_stopped_while_the_guide_camera_is_gone() {
+            var guider = new FakeGuideCapture { CameraLost = "not_connected", Script = _ => FakeCaptureOutcome.Refused };
+            using var svc = NewGuideFocus(guider);
+            await svc.StartAsync(new GuideFocusStartRequestDto(GuideFocusService.MinExposureSec), CancellationToken.None).ConfigureAwait(false);
+            await guider.WhenLeaseReleasedAsync().WaitAsync(Timeout).ConfigureAwait(false);
+
+            await svc.StopAsync().WaitAsync(Timeout).ConfigureAwait(false);
+
+            Assert.That(svc.GetStatus().State, Is.EqualTo("stopped"));
+            Assert.That(guider.Custody.Holder, Is.Null);
+        }
+
         // ── rules 4 and 5, structurally ───────────────────────────────────────────────────────
 
         [TestCase(typeof(PolarAlignService))]

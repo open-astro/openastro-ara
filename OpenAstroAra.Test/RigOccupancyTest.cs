@@ -232,7 +232,7 @@ namespace OpenAstroAra.Test {
             rig.Setup(r => r.SetCoverAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.SetCoverAsync(true, It.IsAny<CancellationToken>())).Callback(opened).ReturnsAsync(true);
             rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns(async (int _, int _, CancellationToken ct) => { await Task.Delay(Timeout.Infinite, ct); return new GuideDarksLightSample(0, 0, 0); });
+                .Returns(async (int _, int _, CancellationToken ct) => { await Task.Delay(Timeout.Infinite, ct); return new GuideCameraFrames().Pair(); });
             return rig;
         }
 
@@ -276,7 +276,7 @@ namespace OpenAstroAra.Test {
             var library = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var coverOpened = false;
             var rig = DarksRig(cover: "device", () => coverOpened = true);
-            rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new GuideDarksLightSample(300, 302, 0));
+            rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new GuideCameraFrames { Width = 320, Height = 240 }.Pair());
             rig.Setup(r => r.BinningAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
             rig.Setup(r => r.SetBinningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((int binning, CancellationToken _) => binning);
             rig.Setup(r => r.BuildAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../models/polar_align.dart';
 import '../../services/polar_align_api.dart';
 import '../../state/imaging/main_camera_state.dart';
+import '../../state/guider/guider_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../theme/ara_colors.dart';
@@ -320,6 +321,8 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     );
 
     // A command the rig did not take, in every step.
+    // #1871 — no guide camera: the sky is not why there is no solve.
+    final cameraLost = polarCameraLostText(l10n, live, ref.watch(guiderStatusProvider).value);
     final failure = command.error == null
         ? null
         : Text(
@@ -408,6 +411,12 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         PolarWorkingLine(polarFlowLine(l10n, live) ?? '', style: kSimpleText),
         PolarSpreadNote(live: live, style: kSimpleCaption.copyWith(color: AraColors.accentBusy)),
         const SizedBox(height: AraSpace.s8),
+        if (cameraLost != null)
+          Text(
+            cameraLost,
+            key: const Key('simple-polar-camera-lost'),
+            style: kSimpleText.copyWith(color: AraColors.errorText),
+          ),
         ?failure,
         if (aligner && step == PolarFlowStep.measuring) const PolarAlignerBlock(),
       ],
@@ -439,7 +448,13 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             l10n.polarBoltWorse(altitude ? l10n.polarAltitude : l10n.polarAzimuth),
             style: kSimpleText.copyWith(color: AraColors.accentBusy),
           ),
-        if (live.consecutiveSolveFailures > 0)
+        if (cameraLost != null)
+          Text(
+            cameraLost,
+            key: const Key('simple-polar-camera-lost'),
+            style: kSimpleText.copyWith(color: AraColors.errorText),
+          )
+        else if (live.consecutiveSolveFailures > 0)
           Text(
             l10n.polarNoSolve(live.consecutiveSolveFailures),
             style: kSimpleText.copyWith(color: AraColors.accentBusy),
@@ -645,6 +660,15 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             key: const Key('simple-polar-error'),
             color: AraColors.errorText,
           );
+    // #1871 — no guide camera: the sky is not why there is no solve.
+    final cameraLost = switch (polarCameraLostText(l10n, live, ref.watch(guiderStatusProvider).value)) {
+      final lost? => PhoneNote(
+        lost,
+        key: const Key('simple-polar-camera-lost'),
+        color: AraColors.errorText,
+      ),
+      null => null,
+    };
     PhoneCell line(Widget child) => PhoneCell(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: child,
@@ -776,6 +800,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                   )
                 else
                   line(PolarPrecisionView(live: live)),
+                cameraLost,
                 failed,
               ],
             ),
@@ -836,9 +861,10 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           // What to know before trusting the numbers, or acting on them.
           notes: [
             if (live.shifted) line(_shiftNotice(l10n, busy: busy, sideways: true)),
+            cameraLost,
             failed,
             for (final (id, text) in [
-              if (live.consecutiveSolveFailures > 0)
+              if (live.consecutiveSolveFailures > 0 && cameraLost == null)
                 (null, l10n.polarNoSolve(live.consecutiveSolveFailures)),
               if (_bolt.nudge case final altitude?)
                 (

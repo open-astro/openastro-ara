@@ -35,7 +35,7 @@ namespace OpenAstroAra.Test {
     /// </summary>
     [TestFixture]
     [Category("IO")] // loopback socket against the fake guider
-    public class GuiderLinkLostGuidingTest {
+    public partial class GuiderLinkLostGuidingTest {
 
         private const string RestoredTitle = "Guiding restored — sequence resumed";
         private const string StillTryingTitle = "Guiding not back yet — still trying, sequence stays paused";
@@ -222,6 +222,77 @@ namespace OpenAstroAra.Test {
             }
             Assert.That(await WaitUntilAsync(() => rig.Titled(RestoredTitle) == 1).ConfigureAwait(false), Is.True);
             Assert.That(rig.Titled(StillTryingTitle), Is.Zero);
+        }
+
+        [Test]
+        public async Task A_guider_that_is_shut_down_while_guiding_stops_the_light_and_guides_again_before_the_run_resumes() {
+            // The real guider on SIGTERM (a service restart, a package update): it says that guiding and the loop
+            // stopped, and then closes the link.
+            using var rig = new Rig();
+            await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
+
+            await GuidingStopsAsync(rig, fake).ConfigureAwait(false);
+            await DropAndReconnectStoppedAsync(rig, fake).ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the run never resumed");
+            Assert.That(rig.FramePauses(), Is.EqualTo(1), "the light in progress is stopped, not finished unguided");
+            lock (rig.Steps) {
+                Assert.That(rig.Steps, Is.EqualTo(RestartThenResume), "guiding is back before the run goes on");
+            }
+        }
+
+        [TestCase(true)] // Ara stopped it just before
+        [TestCase(false)] // it ended by itself, long before
+        public async Task Guiding_that_was_over_before_a_link_loss_is_not_started_again(bool byAra) {
+            using var rig = new Rig();
+            rig.Service.GuiderClosingTime = byAra ? TimeSpan.FromMinutes(5) : TimeSpan.Zero;
+            await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
+
+            if (byAra) {
+                fake.OnRpc("stop_capture", JsonValue.Create(0));
+                await rig.Service.StopGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => fake.ReceivedMethods.Contains("stop_capture")).ConfigureAwait(false), Is.True);
+            }
+            await GuidingStopsAsync(rig, fake).ConfigureAwait(false);
+            await DropAndReconnectStoppedAsync(rig, fake).ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the run never resumed");
+            Assert.That(rig.FramePauses(), Is.Zero, "the frame was not a guided one");
+            Assert.That(rig.Restarts(), Is.Zero, "nobody asked for guiding");
+        }
+
+        [TestCase(true)] // Stop during the calibration of a new start
+        [TestCase(false)] // Stop while the guider only loops: no second "guiding stopped" follows
+        public async Task A_stop_after_guiding_ended_by_itself_keeps_guiding_off_when_the_link_closes(bool calibrating) {
+            using var rig = new Rig();
+            rig.Service.GuiderClosingTime = TimeSpan.FromMinutes(5);
+            await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
+            await GuidingStopsAsync(rig, fake).ConfigureAwait(false);
+            var guider = rig.Service.RequireConnectedGuider();
+            var state = calibrating ? "Calibrating" : "Looping";
+            fake.OnRpc("get_app_state", JsonValue.Create(state));
+            await fake.BroadcastAsync(calibrating ? PhdEvents.Calibrating("West", 1, 2) : PhdEvents.LoopingExposures()).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => guider.AppState?.State == state).ConfigureAwait(false), Is.True);
+
+            fake.OnRpc("stop_capture", JsonValue.Create(0));
+            await rig.Service.StopGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => fake.ReceivedMethods.Contains("stop_capture")).ConfigureAwait(false), Is.True);
+            if (calibrating) {
+                await GuidingStopsAsync(rig, fake).ConfigureAwait(false);
+            }
+            await DropAndReconnectStoppedAsync(rig, fake).ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the run never resumed");
+            Assert.That(rig.FramePauses(), Is.Zero, "the frame was not a guided one");
+            Assert.That(rig.Restarts(), Is.Zero, "the last word was Stop");
+        }
+
+        private static async Task GuidingStopsAsync(Rig rig, FakeGuider fake) {
+            var guider = rig.Service.RequireConnectedGuider();
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            await fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.LoopingExposuresStopped()).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "Stopped").ConfigureAwait(false), Is.True);
         }
 
         [Test]

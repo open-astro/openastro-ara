@@ -16,8 +16,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using OpenAstroAra.Server;
+using OpenAstroAra.Server.Services;
 using System;
 using System.IO;
 using System.Threading;
@@ -32,7 +34,12 @@ namespace OpenAstroAra.Test.Contract {
         private readonly string profileDir = Path.Combine(Path.GetTempPath(), $"oara-contract-{Guid.NewGuid():N}");
         private readonly string? previousProfileDir = Environment.GetEnvironmentVariable("OPENASTROARA_PROFILE_DIR");
 
-        public AraHost() {
+        private readonly IGuiderProcessSupervisor? guiderSupervisor;
+
+        /// <summary><paramref name="guiderSupervisor"/> answers for the guider's unit, for a test that runs the real
+        /// guider program itself; without one it is <see cref="TestHostSeams"/>'s fake.</summary>
+        public AraHost(IGuiderProcessSupervisor? guiderSupervisor = null) {
+            this.guiderSupervisor = guiderSupervisor;
             Directory.CreateDirectory(profileDir);
             // Read by BuildApp at startup, process-wide: restored in Dispose.
             Environment.SetEnvironmentVariable("OPENASTROARA_PROFILE_DIR", profileDir);
@@ -48,7 +55,12 @@ namespace OpenAstroAra.Test.Contract {
             // Built by the container, so the container disposes it: the last step of the host's own dispose.
             builder.ConfigureServices(s => s.AddSingleton(_ => new DisposeSignal(hostDisposed)));
             // Never ask systemd or polkit for anything (a guider start pops a password dialog on a desktop).
-            builder.ConfigureTestServices(TestHostSeams.Replace);
+            builder.ConfigureTestServices(services => {
+                TestHostSeams.Replace(services);
+                if (guiderSupervisor is not null) {
+                    services.Replace(ServiceDescriptor.Singleton(guiderSupervisor));
+                }
+            });
         }
 
         // Program.Main runs app.Run() on its own thread, and app.Run() stops and disposes the host once

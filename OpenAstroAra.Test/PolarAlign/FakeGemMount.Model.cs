@@ -109,6 +109,15 @@ namespace OpenAstroAra.Test.PolarAlign {
         Error,
     }
 
+    /// <summary>The frame of <see cref="IMountMotionControl.ReadNowAsync"/>'s position.</summary>
+    internal enum ReportedFrame {
+        OfDate,
+        /// <summary>The mount's own numbers, of date, that the driver calls J2000.</summary>
+        CalledJ2000,
+        /// <summary>The mount's numbers converted to J2000.</summary>
+        ConvertedToJ2000,
+    }
+
     /// <summary>How DestinationSideOfPier answers (#2048 <c>dsop</c>).</summary>
     internal enum DestinationSideMode {
         HourAngleModel,

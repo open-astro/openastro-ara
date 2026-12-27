@@ -3265,6 +3265,35 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guiderStateNotConnected => 'Not connected';
 
   @override
+  String get guiderStateCameraGone => 'Guide camera disconnected';
+
+  @override
+  String get guideCameraLostNotConnected =>
+      'The guide camera is disconnected. Check its USB cable and its power.';
+
+  @override
+  String get guideCameraLostNoPictures =>
+      'The guide camera stopped sending pictures. Check its USB cable and its power.';
+
+  @override
+  String get guideCameraLostBridgeSilent =>
+      'AlpacaBridge did not answer, so the guide camera was lost.';
+
+  @override
+  String get guideCameraLostKeepsDropping =>
+      'The guide camera disconnects again and again. Check its USB cable, the hub and the power.';
+
+  @override
+  String get guideCameraLostUnknown => 'The guide camera is disconnected.';
+
+  @override
+  String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
+
+  @override
+  String get guideCameraLostStartAgain =>
+      'If you started guiding or looping by hand, start it again when the camera is back.';
+
+  @override
   String get guiderCardUnreachable =>
       'Could not reach the guider. Check the connection and try again.';
 
@@ -11158,6 +11187,14 @@ class AppLocalizationsPt extends AppLocalizations {
       'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
 
   @override
+  String get polarAlignErrorCameraLost =>
+      'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
+
+  @override
+  String get polarAlignErrorMountMoved =>
+      'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.';
+
+  @override
   String liveFlipImagingStops(String time) {
     return 'Imaging stops for the flip in $time';
   }
@@ -17927,6 +17964,36 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guiderStateNotConnected => 'Não conectado';
+
+  @override
+  String get guiderStateCameraGone => 'Câmera de guiagem desconectada';
+
+  @override
+  String get guideCameraLostNotConnected =>
+      'A câmera de guiagem está desconectada. Verifique o cabo USB e a alimentação dela.';
+
+  @override
+  String get guideCameraLostNoPictures =>
+      'A câmera de guiagem parou de enviar imagens. Verifique o cabo USB e a alimentação dela.';
+
+  @override
+  String get guideCameraLostBridgeSilent =>
+      'O AlpacaBridge não respondeu, por isso a câmera de guiagem foi perdida.';
+
+  @override
+  String get guideCameraLostKeepsDropping =>
+      'A câmera de guiagem se desconecta repetidamente. Verifique o cabo USB, o hub e a alimentação.';
+
+  @override
+  String get guideCameraLostUnknown => 'A câmera de guiagem está desconectada.';
+
+  @override
+  String get guideCameraLostGoesOn =>
+      'O Ara continua sozinho quando ela voltar.';
+
+  @override
+  String get guideCameraLostStartAgain =>
+      'Se você iniciou a guiagem ou o modo contínuo manualmente, inicie de novo quando a câmera voltar.';
 
   @override
   String get guiderCardUnreachable =>
@@ -25904,6 +25971,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorTurnOffAxis =>
       'O telescópio não girou só no eixo RA da montagem, então o Ara parou. Verifique a embreagem de Dec e se a câmera está firme. Depois comece de novo.';
+
+  @override
+  String get polarAlignErrorCameraLost =>
+      'A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.';
+
+  @override
+  String get polarAlignErrorMountMoved =>
+      'A montagem pode ter sido movida enquanto o alinhamento polar esperava a câmera de guiagem, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
 
   @override
   String liveFlipImagingStops(String time) {

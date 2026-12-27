@@ -70,6 +70,17 @@ public sealed partial class GuiderService {
     private TaskCompletionSource _cameraBackHint = NewCameraBackHint();
     private int _cameraChecksFailed; // failed check frames for the open camera-drop fault (under _gate)
 
+    private string? _cameraLostWhy; // the guider's reason for the open camera-drop fault, a GuideCameraLoss code (under _gate)
+
+    // Caller holds _gate. #1871 — why the guide camera is gone, null while no camera-drop fault is open.
+    private string? GuideCameraLostLocked => _cameraFault is null ? null : _cameraLostWhy ?? GuideCameraLoss.Unknown;
+
+    string? IGuiderEpisodeListener.GuideCameraLost(EquipmentFaultEvent fault) {
+        lock (_gate) {
+            return ReferenceEquals(fault, _cameraFault) ? GuideCameraLostLocked : null;
+        }
+    }
+
     private static TaskCompletionSource NewCameraBackHint() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     int IGuiderEpisodeListener.FailedCameraChecks(EquipmentFaultEvent fault) {
@@ -93,6 +104,16 @@ public sealed partial class GuiderService {
         if (_cameraFault is not null) {
             LogCameraFramesBack();
             RecoverFaultLocked(ref _cameraFault);
+        }
+    }
+
+    // #1871 — a single picture that came back, whoever asked for it (Polar Align, guide focus or Ara's own check),
+    // proves the camera like a guide step does.
+    private void OnSingleFrame(object? sender, SingleFrameCompleteEventArgs e) {
+        lock (_gate) {
+            if (e.Success && ReferenceEquals(sender, _guider)) {
+                RecoverCameraFaultOnFramesLocked();
+            }
         }
     }
 
@@ -192,16 +213,24 @@ public sealed partial class GuiderService {
             guider.SingleFrameComplete -= OnFrame;
         }
         lock (_gate) {
-            if (ReferenceEquals(guider, _guider) && ReferenceEquals(fault, _cameraFault)) {
-                RecoverCameraFaultOnFramesLocked();
-            }
-            return !ReferenceEquals(fault, _cameraFault);
+            return !ReferenceEquals(fault, _cameraFault); // OnSingleFrame closed it
         }
     }
+
+    /// <summary>How soon before the link closes a guiding stop that Ara did not ask for is the guider going away:
+    /// it stops guiding first, then lets its gear go, then closes the link. Internal so tests can change it.</summary>
+    internal TimeSpan GuiderClosingTime { get; set; } = TimeSpan.FromSeconds(10);
 
     // Caller holds _gate. A guide step or guiding_started since the last stop, or PHD2 still reading a
     // guiding state: either says the frame in progress was being guided.
     private bool GuidingOnLocked() => _guidingSeen || (_guider is not null && IsGuidingState(_guider.State));
+
+    // Caller holds _gate, as the link goes down. A guider that is shut down (a service restart, a package update)
+    // says "guiding stopped" just before it closes the link: the frame in progress was a guided one all the same.
+    // Not when Ara asked for that stop, or sent one after it (during a new calibration, for one): guiding is to stay off.
+    private bool GuidedUntilTheLinkClosedLocked() =>
+        GuidingOnLocked() || (_guidingEndedUtc is { } ended && DateTimeOffset.UtcNow - ended < GuiderClosingTime
+            && _guider?.StoppedByAra == false);
 
     bool IGuiderEpisodeListener.GuidedWhenLost(EquipmentFaultEvent fault) {
         lock (_gate) {
