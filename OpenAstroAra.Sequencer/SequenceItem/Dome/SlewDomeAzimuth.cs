@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -70,7 +71,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (!await domeMediator.SlewToAzimuth(AzimuthDegrees, token)) {
-                throw new SequenceEntityFailedException(string.Create(CultureInfo.InvariantCulture, $"The dome did not turn to {AzimuthDegrees}°."));
+                throw EquipmentRefusedException.NotDone(string.Create(CultureInfo.InvariantCulture, $"The dome did not turn to {AzimuthDegrees}°"),
+                    "dome", domeMediator.GetInfo().Connected);
             }
         }
 
