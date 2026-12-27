@@ -1,7 +1,10 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 
 import '../support/equipment_events.dart';
 import 'fake_rig.dart';
@@ -49,6 +52,11 @@ Future<void> _backAs(WidgetTester tester, RigLink link) async {
   });
   await settle(tester);
 }
+
+Matcher _holds(Rect words) => predicate<Rect>(
+  (window) => window.expandToInclude(words) == window,
+  'holds $words',
+);
 
 void main() {
   setUpAll(prepareLooks);
@@ -98,7 +106,8 @@ void main() {
       await closeLook(tester, c);
     });
 
-    testWidgets('${look.title}: a guide live view that waits for its camera says so and can be stopped', (tester) async {
+    /// The live view of the guide camera on screen, waiting for its camera.
+    Future<(FakeRig, ProviderContainer)> waitingView(WidgetTester tester) async {
       final link = RigLink();
       final rig = FakeRig({
         _guider: _says(),
@@ -116,15 +125,42 @@ void main() {
         }
       }
       expect(find.text(_viewWaits), findsOneWidget);
+      return (rig, c);
+    }
+
+    testWidgets('${look.title}: a guide live view that waits for its camera says so in full and can be stopped', apartFromEquipmentChips((tester) async {
+      final (rig, c) = await waitingView(tester);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final scale in [2.0, 1.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        for (final locale in [const Locale('pt', 'BR'), const Locale('en')]) {
+          c.read(appLocaleProvider.notifier).set(locale);
+          await settle(tester);
+          final words = find.text(lookupAppLocalizations(locale).guideCameraLostLiveViewWaits);
+          expect(words, findsOneWidget, reason: '$locale, ${scale}x');
+          final box = tester.renderObject<RenderParagraph>(find.descendant(of: words, matching: find.byType(RichText)));
+          expect(box.didExceedMaxLines, isFalse, reason: 'cut: $locale, ${scale}x');
+          expect(Offset.zero & look.size, _holds(tester.getRect(words)), reason: '$locale, ${scale}x');
+        }
+      }
 
       rig.answers[_guider] = _says(lost: 'not_connected');
       rig.answers['$_guider/live'] = {'connected': true, 'app_state': 'Stopped', 'has_frame': false};
       await tester.tap(simple ? find.byKey(const Key('simple-shutter')) : find.byKey(const Key('guide-camera-stop')));
       await settle(tester);
       expect(rig.told.where((p) => p.startsWith('$_guider/live/')), ['$_guider/live/stop']);
-      await tester.pump(const Duration(seconds: 11)); // Simple reads an idle guider every 10 s
+      expect(find.textContaining(_viewWaits), findsNothing, reason: 'the Stop shows at once');
+      await closeLook(tester, c);
+    }));
+
+    testWidgets('${look.title}: a guide live view that starts again is seen within a few seconds', (tester) async {
+      final (rig, c) = await waitingView(tester);
+      // The rig pushes nothing when the loop is on again.
+      rig.answers[_guider] = _says(runtime: 'looping');
+      rig.answers['$_guider/live'] = {'connected': true, 'app_state': 'Looping', 'has_frame': false};
+      await tester.pump(const Duration(seconds: 3));
       await settle(tester);
-      expect(find.textContaining(_viewWaits), findsNothing, reason: 'it does not wait any more');
+      expect(find.textContaining(_viewWaits), findsNothing);
       await closeLook(tester, c);
     });
 

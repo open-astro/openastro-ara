@@ -159,8 +159,19 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
     }
   }
 
-  Future<void> loop() => _act((api) => api.loop());
-  Future<void> stop() => _act((api) => api.stop());
+  Future<void> loop() => _loopAct((api) => api.loop());
+  Future<void> stop() => _loopAct((api) => api.stop());
+
+  /// The guider's status is read at once too: Simple shows the loop and its
+  /// Stop from it, and its own poll of an idle guider comes every 10 s.
+  Future<void> _loopAct(Future<void> Function(GuiderLiveClient api) op) async {
+    await _act(op);
+    if (!ref.mounted) return;
+    // The client itself, so that a read under way does not swallow this one.
+    await ref
+        .read(guiderStatusProvider.notifier)
+        .refresh(ref.read(guiderApiProvider));
+  }
 
   /// Guide on the locked star (or the guider's own pick) — through the
   /// guider's start, the same as the strip's Guide button.

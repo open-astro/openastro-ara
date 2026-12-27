@@ -314,9 +314,13 @@ final guiderStatusProvider =
 /// While watched, the guider is read again every 2 s while it does anything and
 /// every 10 s while it is idle: some changes push nothing (a stop that lands
 /// seconds after the ask, rig 2026-11-04; a plan's Start guiding on the rig,
-/// rig 2026-11-13). With no guider at all (no status) it asks nothing.
+/// rig 2026-11-13; a live view that starts again once its camera is back,
+/// #1871). With no guider at all (no status) it asks nothing.
 final guiderPollProvider = Provider.autoDispose<void>((ref) {
-  final busy = ref.watch(guiderStatusProvider.select((s) => s.value?.isBusy));
+  final busy = ref.watch(guiderStatusProvider.select((s) => switch (s.value) {
+    null => null,
+    final g => g.isBusy || g.liveViewWaits,
+  }));
   if (busy == null) return;
   final timer = Timer.periodic(
     Duration(seconds: busy ? 2 : 10),

@@ -33,21 +33,6 @@ List<TonightSkyObject> _rank(int limit) => computeTonightSkyLocal(
   restOfNight: true,
 );
 
-/// Standard's equipment chips run over in the top bar at large text, on every
-/// tab: their overflow alone is let go.
-WidgetTesterCallback _apartFromEquipmentChips(WidgetTesterCallback body) =>
-    (tester) async {
-      final report = FlutterError.onError;
-      FlutterError.onError = (d) {
-        if (!d.toString().contains('equipment_chip.dart')) report?.call(d);
-      };
-      try {
-        await body(tester);
-      } finally {
-        FlutterError.onError = report;
-      }
-    };
-
 /// Tonight's Best with [_rank]'s targets in it, or with [wholeSky] and, once a
 /// direction is picked, [inDirections].
 Future<ProviderContainer> _list(
@@ -198,7 +183,7 @@ void main() {
         '${look.title}${size == null ? '' : ' at ${size.width.round()} x ${size.height.round()}'}'
         ', ${scale}x text';
 
-    testWidgets('$where: every direction is whole, big enough for a finger, and filters the list', _apartFromEquipmentChips((
+    testWidgets('$where: every direction is whole, big enough for a finger, and filters the list', apartFromEquipmentChips((
       tester,
     ) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -274,7 +259,7 @@ void main() {
       await closeLook(tester, c);
     }));
 
-    testWidgets('$where: every row in view draws its height curve, whole', _apartFromEquipmentChips((
+    testWidgets('$where: every row in view draws its height curve, whole', apartFromEquipmentChips((
       tester,
     ) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
