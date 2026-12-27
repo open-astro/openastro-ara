@@ -355,12 +355,15 @@ namespace OpenAstroAra.Test {
                 // there, and the real guider client under it. Only the guider program is a fake.
                 Guider = new FakeNightGuider(calibrated: true, savedCalibration: plan.GuiderHasSavedCalibration);
                 Guider.CommandReceived += command => Note("guider " + command);
+                // In the store too: a store write during the night (a kept calibration) maps its port onto the profile again.
+                Store.PutPhd2Settings(Store.GetPhd2Settings() with { Host = "127.0.0.1", Port = Guider.Port });
                 var supervisor = new Mock<IGuiderProcessSupervisor>();
                 _guiderService = new GuiderService(_profile,
                     new GuiderRecoveryCoordinator(supervisor.Object, notifications.Object, new Mock<IDiagnosticsService>().Object,
                         NullLogger<GuiderRecoveryCoordinator>.Instance),
                     NullLogger<GuiderService>.Instance, supervisor.Object, ws: null, profileStore: Store,
                     sequencerResolver: () => Sequencer, notifications: notifications.Object);
+                _guiderService.ReadPierSidesFrom(() => _telescope);
                 guiderMediator = _guiderService;
             } else {
                 var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding

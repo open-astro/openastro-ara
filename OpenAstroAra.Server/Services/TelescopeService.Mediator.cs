@@ -176,6 +176,16 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         return _pierSideWatch.Observe(_lifecycle.Device?.UniqueId, reported, runtime.RightAscensionHours, hourAngle, runtime.State == "slewing");
     }
 
+    /// <summary>#1134 — the pier side as the driver reports it; <see cref="GetInfo"/> has the side the mount is on.
+    /// Unknown when the mount is not connected.</summary>
+    internal PierSide DriverSideOfPier {
+        get {
+            lock (_gate) {
+                return _lifecycle.Live is not null ? _driverSideOfPier : PierSide.pierUnknown;
+            }
+        }
+    }
+
     // Injectable clock for the sidereal-time bookkeeping (tests pin the instant).
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
 
