@@ -939,6 +939,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public string Reason => reason;
         /// <summary>The move it stops, for the log; null for the watchdog's.</summary>
         public string? What => what;
+        /// <summary>A stop the mount did not take, wanted only until the mount is read standing still.</summary>
+        public bool UntilStill { get; init; }
         /// <summary>When it is due; <see cref="DateTimeOffset.MaxValue"/> while one is on its way.</summary>
         public DateTimeOffset At { get; set; }
     }
@@ -1341,23 +1343,25 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static readonly TimeSpan OwedStopRetry = TimeSpan.FromSeconds(1.5);
 
     /// <summary>#2067 — the mount did not take this stop: it is sent again (<see cref="CheckLeases"/>) until one is taken or a
-    /// newer start replaces it. Nothing is owed on an axis Ara has not started, on a mount that is parked, or for a stop the
+    /// newer start replaces it. False when nothing is owed: on an axis Ara has not started, on a mount that is parked, or for a stop the
     /// driver replaced with a newer command.</summary>
-    private void OweStop(ITelescopeDevice client, AxisCommand command, Exception ex) {
+    private bool OweStop(ITelescopeDevice client, AxisCommand command, Exception ex) {
         var stops = StopsOf(client);
         if (ex is ASCOM.ParkedException || IsSuperseded(ex)) {
             stops.Lease.Stopped(command);
-            return;
+            return false;
         }
         var due = LeaseClock.GetUtcNow() + OwedStopRetry;
-        if (stops.Lease.Owe(command, due)) {
-            ArmLeaseTimer(true);
-            if (StopTarget(stops, due) is not null) {
-                LogMoveAxisStopOwed(_logger, command.Axis, OwedStopRetry.TotalSeconds);
-            } else {
-                LogMoveAxisStopOwedOnceConnected(_logger, command.Axis);
-            }
+        if (!stops.Lease.Owe(command, due)) {
+            return false;
         }
+        ArmLeaseTimer(true);
+        if (StopTarget(stops, due) is not null) {
+            LogMoveAxisStopOwed(_logger, command.Axis, OwedStopRetry.TotalSeconds);
+        } else {
+            LogMoveAxisStopOwedOnceConnected(_logger, command.Axis);
+        }
+        return true;
     }
 
     /// <summary>#2067 — the mount did not carry out this start: the axis goes on as before it, and so does its lease or the
@@ -1700,9 +1704,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // Before the lease goes: a routine's renewal must see the abort first. A renewal landing between the two only
         // extends a lease that is cancelled on the next line, and makes no driver call, so the order is safe. A stop that
         // is already counted (a move's abort again, StopAgainIfOvertaken) is not counted twice.
-        if (!counted) {
-            BumpAbortEpoch(reason);
-        }
+        long? stopEpoch = counted ? null : BumpAbortEpoch(reason);
         var stops = StopsOf(client);
         var owed = stops.Abort; // #2066 — once the mount took this AbortSlew, it settles one that was owed before it
         var axes = stops.Lease.BeginAll();
@@ -1732,10 +1734,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             SettleOwedAbort(stops, owed, again: false);
         } catch (Exception ex) {
+            var motorStopOwed = false;
             foreach (var axis in axes) {
-                OweStop(client, axis, ex); // #2067 — it ended the leases, so nothing else would stop a motor that runs
+                motorStopOwed |= OweStop(client, axis, ex); // #2067 — it ended the leases, so nothing else would stop a motor that runs
             }
-            SettleOwedAbort(stops, owed, again: ex is not (ASCOM.ParkedException or ASCOM.NotImplementedException));
+            var again = ex is not (ASCOM.ParkedException or ASCOM.NotImplementedException);
+            SettleOwedAbort(stops, owed, again);
+            // A motor's own stop is sent again already. Polar Align looks whether the mount stands and sends its stop again itself.
+            if (again && !motorStopOwed && stopEpoch is { } epoch && reason != MountStopReasons.PolarAlign && !IsSuperseded(ex)) {
+                OweLostStop(stops, epoch, reason);
+            }
             bool noteStillLatched;
             lock (_gate) {
                 noteStillLatched = SlewWatch.ClearAbortNote();
@@ -1783,6 +1791,29 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         if (again) {
             ArmLeaseTimer(true);
             LogAbortOwed(OwedStopRetry.TotalSeconds);
+        }
+    }
+
+    /// <summary>#2067 — the mount did not take a Stop Mount, or another stop that nothing follows up: it may slew, park or look
+    /// for Home on by itself, so the stop is sent again until the mount takes one, a newer move, or is read standing still
+    /// (<see cref="ForgetLostStop"/>).</summary>
+    private void OweLostStop(MountStops stops, long epoch, string reason) {
+        lock (_abortReasonsGate) {
+            if (stops.Abort is not null || NewerMotion(stops, epoch) == NewerMotionState.Sent) {
+                return;
+            }
+            stops.Abort = new OwedAbort(epoch, reason, what: null) { UntilStill = true, At = LeaseClock.GetUtcNow() + OwedStopRetry };
+        }
+        ArmLeaseTimer(true);
+        LogAbortOwed(OwedStopRetry.TotalSeconds);
+    }
+
+    /// <summary>#2067 — a reading that began after <paramref name="owed"/> was owed says that the mount does not slew.</summary>
+    private void ForgetLostStop(MountStops stops, OwedAbort owed) {
+        lock (_abortReasonsGate) {
+            if (stops.Abort == owed) {
+                stops.Abort = null;
+            }
         }
     }
 
@@ -1907,6 +1938,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             needEquatorialSystem = !_equatorialSystemKnown;
             readPierSide = !_sideOfPierUnsupported;
         }
+        var stops = StopsOf(client);
+        var lostStop = stops.Abort is { UntilStill: true } owed ? owed : null; // before the reading
         var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingError, out var trackingError);
         var slewingUnknown = slewingError is not null;
         var trackingUnknown = trackingError is not null;
@@ -2068,6 +2101,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 poseReason = PoseTrust.Reason;
             },
             AfterCommit: () => {
+                if (lostStop is not null && !_slewingUnread && runtime.State != "slewing") {
+                    ForgetLostStop(stops, lostStop);
+                }
                 if (poseFlagged && poseReason is not null) {
                     AfterPoseFlagged(poseReason);
                 }
@@ -2814,7 +2850,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: a newer move sent after the stop that landed while this one was being sent is still on its way; this one is aborted again only if that move fails")]
     private partial void LogReAbortKeptBack(string what);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: the mount did not take the AbortSlew it is owed; it is sent again in {Seconds:F1} s, until the mount takes one or a newer move (#2067)")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope: the mount did not take the AbortSlew it is owed; it is sent again in {Seconds:F1} s, until the mount takes one or a newer move, or stands still (#2067)")]
     private partial void LogAbortOwed(double seconds);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Telescope: a move waits for a stop already on its way to reach the mount first")]
