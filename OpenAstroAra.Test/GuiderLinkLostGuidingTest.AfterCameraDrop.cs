@@ -215,6 +215,22 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Service.Custody.Holder, Is.EqualTo(what == "guide focus" ? CameraUse.GuideFocus : (CameraUse?)null));
         }
 
+        [Test]
+        public async Task A_live_view_does_not_start_again_into_a_guide_dark_build() {
+            using var rig = new Rig();
+            var (guider, _) = await LiveViewAsync(rig).ConfigureAwait(false);
+            await using var fake = guider.Fake;
+            await guider.UnplugAsync().ConfigureAwait(false);
+            Assert.That(await DropSeenAsync(rig).ConfigureAwait(false), Is.True, "precondition: the drop was seen");
+            using var build = rig.Service.ClaimDarkBuild();
+            await guider.PlugInAsync().ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => AfterDrop(rig) is null).ConfigureAwait(false), Is.True, "it still says it waits");
+            await Task.Delay(500).ConfigureAwait(false); // room for a restart that must not come
+            Assert.That(guider.Asked("loop"), Is.EqualTo(1), "the darks are spoiled");
+            Assert.That(rig.Service.Custody.Holder, Is.Null, "the live view is over");
+        }
+
         [TestCase("live view stop", "stop_capture")]
         [TestCase("guider stop", "stop_capture")]
         [TestCase("guiding", "guide")]

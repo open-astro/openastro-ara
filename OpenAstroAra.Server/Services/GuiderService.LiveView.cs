@@ -223,6 +223,9 @@ public sealed partial class GuiderService {
                     if (!current || Loops(guider) || GuideCameraCustody.IsBusy(guider.State)) {
                         return; // the guider kept its loop, or it does something else
                     }
+                    if (DarkBuildRunning) {
+                        break; // the guider says "Stopped" all the while, and a loop would spoil the darks
+                    }
                     _liveViewStarting = true; // before the ask: a drop while it is under way finds the view on
                 }
                 try {
