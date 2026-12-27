@@ -11,7 +11,6 @@
 #endregion "copyright"
 
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
-using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Profile;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -81,7 +80,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         return false;
     }
 
-    public async Task<GuideDarksLightSample> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) {
+    public async Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) {
         IGuideCapture capture = _guider;
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // ADR 0016: the test frames ask the custody module, and never take the camera from a running activity.
@@ -92,9 +91,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
             var link = capture.ConnectedLink();
             var (shortPixels, _, _) = await FrameAsync(link, shortMs, workDir, stopped.Token).ConfigureAwait(false);
             var (longPixels, width, height) = await FrameAsync(link, longMs, workDir, stopped.Token).ConfigureAwait(false);
-            var stars = StarDetector.Detect(longPixels, width, height,
-                new StarDetectionParams { Sensitivity = 8.0, NoiseReduction = 0, IsAutoFocus = true }, CancellationToken.None).DetectedStars;
-            return new GuideDarksLightSample(Mean(shortPixels), Mean(longPixels), stars);
+            return new GuideDarksTestFrames(shortPixels, longPixels, width, height);
         } finally {
             await claim.ReleaseAsync().ConfigureAwait(false);
             try { Directory.Delete(workDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -120,18 +117,6 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         var localPath = Path.Combine(workDir, filename);
         await _fetcher.FetchAsync(link.Host, link.RpcPort, filename, localPath, ct).ConfigureAwait(false);
         return _decoder.Decode(localPath);
-    }
-
-    internal static double Mean(ushort[] pixels) {
-        ArgumentNullException.ThrowIfNull(pixels);
-        if (pixels.Length == 0) {
-            return 0;
-        }
-        long sum = 0;
-        foreach (var p in pixels) {
-            sum += p;
-        }
-        return (double)sum / pixels.Length;
     }
 
     public Task<string?> BuildAsync(int minMs, int maxMs, int frames, CancellationToken ct) =>
