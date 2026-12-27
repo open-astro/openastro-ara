@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
@@ -43,9 +48,13 @@ class _FakeRotatorApi implements EquipmentDeviceClient<RotatorStatus> {
       calls.add('connect:${device.name}');
   @override
   Future<void> disconnect() async => calls.add('disconnect');
+  /// Holds the answer of a command until the test gives it.
+  Completer<void>? answer;
   @override
-  Future<void> command(String subpath, [Map<String, dynamic>? body]) async =>
-      calls.add('command:$subpath:$body');
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    calls.add('command:$subpath:$body');
+    await answer?.future;
+  }
   @override
   void close() {}
 }
@@ -84,7 +93,7 @@ class _Run extends SequenceRunStateNotifier {
 }
 
 Future<_FakeRotatorApi> _pump(WidgetTester tester, RotatorStatus? status,
-    {bool planRunning = false}) async {
+    {bool planRunning = false, Locale? locale, ValueListenable<bool>? open}) async {
   await _wideSurface(tester);
   final api = _FakeRotatorApi(status);
   await tester.pumpWidget(ProviderScope(
@@ -96,7 +105,17 @@ Future<_FakeRotatorApi> _pump(WidgetTester tester, RotatorStatus? status,
       sequenceRunStateProvider.overrideWith(() => _Run(planRunning)),
       sequenceApiProvider.overrideWithValue(null),
     ],
-    child: const MaterialApp(home: Scaffold(body: EquipmentRotatorPanel())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: ValueListenableBuilder(
+          valueListenable: open ?? ValueNotifier(true),
+          builder: (_, open, _) => open ? const EquipmentRotatorPanel() : const SizedBox(),
+        ),
+      ),
+    ),
   ));
   await tester.pumpAndSettle();
   return api;
@@ -261,6 +280,33 @@ void main() {
     expect(sent(api, 'halt'), isTrue, reason: api.calls.toString());
     await tester.pump(const Duration(seconds: 4));
     expect(find.text("Couldn't move the rotator"), findsNothing);
+  });
+
+  testWidgets('a refusal that comes after the page closed is still said (#1751)', (tester) async {
+    final open = ValueNotifier(true);
+    final api = await _pump(tester, _status(), open: open);
+    api.answer = Completer();
+    await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    expect(sent(api, 'reverse'), isTrue, reason: api.calls.toString());
+    open.value = false;
+    await tester.pump();
+    api.answer!.completeError(StateError('x'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining("Couldn't set reverse"), findsOneWidget);
+  });
+
+  testWidgets('a failed move names the move in Brazilian Portuguese (#1751)', (tester) async {
+    final api = await _pump(tester, _status(), locale: const Locale('pt', 'BR'));
+    api.answer = Completer();
+    await tester.enterText(find.byType(TextField), '270');
+    await tester.tap(find.widgetWithText(FilledButton, 'Mover'));
+    await tester.pump();
+    expect(sent(api, 'move'), isTrue, reason: api.calls.toString());
+    api.answer!.completeError(StateError('x'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Não foi possível mover: '), findsOneWidget);
   });
 
   testWidgets('no device connected shows the empty state + Connect…',

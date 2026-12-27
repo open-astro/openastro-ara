@@ -181,6 +181,12 @@ void main() {
           await t.pump();
           expect(button.hitTestable(), findsOneWidget);
           expect(find.text(l10n.checklistConnect).hitTestable(), findsWidgets, reason: 'the list keeps its place');
+          for (final width in [360.0, 600.0, 700.0]) {
+            t.view.physicalSize = Size(width, 800);
+            await _open(t, SetupStep.polarAlign);
+            expect(find.text(l10n.homeAskActionPolarAlign), findsWidgets);
+            expect(t.takeException(), isNull, reason: 'Polar Align at $width');
+          }
         });
       }
     }

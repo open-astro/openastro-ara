@@ -101,8 +101,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     });
   }
 
-  static String _fmtSeconds(double s) =>
-      s == s.roundToDouble() ? s.toStringAsFixed(0) : s.toStringAsFixed(2);
+  String _fmtSeconds(double s) =>
+      context.l10n.decimal(s, s == s.roundToDouble() ? 0 : 2);
 
   /// The exposure field as seconds, or null when it is not a usable number
   /// (the daemon then falls back to the profile's plate-solve exposure).

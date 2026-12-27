@@ -34,13 +34,16 @@ extension L10nContext on BuildContext {
       AppLocalizations.of(this) ?? lookupAppLocalizations(const Locale('en'));
 }
 
+/// The point between two digits: no other point is a decimal sign.
+final _decimalPoint = RegExp(r'(?<=\d)\.(?=\d)');
+
 extension L10nNumbers on AppLocalizations {
   /// [value] with [digits] decimals and the language's decimal sign: "1.42", in Portuguese "1,42".
   String decimal(num value, int digits) => decimalSign(value.toStringAsFixed(digits));
 
-  /// A number written with a point, with the language's decimal sign.
+  /// A number written with a point, or a line of them such as "1.5–2.5 s", with the language's decimal sign.
   String decimalSign(String number) =>
-      number.replaceFirst('.', NumberFormat.decimalPattern(localeName).symbols.DECIMAL_SEP);
+      number.replaceAll(_decimalPoint, NumberFormat.decimalPattern(localeName).symbols.DECIMAL_SEP);
 }
 
 extension L10nMoon on AppLocalizations {

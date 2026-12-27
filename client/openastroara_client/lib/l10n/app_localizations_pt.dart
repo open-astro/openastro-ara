@@ -19884,11 +19884,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get equipmentEditStopRules =>
-      'Edite em Ajustes → Unattended running → When to stop';
+      'Edite em Configurações → Unattended running → When to stop';
 
   @override
   String get equipmentEditCalibration =>
-      'Edite em Ajustes → Your night → Calibration';
+      'Edite em Configurações → Your night → Calibration';
 
   @override
   String equipmentUpdatedAt(String time) {
@@ -22839,7 +22839,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardBasicsGpsTip =>
-      'Dica: conecte um GPS USB a este computador e ative Ajustes → Where you observe → GPS on this computer. Não precisa de GPS na montagem.';
+      'Dica: conecte um GPS USB a este computador e ative Configurações → Where you observe → GPS on this computer. Não precisa de GPS na montagem.';
 
   @override
   String get wizardBasicsGpsEdited =>
@@ -22857,7 +22857,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String gpsFillDongleEnabled(String device) {
-    return 'o GPS USB ligado a $device (agora ativado em Ajustes → Where you observe → Time sync)';
+    return 'o GPS USB ligado a $device (agora ativado em Configurações → Where you observe → Time sync)';
   }
 
   @override
@@ -22915,7 +22915,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get gpsFillAllowLinux =>
-      'No Linux não há um serviço de localização do sistema para usar — conecte um GPS USB a este computador (Ajustes → Where you observe → GPS on this computer).';
+      'No Linux não há um serviço de localização do sistema para usar — conecte um GPS USB a este computador (Configurações → Where you observe → GPS on this computer).';
 
   @override
   String get gpsFillAllowAndroid =>
@@ -22931,7 +22931,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get gpsFillNoFixDesktop =>
-      'A localização de um computador precisa de uma rede — conecte-se a uma ou ligue um GPS USB a este computador (Ajustes → Where you observe → GPS on this computer).';
+      'A localização de um computador precisa de uma rede — conecte-se a uma ou ligue um GPS USB a este computador (Configurações → Where you observe → GPS on this computer).';
 
   @override
   String get gpsFillSave => 'Toque em Salvar para manter.';

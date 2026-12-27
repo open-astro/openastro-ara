@@ -5,16 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/guiding/frame_guiding.dart';
+import 'package:openastroara/models/guiding_assistant.dart';
 import 'package:openastroara/screens/simple/simple_mount_controls.dart';
 import 'package:openastroara/screens/simple/simple_plan_sideways.dart';
 import 'package:openastroara/screens/simple/simple_preview_panel.dart';
 import 'package:openastroara/screens/wizard/screens/screen_data_and_review.dart';
 import 'package:openastroara/services/refusal.dart' show Refusal, RefusalCause;
 import 'package:openastroara/services/storage_devices_api.dart';
+import 'package:openastroara/state/polar_align/polar_align_routine_state.dart' show polarKnobText;
 import 'package:openastroara/util/friendly_error.dart';
 import 'package:openastroara/widgets/equipment/switch_port_layout.dart';
 import 'package:openastroara/widgets/guider/frame_guiding_lines.dart';
 import 'package:openastroara/widgets/guider/guide_darks_view.dart';
+import 'package:openastroara/widgets/guider/guide_suggestion_text.dart';
 import 'package:openastroara/widgets/stats/guide_stats_charts.dart';
 
 /// Where every figure a person reads has the language's decimal sign: all of Simple, and what both looks share with
@@ -33,6 +36,10 @@ const _files = [
   'lib/widgets/imaging/capture_progress_card.dart',
   'lib/widgets/imaging/exposure_timer_banner.dart',
   'lib/widgets/imaging/solve_panel.dart',
+  'lib/widgets/imaging/polar_advanced_row.dart',
+  'lib/state/polar_align/polar_align_routine_state.dart',
+  'lib/widgets/sky_atlas/optimal_sub_calculator_dialog.dart',
+  'lib/widgets/sky_atlas/rotation_assist_panel.dart',
   'lib/widgets/sky_atlas/target_why.dart',
   'lib/widgets/stats/guide_stats_charts.dart',
   'lib/widgets/stats/guiding_night_section.dart',
@@ -79,6 +86,14 @@ void main() {
         sizeBytes: 1500000000,
       ).sizeText(l),
       guideDarksRange(l, 500, 4000),
+      polarKnobText(l, 0.5),
+      for (final s in const GuidingAssistantRecommendations(
+        exposureSec: 1.5,
+        exposureMaxSec: 2.5,
+        minMoveRaPx: 0.15,
+        minMoveDecPx: 0.2,
+      ).suggestions)
+        guideSuggestionValue(l, s),
       GuideTimelinePainter.marks(l, 0.5, '″').first.$2,
       const GuiderStatus(
         name: 'Guider',

@@ -95,6 +95,20 @@ void main() {
     );
   });
 
+  test('a pt-BR hint to a page of Settings names Settings as the tab of Standard does (#1751)', () {
+    Map<String, dynamic> arb(String f) =>
+        jsonDecode(File('lib/l10n/$f').readAsStringSync()) as Map<String, dynamic>;
+    final br = arb('app_pt_BR.arb');
+    // The settings of the phone or the computer itself.
+    const own = {'gpsFillAllowMac', 'gpsFillAllowApple', 'gpsFillAllowWindows', 'gpsFillAllowAndroid'};
+    final hints = {
+      for (final MapEntry(:key, :value) in arb('app_en.arb').entries)
+        if (!key.startsWith('@') && !own.contains(key) && (value as String).contains('Settings → ')) key: br[key] as String,
+    };
+    expect(hints, isNotEmpty);
+    expect({...hints}..removeWhere((_, text) => text.contains('${br['appShellTabSettings']} → ')), isEmpty);
+  });
+
   // Portuguese counts 0 as one: without a text of its own, 0 reads "1 quadro".
   test('every pt-BR count that can be 0 says 0', () {
     // Counts that never reach their text at 0.

@@ -284,7 +284,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               children: [
                 const SizedBox.square(dimension: 22, child: CustomPaint(painter: PolarScopeIconPainter())),
                 const SizedBox(width: 10),
-                Text(context.l10n.homeAskActionPolarAlign, style: Theme.of(context).textTheme.titleLarge),
+                Flexible(child: Text(context.l10n.homeAskActionPolarAlign, style: Theme.of(context).textTheme.titleLarge)),
                 const SizedBox(width: 4),
                 const HelpIcon(helpKey: 'setup.polar_align.flow'),
               ],

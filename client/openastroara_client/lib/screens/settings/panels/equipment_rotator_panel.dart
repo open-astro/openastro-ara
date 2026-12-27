@@ -122,16 +122,17 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     }
     if (next.outcomes == prev?.outcomes) return;
     final messenger = ScaffoldMessenger.of(context);
-    final verb = (prev?.target?.isSync ?? false) ? 'sync' : 'move';
+    final l10n = context.l10n;
+    final verb = (prev?.target?.isSync ?? false) ? l10n.actionSyncIt : l10n.actionMoveIt;
     switch (next.refusal) {
       case DeviceCommandRefusal.busy:
-        _busy(messenger);
+        _busy(messenger, l10n);
       case DeviceCommandRefusal.failed:
-        _failed(messenger, verb, next.error!);
+        _failed(messenger, l10n, verb, next.error!);
       case DeviceCommandRefusal.didntMove:
         messenger.showSnackBar(
           SnackBar(
-            content: Text(context.l10n.deviceCouldntMoveRotator),
+            content: Text(l10n.deviceCouldntMoveRotator),
             backgroundColor: AraColors.accentError,
           ),
         );
@@ -317,23 +318,25 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     String verb,
     Future<bool> Function() action,
   ) async {
+    // The page can close while the rig answers; the message still shows.
+    final l10n = context.l10n;
     try {
-      if (!await action()) _busy(messenger);
+      if (!await action()) _busy(messenger, l10n);
     } catch (e) {
-      _failed(messenger, verb, e);
+      _failed(messenger, l10n, verb, e);
     }
   }
 
-  void _busy(ScaffoldMessengerState messenger) => messenger.showSnackBar(
-    SnackBar(content: Text(context.l10n.filterDropdownBusy)),
+  void _busy(ScaffoldMessengerState messenger, AppLocalizations l10n) => messenger.showSnackBar(
+    SnackBar(content: Text(l10n.filterDropdownBusy)),
   );
 
-  void _failed(ScaffoldMessengerState messenger, String verb, Object e) =>
+  void _failed(ScaffoldMessengerState messenger, AppLocalizations l10n, String verb, Object e) =>
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            '${context.l10n.errorCouldnt(verb)}: '
-            '${failureReason(context.l10n, e)}',
+            '${l10n.errorCouldnt(verb)}: '
+            '${failureReason(l10n, e)}',
           ),
           backgroundColor: AraColors.accentError,
         ),
