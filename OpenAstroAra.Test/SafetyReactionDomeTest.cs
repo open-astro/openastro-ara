@@ -157,11 +157,12 @@ namespace OpenAstroAra.Test {
 
         // A poll comes every 10 s, and a reaction can take longer: it stops guiding and the routines before it parks.
         [Test]
-        public async Task Safe_while_the_reaction_still_runs_leaves_the_dome_open_and_the_next_rain_closes_it([Values] bool autoResume) {
-            rig.AutoResume = autoResume;
+        public async Task Safe_while_the_reaction_still_runs_leaves_the_dome_open_and_the_next_rain_closes_it([Values] bool autoResume, [Values] bool withDome) {
+            (rig.AutoResume, rig.DomeConnected) = (autoResume, withDome);
             var theMountAnswers = await rig.UnsafeWithASlowParkAsync();
             await rig.WeatherAsync(safe: true);
             await AWhileAsync();
+            Assert.That(rig.Commands, Is.EqualTo(ParkOnly), "the reaction in hand ends first");
             await theMountAnswers();
             if (autoResume) {
                 await rig.ToldAsync(Resumed);
@@ -171,8 +172,12 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Commands, Is.EqualTo(autoResume ? ParkUnparkResume : ParkOnly), "the dome stays open in good weather");
             Assert.That(rig.Safety.IsHoldingRig, Is.False);
 
-            await rig.CloseForTheWeatherAsync();
-            Assert.That(rig.DomeCommands, Is.EqualTo(CloseOnly));
+            await rig.WeatherAsync(safe: false);
+            Assert.That(rig.Commands.Count(c => c == "park"), Is.EqualTo(2));
+            if (withDome) {
+                await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+                Assert.That(rig.DomeCommands, Is.EqualTo(CloseOnly));
+            }
         }
 
         [Test]
@@ -488,6 +493,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Safe_after_a_monitor_that_was_gone_for_a_while_is_told_too() {
             await rig.CloseForTheWeatherAsync();
+            rig.MonitorLost = true;
             await rig.WeatherAsync(safe: null);
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
@@ -498,8 +504,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_monitor_that_misses_a_poll_while_the_automatic_resume_counts_down_does_not_silence_Ara() {
-            await rig.CloseForTheWeatherAsync();
+        public async Task A_monitor_that_misses_a_poll_while_the_automatic_resume_counts_down_does_not_silence_Ara([Values] bool withDome) {
+            rig.DomeConnected = withDome;
+            await rig.WeatherAsync(safe: false);
+            if (withDome) {
+                await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+            }
+            rig.MonitorLost = true;
             rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromMinutes(30);
             await rig.WeatherAsync(safe: true);
             await rig.WeatherAsync(safe: null);
@@ -507,7 +518,7 @@ namespace OpenAstroAra.Test {
             rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.Zero;
             await rig.WeatherAsync(safe: true);
 
-            await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
+            await rig.ToldAsync(withDome ? SafetyReactionService.OpenTheDomeTitle : Resumed);
         }
 
         [Test]
@@ -551,14 +562,14 @@ namespace OpenAstroAra.Test {
             await rig.StationAsync(Reads(95));
             await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
             await rig.StationAsync(silent);
-            Assert.That(rig.Titles, Does.Not.Contain(SafetyReactionService.SensorSilentTitle), "one failed read is no silence");
+            Assert.That(rig.Titles, Does.Not.Contain(SafetyReactionService.SourceSilentTitle), "one failed read is no silence");
             for (var i = 0; i < 10; i++) {
                 await rig.StationAsync(silent);
             }
             await AWhileAsync();
 
             Assert.That(rig.Titles, Does.Not.Contain(SafetyReactionService.OpenTheDomeTitle));
-            Assert.That(Told(SafetyReactionService.SensorSilentTitle).Message, Does.Contain("The humidity sensor").And.Contain("disconnect the station"), "told once");
+            Assert.That(Told(SafetyReactionService.SourceSilentTitle).Message, Does.Contain("The humidity sensor").And.Contain("disconnect the station"), "told once");
 
             await rig.StationAsync(Reads(40));
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
@@ -573,42 +584,192 @@ namespace OpenAstroAra.Test {
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
         }
 
-        // A rig with a station and no monitor: "to go on without it, disconnect the station" must hold there too.
-        private async Task SilentStationDisconnectedAsync(int silentPolls) {
-            await rig.WeatherAsync(safe: null);
+        // ─── the person takes a source away ───
+
+        private Task NoMonitorAsync() => rig.WeatherAsync(safe: null);
+
+        // "To go on without it, disconnect it", or the limits are switched off: no source is left, so nothing goes on by itself.
+        [Test]
+        public async Task When_the_person_takes_the_last_source_away_they_are_told_once_and_nothing_moves_by_itself(
+                [Values("station disconnected", "limits off")] string how, [Values] bool withDome, [Values] bool autoResume) {
+            (rig.DomeConnected, rig.AutoResume) = (withDome, autoResume);
+            await NoMonitorAsync();
             await rig.StationAsync(Reads(95));
-            await DomeRigForSafety.UntilAsync(() => rig.Commands.Contains("park"), "the park");
-            for (var i = 0; i < silentPolls; i++) {
-                await rig.StationAsync(Reads(null));
+            if (withDome) {
+                await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+                rig.Shutter = ShutterState.ShutterOpen;
             }
+            var before = rig.Commands.Count;
+            rig.WeatherLimits = how != "limits off";
             for (var i = 0; i < 5; i++) {
-                await rig.StationAsync(Reads(null, EquipmentConnectionState.Disconnected));
+                await rig.StationAsync(how == "limits off" ? Reads(95) : Reads(null, EquipmentConnectionState.Disconnected));
             }
+            await AWhileAsync();
+
+            Assert.That(rig.Commands.Skip(before), Is.Empty);
+            var told = Told(SafetyReactionService.NothingWatchesTitle);
+            Assert.That(told.Message, Does.Contain("Ara does not know the weather").And.Contain("Press Resume").And.Not.Contain("isconnected"));
+            Assert.That(told.Message.Contains("The dome is open.", StringComparison.Ordinal), Is.EqualTo(withDome));
+            Assert.That(rig.Safety.IsHoldingRig, Is.False);
+            Assert.That(rig.Safety.ThePersonResumes(), Is.EqualTo(((string?)null, false)));
         }
 
         [Test]
-        public async Task Without_a_dome_the_plan_goes_on_after_the_person_disconnected_the_only_source() {
+        public async Task A_plan_that_was_left_to_the_person_is_taken_in_by_the_next_bad_weather() {
             rig.DomeConnected = false;
-            await SilentStationDisconnectedAsync(silentPolls: 5);
-            await rig.ToldAsync(SafetyReactionService.ResumedWithoutTheStationTitle);
-
-            Assert.That(rig.Commands, Is.EqualTo(ParkUnparkResume));
-            Assert.That(rig.Titles, Does.Not.Contain(Resumed), "nothing read safe");
-
-            // The station is back, and it still rains.
+            await NoMonitorAsync();
             await rig.StationAsync(Reads(95));
-            Assert.That(rig.Commands.Count(c => c == "park"), Is.EqualTo(2));
+            await rig.StationAsync(Reads(null, EquipmentConnectionState.Disconnected));
+            await rig.ToldAsync(SafetyReactionService.NothingWatchesTitle);
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => []); // it is paused already
+
+            await rig.StationAsync(Reads(95));
+            await rig.StationAsync(Reads(40));
+            await rig.ToldAsync(Resumed);
         }
 
-        [TestCase("they were not told yet that a sensor is silent")]
-        [TestCase("the monitor is lost, not disconnected")]
-        public async Task A_station_the_person_disconnected_is_no_word_to_go_on_while(string what) {
-            rig.DomeConnected = false;
-            rig.MonitorLost = what.StartsWith("the monitor", StringComparison.Ordinal);
-            await SilentStationDisconnectedAsync(silentPolls: rig.MonitorLost ? 5 : 1);
-            await AWhileAsync();
+        [Test]
+        public async Task A_dome_that_still_waits_for_the_park_closes_before_the_person_hears_that_nothing_watches() {
+            rig.ReadsUntilParked = int.MaxValue;
+            await rig.WeatherAsync(safe: false);
+            await NoMonitorAsync();
+            Assert.That(rig.Titles, Does.Not.Contain(SafetyReactionService.NothingWatchesTitle));
 
-            Assert.That(rig.Commands, Is.EqualTo(ParkOnly));
+            rig.MountParked = true;
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+            await DomeRigForSafety.UntilAsync(() => {
+                NoMonitorAsync().GetAwaiter().GetResult();
+                return rig.Titles.Contains(SafetyReactionService.NothingWatchesTitle);
+            }, "the word that nothing watches");
+            Assert.That(Told(SafetyReactionService.NothingWatchesTitle).Message, Does.Contain(SafetyReactionService.DomeClosedLine));
+        }
+
+        [Test]
+        public async Task A_monitor_that_is_lost_while_the_automatic_resume_counts_down_is_named() {
+            rig.DomeConnected = false;
+            rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromMinutes(30);
+            await rig.WeatherAsync(safe: false);
+            await rig.WeatherAsync(safe: true);
+            rig.MonitorLost = true;
+            for (var i = 0; i < 5; i++) {
+                await rig.WeatherAsync(safe: null);
+            }
+            Assert.That(Told(SafetyReactionService.SourceSilentTitle).Message, Does.Contain("The safety monitor gives no reading").And.Contain("disconnect the safety monitor."));
+
+            rig.MonitorState = EquipmentConnectionState.Disconnected;
+            await rig.WeatherAsync(safe: null);
+            Assert.That(Told(SafetyReactionService.NothingWatchesTitle).Message, Does.Contain("Press Resume"));
+        }
+
+        [Test]
+        public async Task A_profile_that_cannot_be_read_is_no_word_of_the_person() {
+            await NoMonitorAsync();
+            await rig.StationAsync(Reads(95));
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+            rig.ProfileFails = true;
+            await rig.StationAsync(Reads(95));
+            rig.ProfileFails = false;
+            await rig.StationAsync(Reads(95));
+
+            Assert.That(rig.Titles, Does.Not.Contain(SafetyReactionService.NothingWatchesTitle));
+            Assert.That(rig.Commands.Count(c => c == "park"), Is.EqualTo(1));
+        }
+
+        // Two rules, for every state the two sources can be in after one of them said "unsafe":
+        // the next bad weather gets its park and its alert, and doing what Ara says makes Resume work.
+        [Test]
+        public async Task Whatever_happens_to_the_sources_the_next_bad_weather_is_heard_and_the_person_has_a_way_on(
+                [Values("monitor", "station")] string saysUnsafe, [Values("none", "closed", "open")] string dome,
+                [Values] bool autoResume, [Values] bool comesBack) {
+            string[] monitors = ["none", "disconnected", "error", "safe", "unsafe"];
+            string[] stations = ["none", "disconnected", "error", "number", "no number"];
+            var faults = await Task.WhenAll(from monitor in monitors from station in stations
+                select WhatIsWrongAsync(saysUnsafe, monitor, station, dome, autoResume, comesBack));
+            Assert.That(faults.Where(fault => fault is not null), Is.Empty);
+        }
+
+        private static async Task<string?> WhatIsWrongAsync(string saysUnsafe, string monitor, string station, string dome, bool autoResume, bool comesBack) {
+            using var rig = new DomeRigForSafety { AutoResume = autoResume, WeatherLimits = true, DomeConnected = dome != "none" };
+            var names = $"monitor {monitor}, station {station}: ";
+            string Fault(string what) => names + what + " [" + string.Join(" | ", rig.Log) + "]";
+            Task PollAsync(string monitorIs, string stationIs) {
+                rig.MonitorState = monitorIs switch { "error" => EquipmentConnectionState.Error, "disconnected" => EquipmentConnectionState.Disconnected, _ => null };
+                rig.Station = stationIs switch {
+                    "none" => null,
+                    "error" => Reads(95, EquipmentConnectionState.Error),
+                    "disconnected" => Reads(95, EquipmentConnectionState.Disconnected),
+                    "unsafe" => Reads(95),
+                    "number" => Reads(50),
+                    _ => Reads(null) with { WindSpeedMs = null, WindGustMs = null, TemperatureC = null, DewPointC = null },
+                };
+                return rig.WeatherAsync(monitorIs switch { "safe" => true, "unsafe" => false, _ => null });
+            }
+            static async Task<bool> SoonAsync(Func<bool> condition) {
+                for (var i = 0; i < 2000 && !condition(); i++) {
+                    await Task.Delay(5);
+                }
+                return condition();
+            }
+            int Parks() => rig.Commands.Count(c => c == "park");
+            int Alerts() => rig.Titles.Count(t => t == FirstAlert);
+            Task RainAsync() => saysUnsafe == "monitor" ? PollAsync("unsafe", station) : PollAsync(monitor, "unsafe");
+
+            await (saysUnsafe == "monitor" ? PollAsync("safe", station) : PollAsync(monitor, "number"));
+            await RainAsync();
+            if ((Parks(), Alerts()) != (1, 1)) {
+                return Fault("no reaction, or two");
+            }
+            if (dome != "none" && !await SoonAsync(() => rig.Titles.Contains(SafetyReactionService.DomeClosedTitle))) {
+                return Fault("the dome did not close");
+            }
+            rig.Shutter = dome == "open" ? ShutterState.ShutterOpen : rig.Shutter;
+
+            // The person does what Ara says until nothing changes any more; or what is lost comes back, and it is dry.
+            var done = false;
+            for (var asked = 0; !done;) {
+                for (var i = 0; i < 4; i++) {
+                    await PollAsync(monitor, station);
+                }
+                var silent = rig.Notices.Where(n => n.Title == SafetyReactionService.SourceSilentTitle).ToList();
+                if (monitor == "unsafe") {
+                    monitor = "safe"; // the rain ends
+                } else if (silent.Count > asked) {
+                    asked = silent.Count;
+                    var toDisconnect = silent[^1].Message[silent[^1].Message.IndexOf(", disconnect", StringComparison.Ordinal)..];
+                    monitor = comesBack && monitor == "error" ? "safe" : toDisconnect.Contains("monitor", StringComparison.Ordinal) ? "disconnected" : monitor;
+                    station = comesBack && station is "error" or "no number" ? "number" : toDisconnect.Contains("station", StringComparison.Ordinal) ? "disconnected" : station;
+                } else {
+                    done = true;
+                }
+            }
+            if ((Parks(), Alerts()) != (1, 1)) {
+                return Fault("a second reaction to the same rain");
+            }
+
+            var watched = monitor == "safe" || station == "number";
+            var expected = !watched ? SafetyReactionService.NothingWatchesTitle : dome == "closed" ? SafetyReactionService.OpenTheDomeTitle : autoResume ? Resumed : null;
+            if (expected is not null && !await SoonAsync(() => rig.Titles.Contains(expected))) {
+                return Fault("not told: " + expected);
+            }
+            if (dome == "closed") {
+                if (rig.Safety.ThePersonResumes().Line != SafetyReactionService.DomeClosedLine) {
+                    return Fault("Resume does not ask for the dome");
+                }
+                rig.Shutter = ShutterState.ShutterOpen;
+            }
+            if (rig.Safety.ThePersonResumes() != (null, false)) {
+                return Fault("Resume does not work: " + rig.Safety.ThePersonResumes());
+            }
+            if (!await SoonAsync(() => !rig.Safety.IsHoldingRig)) {
+                return Fault("the hold never ends");
+            }
+            await Task.Delay(60);
+            if (rig.Commands.Contains("unpark") != (expected == Resumed)) {
+                return Fault("the mount moved by itself, or did not");
+            }
+
+            await RainAsync();
+            return (Parks(), Alerts()) == (2, 2) ? null : Fault("deaf to the next rain");
         }
 
         [Test]

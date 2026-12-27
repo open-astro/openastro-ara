@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -244,48 +245,54 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 }
                 if (weather is { State: EquipmentConnectionState.Connected }) {
                     breaches = EvaluateWeatherBreaches(weather, tickPolicy);
-                    weatherSafe = breaches.Count == 0;
+                    // #1901 — a station that gives none of these numbers does not watch the weather: it says nothing.
+                    weatherSafe = breaches.Count > 0 ? false : ReadLimits(weather, tickPolicy).Any(limit => limit.Over is not null) ? true : null;
                 }
             }
 
-            var stationGone = !stationFailed && weather is null or { State: EquipmentConnectionState.Disconnected };
-            var silent = SilentSinceOverTheLimit(weather, tickPolicy is { WeatherTriggersEnabled: true } && !stationGone ? tickPolicy : null);
+            // #1901 — a source that last said "unsafe" and is lost keeps saying it. Only the person takes a source away.
+            var monitorGone = !monitorFailed && dto is null or { State: EquipmentConnectionState.Disconnected };
+            var stationGone = tickPolicy is { WeatherTriggersEnabled: false }
+                || (tickPolicy is not null && !stationFailed && weather is null or { State: EquipmentConnectionState.Disconnected });
+            var silent = SilentSinceOverTheLimit(weather, tickPolicy, stationGone);
             if (silent.Count > 0) {
                 weatherSafe = false;
             }
-            await TellOfSilentSensorsAsync(silent, nothingElseIsUnsafe: breaches.Count == 0 && monitorSafe != false && ParseAction(tickPolicy?.OnUnsafe) != UnsafeAction.Ignore).ConfigureAwait(false);
+            _monitorSaid = monitorGone ? null : monitorSafe ?? _monitorSaid;
+            _stationSaid = stationGone ? null : weatherSafe ?? _stationSaid;
 
             // Combined verdict: unknown only when NO source has a reading;
             // otherwise any unsafe source wins (auto-resume therefore requires
             // monitor AND weather to read safe, which is the conservative side).
-            bool? nowSafe = (monitorSafe, weatherSafe) switch {
-                (null, null) => null,
-                _ => (monitorSafe ?? true) && (weatherSafe ?? true),
-            };
-
-            // #1901 — the person disconnected every source: no reading can come any more, and no poll can say "safe".
-            var nothingWatches = tickPolicy is not null && stationGone && !monitorFailed && dto is null or { State: EquipmentConnectionState.Disconnected };
-            nowSafe = WithThePersonsWord(nowSafe, nothingWatches);
+            bool? nowSafe = _monitorSaid == false || weatherSafe == false ? false : monitorSafe ?? weatherSafe;
+            await TellOfSilenceAsync(silent, monitorSafe, weatherSafe, nowSafe,
+                nothingElseIsUnsafe: breaches.Count == 0 && monitorSafe != false && ParseAction(tickPolicy?.OnUnsafe) != UnsafeAction.Ignore).ConfigureAwait(false);
 
             // #1901 — only "Pause + park + close dome" knows a dome.
             var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
             Transition transition;
+            IReadOnlyCollection<Guid>? theirWord = null;
             lock (_lock) {
                 if (_disposed) {
                     return;
                 }
                 transition = ClassifyTransition(_lastSafe, nowSafe);
-                if (transition == Transition.None && nowSafe == true && _behindDome
+                if (transition == Transition.None && nowSafe == true
                         && (_unsafeReactionLatched || (_lastSafe is null && _pausedRunIds.Count > 0))) {
-                    // Unsafe, or an automatic resume that counted down, then no reading, then safe: the person still has to
-                    // hear that the dome can be opened.
+                    // Unsafe, or an automatic resume that counted down, then no reading, then safe: the plan goes on, or the
+                    // person hears that the dome can be opened. And the next bad weather gets its reaction.
                     transition = Transition.BecameSafe;
                 }
-                if (transition == Transition.BecameSafe && _reacting && _behindDome) {
+                if (transition == Transition.BecameSafe && _reacting) {
                     transition = Transition.None; // the reaction in hand ends first, and turns to it then
                 }
                 _lastSafe = nowSafe;
-                _nothingWatches = nothingWatches;
+                if (nowSafe is null && TheirWordCountsLocked()) {
+                    theirWord = [.. _pausedRunIds];
+                    _leftToThePerson = _behindDome ? [] : theirWord;
+                    _pausedRunIds.Clear();
+                    _unsafeReactionLatched = false; // a source that comes back and says "unsafe" gets its own reaction
+                }
                 if (nowSafe == true) {
                     EndTheWaitingClosingLocked(); // a dome that is still open stays open
                 }
@@ -325,7 +332,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     } finally {
                         lock (_lock) {
                             _reacting = false;
-                            safeMeanwhile = _behindDome && _lastSafe == true;
+                            safeMeanwhile = _lastSafe == true;
                             if (safeMeanwhile) {
                                 _unsafeReactionLatched = false; // the next bad weather gets its reaction
                             } else {
@@ -340,6 +347,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 case Transition.BecameSafe:
                     await OnBecameSafeAsync().ConfigureAwait(false);
                     break;
+            }
+            if (theirWord is not null) {
+                await OnTheirWordAsync(theirWord, ParseAction(tickPolicy?.OnUnsafe)).ConfigureAwait(false);
             }
         } catch (Exception ex) {
             LogTickFailed(ex);
@@ -409,9 +419,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         if (action is UnsafeAction.PauseAndPark) {
             IReadOnlyCollection<Guid> ids = await PauseActiveRunsAsync().ConfigureAwait(false);
             pausedRuns = ids.Count;
-            if (behindDome) {
-                ids = await MarkBehindTheDomeAsync(ids).ConfigureAwait(false);
-            }
+            ids = behindDome ? await MarkBehindTheDomeAsync(ids).ConfigureAwait(false)
+                : [.. ids.Union(await StillPausedForTheWeatherAsync(_leftToThePerson).ConfigureAwait(false))];
             waitingRuns = ids.Count;
             lock (_lock) {
                 // UNION, never clear: on a second unsafe reaction (unsafe → safe,
@@ -510,7 +519,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
         var delay = ResumeDelayFromMinutes(policy!.ResumeDelayMin);
         lock (_lock) {
-            if (_disposed || _resumeCountdown is not null || (_behindDome && _lastSafe != true)) {
+            if (_disposed || _resumeCountdown is not null || _lastSafe != true) {
                 return; // it can rain again while the lines above run: a closing would wait for this countdown
             }
             // Task.Run + stored worker (the §58.12 CountdownAsync launch pattern):
@@ -643,9 +652,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     _ =>
                         "Verify the pointing: unless your sequence re-centers the target, frames after an unsafe pause may need the target re-slewed.",
                 };
-                await NotifyQuietlyAsync(NotificationSeverity.Warning, _theirWord ? ResumedWithoutTheStationTitle : "Safe again — sequence resumed",
-                    (_theirWord ? "You disconnected the weather station, so the mount was unparked after the configured delay and the paused sequence resumed. Nothing watches the weather now. "
-                        : "Conditions stayed safe through the configured delay, so the mount was unparked and the paused sequence resumed. ")
+                await NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — sequence resumed",
+                    "Conditions stayed safe through the configured delay, so the mount was unparked and the paused sequence resumed. "
                     + pointing
                     + (unparked ? string.Empty : " NOTE: the mount did not confirm it unparked in time — check it before trusting new frames."), NotificationConditions.Unsafe).ConfigureAwait(false);
             } else {

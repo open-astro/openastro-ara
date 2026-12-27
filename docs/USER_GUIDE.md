@@ -630,10 +630,13 @@ Ara assumes you're asleep while it works:
   configured action runs and the alert names which threshold tripped ("wind 54 km/h over the 36
   km/h limit"). Auto-resume waits until every source — monitor and weather — reads safe. Off by
   default; a sensor your station doesn't report is simply skipped. A sensor that went over its limit
-  and then gives no reading still counts as unsafe, and Ara tells you which one: to go on without
-  it, disconnect the weather station. If no safety monitor is connected either, nothing watches the
-  weather after that, and Ara says so: with auto-resume the plan goes on after the delay (under a
-  dome only if it reads fully open), else it waits for you to press **Resume**.
+  and then gives no reading still counts as unsafe, and so does a safety monitor that reported
+  unsafe and then stops answering. Ara tells you which one: to go on without it, disconnect it.
+- **When nothing watches the weather**: if you disconnect the last source of a bad reading, or switch
+  the weather limits off, and no other source gives a reading, Ara says "Nothing watches the weather
+  now". It does not go on by itself then, also with auto-resume on and without a dome. Open the dome
+  if you have one, and press **Resume**: Ara unparks the mount and goes on. A source that you connect
+  again is watched again.
 - **Guide star lost**: when the guider loses its star for more than 30 s (a cloud), the run pauses
   under **"When the guider is lost"** and resumes on its own as soon as the guider locks on again.
   After 3 min Ara starts checking the guider's own frames once a minute: while they are starless it

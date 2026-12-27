@@ -207,10 +207,11 @@ public interface ISequencerService {
     Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     /// <summary>
-    /// #1901 — the bad weather paused the given runs on a rig with a dome. From now on, until somebody releases it, such a
-    /// run goes on only when the dome is not in the way (<see cref="SafetyReactionService.DomeInTheWay"/>): a person's
-    /// Resume is refused with <c>dome-not-open</c>, and a daemon's resume leaves it paused. Only a run the daemon paused is
-    /// marked. Returns every run that waits like that now, earlier ones too.
+    /// #1901 — the bad weather paused the given runs on a rig with a dome, or on one where nothing watches the weather any
+    /// more. From now on, until somebody releases it, such a run goes on only when the dome is not in the way
+    /// (<see cref="SafetyReactionService.DomeInTheWay"/>): a person's Resume is refused with <c>dome-not-open</c>, and a
+    /// daemon's resume leaves it paused. Only a run the daemon paused is marked. Returns every run that waits like that now,
+    /// earlier ones too.
     /// </summary>
     Task<IReadOnlyList<Guid>> MarkPausedBehindDomeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);

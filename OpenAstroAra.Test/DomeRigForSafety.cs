@@ -52,8 +52,13 @@ namespace OpenAstroAra.Test {
         public volatile string OnUnsafe = "pause_and_park";
         public volatile bool AutoResume = true;
         private bool? _safe = true;
-        /// <summary>A monitor that gives no reading stopped answering: the person did not disconnect it.</summary>
-        public volatile bool MonitorLost;
+        /// <summary>The state of a monitor that gives no reading: null = there is none. Error = it is lost, and the person did
+        /// not disconnect it.</summary>
+        public EquipmentConnectionState? MonitorState { get; set; }
+        public bool MonitorLost { set => MonitorState = value ? EquipmentConnectionState.Error : null; }
+        /// <summary>Null = on as soon as the rig has a station.</summary>
+        public bool? WeatherLimits { get; set; }
+        public volatile bool ProfileFails;
         /// <summary>What the weather station answers; null = the rig has none, and the weather limits are switched off.</summary>
         public ObservingConditionsDto? Station { get; set; }
 
@@ -96,14 +101,14 @@ namespace OpenAstroAra.Test {
             var monitor = new Mock<ISafetyMonitorService>();
             monitor.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => _safe is { } safe
                 ? new SafetyMonitorDto("sm1", "Cloudwatcher", EquipmentConnectionState.Connected, safe, DateTimeOffset.UtcNow.ToString("O"))
-                : MonitorLost ? new SafetyMonitorDto("sm1", "Cloudwatcher", EquipmentConnectionState.Error, false, DateTimeOffset.UtcNow.ToString("O")) : null);
+                : MonitorState is { } state ? new SafetyMonitorDto("sm1", "Cloudwatcher", state, false, DateTimeOffset.UtcNow.ToString("O")) : null);
             var profiles = new Mock<IProfileStore>();
             _station.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => Station);
-            profiles.Setup(p => p.GetSafetyPolicies()).Returns(() => new SafetyPoliciesDto(
+            profiles.Setup(p => p.GetSafetyPolicies()).Returns(() => ProfileFails ? throw new InvalidOperationException("no profile") : new SafetyPoliciesDto(
                 OnUnsafe: OnUnsafe, AutoResumeWhenSafe: AutoResume, ResumeDelayMin: 1,
                 MeridianFlipAuto: true, MeridianPauseMin: 2, MeridianRecenter: true, MeridianRecalGuider: false,
                 OnAltitudeLimit: "pause", ParkIfNoMoreTargets: true, OnGuiderLost: "pause",
-                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: false, WeatherTriggersEnabled: Station is not null || _realStation));
+                GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: false, WeatherTriggersEnabled: WeatherLimits ?? (Station is not null || _realStation)));
 
             Telescope.Setup(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .Returns(() => {

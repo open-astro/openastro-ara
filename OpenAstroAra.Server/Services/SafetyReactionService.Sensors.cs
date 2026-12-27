@@ -11,41 +11,47 @@
 #endregion "copyright"
 
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.WsEvents;
+using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// #1901 — a sensor that went over its limit and then gives no number does not count as safe: the last thing it said was
-/// "unsafe". It counts until it reads within its limit, until the person disconnects the station, or until the weather
-/// limits are switched off. A sensor that never gave a number is skipped, as before.
+/// #1901 — a source that last said "unsafe" and then gives no reading does not count as safe: a sensor of the weather
+/// station that went over its limit, or the safety monitor. It counts until it reads safe, until the person disconnects it,
+/// or until the weather limits are switched off. One that never said "unsafe" holds nothing, and a sensor that never gave
+/// a number is skipped, as before.
 /// </summary>
 public sealed partial class SafetyReactionService {
 
-    internal const string SensorSilentTitle = "Still unsafe — a weather sensor does not answer";
-    internal const string ResumedWithoutTheStationTitle = "Sequence resumed without the weather station";
+    internal const string SourceSilentTitle = "Ara cannot tell whether it is safe";
 
     /// <summary>One failed read is no silence: the person hears of it after this many polls.</summary>
     private const int PollsUntilSilent = 3;
 
-    // Touched by the poll alone.
+    // Touched by the poll alone. What the monitor and the station last said: true = safe, null = nothing yet, or the person
+    // took the source away.
+    private bool? _monitorSaid;
+    private bool? _stationSaid;
     private readonly HashSet<string> _overLimit = new();
+    /// <summary>The runs their word left paused on a rig without a dome: the next bad weather takes them in again.</summary>
+    private volatile IReadOnlyCollection<Guid> _leftToThePerson = [];
     private int _silentPolls;
-    private bool _toldOfSilence;
+    private string? _toDisconnect;
 
-    /// <summary>Not a reading but the person's word stands for "safe" now (<see cref="WithThePersonsWord"/>).</summary>
-    private volatile bool _theirWord;
+    /// <summary>No source gives a reading, and none that said "unsafe" is only lost: the person took the last one away. That
+    /// ends the hold, and Ara moves nothing by itself then. The reaction in hand, with its dome, ends first.</summary>
+    private bool TheirWordCountsLocked() => !_reacting && _closing.IsCompleted
+        && (_unsafeReactionLatched || (_pausedRunIds.Count > 0 && _monitorSaid is null && _stationSaid is null));
 
-    /// <summary>"To go on without it, disconnect the station": the person did, and no other source is left. Their word then
-    /// counts as safe until a source gives a reading; else the plan would wait for ever.</summary>
-    private bool? WithThePersonsWord(bool? nowSafe, bool nothingWatches) {
-        if (nowSafe is not null) {
-            _toldOfSilence = _silentPolls >= PollsUntilSilent; // they were asked, and nothing else read unsafe
+    private async Task OnTheirWordAsync(IReadOnlyCollection<Guid> ids, UnsafeAction action) {
+        await PublishAsync(WsEventCatalog.SafetySafe, new JsonObject()).ConfigureAwait(false); // it ends the alarm in the apps
+        if (action is not UnsafeAction.Ignore) {
+            await WaitForThePersonAsync(ids, DomeInTheWayOfAutoResume(), nothingWatches: true).ConfigureAwait(false);
         }
-        _theirWord = nowSafe is null && nothingWatches && _toldOfSilence;
-        return _theirWord ? true : nowSafe;
     }
 
     // Over = null: no number now.
@@ -57,11 +63,13 @@ public sealed partial class SafetyReactionService {
     ];
 
     /// <summary>The sensors that last read over their limit and give no number now.</summary>
-    /// <param name="limits">The policy while its weather limits are on and the person has not disconnected the station, else null.</param>
-    private List<string> SilentSinceOverTheLimit(ObservingConditionsDto? station, SafetyPoliciesDto? limits) {
-        if (limits is null) {
+    /// <param name="limits">Null = the profile could not be read now: nothing is forgotten.</param>
+    private List<string> SilentSinceOverTheLimit(ObservingConditionsDto? station, SafetyPoliciesDto? limits, bool stationGone) {
+        if (stationGone) {
             _overLimit.Clear();
-            return [];
+        }
+        if (stationGone || limits is null) {
+            return [.. _overLimit];
         }
         var silent = new List<string>();
         foreach (var (sensor, over) in ReadLimits(station is { State: EquipmentConnectionState.Connected } ? station : null, limits)) {
@@ -76,12 +84,31 @@ public sealed partial class SafetyReactionService {
         return silent;
     }
 
-    private async Task TellOfSilentSensorsAsync(List<string> silent, bool nothingElseIsUnsafe) {
-        _silentPolls = silent.Count > 0 && nothingElseIsUnsafe ? _silentPolls + 1 : 0;
+    // Told once for each source the person has to disconnect to go on.
+    private async Task TellOfSilenceAsync(List<string> silent, bool? monitorSafe, bool? weatherSafe, bool? nowSafe, bool nothingElseIsUnsafe) {
+        bool planWaits; // it was safe already, and the automatic resume waits for a source that is lost
+        lock (_lock) { planWaits = nowSafe is null && !_unsafeReactionLatched && _pausedRunIds.Count > 0; }
+        List<string> names = [.. silent];
+        if (planWaits && _stationSaid is not null && weatherSafe is null) {
+            names.Add("weather station");
+        }
+        var station = names.Count > 0;
+        var monitor = monitorSafe is null && (_monitorSaid == false || (planWaits && _monitorSaid is not null));
+        if (monitor) {
+            names.Add("safety monitor");
+        }
+        var toDisconnect = (station, monitor) switch {
+            (true, true) => "the station and the safety monitor",
+            (true, false) => "the station",
+            (false, true) => "the safety monitor",
+            _ => null,
+        };
+        _silentPolls = toDisconnect is null || !nothingElseIsUnsafe ? 0 : toDisconnect == _toDisconnect ? _silentPolls + 1 : 1;
+        _toDisconnect = toDisconnect;
         if (_silentPolls == PollsUntilSilent) {
-            await NotifyQuietlyAsync(NotificationSeverity.Warning, SensorSilentTitle,
-                $"The {string.Join(" and the ", silent)} went over the limit and gives no reading now, so Ara does not count it as safe and the plan waits. "
-                + "Look at the weather station. If you want to go on without it, disconnect the station.").ConfigureAwait(false);
+            await NotifyQuietlyAsync(NotificationSeverity.Warning, SourceSilentTitle,
+                $"The {string.Join(" and the ", names)} {(names.Count == 1 ? "gives" : "give")} no reading now, so Ara does not count it as safe and the plan waits. "
+                + $"Look at the device. If you want to go on without it, disconnect {toDisconnect}.").ConfigureAwait(false);
         }
     }
 }

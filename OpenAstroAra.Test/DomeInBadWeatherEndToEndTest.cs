@@ -264,6 +264,23 @@ namespace OpenAstroAra.Test {
             Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedTwiceOnTheParkedMount));
         }
 
+        // Ara moves nothing by itself then, so the person's Resume brings the mount out of its park, also without a dome.
+        [Test]
+        public async Task Without_a_dome_the_persons_Resume_unparks_the_mount_when_nothing_watches_the_weather() {
+            await StartAsync(withDome: false);
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
+            await PausedAsync();
+            await rig.WeatherAsync(safe: null);
+            await rig.ToldAsync(SafetyReactionService.NothingWatchesTitle);
+            await DomeRigForSafety.AWhileAsync();
+            NothingMoved("nobody pressed Resume");
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
         private static ObservingConditionsDto Humidity(double? percent, EquipmentConnectionState state = EquipmentConnectionState.Connected) =>
             new("ws", "Station", state, 12, percent, 1, null, null, 2, 3, null, null, false, string.Empty);
 

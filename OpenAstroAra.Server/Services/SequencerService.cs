@@ -2030,7 +2030,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public volatile bool DaemonPaused;
         public volatile bool AdoptablePause;
 
-        /// <summary>#1901 — the weather paused this run on a rig with a dome, and nobody has released it since.</summary>
+        /// <summary>#1901 — the weather paused this run, and only the person's Resume or a dome that is open takes it on: on a rig
+        /// with a dome, or when nothing watches the weather any more. Nobody has released it since.</summary>
         public volatile bool PausedBehindDome;
 
         /// <summary>#1901 — a Resume that came while the last frame still runs holds the claim, and waits for the pause to land

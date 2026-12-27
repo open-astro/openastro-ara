@@ -40,7 +40,6 @@ public sealed partial class SafetyReactionService {
 
     // All under _lock. The last unsafe reaction found a dome with a shutter.
     private bool _behindDome;
-    private bool _nothingWatches; // the last poll found that the person disconnected the monitor and the station
     [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "Owned by the closing task, which nulls this field and disposes its own reference in a finally (the _resumeCountdown pattern).")]
     private CancellationTokenSource? _closingWaits; // the closing in hand still waits for the park: it can be ended
@@ -327,29 +326,23 @@ public sealed partial class SafetyReactionService {
 
     /// <summary>The person resumes a run the weather paused. <c>Line</c>: why it cannot go on now. Else a closing that still
     /// waits for the park ends: the plan may move the mount from here on. <c>Unsafe</c>: conditions read unsafe now, so the
-    /// mount is not brought out of its park. A source that is lost, or misses a poll, leaves them unsafe; when the person
-    /// disconnected every source, it is theirs to say.</summary>
+    /// mount is not brought out of its park. A source that is lost, or misses a poll, leaves them unsafe; one the person
+    /// disconnected does not (<see cref="TheirWordCountsLocked"/>).</summary>
     internal (string? Line, bool Unsafe) ThePersonResumes() {
         var line = DomeInTheWay();
         bool ended, unsafeNow;
         lock (_lock) {
-            var theirsToSay = _lastSafe is null && _nothingWatches;
-            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe is null && !theirsToSay);
+            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe is null);
             line ??= _shutterCloses ? DomeNotFullyOpenLine : null;
             if (line is not null) {
                 return (unsafeNow ? StillUnsafeLine : line, unsafeNow); // nobody opens a dome in the rain because Ara said so
-            }
-            if (theirsToSay) {
-                // Their Resume ends the episode: a source that comes back and reads unsafe gets its own reaction.
-                _unsafeReactionLatched = false;
-                _pausedRunIds.Clear();
             }
             ended = _closingWaits is not null;
             EndTheWaitingClosingLocked();
         }
         if (ended) {
             _ = NotifyQuietlyAsync(NotificationSeverity.Warning, DomeStillOpenTitle,
-                "You resumed the plan while conditions are unsafe, so Ara does not close the dome. Close it yourself if you stop the plan.",
+                "You resumed the plan before the dome closed, so Ara does not close it. Close it yourself if you stop the plan.",
                 NotificationConditions.Unsafe);
         }
         return (null, unsafeNow);
@@ -361,20 +354,23 @@ public sealed partial class SafetyReactionService {
 
     /// <summary>The runs stay paused behind a dome that is not open: Ara lets go of them, and the person's Resume takes them
     /// on. A run whose last frame still runs counts; one that somebody ended meanwhile does not.</summary>
-    private async Task WaitForThePersonAsync(IReadOnlyCollection<Guid> ids, string line) {
-        var (title, why) = _theirWord
-            ? (NothingWatchesTitle, "The weather station is disconnected, so Ara does not know the weather.")
+    /// <param name="line">What is in the way of the plan; null = no dome is, and only the person's Resume is missing.</param>
+    private async Task WaitForThePersonAsync(IReadOnlyCollection<Guid> ids, string? line, bool nothingWatches = false) {
+        var (title, why) = nothingWatches
+            ? (NothingWatchesTitle, "Ara does not know the weather: it has no weather station and no safety monitor to go by now."
+                + (ReadDome() == DomeReads.Open ? " The dome is open." : string.Empty))
             : (OpenTheDomeTitle, "It is safe again.");
         ids = await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false);
         if (ids.Count == 0) {
             await NotifyQuietlyAsync(NotificationSeverity.Info, title,
-                $"{why} Ara never opens the dome: open it yourself when you need it.", NotificationConditions.Unsafe).ConfigureAwait(false);
+                why + (line is null ? string.Empty : " Ara never opens the dome: open it yourself when you need it."), NotificationConditions.Unsafe).ConfigureAwait(false);
             return;
         }
-        await MarkBehindTheDomeAsync(ids).ConfigureAwait(false);
-        LogDomeHoldsResume(line);
+        await MarkBehindTheDomeAsync(ids).ConfigureAwait(false); // their Resume brings the mount out of its park
+        LogDomeHoldsResume(line ?? why);
         await NotifyQuietlyAsync(NotificationSeverity.Warning, title,
-            $"{why} {line} The plan stays paused and Ara does not move the mount until then. Ara never opens the dome.", NotificationConditions.Unsafe).ConfigureAwait(false);
+            $"{why} {line ?? "Press Resume when you want to go on."} The plan stays paused and Ara does not move the mount until then."
+            + (line is null ? string.Empty : " Ara never opens the dome."), NotificationConditions.Unsafe).ConfigureAwait(false);
     }
 
     // The automatic resume finds the dome no longer open after the mount left its park: back to the park, and the person decides.
@@ -455,6 +451,6 @@ public sealed partial class SafetyReactionService {
     [LoggerMessage(Level = LogLevel.Information, Message = "#1901 the closing of the dome ended before its command")]
     private partial void LogDomeClosingEnded();
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "#1901 safe again, and the plan stays paused: {Reason}")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "#1901 the plan stays paused until the person resumes it: {Reason}")]
     private partial void LogDomeHoldsResume(string reason);
 }
