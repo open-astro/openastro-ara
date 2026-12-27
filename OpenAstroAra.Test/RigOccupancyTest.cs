@@ -230,6 +230,7 @@ namespace OpenAstroAra.Test {
             rig.Setup(r => r.GuiderConnected()).Returns(true);
             rig.Setup(r => r.CoverKind()).Returns(cover);
             rig.Setup(r => r.ClaimBuild()).Returns(Mock.Of<IDisposable>());
+            rig.Setup(r => r.CoverOpenAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.SetCoverAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.SetCoverAsync(true, It.IsAny<CancellationToken>())).Callback(opened).ReturnsAsync(true);
             rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

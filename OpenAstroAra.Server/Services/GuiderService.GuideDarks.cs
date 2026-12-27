@@ -131,6 +131,20 @@ public sealed partial class GuiderService {
     internal async Task<bool> CanCancelDarkBuildAsync(CancellationToken ct) =>
         await RequireConnectedGuider().CancelDarkBuildAsync(ct).ConfigureAwait(false) is not null;
 
+    /// <summary>The guider answers, and says that it takes no darks. A build goes on when the link to it drops.</summary>
+    internal async Task<bool> NoDarkBuildOnGuiderAsync(CancellationToken ct) {
+        if (ConnectedGuiderOrNull() is not { } guider) {
+            return false;
+        }
+        try {
+            return !(await guider.GetDarkBuildProgressAsync(ct, (int)DarkFactsTimeout.TotalMilliseconds).ConfigureAwait(false)).Active;
+        } catch (GuiderRpcException ex) {
+            return ex.Code != PHD2Guider.NoAnswerCode; // it answered: a guider that does not say it
+        } catch (InvalidOperationException) {
+            return false; // the link dropped just now
+        }
+    }
+
     private const string DarkBuildOp = "guider.dark_library.build";
 
     /// <summary>A dark library build has the guide camera (<see cref="GuideDarksService"/>), between its calls too.</summary>

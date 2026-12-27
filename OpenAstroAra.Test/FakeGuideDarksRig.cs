@@ -14,6 +14,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -40,11 +41,14 @@ namespace OpenAstroAra.Test {
 
         public readonly List<string> Calls = [];
         public readonly List<(string Type, JsonObject Payload)> Events = [];
-        public readonly Dictionary<string, Darks> Files = [];
+        public readonly ConcurrentDictionary<string, Darks> Files = [];
 
         public Phd2SettingsDto? Profile = ProfileSettings();
         public Guid Active = Guid.NewGuid();
-        public bool Connected = true;
+        /// <summary>The link to the guider. The copies beside its file need none.</summary>
+        public volatile bool Connected = true;
+        /// <summary>The guider goes on with a build whose link dropped.</summary>
+        public volatile bool StillBuilds;
         public bool Busy;
         public bool OffAxis;
         public double? Setpoint;
@@ -53,6 +57,7 @@ namespace OpenAstroAra.Test {
         public int Exposure = 1000;
         public string Cover = "ask";
         public bool CoverMoves = true;
+        public bool CoverIsOpen = true;
         public GuideDarksTestFrames Frames = SmallCamera.Pair();
         public bool KeepsCopies = true;
         public bool CopiesWork = true;
@@ -103,6 +108,9 @@ namespace OpenAstroAra.Test {
         public Task<double?> CoolerSetpointAsync(CancellationToken ct) => Task.FromResult(Setpoint);
 
         public Task<GuideDarksFacts?> FactsAsync(CancellationToken ct) {
+            if (!Connected) {
+                return Task.FromResult<GuideDarksFacts?>(null);
+            }
             GuideDarksLibrary? library = null;
             if (SaysItsDarks) {
                 library = new GuideDarksLibrary(LibraryPath, File is not null, File?.Binning == Binning, InUse is not null, DefectMapInUse,
@@ -112,6 +120,7 @@ namespace OpenAstroAra.Test {
         }
 
         public Task<int> SetBinningAsync(int binning, CancellationToken ct) {
+            ThrowWithoutLink();
             Add($"bin {binning}");
             Binning = Math.Min(binning, MaxBinning);
             // The camera is connected again: darks of another frame size go out of use.
@@ -119,7 +128,7 @@ namespace OpenAstroAra.Test {
             return Task.FromResult(Binning);
         }
 
-        public Task<int?> ExposureAsync(CancellationToken ct) => Task.FromResult<int?>(Exposure);
+        public Task<int?> ExposureAsync(CancellationToken ct) => Task.FromResult<int?>(Connected ? Exposure : null);
 
         public Task SetExposureAsync(int exposureMs, CancellationToken ct) {
             Add($"exposure {exposureMs}");
@@ -129,12 +138,15 @@ namespace OpenAstroAra.Test {
 
         public string CoverKind() => Cover;
 
+        public Task<bool> CoverOpenAsync(CancellationToken ct) => Task.FromResult(CoverIsOpen);
+
         public async Task<bool> SetCoverAsync(bool open, CancellationToken ct) {
             Add(open ? "open cover" : "close cover");
             if (OnCover is { } during) {
                 await during(open).ConfigureAwait(false);
             }
             ct.ThrowIfCancellationRequested();
+            CoverIsOpen = CoverMoves ? open : CoverIsOpen;
             return CoverMoves;
         }
 
@@ -162,6 +174,14 @@ namespace OpenAstroAra.Test {
         }
 
         public Task<bool> CanCancelBuildAsync(CancellationToken ct) => Task.FromResult(KnowsCancel);
+
+        public Task<bool> GuiderFreeAsync(CancellationToken ct) => Task.FromResult(Connected && !StillBuilds);
+
+        private void ThrowWithoutLink() {
+            if (!Connected) {
+                throw new InvalidOperationException("guider is not connected");
+            }
+        }
 
         public async Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct) {
             Add($"build {Binning} {part.MinMs}-{part.MaxMs}{(part.Clear ? "" : " added")}");
@@ -192,14 +212,16 @@ namespace OpenAstroAra.Test {
         }
 
         public Task SetLoadedAsync(bool darks, bool defectMap, CancellationToken ct) {
+            ThrowWithoutLink();
             InUse = darks && File is { } file && file.Binning == Binning ? file : null;
             DefectMapInUse = defectMap;
             return Task.CompletedTask;
         }
 
         public Task DeleteLibraryAsync(CancellationToken ct) {
+            ThrowWithoutLink();
             Add("delete library");
-            Files.Remove(GuideDarksRules.GuiderFile);
+            Files.TryRemove(GuideDarksRules.GuiderFile, out _);
             InUse = null;
             return Task.CompletedTask;
         }
@@ -216,8 +238,10 @@ namespace OpenAstroAra.Test {
             return Task.FromResult(true);
         }
 
+        public bool HasCopy(string libraryPath, string name) => Files.ContainsKey(name);
+
         public Task RemoveCopyAsync(string libraryPath, string name) {
-            Files.Remove(name);
+            Files.TryRemove(name, out _);
             return Task.CompletedTask;
         }
 

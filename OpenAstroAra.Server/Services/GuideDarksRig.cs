@@ -82,6 +82,17 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         return flat is { State: EquipmentConnectionState.Connected, Runtime.HasCover: true } ? "device" : "ask";
     }
 
+    public async Task<bool> CoverOpenAsync(CancellationToken ct) {
+        var until = DateTimeOffset.UtcNow + CoverTimeout;
+        while (true) {
+            var state = (await _flat.GetAsync(ct).ConfigureAwait(false))?.Runtime;
+            if (state?.State != "cover_moving" || DateTimeOffset.UtcNow >= until) {
+                return state?.CoverOpen == true;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
+    }
+
     public async Task<bool> SetCoverAsync(bool open, CancellationToken ct) {
         await _flat.ApplyFlatPanelAsync(new FlatPanelRequestDto(OpenCover: open, LightOn: open ? null : false), idempotencyKey: null, ct)
             .ConfigureAwait(false);
@@ -142,6 +153,8 @@ public sealed class GuideDarksRig : IGuideDarksRig {
 
     public Task<bool> CanCancelBuildAsync(CancellationToken ct) => _guider.CanCancelDarkBuildAsync(ct);
 
+    public Task<bool> GuiderFreeAsync(CancellationToken ct) => _guider.NoDarkBuildOnGuiderAsync(ct);
+
     public Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct) =>
         _guider.BuildGuideDarksAsync(part, onFrame, ct);
 
@@ -195,7 +208,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         var sourcePath = CopyPath(libraryPath, source);
         var targetPath = CopyPath(libraryPath, target);
         try {
-            if (!await _guider.GuiderIsLocalAsync(CancellationToken.None).ConfigureAwait(false) || !File.Exists(sourcePath)) {
+            if (!File.Exists(sourcePath)) {
                 return false;
             }
             File.Copy(sourcePath, targetPath, overwrite: true);
@@ -207,6 +220,8 @@ public sealed class GuideDarksRig : IGuideDarksRig {
             return false;
         }
     }
+
+    public bool HasCopy(string libraryPath, string name) => File.Exists(CopyPath(libraryPath, name));
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A copy that stays behind only takes space: the next build writes over it.")]

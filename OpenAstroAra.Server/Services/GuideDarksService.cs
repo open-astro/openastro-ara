@@ -53,6 +53,8 @@ public interface IGuideDarksRig {
     Task SetExposureAsync(int exposureMs, CancellationToken ct);
     /// <summary>"device" when Ara can close a cover in front of the guide camera's optics, else "ask".</summary>
     string CoverKind();
+    /// <summary>Is that cover open now? Waits for one that moves.</summary>
+    Task<bool> CoverOpenAsync(CancellationToken ct);
     /// <summary>Close (false) or open (true) that cover and wait until it is there; false when it did not get there.</summary>
     Task<bool> SetCoverAsync(bool open, CancellationToken ct);
     /// <summary>Two test frames at the current binning, a short one and a long one, for the light check
@@ -63,6 +65,8 @@ public interface IGuideDarksRig {
     IDisposable ClaimBuild();
     /// <summary>Does the guider know <c>cancel_dark_build</c>?</summary>
     Task<bool> CanCancelBuildAsync(CancellationToken ct);
+    /// <summary>The guider answers, and it is in no dark build. A guider whose link dropped in a build finishes it.</summary>
+    Task<bool> GuiderFreeAsync(CancellationToken ct);
     /// <summary>One dark library call to the guider, its progress told as it goes. With
     /// <see cref="GuideDarksCall.CanCancel"/>, <paramref name="ct"/> ends it (<see cref="OperationCanceledException"/>);
     /// a guider without the command finishes the call.</summary>
@@ -72,8 +76,10 @@ public interface IGuideDarksRig {
     /// <summary>Delete the guider's dark file.</summary>
     Task DeleteLibraryAsync(CancellationToken ct);
     /// <summary>Copy between the guider's dark file (<see cref="GuideDarksRules.GuiderFile"/>) and a named copy beside it;
-    /// false when Ara cannot.</summary>
+    /// false when Ara cannot. It works without a link to the guider; whether the guider's files are on this computer is
+    /// <see cref="GuideDarksFacts.KeepsCopies"/>.</summary>
     Task<bool> CopyAsync(string libraryPath, string source, string target);
+    bool HasCopy(string libraryPath, string name);
     /// <summary>Remove a named copy; nothing when there is none.</summary>
     Task RemoveCopyAsync(string libraryPath, string name);
     /// <summary>Send one of the <c>guider.dark_library.*</c> events.</summary>
@@ -285,7 +291,10 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     private DateTimeOffset? _startedAt;
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask;
-    private bool _disposed;
+    private volatile bool _disposed;
+    /// <summary>What an earlier build could not put back yet; null when nothing waits.</summary>
+    private volatile Waiting? _waiting;
+    private readonly SemaphoreSlim _putBack = new(1, 1);
 
     /// <param name="running">The routine that holds any of these (<see cref="RigOccupancy.Running"/>); null in tests.</param>
     public GuideDarksService(IGuideDarksRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuideDarksService>? logger = null,
@@ -300,8 +309,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     /// <summary>How long an answer of the guider about its darks is used again (the app reads the state often).</summary>
     internal TimeSpan FactsAge { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long Stop waits for the build to end before it answers; the state tells the rest.</summary>
-    internal TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(10);
+    /// <summary>How long Stop waits for the build to end before it answers; the state tells the rest. Well under the 10 s
+    /// that an app waits for an answer.</summary>
+    internal TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often Ara tries again to put back what a build could not.</summary>
+    internal TimeSpan PutBackRetry { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The build in flight (completed when none); tests wait on it.</summary>
     internal Task RunTask {
@@ -360,7 +373,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             if (binning == record.LiveBinning) {
                 return new GuideDarksSwitchDto(true, null, false);
             }
-            if (record.LibraryPath is { } path
+            if (record.LibraryPath is { } path && _waiting is null && await FactsQuietlyAsync(ct).ConfigureAwait(false) is { KeepsCopies: true }
                     && await _rig.CopyAsync(path, GuideDarksRules.BinningCopy(binning), GuideDarksRules.GuiderFile).ConfigureAwait(false)) {
                 Save(record with { LiveBinning = binning });
                 LogSwitchAllowed(binning, exposureMs);
@@ -688,13 +701,24 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
 
     /// <summary>The guider's darks were deleted: the record and the kept copies go too.</summary>
     public async Task ForgetAsync() {
-        _facts = null;
-        if (Record() is not { } record) {
+        var record = Record();
+        await _putBack.WaitAsync().ConfigureAwait(false);
+        try {
+            // Nothing from before a build comes back after this either.
+            foreach (var path in new[] { _facts?.Library?.Path, _waiting?.Changes.Path, record?.LibraryPath }.OfType<string>().Distinct()) {
+                await _rig.RemoveCopyAsync(path, GuideDarksRules.BeforeBuild).ConfigureAwait(false);
+            }
+            _waiting = null;
+            _facts = null;
+        } finally {
+            _putBack.Release();
+        }
+        if (record is null) {
             return;
         }
-        if (record.LibraryPath is { } path) {
+        if (record.LibraryPath is { } library) {
             foreach (var set in record.Sets) {
-                await _rig.RemoveCopyAsync(path, GuideDarksRules.BinningCopy(set.Binning)).ConfigureAwait(false);
+                await _rig.RemoveCopyAsync(library, GuideDarksRules.BinningCopy(set.Binning)).ConfigureAwait(false);
             }
         }
         // What the camera cannot do stays true.
@@ -717,6 +741,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             _facts = null;
         }
         Volatile.Write(ref _factsAt, Environment.TickCount64);
+        NoteCopyLeftBehind(_facts);
         return _facts;
     }
 
@@ -770,6 +795,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             _cts?.Dispose();
             _cts = null;
         }
+        _putBack.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: switch to {Binning}x{Binning} at {ExposureMs} ms allowed, its darks put in place")]

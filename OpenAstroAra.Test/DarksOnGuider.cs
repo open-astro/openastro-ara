@@ -28,7 +28,7 @@ namespace OpenAstroAra.Test {
         public static GuideDarksService Service(GuiderService guider, IProfileStore? store = null) {
             var rig = new Rig(new GuideDarksRig(guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(),
                 Mock.Of<IFlatDeviceService>(), store ?? new InMemoryProfileStore()));
-            return new GuideDarksService(rig, store);
+            return new GuideDarksService(rig, store) { PutBackRetry = TimeSpan.FromMilliseconds(100) };
         }
 
         private sealed class Rig(GuideDarksRig real) : IGuideDarksRig {
@@ -47,13 +47,16 @@ namespace OpenAstroAra.Test {
             public Task<int?> ExposureAsync(CancellationToken ct) => real.ExposureAsync(ct);
             public Task SetExposureAsync(int exposureMs, CancellationToken ct) => real.SetExposureAsync(exposureMs, ct);
             public string CoverKind() => real.CoverKind();
+            public Task<bool> CoverOpenAsync(CancellationToken ct) => real.CoverOpenAsync(ct);
             public Task<bool> SetCoverAsync(bool open, CancellationToken ct) => real.SetCoverAsync(open, ct);
             public IDisposable ClaimBuild() => real.ClaimBuild();
             public Task<bool> CanCancelBuildAsync(CancellationToken ct) => real.CanCancelBuildAsync(ct);
+            public Task<bool> GuiderFreeAsync(CancellationToken ct) => real.GuiderFreeAsync(ct);
             public Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct) => real.BuildAsync(part, onFrame, ct);
             public Task SetLoadedAsync(bool darks, bool defectMap, CancellationToken ct) => real.SetLoadedAsync(darks, defectMap, ct);
             public Task DeleteLibraryAsync(CancellationToken ct) => real.DeleteLibraryAsync(ct);
             public Task<bool> CopyAsync(string libraryPath, string source, string target) => real.CopyAsync(libraryPath, source, target);
+            public bool HasCopy(string libraryPath, string name) => real.HasCopy(libraryPath, name);
             public Task RemoveCopyAsync(string libraryPath, string name) => real.RemoveCopyAsync(libraryPath, name);
             public Task PublishAsync(WsEvent type, JsonObject payload) => real.PublishAsync(type, payload);
         }

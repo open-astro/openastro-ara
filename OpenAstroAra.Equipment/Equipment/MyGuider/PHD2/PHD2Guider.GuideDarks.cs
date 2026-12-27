@@ -64,6 +64,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// <summary>The error text of a dark build that <c>cancel_dark_build</c> ended.</summary>
         public const string DarkBuildCancelledText = "dark build cancelled";
 
+        /// <summary>The error code of a call that got no answer (<see cref="SendMessage{T}"/>), as when the link dropped in it.</summary>
+        public const int NoAnswerCode = -1;
+
         /// <summary>Ask the guider to end the dark build in progress. True: one was running and ends now; false: none was
         /// running; null: the guider did not say, as every guider up to 3.1.0, which does not know the command.</summary>
         public async Task<bool?> CancelDarkBuildAsync(CancellationToken ct) {

@@ -37,7 +37,35 @@ namespace OpenAstroAra.Test {
         private static (GuideDarksService Svc, FakeGuideDarksRig Rig, InMemoryProfileStore Store) Make(int focal = 400, Func<RigHolding, RunningRoutine?>? running = null) {
             var rig = new FakeGuideDarksRig { Profile = FakeGuideDarksRig.ProfileSettings(focal) };
             var store = new InMemoryProfileStore();
-            return (new GuideDarksService(rig, store, () => Now, running: running) { FactsAge = TimeSpan.Zero }, rig, store);
+            return (new GuideDarksService(rig, store, () => Now, running: running) { FactsAge = TimeSpan.Zero, PutBackRetry = TimeSpan.FromMilliseconds(20) }, rig, store);
+        }
+
+        /// <summary>The record of a build of these darks at 1×1, on the camera, gain and temperature in use.</summary>
+        private static GuideDarksRecordDto Put(InMemoryProfileStore store, int min = 500, int max = 4000, DateTimeOffset? at = null) {
+            var record = new GuideDarksRecordDto("uid:cam-1|", 50, null, [new GuideDarkSetDto(1, min, max, at ?? Now, true)]);
+            store.PutCalibrationState(store.GetCalibrationState() with { GuideDarks = record });
+            return record;
+        }
+
+        private static async Task UntilAsync(Func<bool> there, string what) {
+            var until = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
+            while (!there()) {
+                Assert.That(DateTimeOffset.UtcNow, Is.LessThan(until), what);
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>The guider's link drops in the build's <paramref name="at"/>th exposure.</summary>
+        private static void DropLinkIn(FakeGuideDarksRig rig, int at) {
+            var taken = 0;
+            rig.OnExposure = _ => {
+                if (++taken != at) {
+                    return Task.CompletedTask;
+                }
+                rig.StillBuilds = !rig.KnowsCancel;
+                rig.Connected = false;
+                throw new InvalidOperationException("no answer from the guider");
+            };
         }
 
         private static async Task BuildAsync(GuideDarksService svc, GuideDarksBuildRequestDto? request = null) {
@@ -75,18 +103,121 @@ namespace OpenAstroAra.Test {
             var (svc, rig, store) = Make();
             using (svc) {
                 (rig.KnowsCancel, rig.KeepsCopies) = (knowsCancel, keepsCopies);
-                rig.Has(1, "old", [.. AraLengths, 6000]);
+                var record = Put(store, max: 6000);
+                var had = rig.Has(1, "old", [.. AraLengths, 6000]);
                 await StopInAsync(svc, rig, after: 3).ConfigureAwait(false);
 
                 Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Stopped));
-                Assert.That(rig.File!.ByMs.Keys, Is.SupersetOf(AraLengths.Append(6000)));
+                Assert.That(rig.File!.ToString(), Is.EqualTo(knowsCancel || keepsCopies ? had.ToString()
+                    : "bin1 500:new 1000:new 1500:new 2000:old 2500:old 3000:old 3500:old 4000:old 6000:old"), "only darks that match are mixed");
                 Assert.That(rig.InUse, Is.EqualTo(rig.File), "and they are in use again");
-                Assert.That(store.GetCalibrationState().GuideDarks, Is.Null, "a stopped build writes no record");
+                Assert.That(store.GetCalibrationState().GuideDarks, Is.EqualTo(record), "a stopped build writes no record");
                 Assert.That(rig.Files.Keys, Is.EquivalentTo(List(GuideDarksRules.GuiderFile)), "no copy stays behind");
                 Assert.That(rig.Events.Select(e => e.Type), Is.EqualTo(List("guider.dark_library.started")
                     .Concat(rig.Events.Where(e => e.Type.EndsWith("progress", StringComparison.Ordinal)).Select(e => e.Type))
                     .Append("guider.dark_library.failed")));
                 Assert.That(rig.Claimed, Is.False);
+            }
+        }
+
+        // The guider does not say at which gain or temperature its darks were taken: without a record they are not mixed with new
+        // ones. The packaged guider up to 3.1.0 then gets one call, which a Stop cannot end.
+        [Test]
+        public async Task Darks_without_a_record_are_never_mixed_with_new_ones() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                (rig.KnowsCancel, rig.KeepsCopies) = (false, false);
+                rig.Has(1, "old", AraLengths);
+                await StopInAsync(svc, rig, after: 3).ConfigureAwait(false);
+                Assert.That(rig.File!.ByMs.Values.Distinct(), Is.EqualTo(List("new")));
+                Assert.That(rig.InUse, Is.EqualTo(rig.File));
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("finished_anyway"));
+            }
+        }
+
+        // ── darks that cannot be put back at once ──
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Darks_from_before_a_lost_link_are_put_back_when_the_guider_answers_again(bool knowsCancel) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KnowsCancel = knowsCancel;
+                var had = rig.Has(1, "old", AraLengths);
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc).ConfigureAwait(false);
+
+                var dto = await StateAsync(svc);
+                Assert.That((dto.State, dto.MessageReason), Is.EqualTo((GuideDarksService.Failed, "darks_not_back")));
+                Assert.That(rig.Files[GuideDarksRules.BeforeBuild], Is.EqualTo(had));
+
+                // The guider went on with its call, and writes its file at the end of it.
+                rig.Connected = true;
+                if (!knowsCancel) {
+                    await Task.Delay(200);
+                    Assert.That(rig.Files.Keys, Does.Contain(GuideDarksRules.BeforeBuild), "not while the guider still builds");
+                    rig.Files[GuideDarksRules.GuiderFile] = new FakeGuideDarksRig.Darks(2, new Dictionary<int, string> { [500] = "new" });
+                    rig.StillBuilds = false;
+                }
+                await UntilAsync(() => !rig.Files.ContainsKey(GuideDarksRules.BeforeBuild), "the darks never came back");
+                await UntilAsync(() => StateAsync(svc).Result.MessageReason is null, "the page still says that they are not back");
+                Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((1, had, had)));
+                Assert.That((await StateAsync(svc)).Message, Does.Contain("no answer from the guider").And.Not.Contain("not back"));
+            }
+        }
+
+        [Test]
+        public async Task Darks_that_a_full_disk_kept_from_coming_back_come_back_later() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.KnowsCancel = false;
+                var had = rig.Has(1, "old", AraLengths);
+                rig.OnExposure = ms => {
+                    if (ms != 1500) {
+                        return Task.CompletedTask;
+                    }
+                    rig.CopiesWork = false;
+                    throw new InvalidOperationException("the camera is gone");
+                };
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("darks_not_back"));
+                Assert.That(rig.Files[GuideDarksRules.BeforeBuild], Is.EqualTo(had));
+                rig.CopiesWork = true;
+                await UntilAsync(() => !rig.Files.ContainsKey(GuideDarksRules.BeforeBuild), "the darks never came back");
+                Assert.That(rig.File, Is.EqualTo(had));
+            }
+        }
+
+        [Test]
+        public async Task A_new_build_puts_the_waiting_darks_back_first_and_never_writes_over_their_copy() {
+            var rig = new FakeGuideDarksRig { Profile = FakeGuideDarksRig.ProfileSettings(400), KnowsCancel = false };
+            using var svc = new GuideDarksService(rig, new InMemoryProfileStore(), () => Now) { FactsAge = TimeSpan.Zero, PutBackRetry = TimeSpan.FromHours(1) };
+            var had = rig.Has(1, "old", AraLengths);
+            DropLinkIn(rig, at: 3);
+            await BuildAsync(svc).ConfigureAwait(false);
+            (rig.Connected, rig.StillBuilds, rig.CopiesWork) = (true, false, false);
+
+            var built = rig.Built().Count;
+            await BuildAsync(svc).ConfigureAwait(false);
+            Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("darks_not_back"));
+            Assert.That((rig.Built().Count, rig.Files[GuideDarksRules.BeforeBuild]), Is.EqualTo((built, had)), "nothing was built over them");
+
+            rig.CopiesWork = true;
+            await StopInAsync(svc, rig, after: 2).ConfigureAwait(false);
+            Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)), "a stopped second build puts back the darks from before the first");
+            Assert.That(rig.Files.Keys, Is.EquivalentTo(List(GuideDarksRules.GuiderFile)));
+        }
+
+        [Test]
+        public async Task A_copy_left_behind_when_Ara_ended_in_a_build_is_put_back() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                rig.Files[GuideDarksRules.BeforeBuild] = had;
+                rig.Has(1, "half", 500, 1000);
+                await StateAsync(svc);
+                await UntilAsync(() => !rig.Files.ContainsKey(GuideDarksRules.BeforeBuild), "the darks never came back");
+                Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
             }
         }
 
@@ -112,8 +243,7 @@ namespace OpenAstroAra.Test {
             using (svc) {
                 rig.KnowsCancel = knowsCancel;
                 var had = rig.Has(1, "old", AraLengths);
-                var record = new GuideDarksRecordDto("uid:cam-1|", 50, null, [new GuideDarkSetDto(1, 500, 4000, Now, true)]);
-                store.PutCalibrationState(store.GetCalibrationState() with { GuideDarks = record });
+                var record = Put(store);
                 var taken = 0;
                 rig.OnExposure = _ => ++taken == 11 ? throw new InvalidOperationException("the camera is gone") : Task.CompletedTask;
                 await BuildAsync(svc).ConfigureAwait(false);
@@ -196,6 +326,38 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // By day the main optics are covered: a build must not open them to light and weather.
+        [Test]
+        public async Task A_cover_that_was_closed_before_the_build_stays_closed() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                (rig.Cover, rig.CoverIsOpen) = ("device", false);
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Done));
+                Assert.That((rig.Calls, rig.CoverIsOpen), Is.EqualTo((List("close cover", "light check", "build 1 500-4000", "copy file to bin1_new", "copy bin1_new to bin1"), false)));
+            }
+        }
+
+        // An app waits 10 s for an answer. The state says that the build still ends.
+        [Test]
+        public async Task Stop_answers_long_before_an_app_gives_up() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.KnowsCancel = false;
+                var shooting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                rig.OnExposure = _ => { shooting.TrySetResult(); return goOn.Task; };
+                await svc.StartAsync(null, CancellationToken.None);
+                svc.Continue();
+                await shooting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await svc.StopAsync().WaitAsync(TimeSpan.FromSeconds(6));
+                Assert.That((await StateAsync(svc)).Stopping, Is.EqualTo("after_frame_set"));
+                goOn.SetResult();
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+
         [Test]
         public async Task The_guide_exposure_is_put_back() {
             var (svc, rig, _) = Make();
@@ -248,6 +410,38 @@ namespace OpenAstroAra.Test {
                 await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(MinExposureMs: 1000, MaxExposureMs: 1500), null, CancellationToken.None);
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.That(rig.File!.ToString(), Is.EqualTo("bin1 1000:new 1500:new 6000:old"));
+            }
+        }
+
+        // The record has one range for each binning. Darks that match and are loaded must not fall out of it.
+        [TestCase(4500, 4500, 0, 500, 4500, false, TestName = "Added_darks_join_the_record: they touch")]
+        [TestCase(1000, 1500, 0, 500, 4000, false, TestName = "Added_darks_join_the_record: they lie within")]
+        [TestCase(6000, 6000, 0, 500, 4000, false, TestName = "Added_darks_join_the_record: a gap")]
+        [TestCase(6000, 6000, 6000, 6000, 6000, true, TestName = "Added_darks_join_the_record: a gap, and only they cover the exposure in use")]
+        public async Task Added_darks_join_the_record(int min, int max, int inUse, int from, int to, bool chosen) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                Put(store, at: Now.AddDays(-10));
+                rig.Profile = rig.Profile! with { GuideExposureMs = inUse };
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(MinExposureMs: min, MaxExposureMs: max), null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                var set = store.GetCalibrationState().GuideDarks!.Sets.Single();
+                Assert.That((set.MinExposureMs, set.MaxExposureMs, set.Chosen, set.Kept), Is.EqualTo((from, to, chosen, true)));
+                Assert.That(set.BuiltAtUtc, Is.EqualTo(chosen ? Now : Now.AddDays(-10)), "as old as its oldest darks");
+                Assert.That((await svc.BeforeSwitchAsync(1, 2000, CancellationToken.None)).Allowed, Is.EqualTo(!chosen));
+            }
+        }
+
+        [Test]
+        public async Task Darks_that_are_too_old_do_not_make_added_ones_old() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                Put(store, at: Now.AddDays(-91));
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(MinExposureMs: 1000, MaxExposureMs: 2000), null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(store.GetCalibrationState().GuideDarks!.Sets.Single(), Is.EqualTo(new GuideDarkSetDto(1, 1000, 2000, Now, true, true)));
             }
         }
 

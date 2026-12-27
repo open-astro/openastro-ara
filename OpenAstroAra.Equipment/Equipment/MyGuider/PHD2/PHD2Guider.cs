@@ -1369,7 +1369,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
             var genericError = Activator.CreateInstance<T>();
             genericError.id = msg.Id.ToString();
-            genericError.error = new PhdError() { code = -1, message = "Unable to get response from phd2" };
+            genericError.error = new PhdError() { code = NoAnswerCode, message = "Unable to get response from phd2" };
             return genericError;
         }
 
