@@ -1077,9 +1077,8 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
         const PhoneLoose(
           child: GuidingStepCard(show: GuidingStepShow.whenReady),
         ),
-        // What guide darks exist: a plain line (their build is the Guiding
-        // step's and Rig setup's).
-        const PhoneLoose(child: GuideDarksLine(offerBuild: false)),
+        // What guide darks exist, and their build.
+        const PhoneLoose(child: GuideDarksLine()),
         if (shared != null)
           PhoneLoose(
             child: SimpleToolStatus(

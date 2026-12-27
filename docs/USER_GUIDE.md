@@ -156,7 +156,7 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
   change the guide camera, Ara flags the existing dark library as stale and recommends a rebuild.
 - **Guide darks** — the guide camera's dark library is the same build everywhere: in the Checklist's
   Guiding step, Rig setup, the setup wizard, Simple's Calibration page and Settings → Guider. Build it
-  once and every page knows it. Press **Build guide darks**: Ara asks for the cap on the guide scope
+  once and every page knows it. **Build again** takes them anew at any time. Press **Build guide darks**: Ara asks for the cap on the guide scope
   (or closes a cover that it can close), checks that no light gets in, and takes darks for the
   exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
   or 1×1, 2×2 or both, and the time follows your choice. Ara then guides only with what the darks

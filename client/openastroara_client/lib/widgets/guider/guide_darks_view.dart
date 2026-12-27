@@ -94,8 +94,8 @@ String guideDarksMissingNow(AppLocalizations l10n, WidgetRef ref) {
 }
 
 /// One plain line saying what guide darks exist, for the guider settings and
-/// tools in both looks; with [offerBuild], a button opens the build when some
-/// are missing.
+/// tools in both looks; with [offerBuild], a button opens the build, also when
+/// the darks are all there.
 class GuideDarksLine extends ConsumerWidget {
   final bool offerBuild;
   const GuideDarksLine({super.key, this.offerBuild = true});
@@ -122,7 +122,7 @@ class GuideDarksLine extends ConsumerWidget {
         color: d.missing ? AraColors.accentWarning : AraColors.textSecondary,
       ),
     );
-    if (!offerBuild || !d.missing) return text;
+    if (!offerBuild) return text;
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: AraSpace.s8,
@@ -133,7 +133,7 @@ class GuideDarksLine extends ConsumerWidget {
           key: const Key('guide-darks-line-build'),
           style: TextButton.styleFrom(minimumSize: const Size(64, 44)),
           onPressed: () => showGuideDarksDialog(context),
-          child: Text(l10n.darksBuild),
+          child: Text(d.missing ? l10n.darksBuild : l10n.darksBuildAgain),
         ),
       ],
     );

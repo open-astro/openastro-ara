@@ -230,7 +230,26 @@ void main() {
       find.text('Guide darks: 1×1, 0.5–4 s, built Dec 18'),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('guide-darks-line-build')), findsNothing);
+  });
+
+  testWidgets('the guide darks line builds them again where darks are all there', (tester) async {
+    final darks = FakeGuideDarks(
+      missing: false,
+      sets: [GuideDarkSet(1, 500, 4000, DateTime(2026, 12, 18, 21))],
+    );
+    await _pump(tester, const GuideDarksLine(), darks: darks);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('guide-darks-line-build')),
+        matching: find.text('Build again'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('guide-darks-line-build')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guide-darks-build')));
+    await tester.pump();
+    expect(darks.calls, ['build']);
   });
 
   // ── #2321 — what a build covers ──
