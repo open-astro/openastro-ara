@@ -3513,3 +3513,23 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/ServerStateDtos.cs`; client `lib/services/server_api.dart`, `lib/widgets/sequencer/sequence_import.dart`; `docs/specs/sequence-v2.md`. Tests `CompositionRootSmokeTest`, `server_api_info_test`, `sequence_import_test`.
 
 **Related:** #1185, ADR 0018
+
+---
+
+## 2026-12-27 — Guide darks: a build that the guider still runs, a camera that did not come back, and a guide exposure that the guider does not have (#2321)
+
+**Endpoint(s) or area:** `GET` and `POST /api/v1/equipment/guider/guide-darks*`, `GET /api/v1/equipment/guider/darklibrary*` and the other answers with `CalibrationFilesStatusDto`, `GET /api/v1/equipment/guider/advanced`, `POST /api/v1/equipment/guider/profile/push` and the connect of the guider. No new route, field or event.
+
+**Decision:**
+- `message_reason` of the guide darks has a new value, `earlier_build`: the guider still takes the darks of a build that Ara no longer knows (Ara started again, or the link dropped). Ara ends such a build itself when the guider has `cancel_dark_build`, and the new one goes on. Only an older guider gives this answer.
+- `darks_not_back` and `binning_not_restored` now also cover a guide camera that did not connect again after the change of binning. This is not a refusal of the binning: Ara tries again once a minute while the camera is away, and at once when the guider says its binning. Only a guider that refuses the change of binning itself is not asked again.
+- `dark_min_exposure_seconds_loaded` and `dark_max_exposure_seconds_loaded` are always in seconds. A guider before 3.0.0, and PHD2, put milliseconds in them. The daemon goes by the version of the guider.
+- The guider takes only the exposures on its own list. When a push sends a `guide_exposure_ms` that is not on it, the daemon sets the closest one (the longer of two that are as close), writes that value into the profile (`profile.updated`, as with each change that the rig makes itself), posts a notification of severity `warning` and lists it in `not_applied` of that push. `PUT /api/v1/profile/phd2` accepts the value as before, because the list is known only while a guider is connected. An exposure on the list that the guider refuses for another reason stays in the profile and is in `not_applied`, as before.
+
+**Reasoning:** the guider kept its old exposure, and only a log line said so.
+
+**Compatibility:** an app that does not know `earlier_build` shows `message`. An app that knows `profile.updated` reads the new exposure by itself.
+
+**Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`.
+
+**Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016
