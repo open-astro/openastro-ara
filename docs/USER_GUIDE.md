@@ -247,7 +247,8 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   The run looks too. When it has centered a target and the camera is off the angle by more than your rotation
   tolerance, it pauses before the first frame and tells you how many degrees to turn. **Rotate camera** in that message
   shows the degrees left; **Resume** checks again and goes on. **Use this angle** images this target as the camera is.
-  An off-axis guider turns with the camera, so Ara calibrates it again before it guides on.
+  An off-axis guider turns with the camera. When the run asked for the turn, Ara calibrates the guider again before it
+  guides on. After a turn before the start, press **Calibrate again** in the Guiding step yourself.
   A frame left at 0° does not ask, except for a mosaic: the target is then imaged at any camera angle.
   Plan (in Standard: the Run window) says before the start which targets need the camera turned.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,
