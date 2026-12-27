@@ -54,6 +54,15 @@ class CiRunTimeTest(unittest.TestCase):
         for old in ("unicode", "zizmor"):
             self.assertNotIn(f"\n  {old}:\n", self.text, f"the {old} job still takes its own runner")
 
+    def test_the_deb_is_built_from_the_cached_sky_catalogs(self):
+        server = steps(job(self.text, "server-build"))
+        self.assertLess(list(server).index("Cache sky catalogs"), list(server).index("Build .deb (arm64)"))
+        cache = server["Cache sky catalogs"]
+        self.assertIn("uses: actions/cache@", cache)
+        self.assertIn("hashFiles('packaging/seed-manifest.tsv')", cache)
+        folder = re.search(r"path: ~/(\S+)\n", cache)[1]
+        self.assertIn(f'export SEED_CACHE_DIR="$HOME/{folder}"\n', server["Build .deb (arm64)"])
+
     def test_the_test_shards_run_every_test_file_once(self):
         for job_id in ("client-test-shard", "client-test-desktop-shard"):
             with self.subTest(job=job_id):

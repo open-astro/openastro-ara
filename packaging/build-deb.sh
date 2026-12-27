@@ -12,6 +12,11 @@
 #                  1.1.0~~nightly202611190317.gabc1234).
 #   output-dir   — where to write the resulting .deb (default: ./dist).
 #
+# Environment:
+#   SEED_CACHE_DIR — optional folder that keeps the downloaded sky catalogs, so
+#                  the next build does not need the network for them. Unset:
+#                  every build downloads them.
+#
 # Produces: <output-dir>/openastroara-server_<version>_arm64.deb
 #
 # CI uses this script after the existing publish step in server-build.
@@ -68,12 +73,24 @@ if [ -f "$SEED_MANIFEST" ]; then
     fname="$(basename "$url")"
     dest="$STAGE/opt/openastroara/seed-data/$pkg_id"
     mkdir -p "$dest"
+    # A kept copy is named after its checksum and checked like a download: a
+    # changed catalog or a damaged copy is downloaded again.
+    kept="${SEED_CACHE_DIR:+$SEED_CACHE_DIR/$sha}"
+    if [ -n "$kept" ] && [ -f "$kept" ] && [ "$(sha256sum "$kept" | cut -d' ' -f1)" = "$sha" ]; then
+      echo "seed: $pkg_id <- $fname (kept copy)"
+      cp "$kept" "$dest/$fname"
+      continue
+    fi
     echo "seed: $pkg_id <- $fname"
     curl -fsSL --retry 3 -o "$dest/$fname" "$url"
     actual="$(sha256sum "$dest/$fname" | cut -d' ' -f1)"
     if [ "$actual" != "$sha" ]; then
       echo "error: seed $pkg_id sha256 mismatch (expected $sha, got $actual)" >&2
       exit 1
+    fi
+    if [ -n "$kept" ]; then
+      mkdir -p "$SEED_CACHE_DIR"
+      cp "$dest/$fname" "$kept"
     fi
   done < "$SEED_MANIFEST"
 fi
