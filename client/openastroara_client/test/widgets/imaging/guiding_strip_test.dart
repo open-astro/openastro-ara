@@ -1217,6 +1217,22 @@ void main() {
       await _teardownPanel(tester, container);
     });
 
+    testWidgets('Tune Guiding shows the exposure the rig took for one the guider does not have, and sends that from then on (#2321)', (tester) async {
+      late final _FakeProfileApi profileApi;
+      // The rig saves 15 s for the 30 s that was sent.
+      profileApi = _FakeProfileApi(() async => TestPhd2Settings(guideExposureMs: profileApi.puts.isEmpty ? 30000 : 15000));
+      final container = await _pump(tester, status: guiding, advanced: notLanded, profileApi: profileApi);
+      await tester.tap(find.byTooltip('Tune guiding…'));
+      await tester.pumpAndSettle();
+      expect(find.text('30 s'), findsOneWidget);
+      await apply(tester);
+      expect(find.text('15 s'), findsOneWidget);
+      expect(find.text('30 s'), findsNothing);
+      await apply(tester);
+      expect([for (final p in profileApi.puts) p.guideExposureMs], [30000, 15000]);
+      await _teardownPanel(tester, container);
+    });
+
     testWidgets('a re-Apply that fails does not leave the old list up', (tester) async {
       final container = await _pump(tester, status: guiding, advanced: notLanded, profileApi: _FailsAfterFirstProfileApi());
       await tester.tap(find.byTooltip('Tune guiding…'));
