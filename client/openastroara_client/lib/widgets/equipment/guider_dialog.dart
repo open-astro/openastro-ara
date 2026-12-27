@@ -127,7 +127,7 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                         Text('Not connected.',
                             style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
                       else ...[
-                        if (guideCameraLostText(context.l10n, status) case final lost?)
+                        if (guideCameraLostText(context.l10n, status, next: context.l10n.guideCameraLostStartAgain) case final lost?)
                           Padding(
                             padding: const EdgeInsets.only(right: 8, bottom: 8),
                             child: InlineNotice.error(lost, key: const Key('guide-camera-lost')),

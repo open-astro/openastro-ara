@@ -44,14 +44,20 @@ void main() {
           final l = lookupAppLocalizations(locale);
           final said = [for (final t in tokens) guideCameraLostText(l, says(t))!];
           expect(said.toSet(), hasLength(tokens.length), reason: '$locale');
-          expect(said, everyElement(endsWith(l.guideCameraLostGoesOn)));
         }
         expect(guideCameraLostText(_en, says('no_pictures')),
-            'The guide camera stopped sending pictures. Check its USB cable and its power. Ara goes on by itself when it is back.');
+            'The guide camera stopped sending pictures. Check its USB cable and its power.');
+      });
+
+      test('only the screen adds what happens next', () {
+        expect(guideCameraLostText(_en, says('no_pictures')), isNot(contains('by itself')));
+        expect(guideCameraLostText(_en, says('no_pictures'), next: 'Next.'),
+            'The guide camera stopped sending pictures. Check its USB cable and its power. Next.');
+        expect(guideCameraLostText(_en, says(null), next: 'Next.'), isNull);
       });
 
       test('a reason of a newer rig reads as disconnected', () {
-        expect(guideCameraLostText(_en, says('eaten_by_a_fox')), 'The guide camera is disconnected. Ara goes on by itself when it is back.');
+        expect(guideCameraLostText(_en, says('eaten_by_a_fox')), 'The guide camera is disconnected.');
       });
 
       test('it stands in place of the phase, its calibration leg included', () {

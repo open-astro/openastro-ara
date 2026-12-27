@@ -2941,6 +2941,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
 
   @override
+  String get guideCameraLostStartAgain =>
+      'If you started guiding or looping by hand, start it again when the camera is back.';
+
+  @override
   String guiderStateCalibrationStep(String direction, String step) {
     return '$direction step $step';
   }
@@ -10274,6 +10278,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get polarAlignErrorHomeFailed =>
       'The mount did not go Home. Check the mount, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorCameraLost =>
+      'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
 
   @override
   String liveFlipImagingStops(String time) {

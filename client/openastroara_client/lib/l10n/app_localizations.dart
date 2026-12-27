@@ -4992,11 +4992,17 @@ abstract class AppLocalizations {
   /// **'The guide camera is disconnected.'**
   String get guideCameraLostUnknown;
 
-  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, where a Polar Align or a guide focus waits for it
   ///
   /// In en, this message translates to:
   /// **'Ara goes on by itself when it is back.'**
   String get guideCameraLostGoesOn;
+
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, on the guider's own pages. A plan starts its guiding again itself; what a person started by hand stays stopped
+  ///
+  /// In en, this message translates to:
+  /// **'If you started guiding or looping by hand, start it again when the camera is back.'**
+  String get guideCameraLostStartAgain;
 
   /// Guider state (Simple Mode guider window, guiding strip, full UI guider page and Run tab): the calibration leg; direction is the guider's own word (North, West)
   ///
@@ -16673,6 +16679,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The mount did not go Home. Check the mount, send it Home, then start again.'**
   String get polarAlignErrorHomeFailed;
+
+  /// polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.'**
+  String get polarAlignErrorCameraLost;
 
   /// Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian
   ///

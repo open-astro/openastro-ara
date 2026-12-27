@@ -2941,6 +2941,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
 
   @override
+  String get guideCameraLostStartAgain =>
+      'If you started guiding or looping by hand, start it again when the camera is back.';
+
+  @override
   String guiderStateCalibrationStep(String direction, String step) {
     return '$direction step $step';
   }
@@ -10276,6 +10280,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The mount did not go Home. Check the mount, send it Home, then start again.';
 
   @override
+  String get polarAlignErrorCameraLost =>
+      'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
+
+  @override
   String liveFlipImagingStops(String time) {
     return 'Imaging stops for the flip in $time';
   }
@@ -16656,6 +16664,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guideCameraLostGoesOn =>
       'O Ara continua sozinho quando ela voltar.';
+
+  @override
+  String get guideCameraLostStartAgain =>
+      'Se você iniciou a guiagem ou o modo contínuo manualmente, inicie de novo quando a câmera voltar.';
 
   @override
   String guiderStateCalibrationStep(String direction, String step) {
@@ -24073,6 +24085,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorHomeFailed =>
       'A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorCameraLost =>
+      'A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.';
 
   @override
   String liveFlipImagingStops(String time) {

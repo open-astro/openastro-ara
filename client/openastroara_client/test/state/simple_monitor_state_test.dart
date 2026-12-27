@@ -211,11 +211,11 @@ CameraStatus _cam({String runtime = 'idle', double? pct, bool cooler = false, do
       'cooler_setpoint_c': ?target,
     }));
 
-GuiderStatus _guider({String state = 'connected', String runtime = 'guiding', bool waiting = false}) => GuiderStatus.fromJson({
+GuiderStatus _guider({String state = 'connected', String runtime = 'guiding', bool waiting = false, String? cameraLost}) => GuiderStatus.fromJson({
       'waiting_for_device': waiting,
       'name': 'Guider',
       'state': state,
-      'runtime': {'state': runtime, 'rms_total_arcsec': 0.62, 'rms_ra_arcsec': 0.41, 'rms_dec_arcsec': 0.46},
+      'runtime': {'state': runtime, 'rms_total_arcsec': 0.62, 'rms_ra_arcsec': 0.41, 'rms_dec_arcsec': 0.46, 'guide_camera_lost': cameraLost},
     });
 
 class _Rig {
@@ -581,6 +581,18 @@ void main() {
       final r = await _rig(run: _running(), guiderStatus: _guider(state: 'error'), safe: false);
       final v = r.read().verdict;
       expect((v.kind, v.device, v.status), (MonitorVerdictKind.deviceDropped, MonitorDevice.guider, MonitorStatus.fault));
+    });
+
+    test('a guider whose camera is gone is a fault with its reason, never idle, guiding or a lost star', () async {
+      for (final runtime in ['guiding', 'star_lost', 'stopped']) {
+        final r = await _rig(run: _running(), guiderStatus: _guider(runtime: runtime, cameraLost: 'no_pictures'));
+        final v = r.read().verdict;
+        expect((v.kind, v.status, v.text), (MonitorVerdictKind.guideCameraGone, MonitorStatus.fault, 'no_pictures'), reason: runtime);
+        final g = r.read().guider!;
+        expect((g.word, g.status, g.rms, g.ra, g.dec), (MonitorGuiderWord.cameraGone, MonitorStatus.fault, null, null, null), reason: runtime);
+        final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+        expect(monitorVerdictText(pt, r.read(), r.now), (pt.guiderStateCameraGone, pt.guideCameraLostNoPictures));
+      }
     });
 
     test('a device not connected yet tonight has not dropped; one that was connected and is lost has', () async {

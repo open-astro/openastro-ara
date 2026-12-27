@@ -96,20 +96,25 @@ GuiderRuntimeState _runtimeFromWire(String? token) {
   }
 }
 
-/// #1871 — why the guide camera is gone, and what happens next, in the one
-/// wording of every screen; null while the guider has its camera. The token is
-/// the daemon's; one this app does not know reads as the plain "disconnected".
-String? guideCameraLostText(AppLocalizations l, GuiderStatus? status) {
+/// #1871 — why the guide camera is gone, in the one wording of every screen;
+/// null while the guider has its camera. [next] is the sentence after it: what
+/// happens once the camera is back is not the same everywhere, so only the
+/// screen knows it.
+String? guideCameraLostText(AppLocalizations l, GuiderStatus? status, {String? next}) {
   if (status == null || !status.cameraGone) return null;
-  final why = switch (status.guideCameraLost) {
-    'not_connected' => l.guideCameraLostNotConnected,
-    'no_pictures' => l.guideCameraLostNoPictures,
-    'bridge_silent' => l.guideCameraLostBridgeSilent,
-    'keeps_dropping' => l.guideCameraLostKeepsDropping,
-    _ => l.guideCameraLostUnknown,
-  };
-  return '$why ${l.guideCameraLostGoesOn}';
+  final why = guideCameraLostWhy(l, status.guideCameraLost);
+  return next == null ? why : '$why $next';
 }
+
+/// The sentence for the daemon's token; one this app does not know reads as the
+/// plain "disconnected".
+String guideCameraLostWhy(AppLocalizations l, String? token) => switch (token) {
+  'not_connected' => l.guideCameraLostNotConnected,
+  'no_pictures' => l.guideCameraLostNoPictures,
+  'bridge_silent' => l.guideCameraLostBridgeSilent,
+  'keeps_dropping' => l.guideCameraLostKeepsDropping,
+  _ => l.guideCameraLostUnknown,
+};
 
 /// Snapshot of the guider's link + runtime state, with the latest guiding RMS
 /// (total/RA/Dec, arcsec) and the active OpenAstro Guider profile name when connected.

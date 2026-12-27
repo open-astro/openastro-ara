@@ -14,9 +14,13 @@ import 'way_in.dart';
 const _guider = '/api/v1/equipment/guider';
 const _polar = '/api/v1/equipment/polaralign';
 const _focus = '$_guider/focus';
-const _why =
-    'The guide camera is disconnected. Check its USB cable and its power. '
-    'Ara goes on by itself when it is back.';
+const _reason = 'The guide camera is disconnected. Check its USB cable and its power.';
+
+/// Where a Polar Align or a guide focus waits for it.
+const _why = '$_reason Ara goes on by itself when it is back.';
+
+/// On the guider's own pages: nobody starts hand-started guiding again.
+const _again = '$_reason If you started guiding or looping by hand, start it again when the camera is back.';
 
 Map<String, Object?> _says({String runtime = 'stopped', String? lost}) => {
   ...rigAnswers()[_guider]! as Map<String, Object?>,
@@ -33,6 +37,10 @@ Future<void> _drop(WidgetTester tester, FakeRig rig, RigLink link) async {
 /// Its pictures come again.
 Future<void> _back(WidgetTester tester, FakeRig rig, RigLink link, {String runtime = 'stopped'}) async {
   rig.answers[_guider] = _says(runtime: runtime);
+  await _backAs(tester, link);
+}
+
+Future<void> _backAs(WidgetTester tester, RigLink link) async {
   link.send('equipment.fault_action_taken', {
     ...equipmentFault('guider', 'disconnected'),
     'action': 'recovered',
@@ -58,13 +66,50 @@ void main() {
       final c = await show(tester, rig, link, simple
           ? const Way(['section:guide'], shows: '#simple-guide-panel')
           : const Way(['tip:Guider'], shows: 'Connection'));
-      expect(find.text(_why), findsNothing);
+      expect(find.textContaining(_reason), findsNothing);
 
       await _drop(tester, rig, link);
-      expect(find.text(_why), findsOneWidget);
+      expect(find.text(_again), findsOneWidget);
 
       await _back(tester, rig, link, runtime: 'guiding');
-      expect(find.text(_why), findsNothing);
+      expect(find.textContaining(_reason), findsNothing);
+      await closeLook(tester, c);
+    });
+
+    testWidgets('${look.title}: Monitor says the guide camera is gone, with no guiding numbers, until it is back', (tester) async {
+      final link = RigLink();
+      Map<String, Object?> guiding({String? lost}) => {
+        ...rigAnswers()[_guider]! as Map<String, Object?>,
+        'runtime': {'state': 'guiding', 'rms_total_arcsec': 1.87, 'guide_camera_lost': lost},
+      };
+      final rig = FakeRig({_guider: guiding()});
+      final c = await show(tester, rig, link, simple
+          ? const Way(['section:monitor'], shows: '#simple-monitor')
+          : const Way(['Monitor'], shows: '#simple-monitor'));
+      if (look == Look.phone) {
+        // Its guider tile is further down the page; the top line stays.
+        await tester.dragUntilVisible(
+          find.byKey(const Key('simple-monitor-guider')),
+          find.byKey(const Key('simple-monitor-column')),
+          const Offset(0, -200),
+        );
+        await settle(tester);
+      }
+      expect(find.textContaining('1.87'), findsWidgets);
+      expect(find.text('Guide camera disconnected'), findsNothing);
+
+      // The phase can still say guiding.
+      rig.answers[_guider] = guiding(lost: 'not_connected');
+      link.send('equipment.fault', equipmentFault('guider', 'disconnected'));
+      await settle(tester);
+      expect(find.text('Guide camera disconnected'), findsWidgets);
+      expect(find.textContaining(_reason), findsOneWidget, reason: 'the top line says why');
+      expect(find.textContaining('1.87'), findsNothing);
+
+      rig.answers[_guider] = guiding();
+      await _backAs(tester, link);
+      expect(find.text('Guide camera disconnected'), findsNothing);
+      expect(find.textContaining('1.87'), findsWidgets);
       await closeLook(tester, c);
     });
 
@@ -125,7 +170,7 @@ void main() {
           : const Way(['Checklist', 'Smart Focus', 'Guide camera'], shows: 'Start live focus'));
 
       await _drop(tester, rig, link);
-      expect(find.text(_why), findsOneWidget, reason: 'why it cannot start');
+      expect(find.text(_reason), findsOneWidget, reason: 'why it cannot start, and nothing goes on by itself');
 
       rig.answers[_focus] = {'active': true, 'state': 'running', 'exposure_sec': 2.0};
       await tester.pump(const Duration(seconds: 6));
@@ -138,6 +183,23 @@ void main() {
     });
 
     if (simple) {
+      testWidgets('${look.title}: a Guiding step that ended without its camera is not told to go on by itself', (tester) async {
+        final link = RigLink();
+        const tuning = '$_guider/tuning';
+        final rig = FakeRig({
+          _guider: _says(),
+          tuning: {
+            ...rigAnswers()[tuning]! as Map<String, Object?>,
+            'state': 'failed',
+            'error': 'The guide camera was gone. Run the step again once it is back.',
+          },
+        });
+        final c = await show(tester, rig, link, const Way(['section:guide'], shows: '#simple-guide-panel'));
+        await _drop(tester, rig, link);
+        expect(find.text(_reason), findsOneWidget);
+        await closeLook(tester, c);
+      });
+
       testWidgets('${look.title}: the Devices list calls the guide camera disconnected, not the guider connected', (tester) async {
         final link = RigLink();
         final rig = FakeRig({_guider: _says()});

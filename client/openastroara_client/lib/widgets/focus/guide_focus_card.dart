@@ -149,7 +149,7 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
           ],
           // #1871 — the readout waits, and goes on with the camera.
           if (active)
-            if (guideCameraLostText(l10n, guider) case final lost?) ...[
+            if (guideCameraLostText(l10n, guider, next: l10n.guideCameraLostGoesOn) case final lost?) ...[
               InlineNotice.error(lost, key: const Key('guide-focus-camera-lost')),
               const SizedBox(height: 16),
             ],

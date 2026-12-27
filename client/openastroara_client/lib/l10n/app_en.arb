@@ -3554,7 +3554,11 @@
   },
   "guideCameraLostGoesOn": "Ara goes on by itself when it is back.",
   "@guideCameraLostGoesOn": {
-    "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason"
+    "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason, where a Polar Align or a guide focus waits for it"
+  },
+  "guideCameraLostStartAgain": "If you started guiding or looping by hand, start it again when the camera is back.",
+  "@guideCameraLostStartAgain": {
+    "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason, on the guider's own pages. A plan starts its guiding again itself; what a person started by hand stays stopped"
   },
   "guiderStateCalibrationStep": "{direction} step {step}",
   "@guiderStateCalibrationStep": {
@@ -11890,6 +11894,8 @@
   "@polarAdjustAgain": {"description": "Polar align result: the secondary button; starts a new run from Home"},
   "polarAlignErrorHomeFailed": "The mount did not go Home. Check the mount, send it Home, then start again.",
   "@polarAlignErrorHomeFailed": {"description": "polar_align.error reason home_failed: the mount refused or did not finish going Home after Done"},
+  "polarAlignErrorCameraLost": "The guide camera was gone, so Polar Align ended its measurement. Check the camera's USB cable and its power. Start again when it is back.",
+  "@polarAlignErrorCameraLost": {"description": "polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again"},
   "liveFlipImagingStops": "Imaging stops for the flip in {time}",
   "@liveFlipImagingStops": {"description": "Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian", "placeholders": {"time": {"type": "String"}}},
   "liveFlipMountMoves": "Waiting for the meridian, mount moves in {time}",

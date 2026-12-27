@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/guider_status.dart' show guideCameraLostWhy;
 import '../../services/monitor_device_service.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/simple_messages_state.dart';
@@ -1111,6 +1112,7 @@ List<Widget> _messageActions(
     MonitorVerdictKind.rigRestarts => (l10n.shutdownRestarting, null),
     MonitorVerdictKind.rigUpdates => (l10n.softwareUpdating, null),
     MonitorVerdictKind.deviceDropped => (l10n.monitorDeviceDropped(device(v.device!)), l10n.monitorDeviceDroppedReason),
+    MonitorVerdictKind.guideCameraGone => (l10n.guiderStateCameraGone, guideCameraLostWhy(l10n, v.text)),
     MonitorVerdictKind.unsafe => (
         v.breach == null ? l10n.deviceUnsafe : '${l10n.deviceUnsafe} · ${simpleWeatherBreachText(l10n, v.breach!)}',
         l10n.monitorUnsafeReason,
@@ -2023,6 +2025,7 @@ class _GuiderTile extends StatelessWidget {
         MonitorGuiderWord.guiding => l10n.shellGuiding,
         MonitorGuiderWord.starLost => l10n.monitorStarLostWord,
         MonitorGuiderWord.disconnected => l10n.monitorDisconnected,
+        MonitorGuiderWord.cameraGone => l10n.guiderStateCameraGone,
         MonitorGuiderWord.working => l10n.monitorRunning,
         MonitorGuiderWord.idle => l10n.monitorIdle,
       },

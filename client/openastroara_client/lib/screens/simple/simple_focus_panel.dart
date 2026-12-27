@@ -1601,7 +1601,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
       if (blocker != null) Text(blocker, style: AraText.caption),
       // #1871 — the live focus waits, and goes on with the camera.
       if (status.active)
-        if (guideCameraLostText(l10n, guider) case final lost?)
+        if (guideCameraLostText(l10n, guider, next: l10n.guideCameraLostGoesOn) case final lost?)
           Text(
             lost,
             key: const Key('simple-guide-focus-camera-lost'),
