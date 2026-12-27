@@ -443,6 +443,7 @@ namespace OpenAstroAra.Test {
             } else {
                 Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("slew_failed"));
                 Assert.That(error.GetProperty("message").GetString(), Does.Contain("connection was lost"));
+                Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("connection_lost"), "the app words the end from it");
                 Assert.That(mount.Stops.Any(s => s.Kind == StopKind.Abort), "the run's exit stops the mount");
             }
         }
@@ -625,6 +626,7 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.IsMoving, Is.False, mount.Describe());
             Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("slew_failed"));
             Assert.That(error.GetProperty("message").GetString(), Is.EqualTo(PolarAlignService.MotorNoAnswerMessage));
+            Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("motor_no_answer"), "the app words the end from it");
             Assert.That(Math.Abs(RaTurns(mount).Single().TrueDeltaHaDeg), Is.LessThan(5.0), "stopped soon after the limit");
 
             var mark = ws.Events.Count;
@@ -1088,6 +1090,7 @@ namespace OpenAstroAra.Test {
             } else {
                 var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
                 Assert.That(error.GetProperty("message").GetString(), Does.StartWith(PolarAlignService.MountNotAnsweringMessage));
+                Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("mount_not_answering"), "the app words the end from it");
             }
             await StopQuicklyAsync(svc).ConfigureAwait(false);
         }
@@ -1137,6 +1140,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("slew_failed"));
             Assert.That(error.GetProperty("message").GetString(), Does.Contain("kept turning").And.Not.Contain("Cut the mount's power"));
+            Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("kept_turning"), "the app words the end from it");
             Assert.That(error.TryGetProperty("stop_unconfirmed", out JsonElement _), Is.False, "the exit confirmed its stop");
             Assert.That(frames.Frames, Has.Count.EqualTo(1), "no frame after the turn");
             var turn = RaTurns(mount).Single();
@@ -1261,6 +1265,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(PolarAlignService.MountDidNotStop));
             Assert.That(error.GetProperty("message").GetString(), Is.EqualTo(PolarAlignService.CutPowerSentence));
+            Assert.That(error.TryGetProperty("cause", out JsonElement _), Is.False, "the reason says it all");
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.EqualTo(1), "told once");
             Assert.That(frames.Frames, Has.Count.EqualTo(1), "no frame after the turn");
             Assert.That(mount.PositionUnverifiedReason, Is.Not.Null, "the position is unverified: no GoTo, Park or next run");
@@ -1283,6 +1288,30 @@ namespace OpenAstroAra.Test {
             Assert.That(RaStops(mount).Count(s => s.At < turn.EndedAt + svc.TurnStopWindow), Is.GreaterThanOrEqualTo(PolarAlignService.StopSends),
                 "nobody can see whether the mount carried it out. " + mount.Describe());
             Assert.That(mount.Now - turn.EndedAt!.Value, Is.InRange(svc.TurnStopWindow, svc.TurnStopWindow + TimeSpan.FromSeconds(1)));
+        }
+
+        // The readings come back with the exit's AbortSlew: the exit confirms its stop, and the run ends for what the turn saw.
+        [Test]
+        public async Task A_mount_seen_again_only_by_the_runs_exit_ends_the_run_as_not_seen_still() {
+            var mount = PolledGemAt(-4.0);
+            mount.FreshReadsFail = int.MaxValue;
+            mount.RefuseAbort = _ => {
+                mount.FreshReadsFail = 0;
+                return false;
+            };
+            var ws = new WsRecorder();
+            var (svc, frames) = NewTurnStopService(mount, ws);
+            using var _ = svc;
+            svc.StopVerifyStillFor = TimeSpan.FromSeconds(1.5);
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(8); // the exit confirms its stop in real time
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+
+            Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("slew_failed"));
+            Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("not_seen_still"), "the app words the end from it");
+            Assert.That(error.GetProperty("message").GetString(), Is.EqualTo(PolarAlignService.TurnNotSeenStillMessage));
+            Assert.That(frames.Frames, Has.Count.EqualTo(1), "no frame after the turn");
         }
 
         [Test]

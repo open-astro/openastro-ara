@@ -852,7 +852,7 @@ namespace OpenAstroAra.Server.Services {
         [SuppressMessage("Design", "CA1032:Implement standard exception constructors",
             Justification = "Private, never serialized or thrown without a reason code; the standard ctors would allow constructing it without one.")]
         private sealed class RoutineFailedException(string reason, string message, bool mountTakenOver = false, string? stoppedBy = null,
-                bool mountNotStopped = false) : Exception(message) {
+                bool mountNotStopped = false, string? cause = null) : Exception(message) {
             public string Reason { get; } = reason;
             /// <summary>#2066 — the stop that ended the run handed the mount to its sender (Emergency Stop, a park, a Find
             /// Home): the exit leaves the mount to it.</summary>
@@ -863,6 +863,9 @@ namespace OpenAstroAra.Server.Services {
             /// <summary>#2067 — the mount was not seen still after a turn. When the exit cannot confirm its own stop either,
             /// the run is reported as <see cref="MountDidNotStop"/> (<see cref="FailRoutineAsync"/>).</summary>
             public bool MountNotStopped { get; } = mountNotStopped;
+            /// <summary>#2067 — which of the causes of <see cref="Reason"/> it was (<see cref="CauseKeptTurning"/>, …), sent as the
+            /// error event's <c>cause</c>; null when the reason has no token for it.</summary>
+            public string? Cause { get; } = cause;
         }
 
         /// <param name="settings">What the run turns by: <paramref name="asked"/>, the profile's, with the start's planned
@@ -1746,9 +1749,10 @@ namespace OpenAstroAra.Server.Services {
                 return;
             }
             var message = ex.Message;
+            var cause = (ex as RoutineFailedException)?.Cause;
             if (mountStopped == false && ex is RoutineFailedException { MountNotStopped: true }) {
                 // #2067 — a turn's stop was not confirmed and the exit's is not either: one cause, told in its own plain sentence.
-                (reason, message) = (MountDidNotStop, CutPowerSentence);
+                (reason, message, cause) = (MountDidNotStop, CutPowerSentence, null);
             }
             var notStopped = mountStopped == false && reason != MountDidNotStop;
             if (notStopped) {
@@ -1757,7 +1761,7 @@ namespace OpenAstroAra.Server.Services {
             if (!alignerStopped && reason != AlignerDidNotStop) {
                 message += " " + AlignerCutPowerSentence;
             }
-            await PublishErrorAsync(reason, message, stoppedBy, stopUnconfirmed: notStopped).ConfigureAwait(false);
+            await PublishErrorAsync(reason, message, stoppedBy, stopUnconfirmed: notStopped, cause: cause).ConfigureAwait(false);
             await WriteSessionRowBestEffortAsync("failed", CancellationToken.None).ConfigureAwait(false);
             await ReleaseLeaseBestEffortAsync().ConfigureAwait(false);
         }
@@ -1991,7 +1995,10 @@ namespace OpenAstroAra.Server.Services {
         /// <param name="stopUnconfirmed">#2066 — the run's exit could not confirm its stop, and this error carries the
         /// cut-power sentence itself (no <c>mount_did_not_stop</c> follows): an app that words the end from
         /// <paramref name="stoppedBy"/> keeps the warning. Sent only when true.</param>
-        private Task PublishErrorAsync(string reason, string message, string? stoppedBy = null, bool stopUnconfirmed = false) {
+        /// <param name="cause">#2067 — for <c>slew_failed</c>: which of its causes it was (<see cref="CauseKeptTurning"/>, …), so the
+        /// app words the end in its own language; left out when there is no token for it.</param>
+        private Task PublishErrorAsync(string reason, string message, string? stoppedBy = null, bool stopUnconfirmed = false,
+                string? cause = null) {
             var payload = new JsonObject {
                 ["reason"] = reason,
                 ["message"] = message,
@@ -2001,6 +2008,9 @@ namespace OpenAstroAra.Server.Services {
             }
             if (stopUnconfirmed) {
                 payload["stop_unconfirmed"] = true;
+            }
+            if (cause is not null) {
+                payload["cause"] = cause;
             }
             return PublishAsync(WsEventCatalog.PolarAlignError, payload);
         }

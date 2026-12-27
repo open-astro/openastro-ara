@@ -16881,6 +16881,36 @@ abstract class AppLocalizations {
   /// **'The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.'**
   String get polarAlignErrorTrackingOff;
 
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause kept_turning: the mount still turned after three stops at the end of a turn; the end of the run then stopped it (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The mount kept turning after Ara told it to stop. Check the mount, send it Home, then start again.'**
+  String get polarAlignErrorKeptTurning;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause not_seen_still: no reading showed within 25 s that the mount had stopped after a turn (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara could not see the mount stand still after a turn. Check the mount and its connection, send it Home, then start again.'**
+  String get polarAlignErrorNotSeenStill;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause connection_lost: the link to the mount dropped as a turn ended (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to the mount was lost while it turned, so it may have turned too far. Check the mount and its connection, send it Home, then start again.'**
+  String get polarAlignErrorConnectionLost;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause motor_no_answer: a motor start or its renewal got no answer within 10 s (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not answer when Ara started its motor, so Ara sent it a stop. Check the mount and its connection, send it Home, then start again.'**
+  String get polarAlignErrorMotorNoAnswer;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_not_answering: an earlier command is still unanswered when the next turn is due (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again.'**
+  String get polarAlignErrorMountNotAnswering;
+
   /// Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion
   ///
   /// In en, this message translates to:

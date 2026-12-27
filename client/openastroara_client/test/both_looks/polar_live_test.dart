@@ -338,6 +338,25 @@ void main() {
     );
 
     testWidgets(
+      '${look.title}: a turn that failed is told in the words of the app, not in those of the rig',
+      (tester) async {
+        final link = RigLink();
+        final c = await showLook(tester, look, _rig(), socket: link.call);
+        link.send('polar_align.error', {
+          'reason': 'slew_failed',
+          'message': "the rig's own sentence",
+          'cause': 'connection_lost',
+        });
+        await settle(tester);
+        expect(_failuresTold(c), [
+          'The connection to the mount was lost while it turned, so it may have turned too far. '
+              'Check the mount and its connection, send it Home, then start again.',
+        ]);
+        await closeLook(tester, c);
+      },
+    );
+
+    testWidgets(
       '${look.title}: a polar align run started elsewhere leaves the Sky Map open until its screen is picked',
       (tester) async {
         final link = RigLink();

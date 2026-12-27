@@ -125,7 +125,7 @@ namespace OpenAstroAra.Server.Services {
             var abortEpoch = RunAbortEpoch(gen);
             var stopped = false;
             if (!await MayMoveAfterLateCommandsAsync(gen, ct).ConfigureAwait(false)) {
-                throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage);
+                throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage, cause: CauseMountNotAnswering);
             }
             LogTurn(degrees, rate, runFor.TotalSeconds);
             var session = _motionControl.SessionEpoch;
@@ -176,7 +176,7 @@ namespace OpenAstroAra.Server.Services {
             } catch (Exception ex) when (AlpacaTelescopeDevice.IsNoAnswer(ex)) {
                 // No answer: the mount may have taken the command, so the motor may run. The stop below and the run's exit see to it.
                 LogMotorNotAnswered(ex);
-                throw new RoutineFailedException("slew_failed", MotorNoAnswerMessage, mountNotStopped: true);
+                throw new RoutineFailedException("slew_failed", MotorNoAnswerMessage, mountNotStopped: true, cause: CauseMotorNoAnswer);
             } catch (Exception ex) {
                 // The user gets the recovery; the driver's own text goes to the log.
                 LogTurnRefused(ex);
@@ -217,12 +217,12 @@ namespace OpenAstroAra.Server.Services {
             if (seen == StopSeen.NotReached || _motionControl.SessionEpoch != session
                     || (stops?.FirstAt is { } at && Clock.GetElapsedTime(began, at) > StopReachWindow)) {
                 LogTurnConnectionLost(seconds);
-                throw new RoutineFailedException("slew_failed", TurnConnectionLostMessage, mountNotStopped: true);
+                throw new RoutineFailedException("slew_failed", TurnConnectionLostMessage, mountNotStopped: true, cause: CauseConnectionLost);
             }
             if (seen is not (StopSeen.Still or StopSeen.StillThoughSlewing)) {
                 LogTurnNotStopped(sends, seconds);
-                throw new RoutineFailedException("slew_failed",
-                    seen == StopSeen.Moving ? TurnKeptTurningMessage : TurnNotSeenStillMessage, mountNotStopped: true);
+                var (message, cause) = seen == StopSeen.Moving ? (TurnKeptTurningMessage, CauseKeptTurning) : (TurnNotSeenStillMessage, CauseNotSeenStill);
+                throw new RoutineFailedException("slew_failed", message, mountNotStopped: true, cause: cause);
             }
             if (seen == StopSeen.StillThoughSlewing) {
                 LogTurnStoodSlewing(seconds, sends);
@@ -240,6 +240,14 @@ namespace OpenAstroAra.Server.Services {
         /// not sent once the run's stops are fenced (a late one would land on the park or the move that came after).</summary>
         private Task<StopSent> SendTurnStopAsync(int gen, StopsTaken? taken = null) =>
             StopCommandAsync("MoveAxis primary 0", () => RunAxisAsync(TelescopeAxes.Primary, 0), RunFence(gen), taken);
+
+        // The cause tokens of the five sentences below (polar_align.error's `cause`): the app words the end from them in its own
+        // language (polar_align_error_text.dart). The sentences are for the log and an app that does not know the token.
+        internal const string CauseKeptTurning = "kept_turning";
+        internal const string CauseNotSeenStill = "not_seen_still";
+        internal const string CauseConnectionLost = "connection_lost";
+        internal const string CauseMotorNoAnswer = "motor_no_answer";
+        internal const string CauseMountNotAnswering = "mount_not_answering";
 
         internal const string TurnKeptTurningMessage =
             "the mount kept turning after Ara told it to stop, so polar alignment ended. Check the mount, send it Home, then start again";

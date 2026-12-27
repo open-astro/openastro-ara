@@ -232,12 +232,14 @@ void main() {
       'message': 'why',
       'stopped_by': 'pad_stop',
       'stop_unconfirmed': true,
+      'cause': 'kept_turning',
     });
     reading = hydrate();
     rig.answer(1, {'state': 'failed'});
     await reading;
     expect((live().errorReason, live().errorMessage), ('slew_aborted_externally', 'why'));
     expect((live().errorStoppedBy, live().errorStopUnconfirmed), ('pad_stop', true));
+    expect(live().errorCause, 'kept_turning');
 
     reading = hydrate();
     rig.answer(2, {'state': 'idle'});

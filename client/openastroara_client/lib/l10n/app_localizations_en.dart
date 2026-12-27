@@ -10401,6 +10401,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.';
 
   @override
+  String get polarAlignErrorKeptTurning =>
+      'The mount kept turning after Ara told it to stop. Check the mount, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorNotSeenStill =>
+      'Ara could not see the mount stand still after a turn. Check the mount and its connection, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorConnectionLost =>
+      'The connection to the mount was lost while it turned, so it may have turned too far. Check the mount and its connection, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorMotorNoAnswer =>
+      'The mount did not answer when Ara started its motor, so Ara sent it a stop. Check the mount and its connection, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorMountNotAnswering =>
+      'The mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again.';
+
+  @override
   String get refusalPolarAlignMountBusy =>
       'The mount is moving or the guider is guiding. Let the slew finish or stop guiding, then start polar alignment again.';
 

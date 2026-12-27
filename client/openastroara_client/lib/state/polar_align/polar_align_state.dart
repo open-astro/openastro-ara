@@ -66,6 +66,11 @@ class PolarAlignLive {
   /// end itself adds the cut-power warning the daemon's message carries.
   final bool errorStopUnconfirmed;
 
+  /// #2067 which of the causes of [errorReason] ended the run (the event's
+  /// `cause`: `kept_turning`, `connection_lost`, …); null when the daemon did
+  /// not say. The card words the end from it in the app's language.
+  final String? errorCause;
+
   /// The frame being captured/solved right now: when this client saw its
   /// `frame_started` and its exposure. Null between frames.
   final DateTime? frameStartedAt;
@@ -163,6 +168,7 @@ class PolarAlignLive {
     this.errorMessage,
     this.errorStoppedBy,
     this.errorStopUnconfirmed = false,
+    this.errorCause,
     this.frameStartedAt,
     this.frameExposureSeconds,
     this.lastFrame,
@@ -224,6 +230,8 @@ class PolarAlignLive {
     String? errorStoppedBy,
     bool clearErrorStoppedBy = false,
     bool? errorStopUnconfirmed,
+    String? errorCause,
+    bool clearErrorCause = false,
     DateTime? frameStartedAt,
     double? frameExposureSeconds,
     PolarAlignFrameInfo? lastFrame,
@@ -268,6 +276,7 @@ class PolarAlignLive {
             ? null
             : errorStoppedBy ?? this.errorStoppedBy,
         errorStopUnconfirmed: errorStopUnconfirmed ?? this.errorStopUnconfirmed,
+        errorCause: clearErrorCause ? null : errorCause ?? this.errorCause,
         frameStartedAt: clearFrameInProgress
             ? null
             : frameStartedAt ?? this.frameStartedAt,
@@ -312,6 +321,7 @@ class PolarAlignLive {
         errorMessage: was.errorMessage,
         errorStoppedBy: was.errorStoppedBy,
         errorStopUnconfirmed: was.errorStopUnconfirmed,
+        errorCause: was.errorCause,
       );
 
   /// This view, read from the status, with the photo [was] is taking.
@@ -491,6 +501,8 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         errorStoppedBy: _str(event.payload, 'stopped_by'),
         clearErrorStoppedBy: _str(event.payload, 'stopped_by') == null,
         errorStopUnconfirmed: event.payload['stop_unconfirmed'] == true,
+        errorCause: _str(event.payload, 'cause'),
+        clearErrorCause: _str(event.payload, 'cause') == null,
       );
     case PolarAlignWsEvents.correction:
       final run = PolarAlignerRun.tryParse(event.payload);
