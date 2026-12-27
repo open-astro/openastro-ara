@@ -4,7 +4,7 @@
   linux-runtime-packages.py debian|fedora|arch
 
 prints them on one line. The Linux smoke (#1202) installs exactly these in a
-clean container, so a package missing from the table is a red check.
+clean container; docs/RUNNING.md says which mistakes in the table it notices.
 
 A cell names each package in backticks. `a-{b,c}` is two packages. A name that
 starts with `-` is an ending for some desktops and is left out, "same" is the

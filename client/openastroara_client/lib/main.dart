@@ -55,8 +55,8 @@ Future<void> main(List<String> args) async {
   runApp(rootFor(args, errorLog));
 }
 
-/// What the app starts with. [args] are the command line's, which only the
-/// Linux and Windows runners pass on; the one there is counts in the smoke
+/// What the app starts with. [args] are the command line's, which the
+/// desktop runners pass on; the one there is counts in the smoke
 /// build alone ([kSmokeBuild]). In every other build the check is a constant
 /// `false`, so the compiler leaves it and [SmokePlanning] out.
 @visibleForTesting
