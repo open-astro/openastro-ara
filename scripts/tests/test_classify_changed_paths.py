@@ -163,6 +163,7 @@ class ClassifyTest(unittest.TestCase):
             "docs/RUNNING.md",
             "scripts/linux-smoke.sh",
             "scripts/linux-smoke-container.sh",
+            "scripts/linux-smoke-gbm.c",
             "scripts/linux-runtime-packages.py",
             "scripts/check-linux-smoke.py",
         ):

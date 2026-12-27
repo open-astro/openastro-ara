@@ -148,6 +148,7 @@ SCRIPT_RULES = {
     # The Linux smoke in client-build (#1202).
     "scripts/linux-smoke.sh": frozenset({"client"}),
     "scripts/linux-smoke-container.sh": frozenset({"client"}),
+    "scripts/linux-smoke-gbm.c": frozenset({"client"}),
     "scripts/linux-runtime-packages.py": frozenset({"client"}),
     "scripts/check-linux-smoke.py": frozenset({"client"}),
     # Standalone tooling, unit-tested by the Sanity job, read by nothing else.

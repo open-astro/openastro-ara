@@ -1,5 +1,5 @@
 """The Linux smoke (#1202): what counts as an app that works, which packages it
-gets, and what linux-smoke.sh does with its container.
+gets, and what the two shell scripts do with their container.
 
 The app itself runs in CI only. These hold the judge to account: it must turn
 down a blank picture, a missing library and a logged fault, or the green check
@@ -137,6 +137,42 @@ class LogTest(unittest.TestCase):
         reason, _, rest = check.SAID[1].removeprefix("planetarium_overlay: ").partition(", ")
         self.assertIn(f'reason = "{reason}";', overlay)
         self.assertIn(f'g_message("planetarium_overlay: %s, {rest}"', overlay)
+        self.assertIn(f'reason = "{check.PROBES["refused"][0].removeprefix("planetarium_overlay: ").partition(", ")[0]}";', overlay)
+
+
+class ProbesTest(unittest.TestCase):
+    """What the app logs on its choice of how WebKit draws, with no screen to open."""
+
+    END = "\n(org.openastro.openastroara:12): Gtk-WARNING **: 08:40:31.6: cannot open display: \n"
+    EMPTY = f"** Message: 08:40:31.6: {check.SAID[1]}\n{END}"
+    REFUSED = f"smoke: gbm_bo_create refused\n** Message: 08:40:31.6: {check.PROBES['refused'][0]}\n{END}"
+
+    def test_the_expected_reason_in_each_case_passes(self):
+        for name, said in ("empty", self.EMPTY), ("refused", self.REFUSED), ("preset", self.END):
+            with self.subTest(name=name):
+                self.assertEqual(check.probe_faults(name, said), [])
+
+    def test_another_reason_or_none_fails(self):
+        slow = self.REFUSED.replace("no DRM render node can back a GBM buffer", "the GBM probe did not complete after 2001 ms")
+        for name, said in (("empty", self.REFUSED), ("empty", self.END), ("refused", slow), ("preset", self.EMPTY), ("preset", slow)):
+            with self.subTest(name=name, said=said):
+                faults = check.probe_faults(name, said)
+                self.assertEqual(len(faults), 1)
+                self.assertIn("the app logged", faults[0])
+
+    def test_a_probe_that_showed_nothing_fails(self):
+        for name, said in (("preset", ""), ("empty", check.SAID[1]), ("refused", self.EMPTY)):
+            with self.subTest(name=name, said=said):
+                self.assertIn("nothing was checked", check.probe_faults(name, said)[0])
+
+    def test_the_check_of_the_probes_reads_all_three(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("empty", "refused", "preset"):
+                (Path(tmp) / f"probe-{name}.txt").write_text("")
+            self.assertEqual(len(check.faults_of("probes", Path(tmp))), 3)
+
+    def test_the_card_that_refuses_says_the_line_looked_for(self):
+        self.assertIn(f'"{check.REFUSED}\\n"', (SCRIPTS / "linux-smoke-gbm.c").read_text())
 
 
 class LibrariesTest(unittest.TestCase):
@@ -238,10 +274,73 @@ class RuntimePackagesTest(unittest.TestCase):
                 self.assertTrue(any("webkit2gtk" in p for p in runtime.packages(text, family)))
 
 
+class InstallTest(unittest.TestCase):
+    """The part of linux-smoke-container.sh that knows the families, with package
+    commands that write down what they are told."""
+
+    def packages(self, family, image="x:1", fails=0):
+        """Run refresh() and add() as install() does; the first [fails] commands fail."""
+        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
+        functions = script[script.index("# A download can fail") : script.index("install() {")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for command in ("apt-get", "dnf", "pacman"):
+                (root / command).write_text(
+                    '#!/bin/sh\necho "${0##*/} $@" >>"$TOLD"\n[ "$(wc -l <"$TOLD")" -gt "$FAILS" ] || { echo "no answer"; exit 1; }\n'
+                )
+                (root / command).chmod(0o755)
+            functions = functions.replace("/etc/pacman.d/mirrorlist", str(root / "mirrorlist"))
+            run = subprocess.run(
+                ["bash", "-c", f'set -euo pipefail\nsleep() {{ :; }}\n{functions}\npackages refresh\npackages add one two\necho "$(tools)"'],
+                env={"PATH": f"{root}:/usr/bin:/bin", "TOLD": str(root / "told"), "FAILS": str(fails)}
+                | {"family": family, "image": image, "seen": tmp},
+                capture_output=True,
+                text=True,
+            )
+            read = lambda name: (root / name).read_text() if (root / name).exists() else ""
+            return run, read("told").splitlines(), read("mirrorlist")
+
+    def test_each_family_installs_with_its_own_command_and_nothing_extra(self):
+        for family, image, last in (
+            ("debian", "ubuntu:24.04", "apt-get install -y -q --no-install-recommends one two"),
+            ("fedora", "fedora:45", "dnf install -y --setopt=install_weak_deps=False one two"),
+            ("arch", "archlinux:base-20261220.0.641360", "pacman -S --noconfirm --needed one two"),
+        ):
+            with self.subTest(family=family):
+                run, told, _ = self.packages(family, image)
+                self.assertEqual((run.returncode, told[-1]), (0, last), run.stdout)
+                self.assertIn("weston", run.stdout)
+
+    def test_arch_takes_the_packages_of_the_day_of_its_image(self):
+        _, told, mirrors = self.packages("arch", "archlinux:base-20261220.0.641360")
+        self.assertEqual(mirrors, "Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch\n")
+        self.assertEqual(told[0], "pacman -Syu --noconfirm")
+        for image in ("archlinux:latest", "archlinux:base"):
+            with self.subTest(image=image):
+                run, told, _ = self.packages("arch", image)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(told, [])
+                self.assertIn("no date in the image's name", run.stdout)
+
+    def test_a_download_is_tried_three_times(self):
+        self.assertEqual(self.packages("fedora", fails=2)[0].returncode, 0)
+        run, told, _ = self.packages("fedora", fails=3)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(len(told), 3)
+        self.assertIn("no answer", run.stdout)
+        self.assertIn("::error::failed three times: add one two", run.stdout)
+
+    def test_a_family_it_does_not_know_fails(self):
+        run, told, _ = self.packages("suse")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(told, [])
+        self.assertIn("unknown package family 'suse'", run.stdout)
+
+
 class ContainerTest(unittest.TestCase):
     """linux-smoke.sh against a docker that writes down what it is told."""
 
-    def smoke(self, fail=""):
+    def smoke(self, fail="", times=99):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "bundle/lib").mkdir(parents=True)
@@ -250,12 +349,17 @@ class ContainerTest(unittest.TestCase):
             docker = root / "bin/docker"
             docker.write_text(
                 '#!/bin/sh\necho "$@" >>"$TOLD"\n[ "$1" = run ] && echo box\n'
-                'case "$*" in *"${FAIL:-nothing at all}"*) exit 1;; esac\nexit 0\n'
+                'case "$*" in *"${FAIL:-nothing at all}"*) [ "$(grep -c -e "$FAIL" "$TOLD")" -gt "$TIMES" ] || exit 1;; esac\nexit 0\n'
             )
-            docker.chmod(0o755)
+            # The compiler and the pauses are not what is looked at.
+            for command in docker, root / "bin/cc", root / "bin/sleep":
+                if command != docker:
+                    command.write_text("#!/bin/sh\nexit 0\n")
+                command.chmod(0o755)
             run = subprocess.run(
                 [str(SCRIPTS / "linux-smoke.sh"), "debian", "ubuntu:24.04", str(root / "bundle")],
-                env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "TOLD": str(root / "told"), "FAIL": fail},
+                env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "TOLD": str(root / "told"), "FAIL": fail}
+                | {"TIMES": str(times), "TMPDIR": tmp},
                 capture_output=True,
                 text=True,
             )
@@ -264,24 +368,30 @@ class ContainerTest(unittest.TestCase):
     def test_the_app_starts_as_a_plain_user_after_the_network_is_cut(self):
         code, told = self.smoke()
         self.assertEqual(code, 0)
-        self.assertEqual([t.split()[0] for t in told], ["run", "exec", "network", "exec", "rm"])
+        self.assertEqual([t.split()[0] for t in told], ["pull", "run", "exec", "network", "exec", "exec", "rm"])
         packages = " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian"))
-        self.assertEqual(told[1], f"exec box /smoke/linux-smoke-container.sh install debian {packages}")
-        self.assertEqual(told[2], "network disconnect bridge box")
-        self.assertEqual(told[3], "exec --user smoke box /smoke/linux-smoke-container.sh run")
+        self.assertEqual(told[2], f"exec box /smoke/linux-smoke-container.sh install debian ubuntu:24.04 {packages}")
+        self.assertEqual(told[3], "network disconnect bridge box")
+        self.assertEqual(told[4], "exec box /smoke/linux-smoke-container.sh probes")
+        self.assertEqual(told[5], "exec --user smoke box /smoke/linux-smoke-container.sh run")
 
     def test_no_package_of_the_smoke_is_a_password_store(self):
         script = (SCRIPTS / "linux-smoke-container.sh").read_text()
-        named = script + " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian"))
+        named = script + " ".join(p for family in runtime.FAMILIES for p in runtime.packages(runtime.RUNNING.read_text(), family))
         for store in ("gnome-keyring", "kwallet"):
             self.assertNotIn(store, named)
 
     def test_a_failure_in_the_container_fails_and_leaves_no_container(self):
-        for part in (" install ", "disconnect", "container.sh run"):
+        for part in (" install ", "disconnect", "container.sh probes", "container.sh run"):
             with self.subTest(part=part):
                 code, told = self.smoke(fail=part)
                 self.assertNotEqual(code, 0)
                 self.assertEqual(told[-1], "rm --force box")
+
+    def test_an_image_that_does_not_come_at_once_is_asked_for_again(self):
+        code, told = self.smoke(fail="pull --quiet ubuntu:24.04", times=2)
+        self.assertEqual(code, 0)
+        self.assertEqual([t.split()[0] for t in told[:4]], ["pull", "pull", "pull", "run"])
 
 
 if __name__ == "__main__":

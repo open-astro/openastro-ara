@@ -1709,19 +1709,38 @@ jobs:
       - name: Linux app starts and draws the sky in a clean container
         if: matrix.target == 'linux'
         env:
-          # One row for each supported distro: the package family and the image. No moving tag:
-          # Fedora goes in as fedora:<N> and Arch as archlinux:base-<date>. The maintainer raises
-          # those two by hand at each Fedora release, in a pull request of its own.
+          # One row for each supported distro: the package family and the image. No moving tag.
+          # Arch installs the packages of the date in its tag. To raise them: at each Fedora
+          # release the maintainer writes the new Fedora number and the newest archlinux:base-<date>
+          # here, in a pull request of its own, which this step has to pass.
           DISTROS: |
             debian ubuntu:24.04
+            fedora fedora:45
+            arch archlinux:base-20261220.0.641360
         run: |
           set -euo pipefail
           echo "Commit ${GITHUB_SHA}"
-          failed=0
+          # All of them at the same time, each with a log of its own.
+          started=()
           while read -r family image; do
             [ -n "$family" ] || continue
-            echo "::group::$image"
-            scripts/linux-smoke.sh "$family" "$image" client/openastroara_client/build/linux/x64/release/bundle </dev/null || failed=1
-            echo "::endgroup::"
+            scripts/linux-smoke.sh "$family" "$image" client/openastroara_client/build/linux/x64/release/bundle \
+              </dev/null >"$RUNNER_TEMP/smoke-$family.log" 2>&1 &
+            started+=("$! $family $image")
           done <<<"$DISTROS"
+          failed=0
+          for one in "${started[@]}"; do
+            read -r pid family image <<<"$one"
+            code=0
+            wait "$pid" || code=$?
+            echo "::group::$image"
+            cat "$RUNNER_TEMP/smoke-$family.log"
+            echo "::endgroup::"
+            if [ "$code" != 0 ]; then
+              echo "::error::The Linux app did not pass on $image"
+              failed=1
+            fi
+          done
+          ls /dev/dri/renderD* 2>/dev/null ||
+            echo "The GPU path is not tried: this runner has no render device (docs/RUNNING.md)."
           exit "$failed"
