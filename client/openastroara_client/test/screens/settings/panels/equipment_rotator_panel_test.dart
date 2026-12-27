@@ -2,6 +2,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
@@ -84,7 +86,7 @@ class _Run extends SequenceRunStateNotifier {
 }
 
 Future<_FakeRotatorApi> _pump(WidgetTester tester, RotatorStatus? status,
-    {bool planRunning = false}) async {
+    {bool planRunning = false, Locale? locale}) async {
   await _wideSurface(tester);
   final api = _FakeRotatorApi(status);
   await tester.pumpWidget(ProviderScope(
@@ -96,7 +98,12 @@ Future<_FakeRotatorApi> _pump(WidgetTester tester, RotatorStatus? status,
       sequenceRunStateProvider.overrideWith(() => _Run(planRunning)),
       sequenceApiProvider.overrideWithValue(null),
     ],
-    child: const MaterialApp(home: Scaffold(body: EquipmentRotatorPanel())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: EquipmentRotatorPanel()),
+    ),
   ));
   await tester.pumpAndSettle();
   return api;
@@ -155,6 +162,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls.any((c) => c.startsWith('command:reverse:')), isTrue,
         reason: api.calls.toString());
+  });
+
+  // #1751: the help of the rotator limits names this switch.
+  testWidgets('the reverse toggle has its name in Brazilian Portuguese', (tester) async {
+    await _pump(tester, _status(), locale: const Locale('pt', 'BR'));
+    expect(find.text('Inverter direção'), findsOneWidget);
   });
 
   testWidgets('no reverse toggle when the device cannot reverse', (tester) async {

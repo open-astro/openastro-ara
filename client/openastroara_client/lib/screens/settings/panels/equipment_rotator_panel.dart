@@ -177,7 +177,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
         if (caps?.canReverse ?? false)
           Row(
             children: [
-              const Flexible(child: Text('Reverse direction')),
+              Flexible(child: Text(context.l10n.rotatorReverseDirection)),
               const HelpIcon(helpKey: 'eq.rotator.reverse'),
               const Spacer(),
               Switch(
