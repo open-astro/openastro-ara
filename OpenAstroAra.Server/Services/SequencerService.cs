@@ -1568,6 +1568,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // progress tick, so settle the completed count after the run.
                 var finalLeaves = run.Leaves;
                 run.UpdateProgress(finalLeaves.Count, CountTerminalLeaves(finalLeaves), runningIndex: null);
+                // The last frame is filed after the live status was last read.
+                await RefreshFrameCountAsync(run, CancellationToken.None);
                 // Every instruction_failed for this run is published before its
                 // terminal event below.
                 await DrainFailureReportsAsync();
