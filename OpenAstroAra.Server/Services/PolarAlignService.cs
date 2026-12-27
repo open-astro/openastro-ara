@@ -1249,9 +1249,10 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>#1871 — a guide camera frame failed: when the guider lost its camera, waits until it is back and
-        /// returns true (<see cref="GuideCameraLoss.WaitOutAsync"/>). The mount stays still, and a stop from outside
-        /// still ends the run. False at once for a camera that is there, or a frame of the main camera.</summary>
-        private async Task<bool> WaitOutGuideCameraAsync(FrameTiming timing, int gen, CancellationToken ct) {
+        /// returns true (<see cref="GuideCameraLoss.WaitOutAsync"/>). A stop from outside still ends the run. False at
+        /// once for a camera that is there, or a frame of the main camera. The live loop waits here as it is, with no
+        /// limit: its tracking is off and it plans no turn. <paramref name="stillWaits"/> runs at each look.</summary>
+        private async Task<bool> WaitOutGuideCameraAsync(FrameTiming timing, int gen, CancellationToken ct, Action? stillWaits = null) {
             if (timing.GuideCamera is not { } link) {
                 return false;
             }
@@ -1259,8 +1260,55 @@ namespace OpenAstroAra.Server.Services {
             lock (_gate) {
                 claim = _claim;
             }
-            return await GuideCameraLoss.WaitOutAsync(_guider, link, claim, () => ThrowIfStoppedFromOutside(gen), ct).ConfigureAwait(false);
+            return await GuideCameraLoss.WaitOutAsync(_guider, link, claim, () => {
+                ThrowIfStoppedFromOutside(gen);
+                stillWaits?.Invoke();
+            }, ct).ConfigureAwait(false);
         }
+
+        /// <summary>The <c>polar_align.error</c> reason when a measurement ended because its guide camera stayed away.</summary>
+        internal const string GuideCameraLost = "guide_camera_lost";
+
+        /// <summary>#1871 — the longest a measurement waits for its guide camera: the time of the least tracking a turn is
+        /// checked for (<see cref="MinTrackingAllowanceDeg"/>, about 8 minutes). Its points belong to one setup of the
+        /// mount: after a longer wait somebody has been at the rig, and the sky has turned further from the point before
+        /// than the check of the turn allows for.</summary>
+        internal static readonly TimeSpan MaxMeasurementCameraWait = TimeSpan.FromSeconds(MinTrackingAllowanceDeg / SiderealDegPerSecond);
+
+        // How many times this service waited in a measurement (SolveFirstPointFromHereAsync compares it).
+        private int _measurementCameraWaits;
+
+        /// <summary>#1871 — <see cref="WaitOutGuideCameraAsync"/> for a measurement. A measurement tracks, and its turns were
+        /// checked for the tracking of its own frames only: tracking goes off for the wait, so the RA axis stands still and
+        /// the turns that follow stay inside the checked sweep. It comes on again for the next frame. Past
+        /// <see cref="MaxMeasurementCameraWait"/> the run ends (<see cref="GuideCameraLost"/>) and nothing turns.</summary>
+        private async Task<bool> WaitOutGuideCameraInMeasurementAsync(FrameTiming timing, int gen, CancellationToken ct) {
+            if (timing.GuideCamera is null || _guider.CameraLost is not { } lost) {
+                return false;
+            }
+            try {
+                await TurnTrackingOffForLiveLoopAsync(gen, ct).ConfigureAwait(false);
+            } catch (RoutineFailedException ex) when (ex.Reason == TrackingNotOff) {
+                // The mount would track on through the wait. The run's exit stops it.
+                throw MeasurementLostItsCamera(lost);
+            }
+            Interlocked.Increment(ref _measurementCameraWaits);
+            LogMeasurementWaitsForCamera(lost, MaxMeasurementCameraWait.TotalMinutes);
+            var since = Clock.GetTimestamp();
+            await WaitOutGuideCameraAsync(timing, gen, ct, stillWaits: () => {
+                if (Clock.GetElapsedTime(since) > MaxMeasurementCameraWait) {
+                    throw MeasurementLostItsCamera(_guider.CameraLost ?? lost);
+                }
+            }).ConfigureAwait(false);
+            if (Clock.GetElapsedTime(since) > MaxMeasurementCameraWait) {
+                throw MeasurementLostItsCamera(lost);
+            }
+            await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
+            return true;
+        }
+
+        private static RoutineFailedException MeasurementLostItsCamera(string lost) => new(GuideCameraLost,
+            GuideCameraLoss.Sentence(lost) + " Polar Align ended its measurement. Start it again once the camera is back.");
 
         /// <summary>Single-frame mode: park until the client asks for a frame (or switches back to
         /// loop mode), keeping the guider lease alive meanwhile. Returns the settings to shoot with.</summary>
@@ -1400,6 +1448,8 @@ namespace OpenAstroAra.Server.Services {
             // there (no solve at all is clouds or focus, and a dark site's night is not spent on it).
             while (solves.Count < frames && attempt < maxTries && !(solves.Count == 0 && failed >= SeedSolveAttempts)) {
                 attempt++;
+                // #1871 — nothing to do before it is due; after a wait for the camera a lease call that failed is made again.
+                await RenewLeaseAsync(ct).ConfigureAwait(false);
                 // The frame kept for the focal-length measurement: the last one a set with no solve may take.
                 var timing = new FrameTiming { KeepUnsolvedFrame = !retake && solves.Count == 0 && failed == SeedSolveAttempts - 1 };
                 // One id per frame, on frame_started and frame_complete alike.
@@ -1409,12 +1459,15 @@ namespace OpenAstroAra.Server.Services {
                 await CompleteFrameAsync(gen, attemptId, s, timing, s.Success ? 0 : failed + 1).ConfigureAwait(false);
                 // #2066 — a stop during the exposure or the solve: no further frame, and no turn after it.
                 ThrowIfStoppedFromOutside(gen);
-                if (!s.Success && await WaitOutGuideCameraAsync(timing, gen, ct).ConfigureAwait(false)) {
-                    // #1871 — the sky turned on meanwhile: photos from before the drop do not average with new ones.
+                if (!s.Success && await WaitOutGuideCameraInMeasurementAsync(timing, gen, ct).ConfigureAwait(false)) {
+                    if (attempt >= maxTries) {
+                        throw MeasurementLostItsCamera(GuideCameraLoss.KeepsDropping);
+                    }
+                    // #1871 — the sky turned on meanwhile: photos from before the drop do not average with new ones. The
+                    // point keeps its count of tries, so it tracks no longer than the checked turn allows for.
                     solves.Clear();
                     failed = 0;
                     frameHint = hint;
-                    maxTries = attempt + MaxPointTries(frames);
                     continue;
                 }
                 keptFrame = timing.KeptFramePath;
@@ -2064,6 +2117,9 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(EventId = 4577, Level = LogLevel.Warning, Message = "§45 polar-align {Frame}: the retake did not solve — the first set ({ScatterArcsec:F2}″ rms) stands for the point and the result is flagged noisy")]
         private partial void LogPointRetakeUnsolved(string frame, double scatterArcsec);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the guide camera is gone ({Why}) in a measurement — tracking is off and the run waits up to {Minutes:F0} min for it")]
+        private partial void LogMeasurementWaitsForCamera(string why, double minutes);
 
         [LoggerMessage(EventId = 4528, Level = LogLevel.Information, Message = "§45 polar-align seed fit: axis RA {AxisRaDeg:F4}° Dec {AxisDecDeg:F4}°; cone {ConeDeg:F3}°; turn mismatch {MismatchDeg:F3}°; seed error alt {AltArcmin:F2}′ ± {AltSigmaArcmin:F2}′ az {AzArcmin:F2}′ ± {AzSigmaArcmin:F2}′, total ± {TotalSigmaArcmin:F2}′ (1σ); solves {Solves}; σ floor {Floor}")]
         private partial void LogSeedFit(double axisRaDeg, double axisDecDeg, double coneDeg, double mismatchDeg, double altArcmin, double altSigmaArcmin, double azArcmin, double azSigmaArcmin, double totalSigmaArcmin, string solves, string floor);

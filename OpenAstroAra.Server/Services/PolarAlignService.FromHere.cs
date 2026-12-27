@@ -343,6 +343,20 @@ namespace OpenAstroAra.Server.Services {
         /// </summary>
         private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveFirstPointFromHereAsync(
                 LiveCapture capture, string frameId, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen, CancellationToken ct) {
+            while (true) {
+                var waits = Volatile.Read(ref _measurementCameraWaits);
+                try {
+                    return await SolveAndCheckFirstPointFromHereAsync(capture, frameId, settings, site, gen, ct).ConfigureAwait(false);
+                } catch (RoutineFailedException ex) when (ex.Reason is PoseMismatch or NotSafeHere && Volatile.Read(ref _measurementCameraWaits) != waits) {
+                    // #1871 — the run waited for its guide camera in between: the sky turned past the standing mount, so the
+                    // solve does not belong to the reading it was compared with. Nothing has turned: read and check afresh.
+                    LogFromHereCheckedAgain(ex.Message);
+                }
+            }
+        }
+
+        private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveAndCheckFirstPointFromHereAsync(
+                LiveCapture capture, string frameId, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen, CancellationToken ct) {
             (PolarAlignSolveOutcome Point, DateTimeOffset At)? point = null;
             var reason = await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false);
             if (reason is not null) {
@@ -435,6 +449,9 @@ namespace OpenAstroAra.Server.Services {
 
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align from here: the first solve checked the mount's position: {Outcome} ({SeparationDeg}°): {Detail}")]
         private partial void LogFromHerePoseCheck(string outcome, double? separationDeg, string detail);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align from here: the first point is checked again after the wait for the guide camera ({Why})")]
+        private partial void LogFromHereCheckedAgain(string why);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the start mode could not be stored in the profile")]
         private partial void LogStartModeNotStored(Exception exception);

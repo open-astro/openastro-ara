@@ -13,7 +13,10 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
+using OpenAstroAra.Server.Services;
+using OpenAstroAra.Test.PolarAlign;
 using System;
 using System.Linq;
 using System.Threading;
@@ -21,7 +24,7 @@ using System.Threading.Tasks;
 
 namespace OpenAstroAra.Test {
 
-    /// <summary>#1871 — the guider loses the guide camera during a run: the run waits with the mount still, gives the guider its
+    /// <summary>#1871 — the guider loses the guide camera during a run: the run waits with tracking off, gives the guider its
     /// lease back meanwhile (the guider does not look for its camera while it is held), and goes on by itself.</summary>
     public partial class PolarAlignServiceTest {
 
@@ -78,6 +81,116 @@ namespace OpenAstroAra.Test {
             Assert.That(state.State, Is.EqualTo("adjusting"));
             Assert.That(solver.Count("seed-a"), Is.EqualTo(3), "one photo before the drop, then the point's two");
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // One photo a point, so the photo's number says which point it is; from here, on a mount and a clock of its own.
+        private static PolarAlignService NewCameraLostGem(FakeGuideCapture fake, FakeGemMount mount, WsRecorder ws, bool? east = null,
+                IPoseSolveCheckService? poseCheck = null, InMemoryProfileStore? store = null) {
+            store ??= TenDegreeStore();
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { FramesPerPoint = 1, EastDirection = east });
+            mount.EventCount = () => ws.Events.Count;
+            var svc = NewServiceOn(fake, new TrueSkySolver(mount), mount, ws, store, poseCheck: poseCheck is null ? null : () => poseCheck);
+            svc.AxisRateDegPerSec = 30.0;
+            return svc;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_measurement_does_not_track_while_its_guide_camera_is_gone_and_ends_after_a_long_wait_without_a_turn(bool east) {
+            var clock = ClockFromNow();
+            var mount = GemHere(-2.0, 30.0, clock);
+            var fake = FakeThatLosesItsCameraAt(2); // the second point: one turn is made, one is left
+            var ws = new WsRecorder();
+            using var svc = NewCameraLostGem(fake, mount, ws, east);
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            await fake.WhenLeaseReleasedAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            var phi = mount.TruePhiDeg;
+            Assert.That(mount.Tracking, Is.False, mount.Describe());
+            clock.Advance(TimeSpan.FromHours(4.5));
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+            fake.CameraLost = null;
+
+            Assert.That((status.State, ErrorReason(ws)), Is.EqualTo(("failed", PolarAlignService.GuideCameraLost)));
+            Assert.That(mount.TruePhiDeg, Is.EqualTo(phi).Within(0.01), "the RA axis stood still. " + mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(PolarAlignService.CounterweightLevelDeg), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(1), "no turn after the wait. " + mount.Describe());
+            mount.AssertEndedStopped(tracking: false);
+        }
+
+        [Test]
+        public async Task A_measurement_goes_on_from_where_the_mount_stands_when_its_guide_camera_is_back_in_time() {
+            var clock = ClockFromNow();
+            var mount = GemHere(-2.0, 30.0, clock);
+            var fake = FakeThatLosesItsCameraAt(2);
+            var ws = new WsRecorder();
+            using var svc = NewCameraLostGem(fake, mount, ws);
+            var camera = fake.Script;
+            bool? trackedAgain = null;
+            fake.Script = n => {
+                if (n == 3) {
+                    trackedAgain = mount.Tracking;
+                }
+                return camera(n);
+            };
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            await fake.WhenLeaseReleasedAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            var phi = mount.TruePhiDeg;
+            Assert.That(mount.Tracking, Is.False, mount.Describe());
+            clock.Advance(PolarAlignService.MaxMeasurementCameraWait - TimeSpan.FromMinutes(1));
+            Assert.That(mount.TruePhiDeg, Is.EqualTo(phi).Within(0.01), mount.Describe());
+            fake.CameraLost = null;
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            Assert.That(status.State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2), mount.Describe());
+            Assert.That(trackedAgain, Is.True, "the photo after the wait is taken with tracking on");
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task From_here_a_first_point_whose_guide_camera_was_gone_is_checked_against_a_fresh_reading() {
+            // The mount stood still while the sky turned: the solve after the wait is over a degree from the reading before it.
+            var clock = ClockFromNow();
+            var mount = GemHere(-2.0, 30.0, clock);
+            mount.PositionUnverifiedReason = MountPoseTrust.StopUnconfirmed;
+            var fake = FakeThatLosesItsCameraAt(1);
+            var ws = new WsRecorder();
+            var store = TenDegreeStore();
+            using var check = PoseCheckOn(mount, store);
+            using var svc = NewCameraLostGem(fake, mount, ws, poseCheck: check, store: store);
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            await fake.WhenLeaseReleasedAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromMinutes(6));
+            fake.CameraLost = null;
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            Assert.That(status.State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(mount.TrustedBySolve, Is.EqualTo(1));
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task A_guide_camera_that_drops_at_every_photo_of_a_point_ends_the_measurement() {
+            var fake = NewFake();
+            fake.RefusalMessage = "cannot capture single frame when camera is not connected";
+            fake.Script = _ => {
+                fake.CameraLost = "not_connected";
+                return FakeCaptureOutcome.Refused;
+            };
+            var ws = new WsRecorder();
+            using var svc = NewService(fake, new ScriptedSolver(), ws: ws, store: StoreWith(s => s with { FramesPerPoint = 1 }));
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            for (var drop = 1; drop <= PolarAlignService.MaxPointTries(1); drop++) {
+                await fake.WhenLeaseCallsAsync(2 * drop).WaitAsync(SignalTimeout).ConfigureAwait(false);
+                fake.CameraLost = null;
+            }
+
+            await PollStateAsync(svc, "failed").ConfigureAwait(false);
+            Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.GuideCameraLost), "the camera is why, not the sky");
+            Assert.That(fake.Captures, Has.Count.EqualTo(PolarAlignService.MaxPointTries(1)));
         }
 
         [Test]
