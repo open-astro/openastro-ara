@@ -35,7 +35,7 @@ namespace OpenAstroAra.Test {
     /// </summary>
     [TestFixture]
     [Category("IO")] // loopback socket against the fake guider
-    public class GuiderLinkLostGuidingTest {
+    public partial class GuiderLinkLostGuidingTest {
 
         private const string RestoredTitle = "Guiding restored — sequence resumed";
         private const string StillTryingTitle = "Guiding not back yet — still trying, sequence stays paused";

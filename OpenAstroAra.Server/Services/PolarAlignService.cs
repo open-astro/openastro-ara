@@ -1166,7 +1166,9 @@ namespace OpenAstroAra.Server.Services {
                     consecutiveFailures++;
                     ClearSteady(gen);
                     await CompleteFrameAsync(gen, frameId, s, timing, consecutiveFailures).ConfigureAwait(false);
-                    if (consecutiveFailures == MaxConsecutiveSolveFailures) {
+                    // #1871 — no frame can come while the guide camera is gone: paused at once, and on by itself once it is back.
+                    var cameraLost = timing.GuideCamera && _guider.CameraLost is not null;
+                    if (consecutiveFailures == MaxConsecutiveSolveFailures || (cameraLost && consecutiveFailures < MaxConsecutiveSolveFailures)) {
                         // Park in paused (§45.11: "no solve — check sky") but KEEP retrying at a
                         // slower cadence; the next good solve resumes adjusting automatically.
                         lock (_gate) {
@@ -1178,6 +1180,13 @@ namespace OpenAstroAra.Server.Services {
                         if (IsCurrent(gen)) {
                             await PublishStateEventAsync(WsEventCatalog.PolarAlignPaused, "paused").ConfigureAwait(false);
                         }
+                    }
+                    if (await WaitOutGuideCameraAsync(timing, gen, ct).ConfigureAwait(false)) {
+                        consecutiveFailures = 0;
+                        lock (_gate) {
+                            _captureRequested |= _generation == gen; // the photo asked for is still owed
+                        }
+                        continue;
                     }
                     if (settings.LoopMode != PolarAlignLoopModes.SingleFrame) {
                         await Task.Delay(consecutiveFailures >= MaxConsecutiveSolveFailures ? PausedRetryDelay : cadence, ct).ConfigureAwait(false);
@@ -1239,6 +1248,20 @@ namespace OpenAstroAra.Server.Services {
             return claim?.RenewIfDueAsync(ct) ?? Task.CompletedTask;
         }
 
+        /// <summary>#1871 — a guide camera frame failed: when the guider lost its camera, waits until it is back and
+        /// returns true (<see cref="GuideCameraLoss.WaitOutAsync"/>). The mount stays still, and a stop from outside
+        /// still ends the run. False at once for a camera that is there, or a frame of the main camera.</summary>
+        private async Task<bool> WaitOutGuideCameraAsync(FrameTiming timing, int gen, CancellationToken ct) {
+            if (!timing.GuideCamera) {
+                return false;
+            }
+            GuideCameraCustody.Claim? claim;
+            lock (_gate) {
+                claim = _claim;
+            }
+            return await GuideCameraLoss.WaitOutAsync(_guider, claim, () => ThrowIfStoppedFromOutside(gen), ct).ConfigureAwait(false);
+        }
+
         /// <summary>Single-frame mode: park until the client asks for a frame (or switches back to
         /// loop mode), keeping the guider lease alive meanwhile. Returns the settings to shoot with.</summary>
         private async Task<PolarAlignSettingsDto> WaitForCaptureRequestAsync(
@@ -1276,6 +1299,8 @@ namespace OpenAstroAra.Server.Services {
         /// guider's download + our fetch; solve = the plate solve alone (null when the frame never
         /// reached the solver).</summary>
         private sealed class FrameTiming {
+            /// <summary>The frame came through the guider, not from the main camera.</summary>
+            public bool GuideCamera { get; set; }
             public double ExposureSeconds { get; set; }
             /// <summary>The middle of the exposure, set for every frame that solved: what the live readout reads the
             /// solve at.</summary>
@@ -1384,6 +1409,14 @@ namespace OpenAstroAra.Server.Services {
                 await CompleteFrameAsync(gen, attemptId, s, timing, s.Success ? 0 : failed + 1).ConfigureAwait(false);
                 // #2066 — a stop during the exposure or the solve: no further frame, and no turn after it.
                 ThrowIfStoppedFromOutside(gen);
+                if (!s.Success && await WaitOutGuideCameraAsync(timing, gen, ct).ConfigureAwait(false)) {
+                    // #1871 — the sky turned on meanwhile: photos from before the drop do not average with new ones.
+                    solves.Clear();
+                    failed = 0;
+                    frameHint = hint;
+                    maxTries = attempt + MaxPointTries(frames);
+                    continue;
+                }
                 keptFrame = timing.KeptFramePath;
                 if (s.Success) {
                     solves.Add((s, at));
@@ -1469,6 +1502,7 @@ namespace OpenAstroAra.Server.Services {
             var binning = PolarAlignBinning.Resolve(settings.Binning, _runFrameSize);
             var captureStart = Stopwatch.GetTimestamp();
             timing.ExposureSeconds = settings.ExposureSeconds;
+            timing.GuideCamera = true;
             await PublishFrameStartedAsync(gen, frameId, settings.ExposureSeconds).ConfigureAwait(false);
             var tcs = new TaskCompletionSource<SingleFrameCompleteEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
             // §45 capture-fetch: the capture saves DAEMON-SIDE (save:true, no path — the daemon

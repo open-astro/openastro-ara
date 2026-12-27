@@ -70,6 +70,17 @@ public sealed partial class GuiderService {
     private TaskCompletionSource _cameraBackHint = NewCameraBackHint();
     private int _cameraChecksFailed; // failed check frames for the open camera-drop fault (under _gate)
 
+    private string? _cameraLostWhy; // the guider's reason for the open camera-drop fault, a GuideCameraLoss code (under _gate)
+
+    // Caller holds _gate. #1871 — why the guide camera is gone, null while no camera-drop fault is open.
+    private string? GuideCameraLostLocked => _cameraFault is null ? null : _cameraLostWhy ?? GuideCameraLoss.Unknown;
+
+    string? IGuiderEpisodeListener.GuideCameraLost(EquipmentFaultEvent fault) {
+        lock (_gate) {
+            return ReferenceEquals(fault, _cameraFault) ? GuideCameraLostLocked : null;
+        }
+    }
+
     private static TaskCompletionSource NewCameraBackHint() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     int IGuiderEpisodeListener.FailedCameraChecks(EquipmentFaultEvent fault) {
@@ -93,6 +104,16 @@ public sealed partial class GuiderService {
         if (_cameraFault is not null) {
             LogCameraFramesBack();
             RecoverFaultLocked(ref _cameraFault);
+        }
+    }
+
+    // #1871 — a single picture that came back, whoever asked for it (Polar Align, guide focus or Ara's own check),
+    // proves the camera like a guide step does.
+    private void OnSingleFrame(object? sender, SingleFrameCompleteEventArgs e) {
+        lock (_gate) {
+            if (e.Success && ReferenceEquals(sender, _guider)) {
+                RecoverCameraFaultOnFramesLocked();
+            }
         }
     }
 
@@ -192,10 +213,7 @@ public sealed partial class GuiderService {
             guider.SingleFrameComplete -= OnFrame;
         }
         lock (_gate) {
-            if (ReferenceEquals(guider, _guider) && ReferenceEquals(fault, _cameraFault)) {
-                RecoverCameraFaultOnFramesLocked();
-            }
-            return !ReferenceEquals(fault, _cameraFault);
+            return !ReferenceEquals(fault, _cameraFault); // OnSingleFrame closed it
         }
     }
 

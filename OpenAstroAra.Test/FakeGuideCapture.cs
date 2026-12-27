@@ -50,6 +50,7 @@ namespace OpenAstroAra.Test {
         private readonly TaskCompletionSource _leaseReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Port _port;
         private string? _host = "192.0.2.10";
+        private string? _cameraLost;
         private int _idleWaits;
         private int _loopStopCalls;
         private int _frameSizeReads;
@@ -175,6 +176,12 @@ namespace OpenAstroAra.Test {
 
         IGuideCaptureLink IGuideCapture.ConnectedLink() =>
             Connected ? this : throw new InvalidOperationException("guider is not connected");
+
+        /// <summary>#1871 — why the guider has no guide camera; null while it is there.</summary>
+        public string? CameraLost {
+            get => Volatile.Read(ref _cameraLost);
+            set => Volatile.Write(ref _cameraLost, value);
+        }
 
         string? IGuideCapture.OutOfStepReason => OutOfStep;
 
