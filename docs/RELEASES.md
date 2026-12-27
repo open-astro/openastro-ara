@@ -247,7 +247,8 @@ A GitHub Release for tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, marked pre-release) holds
 GitHub also adds its own "Source code (zip)" and "(tar.gz)" links to every
 release. **Do not use them**: they leave out the submodules, so the build fails.
 
-There is no ready-made app yet.
+There is no ready-made app yet. CI makes the Linux app's packages on each client pull
+request, tries them and throws them away (see [below](#the-linux-packages-of-the-app)).
 
 **The server package is not on the GitHub Release.** It is only on apt (next
 section).
@@ -298,6 +299,26 @@ the secret `APT_RELEASE_APP_PRIVATE_KEY`, and is skipped while the variable is n
 set. The apt repository also looks for new releases by itself every few hours, so
 when the start is skipped or fails, the package only arrives later. Do not tag
 again for it.
+
+### The Linux packages of the app
+
+`packaging/client/build.sh` makes a tarball, a `.deb`, a `.rpm` and an Arch package of the
+app from a release build ([RUNNING.md](RUNNING.md#linux)). **Nothing publishes them**: no
+workflow uploads them, and they are not signed. Publishing them is a maintainer's
+decision that is still to come.
+
+`packaging/client/aur/PKGBUILD` is the recipe for the Arch User Repository. It installs the
+app from the tarball `openastroara-client-<semver>-linux-x86_64.tar.gz` on the GitHub
+Release of its version. It waits for the first release that has this tarball, so its
+`sha256sums` says `SKIP`, which checks nothing. **Before you publish the recipe**, for each
+release:
+
+1. Set `_version` to the version of the release, as in its tag without the `v`.
+2. Put the checksum of the published tarball in `sha256sums`, in place of `SKIP`:
+   `sha256sum openastroara-client-<semver>-linux-x86_64.tar.gz`. Never publish the recipe with
+   `SKIP`.
+3. On Arch, run `makepkg` and `namcap PKGBUILD` in its folder, and write the metadata:
+   `makepkg --printsrcinfo > .SRCINFO`.
 
 ## Building a release
 
