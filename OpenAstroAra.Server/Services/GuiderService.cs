@@ -208,7 +208,15 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         RequireConnectedGuider().SetPaSessionAsync(active, timeoutS, ct);
 
     // ADR 0016 rule 4: the custody and capture seam the Polar Align Routine and guide focus see.
-    IGuideCaptureLink IGuideCapture.ConnectedLink() => new Phd2GuideCaptureLink(RequireConnectedGuider());
+    IGuideCaptureLink IGuideCapture.ConnectedLink() => new Phd2GuideCaptureLink(RequireConnectedGuider(), ConnectedGuiderOrNull);
+
+    string? IGuideCapture.CameraLost {
+        get {
+            lock (_gate) {
+                return GuideCameraLostLocked;
+            }
+        }
+    }
 
     string? IGuideCapture.OutOfStepReason => OutOfStepReason;
 
@@ -281,7 +289,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 CalibrationDistancePx: calibration is { } cal ? Math.Round(cal.Distance, 1) : null,
                 CalibrationTargetPx: calibration is null ? null : _guider.CalibrationTargetPx,
                 Profiles: _guider.ProfilesSnapshot.Select(p => new GuiderProfileDto(p.Id, p.Name)).ToList(),
-                OutOfStepReason: _outOfStepReason);
+                OutOfStepReason: _outOfStepReason,
+                GuideCameraLost: GuideCameraLostLocked);
             return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", ToldStateLocked, runtime,
                 WaitingForDevice: WaitsForGuiderLocked));
         }
@@ -374,6 +383,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             // the on_guider_lost policy without dropping to Error or starting §63.3 recovery.
             guider.EquipmentFault += OnEquipmentFault;
             guider.EquipmentReconnected += OnEquipmentReconnected; // #1191 / #2169 — a hint that the camera is back
+            guider.EquipmentReconnectFailed += OnEquipmentReconnectFailed;
+            guider.SingleFrameComplete += OnSingleFrame;
             _guideSteps.Clear(); // fresh session — drop the prior connection's RMS window
             _latestStarStats = default;
             _guider = guider;
@@ -736,6 +747,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // Guided or calibrated by hand, with no run: no run needs that guiding back.
                 var guided = hasRun && GuidingOnLocked();
                 _loopFrameSinceDrop = null; // each drop counts its own frames, a repeat drop too: earlier ones prove nothing
+                _cameraLostWhy = GuideCameraLoss.Of(e.Reason, _cameraFault is null ? null : _cameraLostWhy);
                 if (_cameraFault is null) {
                     _cameraFault = PublishFaultLocked(EquipmentFaultKind.Disconnected, "equipment_disconnected", f => {
                         if (guided) {
@@ -800,6 +812,23 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
     }
 
+    // #1871 — the guider's quick reconnect ended without the camera. It goes on trying slowly, so the fault its
+    // drop opened stays the only one: it only learns the reason. Its drop was missed (Ara connected in between): the
+    // fault opens now. The guider sends this for its camera only; another device is not the guide camera's fault.
+    private void OnEquipmentReconnectFailed(object? sender, EquipmentReconnectFailedEventArgs e) {
+        lock (_gate) {
+            if (_disposed || !ReferenceEquals(sender, _guider) || !AffectsGuiding(e.DeviceType)) {
+                return;
+            }
+            LogCameraNotReconnected(e.Attempts, e.Reason);
+            if (_cameraFault is not null) {
+                _cameraLostWhy = GuideCameraLoss.Of(e.Reason, _cameraLostWhy);
+                return;
+            }
+        }
+        OnEquipmentFault(sender, new EquipmentFaultEventArgs(e.DeviceType, e.Reason, reconnecting: false));
+    }
+
     // Moved from the retired FaultReaction partial: the guider's own notifications.
     private Task NotifyFaultQuietlyAsync(string title, string message) =>
         NotifyQuietlyAsync(NotificationSeverity.Critical, title, message, NotificationConditions.GuiderLink);
@@ -834,6 +863,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
 
     [LoggerMessage(EventId = 4229, Level = LogLevel.Information, Message = "§42.2 guider reports its {DeviceType} back — the camera-drop fault stays open until real guide frames come (#2169)")]
     private partial void LogCameraReconnected(string deviceType);
+
+    [LoggerMessage(EventId = 4230, Level = LogLevel.Warning, Message = "#1871 the guider did not get its camera back ({Attempts} tries in the last minute; {Reason}); it keeps trying and the camera-drop fault stays open")]
+    private partial void LogCameraNotReconnected(int attempts, string reason);
 
     // The daemon's device-type enum is effectively "camera" today. Treat a missing/blank type as the
     // guide camera (fail toward alerting on the one device we know it emits) and ignore any other named
@@ -1139,6 +1171,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             _guider.MarkerEvent -= OnGuiderMarker;
             _guider.EquipmentFault -= OnEquipmentFault;
             _guider.EquipmentReconnected -= OnEquipmentReconnected;
+            _guider.EquipmentReconnectFailed -= OnEquipmentReconnectFailed;
+            _guider.SingleFrameComplete -= OnSingleFrame;
             _guider.Disconnect();
             _guider.Dispose();
             _guider = null;

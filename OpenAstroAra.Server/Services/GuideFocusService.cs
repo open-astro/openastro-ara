@@ -76,8 +76,9 @@ public interface IGuideFocusService {
 ///
 /// One loop at a time; refused while the guider is guiding, calibrating, paused or has lost the star (the daemon
 /// owns the camera then). A newer polar alignment or live view takes the camera from it, and it takes the camera
-/// from them (ADR 0016: <see cref="GuideCameraCustody"/>). Repeated capture failures end the loop in <c>error</c> rather
-/// than spinning forever against a dropped camera.
+/// from them (ADR 0016: <see cref="GuideCameraCustody"/>). A camera the guider lost is waited for, and the loop goes on
+/// by itself once it is back (#1871); any other run of failed captures ends the loop in <c>error</c> rather than spinning
+/// forever.
 /// </summary>
 public sealed partial class GuideFocusService : IGuideFocusService, IDisposable {
 
@@ -377,6 +378,12 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
                     throw;
                 } catch (Exception ex) {
                     LogFrameFailed(ex);
+                    if (guider is not null && await GuideCameraLoss.WaitOutAsync(_guider, guider, claim, whileWaiting: null, ct).ConfigureAwait(false)) {
+                        lock (_gate) {
+                            _consecutiveFailures = 0;
+                        }
+                        continue;
+                    }
                     if (RecordFailure(ex.Message) >= MaxConsecutiveFailures) {
                         lock (_gate) {
                             _state = "error";

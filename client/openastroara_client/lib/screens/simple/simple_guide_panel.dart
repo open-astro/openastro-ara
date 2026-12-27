@@ -300,14 +300,15 @@ class SimpleGuidePanel extends ConsumerWidget {
         );
     // Before it runs, once connected: what comes next, or what is wrong. The
     // Guiding step's own card says what that does.
-    final line = connected && !active && pending == null
+    // Without its guide camera nothing else counts (#1871).
+    final line = guideCameraLostText(l10n, g, next: l10n.guideCameraLostStartAgain) ?? (connected && !active && pending == null
         ? g.outOfStepReason ??
               (byItself
                   ? l10n.preflightGuidingWithImaging
                   : tuning
                   ? null
                   : l10n.guideTapShutter)
-        : null;
+        : null);
     if (PhoneLook.sidewaysOf(context)) {
       return _Sideways(
         key: const Key('simple-guide-panel'),
@@ -664,7 +665,7 @@ class _Sideways extends ConsumerWidget {
               ? null
               : guiding
               ? l10n.focusChartFirstProbe
-              : guiderRuntimeText(l10n, g?.runtimeState ?? GuiderRuntimeState.unknown),
+              : g?.phaseText(l10n) ?? guiderRuntimeText(l10n, GuiderRuntimeState.unknown),
           // Its lines alone: the bigger graph has the corrections.
           painter: GuideGraphPainter(
             model,
@@ -822,7 +823,7 @@ class SimpleGuiderState extends ConsumerWidget {
           ? l10n.gsOnceANight
           : g == null || !g.isConnected
           ? l10n.guiderStateNotConnected
-          : guiderRuntimeText(l10n, g.runtimeState),
+          : g.phaseText(l10n),
     );
   }
 }

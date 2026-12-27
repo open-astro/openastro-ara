@@ -5556,6 +5556,54 @@ abstract class AppLocalizations {
   /// **'Not connected'**
   String get guiderStateNotConnected;
 
+  /// Guider state in place of the phase while the guider has no camera; short
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera disconnected'**
+  String get guiderStateCameraGone;
+
+  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera is disconnected. Check its USB cable and its power.'**
+  String get guideCameraLostNotConnected;
+
+  /// Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera stopped sending pictures. Check its USB cable and its power.'**
+  String get guideCameraLostNoPictures;
+
+  /// Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge did not answer, so the guide camera was lost.'**
+  String get guideCameraLostBridgeSilent;
+
+  /// Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera disconnects again and again. Check its USB cable, the hub and the power.'**
+  String get guideCameraLostKeepsDropping;
+
+  /// Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera is disconnected.'**
+  String get guideCameraLostUnknown;
+
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, where a Polar Align or a guide focus waits for it
+  ///
+  /// In en, this message translates to:
+  /// **'Ara goes on by itself when it is back.'**
+  String get guideCameraLostGoesOn;
+
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, on the guider's own pages. A plan starts its guiding again itself; what a person started by hand stays stopped
+  ///
+  /// In en, this message translates to:
+  /// **'If you started guiding or looping by hand, start it again when the camera is back.'**
+  String get guideCameraLostStartAgain;
+
   /// Standard, the guider page: the card of the connection
   ///
   /// In en, this message translates to:
@@ -18029,6 +18077,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The mount did not go Home. Check the mount, send it Home, then start again.'**
   String get polarAlignErrorHomeFailed;
+
+  /// polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.'**
+  String get polarAlignErrorCameraLost;
+
+  /// polar_align.error reason mount_moved: after the wait for the lost guide camera the mount pointed somewhere else, or did not say where; nothing turned
+  ///
+  /// In en, this message translates to:
+  /// **'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.'**
+  String get polarAlignErrorMountMoved;
 
   /// Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian
   ///

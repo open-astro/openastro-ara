@@ -70,6 +70,9 @@ enum MonitorVerdictKind {
   // re-audit), so the top line says it.
   message,
   deviceDropped,
+  // #1871 — the guider is there and its camera is not; [MonitorVerdict.text]
+  // is the daemon's token for why.
+  guideCameraGone,
   unsafe,
   question,
   starLost,
@@ -322,7 +325,7 @@ class MonitorGuider {
   final DateTime? lastDither;
 }
 
-enum MonitorGuiderWord { guiding, starLost, disconnected, idle, working }
+enum MonitorGuiderWord { guiding, starLost, disconnected, cameraGone, idle, working }
 
 /// One saved frame's quality, for the Last frame trends.
 class MonitorFrame {
@@ -856,6 +859,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? monitorMessageVerdict(failed)
         : droppedDevice != null
         ? MonitorVerdict(MonitorVerdictKind.deviceDropped, MonitorStatus.fault, device: droppedDevice)
+        : guider?.cameraGone ?? false
+        ? MonitorVerdict(MonitorVerdictKind.guideCameraGone, MonitorStatus.fault, text: guider!.guideCameraLost)
         : unsafeMonitor || breaches.isNotEmpty
         ? MonitorVerdict(MonitorVerdictKind.unsafe, MonitorStatus.warning, breach: breaches.firstOrNull)
         : error != null
@@ -1072,6 +1077,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           ? (MonitorGuiderWord.disconnected, MonitorStatus.fault)
           : !guider.isConnected
           ? (MonitorGuiderWord.disconnected, MonitorStatus.off)
+          : guider.cameraGone
+          ? (MonitorGuiderWord.cameraGone, MonitorStatus.fault)
           : starLost
           ? (MonitorGuiderWord.starLost, MonitorStatus.warning)
           : guider.isCorrecting
@@ -1079,12 +1086,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           : guider.isBusy
           ? (MonitorGuiderWord.working, MonitorStatus.changing)
           : (MonitorGuiderWord.idle, MonitorStatus.normal);
+      // The phase can still say guiding for a moment after the camera went.
+      final corrects = guider.isCorrecting && !guider.cameraGone;
       guiderTile = MonitorGuider(
         status: gStatus,
         word: gWord,
-        rms: guider.isCorrecting ? guider.rmsTotalArcsec : null,
-        ra: guider.isCorrecting ? guider.rmsRaArcsec : null,
-        dec: guider.isCorrecting ? guider.rmsDecArcsec : null,
+        rms: corrects ? guider.rmsTotalArcsec : null,
+        ra: corrects ? guider.rmsRaArcsec : null,
+        dec: corrects ? guider.rmsDecArcsec : null,
         trace: [
           for (final s in steps.length > 100 ? steps.sublist(steps.length - 100) : steps)
             if (s.raArcsec != null && s.decArcsec != null) (ra: s.raArcsec!, dec: s.decArcsec!),

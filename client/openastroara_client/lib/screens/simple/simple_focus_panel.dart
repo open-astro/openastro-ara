@@ -23,6 +23,7 @@ import '../../state/simple_messages_state.dart'
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../models/focuser_status.dart';
+import '../../models/guider_status.dart';
 import '../../widgets/focus/bahtinov_focus_card.dart'
     show BahtinovFocusCard, bahtinovHint, formatOffset;
 import '../../widgets/focus/focusing_pane.dart' show MainFocusCard;
@@ -1612,6 +1613,14 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         ),
       ],
       if (blocker != null) Text(blocker, style: AraText.caption),
+      // #1871 — the live focus waits, and goes on with the camera.
+      if (status.active)
+        if (guideCameraLostText(l10n, guider, next: l10n.guideCameraLostGoesOn) case final lost?)
+          Text(
+            lost,
+            key: const Key('simple-guide-focus-camera-lost'),
+            style: kSimpleText.copyWith(color: AraColors.errorText),
+          ),
       if (latest != null)
         Row(
           spacing: AraSpace.s4,

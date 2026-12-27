@@ -63,6 +63,10 @@ public interface IGuiderEpisodeListener {
     /// (0 once it is closed, or for any other fault). Called outside the reaction's lock.</summary>
     int FailedCameraChecks(EquipmentFaultEvent fault) => 0;
 
+    /// <summary>#1871 — why the guide camera of this camera-drop fault is gone, as far as the guider said until now (a
+    /// <see cref="GuideCameraLoss"/> code); null once it is closed, or for any other fault. Called outside the reaction's lock.</summary>
+    string? GuideCameraLost(EquipmentFaultEvent fault) => null;
+
 }
 
 /// <summary>
@@ -846,14 +850,14 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             } else if (plan.Skip) {
                 await PublishActionAsync(fault, "skipped", extra: p => p["skipped_runs"] = acted).ConfigureAwait(false);
                 await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{what} — current target skipped",
-                    $"'{label}' reported {fault.Details} and your safety policy is set to skip: the current instructions were skipped.{advice}").ConfigureAwait(false);
+                    $"{Reported(fault, label)} and your safety policy is set to skip: the current instructions were skipped.{advice}").ConfigureAwait(false);
             } else {
                 await PublishActionAsync(fault, "gave_up", persistAs: "gave_up:abort", extra: p => {
                     p["terminal"] = "abort";
                     p["aborted_runs"] = acted;
                 }).ConfigureAwait(false);
                 await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{what} — sequence aborted",
-                    $"'{label}' reported {fault.Details} and your safety policy is set to abort: {acted} run(s) aborted, the mount was not parked.{advice}").ConfigureAwait(false);
+                    $"{Reported(fault, label)} and your safety policy is set to abort: {acted} run(s) aborted, the mount was not parked.{advice}").ConfigureAwait(false);
             }
             return;
         }
@@ -871,7 +875,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
         await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{what} — sequence paused",
-            $"'{label}' reported {fault.Details}: {paused.Count} run(s) paused so no unguided frame burns sky time. "
+            $"{Reported(fault, label)}: {paused.Count} run(s) paused so no unguided frame burns sky time. "
             + $"They resume on their own once the guider is back; otherwise Resume them.{advice}").ConfigureAwait(false);
 
         var current = fault;
@@ -894,7 +898,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                     }
                     // Not after the grace: that check failed before the runs were paused, and the user was told just now.
                     if (!(cameraStayedGone && ReferenceEquals(current, fault)) && !retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
-                        await TellStillTryingAsync(retry, label, paused, guided: false, camera: !guided).ConfigureAwait(false);
+                        await TellStillTryingAsync(retry, label, paused, guided: false, camera: !guided, CameraLostSentence(current) + " ").ConfigureAwait(false);
                     }
                     continue;
                 }
@@ -955,6 +959,14 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
     }
 
+    // What the guider reported, in words. A lost guide camera says why, as far as the guider told until now (#1871).
+    private string Reported(EquipmentFaultEvent fault, string label) => fault.Details == "equipment_disconnected"
+        ? $"{CameraLostSentence(fault)} The guider is reconnecting it"
+        : $"'{label}' reported {fault.Details}";
+
+    private string CameraLostSentence(EquipmentFaultEvent fault) =>
+        GuideCameraLoss.Sentence(_guiderEpisodes?.Invoke()?.GuideCameraLost(fault) ?? GuideCameraLoss.Unknown);
+
     // A guider fault with no run to pause or act on: record notify_only and tell the user. A guide camera that
     // comes back within the grace is only recorded: nothing was running, so there is nothing to tell. One that
     // stays gone gets a second episode, which pauses a run started meanwhile, or tells the user from here.
@@ -976,8 +988,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             }
             return;
         }
-        var reason = cameraDrop ? "lost its guide camera and is reconnecting it" : $"reported {fault.Details}";
-        await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, what, $"'{label}' {reason}; {(plan.Skip ? "no target was being imaged" : "no sequence was running")}.{advice}").ConfigureAwait(false);
+        await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, what, $"{Reported(fault, label)}; {(plan.Skip ? "no target was being imaged" : "no sequence was running")}.{advice}").ConfigureAwait(false);
         if (!cameraDrop) {
             return;
         }
@@ -1417,18 +1428,19 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     // The one "still trying" notice of an episode, sent only while the runs are still the daemon's. [camera] =
     // an unguided run waits for its guide camera; [guided] = a guiding start failed (else no guide frames yet).
-    private async Task TellStillTryingAsync(GuiderRetry retry, string label, IReadOnlyList<Guid> paused, bool guided, bool camera) {
+    private async Task TellStillTryingAsync(GuiderRetry retry, string label, IReadOnlyList<Guid> paused, bool guided, bool camera,
+            string why = "") {
         if (retry.Told || !await AnyStillDaemonPausedAsync(paused).ConfigureAwait(false)) {
             return;
         }
         retry.Told = true;
         var title = camera ? "Guide camera not back yet — still trying, sequence stays paused"
             : "Guiding not back yet — still trying, sequence stays paused";
-        await NotifyFaultQuietlyAsync(DeviceType.Guider, NotificationSeverity.Warning, title, camera
+        await NotifyFaultQuietlyAsync(DeviceType.Guider, NotificationSeverity.Warning, title, why + (camera
             ? $"'{label}' sends no guide frames yet, so {paused.Count} run(s) stay paused. "
               + "Ara keeps checking and resumes them once the guide camera is back. You can also Resume them yourself."
             : $"'{label}' did not {(guided ? "restart guiding and settle" : "send guide frames")} yet, so {paused.Count} run(s) stay paused "
-              + "and no unguided frame is taken. Ara keeps trying and resumes them once guiding is back. You can also Resume them yourself.")
+              + "and no unguided frame is taken. Ara keeps trying and resumes them once guiding is back. You can also Resume them yourself."))
             .ConfigureAwait(false);
     }
 
