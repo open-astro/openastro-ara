@@ -283,6 +283,9 @@ public partial class Program {
         builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory, OpenAstroAra.PlateSolving.PlateSolverFactoryProxy>();
         // The main camera's orientation on the sky from its last solve: a light's star stretch reads in RA/Dec terms.
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.SkyOrientationMemo>();
+        // #2361 — how the camera stands in each live solve: an off-axis guider that turned with it calibrates again.
+        builder.Services.AddSingleton(sp => new OpenAstroAra.Server.Services.CameraAngleFeed(
+            (angle, dec, mirrored) => sp.GetService<GuiderService>()?.CameraAngleSeen(angle, dec, mirrored)));
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPlateSolveService, OpenAstroAra.Server.Services.PlateSolveService>();
         // §28 centering — slew → solve → sync → re-slew loop over live equipment (the §58.4 flip recenter uses it).
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.ICenteringService, OpenAstroAra.Server.Services.CenteringService>();
@@ -1496,7 +1499,8 @@ public partial class Program {
                         sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()),
                 () => sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>().ActiveProfile?.PlateSolveSettings.RotationTolerance ?? 1.0,
                 () => sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>().ActiveProfile?.PlateSolveSettings.ExposureTime ?? 2.0,
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RotationAssistService>>()));
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RotationAssistService>>(),
+                sp.GetRequiredService<CameraAngleFeed>()));
         // #1299 — the Bahtinov mask focus readout (Setup → Smart Focus → Main telescope): the main camera through
         // the analysis seam, the profile's optics for the focus zone. It refuses to start while an autofocus run
         // or a sequence has the camera (and those refuse to start while it runs — see the run guards).

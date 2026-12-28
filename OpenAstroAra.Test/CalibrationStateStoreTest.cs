@@ -84,6 +84,24 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_calibration_from_before_the_camera_angle_loads_and_a_newer_one_keeps_it() {
+            var dir = TempDir();
+            try {
+                File.WriteAllText(Path.Combine(dir, "profile.json"),
+                    """{"calibration_state":{"guider_calibration":{"at_utc":"2026-12-18T04:00:00+00:00","rig_key":"rig","dec_deg":3}}}""");
+                var store = new FileProfileStore(dir);
+                var old = store.GetCalibrationState();
+                Assert.That((old.GuiderCalibration?.RigKey, old.GuiderCalibration?.CameraAngle, old.CameraAngle), Is.EqualTo(("rig", (CameraAngleDto?)null, (CameraAngleDto?)null)));
+
+                var state = old with { GuiderCalibration = old.GuiderCalibration! with { CameraAngle = new CameraAngleDto(10, 20, true) }, CameraAngle = new CameraAngleDto(35, 41, true) };
+                store.PutCalibrationState(state);
+                Assert.That(new FileProfileStore(dir).GetCalibrationState(), Is.EqualTo(state), "after a restart (#2361)");
+            } finally {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [Test]
         public void A_partial_block_back_fills_the_missing_entry() {
             var dir = TempDir();
             try {

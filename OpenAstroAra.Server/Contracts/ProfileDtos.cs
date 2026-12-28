@@ -154,9 +154,15 @@ public sealed record GuiderCalibrationEntryDto(
     bool Valid = false,
     DateTimeOffset? LastBuiltAt = null);
 
+/// <summary>#2361 — how the main camera stood on the sky in a plate solve: its position angle (from north through east),
+/// the declination of the picture and whether the picture was mirrored. An off-axis guider turns with this camera.
+/// Daemon-owned derived state.</summary>
+public sealed record CameraAngleDto(double PositionAngleDeg, double DecDeg, bool Mirrored);
+
 /// <summary>The Checklist's Guiding step: when a guider calibration or a Guiding Assistant run was made, on which
 /// guide rig (guide camera, guide optics, guider mount: <c>GuidingRigKey</c>), where the mount pointed (Dec) and,
-/// for an off-axis guider, the rotator's angle then. Daemon-owned derived state.
+/// for an off-axis guider, the rotator's angle then. <c>CameraAngle</c>: the last camera angle known when the guider
+/// calibrated (#2361); null = none was known, a later look did not match, or an older server wrote the record. Daemon-owned derived state.
 /// <para>A Guiding Assistant record of 10 minutes or more also keeps the drift-based polar error the guider measured
 /// (<c>DriftPolarErrorArcmin</c>, a lower bound when <c>DriftPolarLowerBound</c>), how long it sampled
 /// (<c>DriftSeconds</c>), when (<c>DriftAtUtc</c>) and at which Dec; a shorter run keeps the last long run's.</para></summary>
@@ -169,7 +175,8 @@ public sealed record GuidingTuneRecordDto(
     bool? DriftPolarLowerBound = null,
     double? DriftSeconds = null,
     DateTimeOffset? DriftAtUtc = null,
-    double? DriftDecDeg = null);
+    double? DriftDecDeg = null,
+    CameraAngleDto? CameraAngle = null);
 
 /// <summary>§30.7.4 calibration-state block, guider slice (e-4b-2): the §63.6 dark-library and
 /// defect-map builds stamp their entry on completion, so "when did I last build darks for this
@@ -180,12 +187,15 @@ public sealed record GuidingTuneRecordDto(
 /// Guiding Assistant run, each with the guide rig it was made on (<see cref="GuidingTuneRecordDto.RigKey"/>).
 /// Null = none yet. A new guide camera or mount drops both.</para>
 /// <para><c>GuideDarks</c>: the guide darks Ara built per binning (<see cref="GuideDarksRecordDto"/>); null = none.</para>
+/// <para><c>CameraAngle</c>: how the main camera stood at the last look, kept for an off-axis guider only (#2361). When it
+/// differs from the angle in <c>GuiderCalibration</c>, the camera turned after the guider calibrated.</para>
 public sealed record CalibrationStateDto(
     GuiderCalibrationEntryDto DarkLibrary,
     GuiderCalibrationEntryDto DefectMap,
     GuidingTuneRecordDto? GuiderCalibration = null,
     GuidingTuneRecordDto? GuidingAssistant = null,
-    GuideDarksRecordDto? GuideDarks = null) {
+    GuideDarksRecordDto? GuideDarks = null,
+    CameraAngleDto? CameraAngle = null) {
 
     /// <summary>The never-calibrated default (both entries invalid, no timestamps).</summary>
     public static CalibrationStateDto Empty { get; } = new(new GuiderCalibrationEntryDto(), new GuiderCalibrationEntryDto());

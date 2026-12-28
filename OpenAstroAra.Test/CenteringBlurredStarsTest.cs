@@ -56,6 +56,7 @@ namespace OpenAstroAra.Test {
             public AutofocusRunTracker AutofocusRuns { get; } = new();
             public Mock<IPlateSolveMount> Mount { get; } = new();
             public CenteringService Service { get; }
+            public List<(double Angle, double Dec, bool Mirrored)> CameraAngles { get; } = new();
 
             public Rig(RigOccupancy? occupancy = null, params PlateSolveResult[] centres) {
                 _centres = new(centres);
@@ -94,7 +95,8 @@ namespace OpenAstroAra.Test {
                         It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(), It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                     .Returns(centering.Object);
                 Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IPlateSolveCamera>(), Mount.Object, Mock.Of<IMountMotionControl>(), Mock.Of<IPlateSolveFilterWheel>(),
-                    Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>(), Mock.Of<IRotatorMediator>(), autofocus: Autofocus.Object, occupancy: occupancy, autofocusRuns: AutofocusRuns);
+                    Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>(), Mock.Of<IRotatorMediator>(), autofocus: Autofocus.Object, occupancy: occupancy, autofocusRuns: AutofocusRuns,
+                    cameraAngles: new CameraAngleFeed((angle, dec, mirrored) => CameraAngles.Add((angle, dec, mirrored))));
             }
 
             public Task<PlateSolveResult> CenterForTheUserAsync(CancellationToken token = default) =>
@@ -196,6 +198,26 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Seen, Has.All.Matches<CaptureSolverParameter>(p => p!.StarCheck == StarCheck.NameTheCause));
             Assert.That(rig.Calls, Has.None.EqualTo("focus"));
             Assert.That((rig.Seen[0].QuietWhenUnsolved, rig.Seen[1].QuietWhenUnsolved), Is.EqualTo((true, true)), "the flip tells the user itself, with and without its safety check");
+        }
+
+        // ─── how the camera stands (#2361) ───
+
+        [TestCase("a step", true, 1)]
+        [TestCase("a step with a rotator", true, 1)]
+        [TestCase("the user or the flip", true, 1)]
+        [TestCase("a step", false, 0)]
+        [TestCase("the user or the flip", false, 0)]
+        public async Task Every_centering_that_worked_says_how_the_camera_stands(string who, bool works, int reports) {
+            var solve = new PlateSolveResult { Success = works, Coordinates = Target, PositionAngle = 33, Flipped = true };
+            using var rig = new Rig(centres: solve);
+
+            await (who switch {
+                "a step" => rig.Service.CenterAsync(Target, NoProgress, CancellationToken.None),
+                "a step with a rotator" => rig.Service.CenterAndRotateAsync(Target, 0, NoProgress, CancellationToken.None),
+                _ => (Task)rig.Service.CenterOnTarget(Target, null, null, CancellationToken.None),
+            });
+
+            Assert.That(rig.CameraAngles, Is.EqualTo(Enumerable.Repeat((33d, 20d, true), reports)).AsCollection);
         }
 
         // ─── a Center the user asked for ───
