@@ -21,9 +21,6 @@ using ASCOM.Alpaca.Clients;
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -35,10 +32,9 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// §14e — the real <see cref="FilterWheelService"/> also serves the Sequencer's
-/// <see cref="IFilterWheelMediator"/> (playbook §8.1: one singleton backs both the REST service and
-/// the mediator), so the <c>SwitchFilter</c> instruction drives the live Alpaca filter wheel instead
-/// of the <c>HeadlessFilterWheelMediator</c> stub.
+/// #1545 / ADR 0023 — the real <see cref="FilterWheelService"/> also serves the Sequencer's <see cref="IFilterWheelRole"/>
+/// and the daemon's own <see cref="IFilterWheelPort"/>: one singleton backs the REST service and both, so a plan's
+/// <c>SwitchFilter</c> drives the live wheel.
 ///
 /// <c>SwitchFilter</c> resolves its target filter by name/position against
 /// <c>ActiveProfile.FilterWheelSettings.FilterWheelFilters</c>, so on the first slot read of each
@@ -46,10 +42,10 @@ namespace OpenAstroAra.Server.Services;
 /// import-on-connect semantics): entries at positions the device still has are preserved (they may
 /// carry user-edited autofocus settings), entries beyond the device's slot count are removed, and
 /// missing positions are added from the device's names/offsets. The instruction then reads
-/// <see cref="GetInfo"/> (Validate → <c>Connected</c>) and calls <see cref="ChangeFilter"/>
+/// <see cref="GetReading"/> (Validate → <c>Connected</c>) and calls <see cref="ChangeFilter"/>
 /// (Execute), which blocks on a bounded wait until the wheel reports the target position.
 /// </summary>
-public sealed partial class FilterWheelService : IFilterWheelMediator {
+public sealed partial class FilterWheelService : IFilterWheelPort {
 
     // ADR 0011 rule 5: the filter-change command's timeout values and terminal condition. Hard timeout = wall-clock
     // ceiling for the blocking Position write (a hung HTTP call must not pin the sequence thread); the settle
@@ -69,7 +65,7 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     private DeviceCommand Command => new(CommandPolicy, _faults, _logger);
     // Guards every access to the active profile's FilterWheelFilters collection within the daemon:
     // ObservableCollection is not safe for concurrent read+write, the import-on-connect mutates it
-    // on the refresh thread, and GetInfo/ChangeFilter iterate it on the sequence thread. Deliberately
+    // on the refresh thread, and GetReading/ChangeFilter iterate it on the sequence thread. Deliberately
     // separate from _gate (the import must not run inside _gate — observable-callback re-entry) and
     // never nested inside it (readers snapshot under this lock BEFORE taking _gate).
     // #1298 — static and shared with ManualFilterWheelService: both wheels write the same profile
@@ -77,47 +73,31 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     // wheel's sync. One lock for the one collection.
     internal static readonly object ProfileFiltersLock = new();
 
-    /// <summary>
-    /// Synchronous live snapshot for the Sequencer, served from the §32.4 cache (no blocking HTTP on
-    /// the sequence thread). Never throws after Dispose — a running sequence may poll during
-    /// shutdown, in which case it reports "not connected". <c>SelectedFilter</c> resolves the cached
-    /// wheel position against the active profile's filter list (falling back to the device slot
-    /// names), mirroring how NINA surfaces the current filter.
-    /// </summary>
-    public FilterWheelInfo GetInfo() {
+    // From the §32.4 cache (no blocking HTTP on the sequence thread). Live is null after Dispose: "not connected" then, not a
+    // throw. A wheel that turns has no current slot, so no filter.
+    public FilterWheelReading GetReading() {
         var profileSnapshot = SnapshotProfileFilters();
         lock (_gate) {
-            var connected = _lifecycle.Live is not null;
-            var runtime = _runtime;
-            var slots = _slots;
-            var info = new FilterWheelInfo {
-                Connected = connected,
-                Name = _lifecycle.Device?.Name ?? string.Empty,
-                DeviceId = _lifecycle.Device?.UniqueId ?? string.Empty,
-                IsMoving = connected && runtime.State == "moving",
-            };
-            if (connected && runtime.CurrentSlot is int position) {
-                var resolved = ResolveFilter(profileSnapshot, slots, position);
-                if (resolved is not null) {
-                    info.SelectedFilter = resolved;
-                }
-            }
-            return info;
+            return _lifecycle.Live is null
+                ? default
+                : new FilterWheelReading(Connected: true,
+                    _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, _slots, position) : null);
         }
     }
 
+    public string? GetInstalledFilter() => GetReading().Filter?.Name;
+
     /// <summary>
-    /// Drives the wheel to <paramref name="inputFilter"/>'s position and blocks on a bounded wait
-    /// until the device reports it (ASCOM reads <c>Position == -1</c> while rotating). Returns the
-    /// filter actually reached (profile/slot-resolved). An UNCONFIRMED change (jam / stalled write /
+    /// Drives the wheel to <paramref name="filter"/>'s position and blocks on a bounded wait
+    /// until the device reports it (ASCOM reads <c>Position == -1</c> while rotating). An UNCONFIRMED change (jam / stalled write /
     /// dropped link) throws <see cref="SequenceEntityFailedException"/> so the instruction's §42.2
     /// retry/failure machinery engages — safe to retry, since re-issuing the same target against a
     /// wheel that did reach it settles immediately. A change that cannot be sent throws
     /// <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
     /// whatever filter is in. Genuine sequencer cancellation propagates.
     /// </summary>
-    public async Task<FilterInfo> ChangeFilter(FilterInfo inputFilter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
-        ArgumentNullException.ThrowIfNull(inputFilter);
+    public async Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
+        ArgumentNullException.ThrowIfNull(filter);
         IFilterWheelDevice? client;
         IReadOnlyList<FilterSlotDto>? slots;
         lock (_gate) {
@@ -125,7 +105,7 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
             slots = _slots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
-        var target = inputFilter.Position;
+        var target = filter.Position;
         if (client is not null) {
             // #1066/#1079 — a sequence's SwitchFilter is a deliberate position: retire the
             // first-connect home (and any in-flight one) FIRST, before the slot-list wait below
@@ -142,24 +122,20 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
             slots = await WaitForSlotsAsync(client, token).ConfigureAwait(false);
         }
         if (client is null || !_lifecycle.IsLive(client)) {
-            throw NoFilterChange(inputFilter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
+            throw NoFilterChange(filter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
         }
         // Without the slot count a position out of range could be written to the device.
         if (slots is null) {
-            throw NoFilterChange(inputFilter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
+            throw NoFilterChange(filter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
         }
         if (target < 0 || target >= slots.Count) {
-            throw NoSuchFilter(inputFilter, slots.Count);
+            throw NoSuchFilter(filter, slots.Count);
         }
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
         // Safe to retry: re-issuing the same target against a wheel that DID land settles immediately.
         await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
         await ApplyFocusOffsetAsync(target, token).ConfigureAwait(false); // before the run's next exposure
-        var profileSnapshot = SnapshotProfileFilters();
-        lock (_gate) {
-            return ResolveFilter(profileSnapshot, _slots, target) ?? inputFilter;
-        }
     }
 
     // Why a filter change did not go out; the hand-turned wheel says it the same way.
@@ -246,7 +222,7 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     }
 
     // One Position read of a change that waits for the wheel (null: it failed), folded straight into the §32.4 runtime
-    // cache so GetInfo stays current WITHOUT a second Position read per tick. A failed read, and one from before a newer
+    // cache so GetReading stays current WITHOUT a second Position read per tick. A failed read, and one from before a newer
     // change was sent, keep the prior cached runtime.
     private short? PollPosition(IFilterWheelDevice client) {
         int changes;
@@ -438,30 +414,6 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
             }
         }
     }
-
-    // Connection lifecycle is REST-driven; these mirror the headless stub. The instruction never
-    // calls them.
-    public Task<bool> Connect() => Task.FromResult(false);
-    public Task Disconnect() => Task.CompletedTask;
-    public Task<IList<string>> Rescan() => Task.FromResult<IList<string>>(new List<string>());
-
-    public void RegisterHandler(object handler) { }
-    public void RegisterConsumer(IFilterWheelConsumer consumer) { }
-    public void RemoveConsumer(IFilterWheelConsumer consumer) { }
-    public void Broadcast(FilterWheelInfo deviceInfo) { }
-
-    public string Action(string actionName, string actionParameters) => string.Empty;
-    public string SendCommandString(string command, bool raw = true) => string.Empty;
-    public bool SendCommandBool(string command, bool raw = true) => false;
-    public void SendCommandBlind(string command, bool raw = true) { }
-
-    public IDevice GetDevice() =>
-        throw new NotSupportedException(
-            "FilterWheelService does not expose a raw ASCOM IDevice; the Sequencer uses GetInfo()/ChangeFilter and connection is driven through the REST surface.");
-
-    public event Func<object, EventArgs, Task>? Connected;
-    public event Func<object, EventArgs, Task>? Disconnected;
-    public event Func<object, FilterChangedEventArgs, Task>? FilterChanged;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Imported {Count} filters from the connected wheel into the active profile")]
     private partial void LogProfileFiltersImported(int count);

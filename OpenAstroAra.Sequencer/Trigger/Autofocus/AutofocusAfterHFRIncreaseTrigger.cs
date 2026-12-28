@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -35,7 +35,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
     ///
     /// Headless re-port of NINA's AutofocusAfterHFRIncreaseTrigger: per-frame HFR points come
     /// from the <see cref="IImageHistory"/> seam (only LIGHT frames with a positive HFR count),
-    /// the current filter from <see cref="IFilterWheelMediator"/> (points are per-filter — a
+    /// the current filter from <see cref="IFilterWheelRole"/> (points are per-filter — a
     /// filter change resets what "the trend" means), and the trend itself is a plain
     /// least-squares line (NINA used Accord's SimpleLinearRegression; two-variable OLS is
     /// small enough to carry inline and keeps Accord out of this project).
@@ -43,20 +43,20 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
     [JsonObject(MemberSerialization.OptIn)]
     public class AutofocusAfterHFRIncreaseTrigger : SequenceTrigger {
 
-        public AutofocusAfterHFRIncreaseTrigger(IImageHistory? history = null, IFilterWheelMediator? filterWheelMediator = null, IAutofocusConditionGate? conditionGate = null) : base() {
+        public AutofocusAfterHFRIncreaseTrigger(IImageHistory? history = null, IFilterWheelRole? filterWheel = null, IAutofocusConditionGate? conditionGate = null) : base() {
             this.history = history;
-            this.filterWheelMediator = filterWheelMediator;
+            this.filterWheel = filterWheel;
             this.conditionGate = conditionGate;
             Amount = 5;
             SampleSize = 10;
         }
 
-        private AutofocusAfterHFRIncreaseTrigger(AutofocusAfterHFRIncreaseTrigger cloneMe) : this(cloneMe.history, cloneMe.filterWheelMediator, cloneMe.conditionGate) {
+        private AutofocusAfterHFRIncreaseTrigger(AutofocusAfterHFRIncreaseTrigger cloneMe) : this(cloneMe.history, cloneMe.filterWheel, cloneMe.conditionGate) {
             CopyMetaData(cloneMe);
         }
 
         private readonly IImageHistory? history;
-        private readonly IFilterWheelMediator? filterWheelMediator;
+        private readonly IFilterWheelRole? filterWheel;
         private readonly IAutofocusConditionGate? conditionGate;
 
         public override object Clone() {
@@ -160,10 +160,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
             // no points and the trigger stays quiet, instead of mixing filters into one
             // trend where a bandpass-driven HFR difference could spuriously fire (or mask)
             // an autofocus.
-            var fwInfo = filterWheelMediator?.GetInfo();
-            var currentFilter = fwInfo is { Connected: true, SelectedFilter: not null }
-                ? fwInfo.SelectedFilter.Name
-                : null;
+            var currentFilter = filterWheel?.GetReading().Filter?.Name;
             Filter = currentFilter ?? string.Empty;
             points = points.Where(x => x.Filter == currentFilter);
 

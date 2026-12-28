@@ -31,8 +31,8 @@ namespace OpenAstroAra.Server.Services;
 /// background operation). Its lifecycle (generation supersede, §32.4 background-refresh cache, the §42.3
 /// probe and read health) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011); the #1066
 /// first-connect home rides on its session hooks.
-/// Mirrors the established control-device template. REST-only — the <c>IFilterWheelMediator</c>
-/// unification (SwitchFilter instruction) is the follow-up.
+/// Mirrors the established control-device template. The Sequencer's and the daemon's own use of it
+/// is in the Sequencer file.
 /// </summary>
 public sealed partial class FilterWheelService : IFilterWheelService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
