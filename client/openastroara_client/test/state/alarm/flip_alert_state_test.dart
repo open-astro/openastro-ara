@@ -12,6 +12,19 @@ import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import '../../support/flip_alert_rig.dart';
 import '../../support/section_load.dart';
 
+/// A player whose sound never gets ready, as with a sound server that hangs.
+class _Slow extends RecordingPlayer {
+  @override
+  Future<void> playLoop(String assetPath) async {
+    await super.playLoop(assetPath);
+    await Completer<void>().future;
+  }
+
+  bool gone = false;
+  @override
+  void dispose() => gone = true;
+}
+
 /// #1589 — the alert before a flip on a profile with no confirmed flip. On the
 /// rig night of 2026-12-15 the mount moved 10 min 36 s after it was announced.
 void main() {
@@ -28,9 +41,10 @@ void main() {
     void Function(FakeAsync async, FlipRig rig, ProviderContainer c) body, {
     bool linkUp = true,
     bool companion = false,
+    RecordingPlayer? player,
     void Function(FlipRig rig)? before,
   }) => fakeAsync((async) {
-    final rig = FlipRig(linkUp: linkUp, companion: companion);
+    final rig = FlipRig(linkUp: linkUp, companion: companion, player: player);
     before?.call(rig);
     final c = ProviderContainer(overrides: rig.overrides);
     c.listen(flipAlertProvider, (_, _) {});
@@ -270,6 +284,31 @@ void main() {
       async.elapse(const Duration(seconds: 30));
       expect(c.read(flipAlertProvider), isNotNull);
       expect(rig.player.calls, isEmpty);
+    });
+  });
+
+  test('Keep going reaches a player that still waits for its sound', () {
+    final player = _Slow();
+    run(player: player, (async, rig, c) {
+      rig.frame();
+      async.elapse(const Duration(seconds: 5));
+      expect(player.ringing, isTrue);
+      unawaited(act(c, FlipAlertAction.keepGoing));
+      settle(async);
+      expect(player.ringing, isFalse);
+    });
+  });
+
+  test('a player that still waits for its sound goes with the alert', () {
+    final player = _Slow();
+    run(player: player, (async, rig, c) {
+      rig.frame();
+      async.elapse(const Duration(seconds: 5));
+      expect(player.ringing, isTrue);
+      c.dispose();
+      settle(async);
+      expect(player.ringing, isFalse);
+      expect(player.gone, isTrue);
     });
   });
 

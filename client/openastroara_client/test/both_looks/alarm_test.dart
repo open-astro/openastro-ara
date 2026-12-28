@@ -8,10 +8,12 @@ import 'package:openastroara/state/alarm/alarm_sound_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/last_place_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
+import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/safety_alarm.dart';
 
+import '../support/section_load.dart';
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
@@ -200,6 +202,31 @@ void main() {
       expect(find.text('SAFETY ALERT').hitTestable(), findsOneWidget);
       expect(find.text(why).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Silence alarm'));
+      await settle(tester);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final look in Look.values) {
+    testWidgets('${look.title}: with Sound alert off the alarm keeps an earlier reason to itself', (
+      tester,
+    ) async {
+      final link = RigLink();
+      final shell = await showLook(tester, look, FakeRig(), socket: link.call);
+      await tester.runAsync(
+        () => loadSection(shell, notificationsSettingsProvider, 'notifications'),
+      );
+      await shell
+          .read(alarmSoundProblemProvider.notifier)
+          .ring(() async => throw const AlarmSoundMissing(AlarmSoundProblem.noOutput));
+      link.send('safety.unsafe');
+      await settle(tester);
+      expect(find.textContaining('No alarm sound').hitTestable(), findsOneWidget);
+      shell.read(notificationsSettingsProvider.notifier).setSoundAlert(false);
+      await settle(tester);
+      expect(find.text('SAFETY ALERT').hitTestable(), findsOneWidget);
+      expect(find.textContaining('No alarm sound'), findsNothing);
       await tester.tap(find.text('Silence alarm'));
       await settle(tester);
       await closeLook(tester, shell);

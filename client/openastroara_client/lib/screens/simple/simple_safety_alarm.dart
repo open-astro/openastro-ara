@@ -274,7 +274,7 @@ class _SimpleAlarmFace extends ConsumerWidget {
             ),
             Text(
               // Pending: the silent delay (or the tone is muted).
-              switch (ref.watch(alarmSoundProblemProvider)) {
+              switch (ref.watch(alarmSilentReasonProvider)) {
                 final silent? => alarmSoundText(context.l10n, silent),
                 null when alarm.ringing => context.l10n.safetyRinging,
                 null => context.l10n.safetySilenceBefore,
@@ -291,7 +291,7 @@ class _SimpleAlarmFace extends ConsumerWidget {
                 ref.watch(notificationsSettingsProvider).value?.soundAlert !=
                     false)
               Text(
-                ref.watch(alarmSoundProblemProvider) == null
+                ref.watch(alarmSilentReasonProvider) == null
                     ? context.l10n.safetyAlarmPhoneNote
                     : context.l10n.safetyAlarmPhoneNoteSilent,
                 textAlign: TextAlign.center,

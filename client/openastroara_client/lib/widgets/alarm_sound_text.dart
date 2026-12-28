@@ -6,6 +6,7 @@ String alarmSoundText(AppLocalizations l10n, AlarmSoundProblem problem) =>
     switch (problem) {
       AlarmSoundProblem.noBasePlugins => l10n.alarmSoundNoPlugins('base'),
       AlarmSoundProblem.noGoodPlugins => l10n.alarmSoundNoPlugins('good'),
-      AlarmSoundProblem.noOutput => l10n.alarmSoundNoOutput,
+      AlarmSoundProblem.noOutput ||
+      AlarmSoundProblem.noAnswer => l10n.alarmSoundNoOutput,
       AlarmSoundProblem.failed => l10n.alarmSoundFailed,
     };

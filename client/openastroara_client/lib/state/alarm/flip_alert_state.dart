@@ -142,7 +142,6 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
   bool _delayOver = false;
   bool _ringing = false;
   SafetyAlarmPlayer? _player;
-  Future<void> _audio = Future<void>.value();
   late SafetyAlarmHaptics _haptics;
 
   @override
@@ -151,9 +150,8 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
     _haptics = ref.read(flipAlertHapticsProvider);
     ref.onDispose(() {
       _endSound();
-      final player = _player;
+      _player?.dispose();
       _player = null;
-      unawaited(_audio.whenComplete(() => player?.dispose()));
     });
     ref.listen(wsEventsProvider, (_, next) {
       if (next.asData?.value case final event?) _onEvent(event);
@@ -418,12 +416,12 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
     );
   }
 
-  /// One command after the other, so a stop never lands before its start.
+  /// At once: a stop ends a start that still waits for its sound.
   void _play(Future<void> Function(SafetyAlarmPlayer player) command) {
     final player = _player ??= ref.read(flipAlertPlayerProvider)();
-    _audio = _audio
-        .then((_) => command(player))
-        .catchError((Object e) => debugPrint('flip alert sound failed: $e'));
+    unawaited(
+      command(player).catchError((Object e) => debugPrint('flip alert sound failed: $e')),
+    );
   }
 }
 

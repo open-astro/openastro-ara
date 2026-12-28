@@ -1,0 +1,4 @@
+### Fixed (alarms)
+- **An alarm no longer freezes the Linux app** (#2357): before an alarm sounded, the app looked for a sound output and waited for it without a limit. With a sound server that hangs, **Silence** and **Emergency Stop** did not react. The app now looks in the background. The buttons work during that time, and after 3 seconds the alarm says that this computer has no sound output. If the sound server is only slow, the alarm still sounds as soon as it answers.
+- **Silence ends an alarm that is about to sound** (#2357): on all systems, a tone could start after you pressed **Silence**, if you pressed it in the short time while the sound was made ready.
+- **No reason of an earlier alarm with Sound alert off** (#2357): the meridian flip warning and the safety alarm could say "No alarm sound" because of an earlier alarm, although **Sound alert** was off. They now say it only when it is on.
