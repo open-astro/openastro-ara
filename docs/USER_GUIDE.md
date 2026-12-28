@@ -733,10 +733,13 @@ Ara assumes you're asleep while it works:
   (next item).
 - **Use telescope side of pier** (Settings → Unattended running → When to stop, on by default)
   lets Ara trust the pier side the mount reports: it skips a flip the mount says is already done
-  and checks the side changed after the flip. Turn it off if this mount reports the wrong side,
-  or its driver works the side out from the hour angle (a flip that never
-  comes after the target crosses the meridian is the sign). Ara then flips by time alone and does
+  and checks the side changed after the flip. Turn it off only if this mount reports the wrong side.
+  Leave it on for a mount whose driver works the side out from the hour angle: Ara remembers the side
+  the mount was on before the meridian. With the switch off, Ara flips by time alone and does
   not check the pier side afterwards, so watch a flip by eye. The other flip checks stay on.
+  When clouds or a pause hold a plan past the whole flip time, Ara flips before the next frame if the plan
+  was on this target before the meridian. If a go-to turned the mount in the meantime, it stays
+  on its side and only the flip routine runs once more.
   A mount that reports no side at all needs no change. Ara treats it as if the switch were off:
   it flips once for each target by time alone and cannot check the side afterwards, so watch a
   flip by eye. If the flip go-to leaves such a mount on its old side (a mount set to flip later

@@ -57,6 +57,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         private Coordinates? lastFlipCoordinates;
         // #1134 — where the mount pointed when a boundary last found it on the west side before the meridian; null once it flipped.
         private Coordinates? _westBeforeMeridian;
+        // #2356 — the same for a pier side that decides nothing (switched off, or not reported): where a boundary last found
+        // the target before the meridian. Null once it flipped, once the mount is at another target, or once it says it is on the east side.
+        private Coordinates? _beforeMeridianByTime;
         // #1589 — a flip failed and the run waits for the user. Until the mount is found connected, unparked
         // and tracking again no frame is taken: the trigger pauses the run again instead of skipping the
         // parked mount. Set and cleared on the run's flow, read by Resume on a request thread. Each
@@ -317,6 +320,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 // (the record is read with side of pier off, and with it on while the mount reports no side).
                 lastFlipTime = DateTime.Now;
                 lastFlipCoordinates = target;
+                _beforeMeridianByTime = null;
                 success = false;
                 mountFlipped = true;
                 _guidingLostAfterFlip = true;
@@ -364,6 +368,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             // Record the successful flip so the dedup guard skips a redundant re-flip for the same target.
             _flipOwed = false;
             _westBeforeMeridian = null;
+            _beforeMeridianByTime = null;
             _parkedByFailedFlip = false;
             _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.Now;
@@ -486,6 +491,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         public override void AfterParentChanged() {
             _flipOwed = false;
             _westBeforeMeridian = null;
+            _beforeMeridianByTime = null;
             _guidingOwed = false;
             _parkedByFailedFlip = false;
             _guidingLostAfterFlip = false;
@@ -642,6 +648,15 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 return false;
             }
 
+            var sideNow = OpenAstroAra.Astrometry.MeridianFlip.ExpectedPierSide(telescopeInfo.Coordinates, Angle.ByHours(telescopeInfo.SiderealTime));
+            if (UseSideOfPier && telescopeInfo.SideOfPier == PierSide.pierEast) {
+                _beforeMeridianByTime = null;
+            } else if (sideNow == PierSide.pierWest) {
+                _beforeMeridianByTime = telescopeInfo.Coordinates;
+            } else if (_beforeMeridianByTime is { } before && (before - telescopeInfo.Coordinates).Distance.Degree >= 1) {
+                _beforeMeridianByTime = null;
+            }
+
             var nextInstructionTime = nextItem?.GetEstimatedDuration().TotalSeconds ?? 0;
             // For the countdown only (Forecast): the length of the last item that has one. A trigger on a
             // target's Imaging group is also asked before a filter change and before a filter loop, both
@@ -721,6 +736,13 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
                     if (noRemainingTime) {
                         Logger.Info($"Meridian Flip - (Side of Pier usage is disabled) No more remaining time available before flip. Max remaining time {maximumTimeRemaining}, next instruction time {nextInstructionTime}. Flip should happen now");
+                        return true;
+                    } else if (_beforeMeridianByTime is not null && sideNow == PierSide.pierEast
+                            && maximumTimeRemaining > TimeSpan.FromHours(1) + TimeSpan.FromMinutes(MaxMinutesAfterMeridian)) {
+                        // #2356, past NINA: the run was held over the whole flip window, so the time left counts to the next
+                        // meridian. This trigger saw the target before the meridian and made no flip since: the flip is late.
+                        // A mount that a go-to already turned stays where it is, and the routine runs once for nothing.
+                        Logger.Info("Meridian Flip - (No side of pier to go by) The target crossed the meridian while the run was held, and no flip was made since. Flip should happen now");
                         return true;
                     } else {
                         Logger.Info($"Meridian Flip - (Side of Pier usage is disabled) There is still time remaining. Max remaining time {maximumTimeRemaining}, next instruction time {nextInstructionTime}");
