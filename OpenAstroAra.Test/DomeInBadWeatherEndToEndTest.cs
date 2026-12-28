@@ -113,7 +113,7 @@ namespace OpenAstroAra.Test {
                 });
             var apps = new Mock<IWsBroadcaster>();
             apps.Setup(a => a.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
-                .Callback<WsEvent, JsonElement, CancellationToken>((sent, _, _) => onEvent?.Invoke(sent.Token)).Returns(Task.CompletedTask);
+                .Callback<WsEvent, JsonElement, CancellationToken>((sent, _, _) => AppsAreTold(sent.Token)).Returns(Task.CompletedTask);
             sequencer = new SequencerService(new SequenceBodyDeserializer(factory), apps.Object, sequencesResolver: () => store.Object, notifications: notifications.Object,
                 centeringResolver: () => centring.Object, telescopeResolver: () => gear.Mount.Service, telescopeServiceResolver: () => gear.Mount.Service,
                 safetyReactionResolver: () => rig.Safety) {

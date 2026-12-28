@@ -33,10 +33,11 @@ namespace OpenAstroAra.Test {
         private readonly HashSet<DeviceType> back = new();
         private volatile bool looksOnlyDuringTheTries;
         private Action<string>? onEvent;
+        private int wentOn; // how many times an app was told that a run goes on
 
         [SetUp]
         public void ConnectTheFaultReaction() {
-            (looksOnlyDuringTheTries, onEvent) = (false, null);
+            (looksOnlyDuringTheTries, onEvent, wentOn) = (false, null, 0);
             back.Clear();
             faultNotices.Clear();
             guider.Reset();
@@ -114,7 +115,15 @@ namespace OpenAstroAra.Test {
             NothingMoved(because);
         }
 
+        private void AppsAreTold(string e) {
+            if (e == WsEventCatalog.SequenceResumed.Token) {
+                Interlocked.Increment(ref wentOn);
+            }
+            onEvent?.Invoke(e);
+        }
+
         private void ToldThatTheRunWaitsForTheirResume(string title) {
+            Assert.That(wentOn, Is.Zero, "it did not run for a moment either");
             var notice = LastFaultNotice();
             Assert.That((notice.Severity, notice.Title), Is.EqualTo((NotificationSeverity.Warning, title + ", sequence still paused")));
             Assert.That(notice.Message, Does.EndWith(FaultReactionService.SkyText).And.Not.Contain("resumed"));
