@@ -40,8 +40,10 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class CenteringServiceTest {
 
-        private static CenteringService CreateSUT(IProfileService profileService, IPlateSolverFactory factory, IPlateSolveMount? mount = null) =>
-            new(profileService, factory, Mock.Of<IPlateSolveCamera>(), mount ?? Mock.Of<IPlateSolveMount>(),
+        private static CenteringService CreateSUT(IProfileService profileService, IPlateSolverFactory factory, IMountMotionControl? mountMotion = null) =>
+            new(profileService, factory, Mock.Of<IPlateSolveCamera>(),
+                Mock.Of<IPlateSolveMount>(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()) == Task.FromResult(true)),
+                mountMotion ?? Mock.Of<IMountMotionControl>(),
                 Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>());
 
         [Test]
@@ -110,7 +112,7 @@ namespace OpenAstroAra.Test {
         // A centre over mocked equipment: the settings start from a usable profile, configure() changes them,
         // and Seen() is the CenterSolveParameter the centering solver was handed.
         private static (CenteringService Sut, Func<CenterSolveParameter?> Seen) CentreWith(Action<Mock<IPlateSolveSettings>> configure,
-                IPlateSolveMount? mount = null) {
+                IMountMotionControl? mountMotion = null) {
             var settings = new Mock<IPlateSolveSettings>();
             settings.SetupGet(s => s.ExposureTime).Returns(5);
             settings.SetupGet(s => s.Binning).Returns((short)1);
@@ -138,17 +140,16 @@ namespace OpenAstroAra.Test {
                     It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(),
                     It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                 .Returns(centeringSolver.Object);
-            return (CreateSUT(profileService.Object, factory.Object, mount), () => seen);
+            return (CreateSUT(profileService.Object, factory.Object, mountMotion), () => seen);
         }
 
         // #2067 — a stop while a picture is taken or solved, the mount standing still, holds the re-slew that follows it.
         [Test]
         public async Task A_stop_of_the_mount_since_the_centre_began_holds_its_next_re_slew([Values] bool forAPlan, [Values] bool byPerson) {
-            var mount = new Mock<IPlateSolveMount>();
-            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var mount = new Mock<IMountMotionControl>();
             var stops = 3L; // from earlier: they hold nothing
-            mount.As<IMountMotionControl>().SetupGet(m => m.AbortEpoch).Returns(() => stops);
-            mount.As<IMountMotionControl>().Setup(m => m.AbortReasonsSince(3)).Returns([byPerson ? MountStopReasons.UserRequest : MountStopReasons.Park]);
+            mount.SetupGet(m => m.AbortEpoch).Returns(() => stops);
+            mount.Setup(m => m.AbortReasonsSince(3)).Returns([byPerson ? MountStopReasons.UserRequest : MountStopReasons.Park]);
             var (sut, seen) = CentreWith(_ => { }, mount.Object);
             using var _ = sut;
 
@@ -280,7 +281,7 @@ namespace OpenAstroAra.Test {
             }
 
             public CenteringService CreateSUT(IProfileStore? profileStore = null, IRotatorMediator? rotator = null) =>
-                new(ProfileService.Object, Factory.Object, Mock.Of<IPlateSolveCamera>(), Telescope.Object,
+                new(ProfileService.Object, Factory.Object, Mock.Of<IPlateSolveCamera>(), Telescope.Object, Mock.Of<IMountMotionControl>(),
                     Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>(), rotator ?? Rotator.Object,
                     profileStore: profileStore);
         }

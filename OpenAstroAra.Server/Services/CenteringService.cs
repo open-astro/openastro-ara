@@ -63,6 +63,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     private readonly IPlateSolverFactory plateSolverFactory;
     private readonly IPlateSolveCamera camera;
     private readonly IPlateSolveMount mount;
+    private readonly IMountMotionControl mountMotion;
     private readonly IPlateSolveFilterWheel filterWheel;
     private readonly IPlateSolveDome dome;
     private readonly IDomeFollower domeFollower;
@@ -79,6 +80,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             IPlateSolverFactory plateSolverFactory,
             IPlateSolveCamera camera,
             IPlateSolveMount mount,
+            IMountMotionControl mountMotion,
             IPlateSolveFilterWheel filterWheel,
             IPlateSolveDome dome,
             IDomeFollower domeFollower,
@@ -96,6 +98,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         this.plateSolverFactory = plateSolverFactory;
         this.camera = camera;
         this.mount = mount;
+        this.mountMotion = mountMotion;
         this.filterWheel = filterWheel;
         this.dome = dome;
         this.domeFollower = domeFollower;
@@ -119,11 +122,10 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     /// <summary>#2067 — each re-slew looks for a stop of the mount only from its own start on. One that came while a picture was
     /// taken or solved (the mount stood still) must hold it too: this throws after any stop since now.</summary>
     private Action HoldAfterMountStop() {
-        var stops = mount as IMountMotionControl;
-        var since = stops?.AbortEpoch;
+        var since = mountMotion.AbortEpoch;
         return () => {
-            if (stops is not null && since is long from && stops.AbortEpoch != from) {
-                throw new MountStoppedException { ByPerson = MountStopWatch.MadeByPerson(stops, from) };
+            if (mountMotion.AbortEpoch != since) {
+                throw new MountStoppedException { ByPerson = MountStopWatch.MadeByPerson(mountMotion, since) };
             }
         };
     }

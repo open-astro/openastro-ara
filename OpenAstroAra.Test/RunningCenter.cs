@@ -69,7 +69,7 @@ namespace OpenAstroAra.Test {
                     It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(),
                     It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                 .Returns(solver.Object);
-            Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IPlateSolveCamera>(), Mediator.Object,
+            Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IPlateSolveCamera>(), Mediator.Object, Mock.Of<IMountMotionControl>(),
                 Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>());
         }
 

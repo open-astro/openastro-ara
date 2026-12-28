@@ -573,6 +573,7 @@ namespace OpenAstroAra.Test {
         [Test] public void PlateSolve_filter_wheel_is_the_live_service() => AssertLive<IPlateSolveFilterWheel, FilterWheelRouter>();
         [Test] public void PlateSolve_mount_is_the_live_service() => AssertLive<IPlateSolveMount, TelescopeService>();
         [Test] public void PlateSolve_dome_is_the_live_service() => AssertLive<IPlateSolveDome, DomeService>();
+        [Test] public void The_mount_whose_stops_hold_a_center_is_the_live_service() => AssertLive<IMountMotionControl, TelescopeService>();
 
         [Test]
         public void The_REST_services_and_their_mediator_aliases_are_one_singleton() {
