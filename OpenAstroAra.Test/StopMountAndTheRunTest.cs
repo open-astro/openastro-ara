@@ -383,8 +383,8 @@ namespace OpenAstroAra.Test {
 
         // The same with a reaction that pauses nothing: the run waits for the user, and also at the next Resume while the mount is parked.
         [Test]
-        public async Task A_park_by_Ara_in_the_autofocus_after_a_flip_holds_the_run_until_the_mount_is_unparked() {
-            await using var night = await FlipNightRig.ConnectAsync(FlipNight());
+        public async Task A_park_by_Ara_in_the_autofocus_after_a_flip_holds_the_run_until_the_mount_is_unparked([Values] bool guided) {
+            await using var night = await FlipNightRig.ConnectAsync(FlipNight() with { Guiding = guided });
             night.During = step => step == "autofocus" ? night.ParkForSafetyAsync() : Task.CompletedTask;
             await night.StartAsync();
             await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
@@ -401,7 +401,7 @@ namespace OpenAstroAra.Test {
             await night.UnparkAndTrackAsync();
             await ResumeAsync(night);
             await night.WaitForStateAsync(SequenceRunState.Completed);
-            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.EqualTo(guided));
         }
 
         private static FlipNightPlan CalibratingNight() => new(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(-60)) {
