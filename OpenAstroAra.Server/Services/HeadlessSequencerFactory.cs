@@ -171,7 +171,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IGuiderMediator? guiderMediator = null,
             IFocuserRole? focuser = null,
             ICameraMediator? cameraMediator = null,
-            IRotatorMediator? rotatorMediator = null,
+            IRotatorRole? rotator = null,
             ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
@@ -189,7 +189,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IFrameSolveFeed? frameSolveFeed = null,
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
-        Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, cameraMediator, rotatorMediator,
+        Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, cameraMediator, rotator,
             switches, domeMediator, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
@@ -207,7 +207,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IGuiderMediator? guiderMediator = null,
             IFocuserRole? focuser = null,
             ICameraMediator? cameraMediator = null,
-            IRotatorMediator? rotatorMediator = null,
+            IRotatorRole? rotator = null,
             ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
@@ -247,7 +247,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // IImagingMediator swaps in via Program.cs DI, this stub only enables prototype
         // construction (clone/validate — never executed headless without real wiring).
         imagingMediator ??= new HeadlessImagingMediator();
-        rotatorMediator ??= new HeadlessRotatorMediator();
+        rotator ??= new NoRotator();
         switches ??= new UnwiredSwitches();
         domeMediator ??= new HeadlessDomeMediator();
         // §38k-21 — the one non-mediator dependency a dome instruction needs.
@@ -339,8 +339,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // §42.2 — a restart after a long guiding gap re-centers the target first.
             [typeof(Dither)] = () => new Dither(guiderMediator, profileService, guidingRestartRecenter),
             // §38k-16 — rotator instruction. MoveRotatorMechanical depends
-            // only on IRotatorMediator.
-            [typeof(MoveRotatorMechanical)] = () => new MoveRotatorMechanical(rotatorMediator),
+            // only on IRotatorRole.
+            [typeof(MoveRotatorMechanical)] = () => new MoveRotatorMechanical(rotator),
             // §38k-17 — switch instruction. SetSwitchValue depends only on
             // ISwitchRole.
             [typeof(SetSwitchValue)] = () => new SetSwitchValue(switches),
@@ -365,7 +365,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
             // JSON-resolvable and its Execute fails loudly rather than skipping focus/centering.
             [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor, telescopeMediator),
-            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor, equipmentConnections, guiderMediator),
+            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotator, autofocusExecutor, equipmentConnections, guiderMediator),
             // #1264 — the unguided tracking probe (run builder emits it only without a guider).
             // Executes through ITrackingProbeExecutor (TrackingProbeService in Program.cs DI); a
             // null executor keeps the prototype JSON-resolvable and its Execute fails loudly.
@@ -463,6 +463,13 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     // The default when no safety monitor is handed in: the prototype constructs, and nothing reads safe.
     private sealed class NoSafetyMonitor : ISafetyMonitorRole {
         public SafetyReading GetReading() => SafetyReading.NotConnected;
+    }
+
+    // The default when no rotator is handed in: the prototypes construct, and a run refuses.
+    private sealed class NoRotator : IRotatorRole {
+        public bool IsConnected => false;
+        public Task MoveToMechanicalAsync(float angleDeg, CancellationToken ct) =>
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "This sequencer was built without a rotator");
     }
 
     // The default when no switches are handed in: the prototype constructs, and a run refuses.

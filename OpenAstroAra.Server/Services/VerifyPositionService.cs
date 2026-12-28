@@ -49,7 +49,7 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly MainCameraPointingSolver _solver;
-    private readonly Func<IRotatorMediator?> _rotator;
+    private readonly Func<IRotatorFraming?> _rotator;
 
     public VerifyPositionService(
             IProfileService profileService,
@@ -63,7 +63,7 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
             filterWheel, profileStore, camera)) {
     }
 
-    public VerifyPositionService(MainCameraPointingSolver solver, Func<IRotatorMediator?>? rotator = null) {
+    public VerifyPositionService(MainCameraPointingSolver solver, Func<IRotatorFraming?>? rotator = null) {
         _solver = solver;
         _rotator = rotator ?? (() => null);
     }
@@ -118,9 +118,9 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
     /// synced to, or null when nothing was (a refused sync is logged). Internal static for tests.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort side step: a rotator sync that throws (driver or HTTP error) must not lose the good solve the caller asked for; logged and reported as no sync. CA1031's log-and-recover boundary applies.")]
-    internal static double? SyncRotator(PlateSolveResult result, IRotatorMediator? rotator) {
+    internal static double? SyncRotator(PlateSolveResult result, IRotatorFraming? rotator) {
         if (!result.Success || result.Coordinates is null || !double.IsFinite(result.PositionAngle)
-                || rotator?.GetInfo() is not { Connected: true, IsMoving: false }) {
+                || rotator?.GetReading() is not { Connected: true, IsMoving: false }) {
             return null;
         }
         try {

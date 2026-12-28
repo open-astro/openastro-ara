@@ -557,7 +557,7 @@ namespace OpenAstroAra.Test {
                 Is.SameAs(app.Services.GetRequiredService<FilterWheelRouter>()));
             Assert.That(app.Services.GetRequiredService<IEquipmentDiscoveryService>(), Is.TypeOf<ManualDeviceDiscoveryService>());
         }
-        [Test] public void Rotator_mediator_is_the_live_service() => AssertLive<IRotatorMediator, RotatorService>();
+        [Test] public void The_rotator_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IRotatorRole, RotatorService>();
 
         [Test]
         public void The_rotator_reads_its_limits_from_the_profile() {
@@ -604,7 +604,8 @@ namespace OpenAstroAra.Test {
             AssertSame<ICameraService, ICameraMediator>();
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
-            AssertSame<IRotatorService, IRotatorMediator>();
+            AssertSame<IRotatorService, OpenAstroAra.Sequencer.Connections.IRotatorRole>();
+            AssertSame<IRotatorService, IRotatorFraming>();
             AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
             AssertSame<IDomeService, IDomeMediator>();
         }

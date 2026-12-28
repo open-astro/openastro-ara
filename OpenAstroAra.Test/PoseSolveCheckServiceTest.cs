@@ -702,7 +702,7 @@ namespace OpenAstroAra.Test {
 
         private static PoseSolveCamera Build(EquipmentConnectionState? mainCamera, IGuideCapture guider, bool solverReady = true, bool mainFree = true,
                 IProfileStore? store = null, IPolarAlignFrameSolver? guideSolver = null, IPolarAlignFrameFetcher? fetcher = null,
-                Func<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator?>? rotator = null) {
+                Func<IRotatorFraming?>? rotator = null) {
             var profile = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
             var main = new MainCameraPointingSolver(profile.Object, new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory>().Object,
                 new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveCamera>().Object,
@@ -763,9 +763,9 @@ namespace OpenAstroAra.Test {
             return store;
         }
 
-        private static Func<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator?> RotatorAt(float degrees) {
-            var rotator = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>();
-            rotator.Setup(r => r.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyRotator.RotatorInfo { Connected = true, MechanicalPosition = degrees });
+        private static Func<IRotatorFraming?> RotatorAt(float degrees) {
+            var rotator = new Mock<IRotatorFraming>();
+            rotator.Setup(r => r.GetReading()).Returns(new RotatorReading(Connected: true, IsMoving: false, MechanicalDeg: degrees));
             return () => rotator.Object;
         }
 

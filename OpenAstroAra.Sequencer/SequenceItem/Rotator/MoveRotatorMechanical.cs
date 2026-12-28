@@ -17,7 +17,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
@@ -32,11 +32,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Rotator {
     [JsonObject(MemberSerialization.OptIn)]
     public class MoveRotatorMechanical : SequenceItem, IValidatable {
 
-        public MoveRotatorMechanical(IRotatorMediator RotatorMediator) {
-            this.rotatorMediator = RotatorMediator;
+        public MoveRotatorMechanical(IRotatorRole rotator) {
+            this.rotator = rotator;
         }
 
-        private MoveRotatorMechanical(MoveRotatorMechanical cloneMe) : this(cloneMe.rotatorMediator) {
+        private MoveRotatorMechanical(MoveRotatorMechanical cloneMe) : this(cloneMe.rotator) {
             CopyMetaData(cloneMe);
         }
 
@@ -46,7 +46,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Rotator {
             };
         }
 
-        private IRotatorMediator rotatorMediator;
+        private readonly IRotatorRole rotator;
 
         private float mechanicalPosition;
 
@@ -72,7 +72,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Rotator {
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             while (true) {
                 try {
-                    await rotatorMediator.MoveMechanical(MechanicalPosition, token);
+                    await rotator.MoveToMechanicalAsync(MechanicalPosition, token);
                     return;
                 } catch (RotatorRangeException ex) when (ErrorBehavior == InstructionErrorBehavior.ContinueOnError
                         && ItemUtility.GetPauseGate(Parent) is not null) {
@@ -91,7 +91,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Rotator {
 
         public bool Validate() {
             var i = new List<string>();
-            if (!rotatorMediator.GetInfo().Connected) {
+            if (!rotator.IsConnected) {
                 i.Add(Loc.Instance["LblRotatorNotConnected"]);
             }
             Issues = i;

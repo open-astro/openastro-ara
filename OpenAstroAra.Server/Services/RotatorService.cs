@@ -27,8 +27,8 @@ namespace OpenAstroAra.Server.Services;
 /// connects to a discovered Alpaca Rotator, serves its live runtime (state + mechanical/sky angle)
 /// over the §6 REST surface, and rotates it via <see cref="MoveAsync"/> (a §60.5 202-Accepted
 /// background operation). Its lifecycle (generation supersede, §32.4 background-refresh cache,
-/// Halt-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). REST-only — the <c>IRotatorMediator</c>
-/// unification is the follow-up.
+/// Halt-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). The
+/// Sequencer's and the Server's own use of it is in the other two files.
 /// </summary>
 public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
@@ -333,7 +333,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     }
 
     // §42.2 — one best-effort re-issue of the same move before the drift fault fires.
-    // Deliberately a raw device call (not the REST/mediator move paths, whose Command()
+    // Deliberately a raw device call (not the REST or sequencer move paths, whose Command()
     // recording would restart the episode and erase the one-recommand budget); the watch
     // already re-armed its settle window.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

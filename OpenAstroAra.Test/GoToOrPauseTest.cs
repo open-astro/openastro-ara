@@ -20,6 +20,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -271,10 +272,10 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Flats_wait_for_the_user_when_the_rotator_limits_do_not_allow_the_lights_angle() {
             var tries = 0;
-            var rotator = new Mock<IRotatorMediator>();
-            rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
-            rotator.Setup(r => r.MoveMechanical(80f, It.IsAny<CancellationToken>()))
-                .Returns(() => ++tries == 1 ? throw new RotatorRangeException("The rotator cannot turn to 80°.") : Task.FromResult(80f));
+            var rotator = new Mock<IRotatorRole>();
+            rotator.SetupGet(r => r.IsConnected).Returns(true);
+            rotator.Setup(r => r.MoveToMechanicalAsync(80f, It.IsAny<CancellationToken>()))
+                .Returns(() => ++tries == 1 ? throw new RotatorRangeException("The rotator cannot turn to 80°.") : Task.CompletedTask);
             var plan = TwoTargets(new MoveRotatorMechanical(rotator.Object) { MechanicalPosition = 80f }, isTarget: false);
             var said = new Said();
 
@@ -291,9 +292,9 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_rotator_step_that_says_skip_the_set_on_an_error_still_skips_it() {
-            var rotator = new Mock<IRotatorMediator>();
-            rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
-            rotator.Setup(r => r.MoveMechanical(80f, It.IsAny<CancellationToken>())).Throws(new RotatorRangeException());
+            var rotator = new Mock<IRotatorRole>();
+            rotator.SetupGet(r => r.IsConnected).Returns(true);
+            rotator.Setup(r => r.MoveToMechanicalAsync(80f, It.IsAny<CancellationToken>())).Throws(new RotatorRangeException());
             var plan = TwoTargets(new MoveRotatorMechanical(rotator.Object) {
                 MechanicalPosition = 80f, ErrorBehavior = InstructionErrorBehavior.SkipInstructionSetOnError,
             }, isTarget: false);

@@ -67,7 +67,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     private readonly IPlateSolveFilterWheel filterWheel;
     private readonly IPlateSolveDome dome;
     private readonly IDomeFollower domeFollower;
-    private readonly IRotatorMediator? rotatorMediator; // §38 rotation fidelity — null on rigs without a rotator
+    private readonly IRotatorFraming? rotator; // §38 rotation fidelity — null on rigs without a rotator
     // The main camera's orientation on the sky after each Center, for the stars' stretch direction on later lights.
     private readonly SkyOrientationMemo? orientation;
     internal CameraAngleFeed? CameraAngles { get; }
@@ -85,7 +85,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             IPlateSolveFilterWheel filterWheel,
             IPlateSolveDome dome,
             IDomeFollower domeFollower,
-            IRotatorMediator? rotatorMediator = null,
+            IRotatorFraming? rotator = null,
             IProfileStore? profileStore = null,
             SkyOrientationMemo? orientation = null,
             IAutofocusExecutor? autofocus = null,
@@ -105,7 +105,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         this.filterWheel = filterWheel;
         this.dome = dome;
         this.domeFollower = domeFollower;
-        this.rotatorMediator = rotatorMediator;
+        this.rotator = rotator;
             this.profileStore = profileStore;
     }
 

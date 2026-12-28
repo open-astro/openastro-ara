@@ -18,7 +18,6 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -78,8 +77,8 @@ namespace OpenAstroAra.Test {
         public void A_good_solve_syncs_a_connected_still_rotator_and_reports_the_angle() {
             // #1650 — Simple Mode's Check corrects the rotator's sky angle as Centre and Rotate does.
             var solved = new PlateSolveResult { Success = true, Coordinates = C(1, 2), PositionAngle = 87.4 };
-            var still = new Mock<IRotatorMediator>();
-            still.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true, IsMoving = false });
+            var still = new Mock<IRotatorFraming>();
+            still.Setup(r => r.GetReading()).Returns(new RotatorReading(Connected: true, IsMoving: false, MechanicalDeg: 10));
             Assert.That(VerifyPositionService.SyncRotator(solved, still.Object), Is.EqualTo(87.4).Within(1e-4));
             still.Verify(r => r.Sync(87.4f), Times.Once);
 
@@ -91,19 +90,27 @@ namespace OpenAstroAra.Test {
         [Test]
         public void A_rotator_that_refuses_the_sync_keeps_the_check_answer() {
             var solved = new PlateSolveResult { Success = true, Coordinates = C(1, 2), PositionAngle = 87.4 };
-            var refusing = new Mock<IRotatorMediator>();
-            refusing.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true, IsMoving = false });
+            var refusing = new Mock<IRotatorFraming>();
+            refusing.Setup(r => r.GetReading()).Returns(new RotatorReading(Connected: true, IsMoving: false, MechanicalDeg: 10));
             refusing.Setup(r => r.Sync(It.IsAny<float>())).Throws(new InvalidOperationException("rotator busy"));
             Assert.That(VerifyPositionService.SyncRotator(solved, refusing.Object), Is.Null);
         }
 
         [Test]
+        public async Task A_sync_that_the_rotator_driver_refuses_is_not_reported_as_done() {
+            var solved = new PlateSolveResult { Success = true, Coordinates = C(1, 2), PositionAngle = 87.4 };
+            using var driver = new FakeRotatorDevice { OnCommand = () => throw new InvalidOperationException("rotator busy") };
+            using var rotator = await RotatorLimitsTest.ConnectAsync(driver, new InMemoryProfileStore());
+            Assert.That(VerifyPositionService.SyncRotator(solved, rotator), Is.Null);
+        }
+
+        [Test]
         public void No_rotator_sync_when_it_is_moving_disconnected_absent_or_the_solve_failed() {
             var solved = new PlateSolveResult { Success = true, Coordinates = C(1, 2), PositionAngle = 87.4 };
-            var moving = new Mock<IRotatorMediator>();
-            moving.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true, IsMoving = true });
-            var offline = new Mock<IRotatorMediator>();
-            offline.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = false });
+            var moving = new Mock<IRotatorFraming>();
+            moving.Setup(r => r.GetReading()).Returns(new RotatorReading(Connected: true, IsMoving: true, MechanicalDeg: 10));
+            var offline = new Mock<IRotatorFraming>();
+            offline.Setup(r => r.GetReading()).Returns(default(RotatorReading));
             Assert.That(VerifyPositionService.SyncRotator(solved, moving.Object), Is.Null);
             Assert.That(VerifyPositionService.SyncRotator(solved, offline.Object), Is.Null);
             Assert.That(VerifyPositionService.SyncRotator(solved, null), Is.Null);

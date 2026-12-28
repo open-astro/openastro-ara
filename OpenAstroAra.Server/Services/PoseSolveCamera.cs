@@ -15,7 +15,6 @@
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -77,10 +76,10 @@ internal sealed class PoseSolveCamera : IPoseSolveCamera {
     private readonly IPolarAlignFrameSolver _guideSolver;
     private readonly IPolarAlignFrameFetcher _fetcher;
     private readonly IProfileStore _store;
-    private readonly Func<IRotatorMediator?> _rotator;
+    private readonly Func<IRotatorFraming?> _rotator;
 
     public PoseSolveCamera(MainCameraPointingSolver main, ICameraService? camera, IGuideCapture? guider, IPolarAlignFrameSolver guideSolver,
-            IPolarAlignFrameFetcher fetcher, IProfileStore store, Func<IRotatorMediator?> rotator) {
+            IPolarAlignFrameFetcher fetcher, IProfileStore store, Func<IRotatorFraming?> rotator) {
         _main = main;
         _camera = camera;
         _guider = guider;
@@ -153,12 +152,8 @@ internal sealed class PoseSolveCamera : IPoseSolveCamera {
         return $"{PoseSolveCameras.Guide}:{camera}:profile {profile}:rotator {RotatorAngle()}";
     }
 
-    private string RotatorAngle() {
-        var rotator = _rotator()?.GetInfo();
-        return rotator is { Connected: true } r && float.IsFinite(r.MechanicalPosition)
-            ? Math.Round(r.MechanicalPosition).ToString(CultureInfo.InvariantCulture)
-            : "none";
-    }
+    private string RotatorAngle() =>
+        _rotator()?.GetReading().MechanicalDeg is double angle ? Math.Round(angle).ToString(CultureInfo.InvariantCulture) : "none";
 
     private IGuideCaptureLink? GuiderLinkOrNull() {
         try {

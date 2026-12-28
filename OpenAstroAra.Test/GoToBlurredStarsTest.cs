@@ -18,7 +18,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -26,6 +25,7 @@ using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.PlateSolving.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
@@ -447,7 +447,7 @@ namespace OpenAstroAra.Test {
                 .ReturnsAsync(new CenteringResult(CenteringStep.Rotate, FrameStars.Blurred));
             night.Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Failed(FrameStars.Blurred));
-            var turns = Mock.Of<IRotatorMediator>(r => r.GetInfo() == new RotatorInfo { Connected = rotator });
+            var turns = Mock.Of<IRotatorRole>(r => r.IsConnected == rotator);
             night.Target.Add(new CenterAndRotate(night.Centering.Object, turns, night.Autofocus.Object) { Coordinates = Somewhere(), PositionAngle = 137.5 });
 
             await night.Root.Run(night.Said, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
