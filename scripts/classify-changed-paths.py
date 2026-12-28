@@ -194,6 +194,8 @@ SCRIPT_RULES = {
     "scripts/merge-down.py": NONE,
     "scripts/close-linked-issues.py": NONE,
     "scripts/check-issue-labels.py": NONE,
+    # Run by stale.yml once a day, and by the Sanity job's tests.
+    "scripts/stale-issues.py": NONE,
     "scripts/source-archive.sh": NONE,
 }
 
@@ -217,6 +219,7 @@ GITHUB_RULES = {
     # #2093 release workflows: tag pushes, issue events and merged stable PRs only.
     ".github/workflows/release.yml": NONE,
     ".github/workflows/issue-labels.yml": NONE,
+    ".github/workflows/stale.yml": NONE,
     ".github/workflows/close-linked-issues.yml": NONE,
     ".github/dependabot.yml": NONE,
     ".github/FUNDING.yml": NONE,
