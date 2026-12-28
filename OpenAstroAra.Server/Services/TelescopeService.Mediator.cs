@@ -762,7 +762,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     action(client);
                 } else if (!SendMotion(token, client, op, () => action(client), tracks: op != "telescope.findhome")) {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
-                    throw _lifecycle.IsCurrent(client) || AbortedSince(abortEpoch) ? Stopped()
+                    throw AbortedSince(abortEpoch) || !UserLeft(client) ? Stopped()
                         : new SequenceEntityFailedException("The mount was disconnected."); // nobody stopped it
                 }
             }, isDone, LeftStop);

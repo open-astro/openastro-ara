@@ -417,16 +417,18 @@ namespace OpenAstroAra.Test {
 
         // The user disconnects, or the link drops, while a move still turns tracking on. After a disconnect it would go out right behind
         // that one's AbortSlew, and the mount would move with nobody there to stop it. A park for a mount that only dropped off still
-        // goes out: it may be a safety reaction's.
+        // goes out, also while Ara connects the mount anew: it may be a safety reaction's.
         [Test]
         public async Task A_disconnect_drops_a_move_that_waits_and_a_lost_connection_does_not(
-                [Values("goto", "park", "plan's goto")] string move, [Values(0, 300, null)] int? disconnectTakesMs) {
+                [Values("goto", "park", "plan's goto")] string move, [Values("disconnect", "slow disconnect", "lost", "lost and connected anew")] string end) {
+            var lost = end.StartsWith("lost", StringComparison.Ordinal);
             using var device = new FakeTelescopeDevice { TrackingOn = false };
             var log = new WarningLog();
             var (svc, _) = await ConnectedAsync(device, log: log);
             using var __ = svc;
             using var reached = new ManualResetEventSlim();
             using var answer = new ManualResetEventSlim();
+            using var connect = new ManualResetEventSlim();
             device.OnTrackingWrite = on => {
                 if (on) {
                     reached.Set();
@@ -437,15 +439,26 @@ namespace OpenAstroAra.Test {
                 answer.Set(); // the move waits for this stop now
                 Thread.Sleep(200);
             };
-            device.Trace = call => { if (call == "disconnect") { Thread.Sleep(disconnectTakesMs ?? 0); } };
+            device.Trace = call => {
+                if (call == "connect") {
+                    connect.Wait(Limit);
+                } else if (end == "slow disconnect") {
+                    Thread.Sleep(300);
+                }
+            };
 
             var plan = await AskForAsync(svc, move);
             await WaitForAsync(() => reached.IsSet, "tracking was never turned on");
-            if (disconnectTakesMs is null) {
+            if (lost) {
                 device.Answers = false;
                 await WaitForAsync(() => StateOf(svc) == EquipmentConnectionState.Error, "the mount never dropped off");
-                answer.Set();
+                if (end == "lost") {
+                    answer.Set();
+                } else {
+                    await ConnectAsync(svc); // its teardown of the old connection stops the mount first
+                }
                 await WaitForAsync(() => device.Slews + device.Parks == 1, "the move never went out");
+                connect.Set();
             } else {
                 await svc.DisconnectAsync(null, CancellationToken.None);
                 await WaitForAsync(() => device.Disposed, "the disconnect never ended");
@@ -455,8 +468,8 @@ namespace OpenAstroAra.Test {
             }
             await Task.Delay(300);
 
-            Assert.That(device.Slews + device.Parks, Is.EqualTo(disconnectTakesMs is null ? 1 : 0));
-            if (disconnectTakesMs is not null) {
+            Assert.That(device.Slews + device.Parks, Is.EqualTo(lost ? 1 : 0));
+            if (!lost) {
                 Assert.That(device.TrackingOn, Is.False, "nor does it turn tracking on for a move that is not sent");
                 Assert.That(log.Lines.Count(l => l.Contains("dropped: the mount was disconnected", StringComparison.Ordinal)), Is.EqualTo(plan is null ? 1 : 0));
             }

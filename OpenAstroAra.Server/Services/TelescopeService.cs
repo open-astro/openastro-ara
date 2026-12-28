@@ -363,6 +363,14 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    /// <summary>#2067 — the user let go of <paramref name="client"/> and has it no more. Not after a connection that was only lost, nor when
+    /// Ara then connects the mount anew by itself: a safety park on its way still goes out.</summary>
+    private bool UserLeft(ITelescopeDevice client) {
+        lock (_gate) {
+            return !_lifecycle.IsCurrent(client) && StopsOf(client).LetGo == client;
+        }
+    }
+
     private void DropOnceLongGoneLocked(MountStops stops) {
         if (stops.LeftAt is { } left && LeaseClock.GetElapsedTime(left) > KeptOnceLetGo && (stops.Lease.Any || stops.Abort is not null)) {
             stops.Lease.BeginAll();
@@ -1142,8 +1150,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// left it. A motor whose stop the mount did not take yet, or whose start lands after the command, still gets a MoveAxis 0:
     /// it ends that motor and not the command on most mounts, and one that the stop ends is better than a motor that nobody
     /// stops.</para>
-    /// <para>So does a disconnect since: the command would go out behind its AbortSlew, with nobody left to stop the mount. A
-    /// connection that was only lost drops nothing: the command may be a safety park.</para>
+    /// <para>So does a disconnect by the user since (<see cref="UserLeft"/>): the command would go out behind its AbortSlew, with
+    /// nobody left to stop the mount.</para>
     /// <para>A stop that came while the command was on its way may have reached the mount first, which then moves after it: the
     /// mount is stopped again (<see cref="StopAgainIfOvertaken"/>). <paramref name="what"/> names the command in the log.</para></summary>
     private bool SendMotion(long token, ITelescopeDevice client, string what, Action send, bool tracks = false) {
@@ -1162,7 +1170,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             WaitForReAbort(stops);
         }
-        if (AbortedSince(asked) || !_lifecycle.IsCurrent(client)) {
+        if (AbortedSince(asked) || UserLeft(client)) {
             NoteMotionFailed(token);
             if (tracks) {
                 TurnTrackingOffAgain(client, trackingTurnedOn);
@@ -1516,7 +1524,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         MountStopReasons.Describe(AbortReasonSince(since, except: MountStopReasons.PolarAlign) ?? AbortReasonSince(since, except: null));
 
     /// <summary>#2067 — why a move was not sent (<see cref="SendMotion"/>), for the log.</summary>
-    private string WhyDropped(ITelescopeDevice client, long? since = null) => !_lifecycle.IsCurrent(client) ? "the mount was disconnected"
+    private string WhyDropped(ITelescopeDevice client, long? since = null) => UserLeft(client) ? "the mount was disconnected"
         : since is long epoch ? $"the mount was stopped ({StoppedSinceWords(epoch)})" : "the mount was stopped";
 
     /// <summary>#2067 — the driver refused a motor's start, so nothing moves: the ASCOM errors that say so. Any other one leaves it
