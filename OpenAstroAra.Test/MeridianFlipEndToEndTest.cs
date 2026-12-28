@@ -19,7 +19,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Equipment.MyGuider;
@@ -381,8 +380,8 @@ namespace OpenAstroAra.Test {
             };
             Mount.OldSideAfterSlew = plan.OldSideAfterSlew;
 
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(true));
             var focuser = new Mock<IFocuserRole>();
             focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, 8.0));
             var dome = new Mock<IDomeMediator>();
@@ -514,7 +513,7 @@ namespace OpenAstroAra.Test {
             }
 
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
-                meridianFlipExecutor: executor, cameraMediator: camera.Object, imagingMediator: imaging.Object,
+                meridianFlipExecutor: executor, camera: camera.Object, imagingMediator: imaging.Object,
                 centeringExecutor: planCentering.Object, filterWheelMediator: filterWheel.Object,
                 guiderMediator: plan.DitherEvery > 0 || plan.StartsGuiding ? guiderMediator : null);
             MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };

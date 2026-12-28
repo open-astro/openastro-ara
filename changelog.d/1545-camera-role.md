@@ -1,0 +1,3 @@
+### Fixed (camera)
+- **A cooling step that fails says why** (#1545): Cool Camera in a plan failed with "could not reach target temperature" whatever the cause was, and Warm Camera with "The camera was not warmed up". Now the step names the cause: the camera is not connected, it has no cooler, the cooling fan could not be started, the camera rejected the write, or how far the sensor got.
+- **A sensor temperature that is no number counts as unknown** (#1545): some values that are no number counted as cold, and a plan went on with a warm sensor. Now Cool Camera waits for a real temperature, and fails when there is none.

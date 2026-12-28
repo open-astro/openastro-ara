@@ -15,7 +15,6 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
@@ -31,11 +30,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
     [JsonObject(MemberSerialization.OptIn)]
     public class WarmCamera : SequenceItem, IValidatable, IEstimatesOwnDuration {
 
-        public WarmCamera(ICameraMediator cameraMediator) {
-            this.cameraMediator = cameraMediator;
+        public WarmCamera(ICameraRole camera) {
+            this.camera = camera;
         }
 
-        private WarmCamera(WarmCamera cloneMe) : this(cloneMe.cameraMediator) {
+        private WarmCamera(WarmCamera cloneMe) : this(cloneMe.camera) {
             CopyMetaData(cloneMe);
         }
 
@@ -45,7 +44,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             };
         }
 
-        private ICameraMediator cameraMediator;
+        private readonly ICameraRole camera;
 
         [JsonProperty]
         public double Duration { get; set; } = 0;
@@ -60,19 +59,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             }
         }
 
-        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (!await cameraMediator.WarmCamera(TimeSpan.FromMinutes(Duration), progress, token)) {
-                throw EquipmentRefusedException.NotDone("The camera was not warmed up", "camera", cameraMediator.GetInfo().Connected);
-            }
+        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            return camera.WarmAsync(TimeSpan.FromMinutes(Duration), progress, token);
         }
 
         public bool Validate() {
             var i = new List<string>();
-            var info = cameraMediator.GetInfo();
-            if (!info.Connected) {
-                i.Add(Loc.Instance["LblCameraNotConnected"]);
-            } else if (!info.CanSetTemperature) {
-                i.Add(Loc.Instance["Lbl_SequenceItem_Validation_CameraCannotSetTemperature"]);
+            if (CoolCamera.WhyNoTemperature(camera.GetReading()) is { } reason) {
+                i.Add(reason);
             }
 
             Issues = i;

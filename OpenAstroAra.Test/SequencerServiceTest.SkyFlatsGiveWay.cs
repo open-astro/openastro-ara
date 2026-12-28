@@ -18,6 +18,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Camera;
@@ -500,7 +501,7 @@ namespace OpenAstroAra.Test {
             var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5), factory: factory, otherPlanSeconds: 0, body: BuildBody(c => {
                 c.Items.Add(new Annotation { Name = "the frames" });
                 c.Items.Add(new ParkScope(rig.Service, Mock.Of<IGuiderMediator>()));
-                c.Items.Add(new WarmCamera(Mock.Of<ICameraMediator>()));
+                c.Items.Add(new WarmCamera(Mock.Of<ICameraRole>()));
             }, factory));
             await night.TheNightEnds();
             await WaitForInstructionInFlightAsync(night.Service, night.FlatsId, 1);

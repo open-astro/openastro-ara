@@ -45,8 +45,7 @@ namespace OpenAstroAra.Server.Services;
 /// save directory and registers the frame in the §28 catalog — at which point the existing
 /// preview/thumbnail/download endpoints serve it like any other frame.
 ///
-/// REST-only: the <c>ICameraMediator</c>/<c>IImagingMediator</c> unification (the
-/// <c>TakeExposure</c> instruction) is the follow-up increment.
+/// The Sequencer's side (<c>ICameraRole</c> and <c>IImagingMediator</c>) is in CameraService.Mediator.cs.
 /// </summary>
 public sealed partial class CameraService : ICameraService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
@@ -968,8 +967,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         var pointing = ReadPointing();
         double? sensorTemp = null, tempSetPoint = null;
         bool? coolerOn = null;
-        try { sensorTemp = client.CCDTemperature; } catch (Exception) { }
-        try { tempSetPoint = client.SetCCDTemperature; } catch (Exception) { }
+        try { sensorTemp = Known(client.CCDTemperature); } catch (Exception) { }
+        try { tempSetPoint = Known(client.SetCCDTemperature); } catch (Exception) { }
         // The cooler state the refresh pass already keeps: not a third bridge round-trip per frame.
         lock (_gate) {
             coolerOn = _runtime.CoolerStateKnown ? _runtime.CoolerOn : null;
@@ -2199,18 +2198,18 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         catch (ASCOM.NotImplementedException) { state = CameraState.Idle; } // not a fault: the driver has no CameraState
         catch (Exception ex) { state = CameraState.Idle; readError = ex.Message; }
         double? temp;
-        try { temp = c.CCDTemperature; } catch (Exception) { temp = null; }
+        try { temp = Known(c.CCDTemperature); } catch (Exception) { temp = null; }
         bool coolerOn;
         var coolerStateKnown = true;
         try { coolerOn = c.CoolerOn; } catch (Exception) { coolerOn = false; coolerStateKnown = false; }
         double? coolerPower;
-        try { coolerPower = coolerOn ? c.CoolerPower : null; } catch (Exception) { coolerPower = null; }
+        try { coolerPower = coolerOn ? Known(c.CoolerPower) : null; } catch (Exception) { coolerPower = null; }
         double? progress;
         try { progress = state == CameraState.Exposing ? c.PercentCompleted : null; } catch (Exception) { progress = null; }
         // §25.5.5 — cooler set-point read-back ("cooling to −10°C") + the current readout-mode
         // name (driver index → display name; an out-of-range index or no mode support → null).
         double? setpoint;
-        try { setpoint = c.SetCCDTemperature; } catch (Exception) { setpoint = null; }
+        try { setpoint = Known(c.SetCCDTemperature); } catch (Exception) { setpoint = null; }
         string? readoutMode = null;
         try {
             var modes = c.ReadoutModes;
@@ -2226,6 +2225,9 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             CoolerSetpointC: setpoint, ReadoutMode: readoutMode, CoolerStateKnown: coolerStateKnown,
             HeatSinkTemperatureC: heatSink);
     }
+
+    // A driver that answers NaN or infinity did not say the value.
+    private static double? Known(double value) => double.IsFinite(value) ? value : null;
 
     /// <summary>#1185 — the wire rule for ASCOM's discrete Gains / Offsets name lists: a null or empty
     /// list means "the camera uses the Min..Max range" and goes out as null; a non-empty one goes out

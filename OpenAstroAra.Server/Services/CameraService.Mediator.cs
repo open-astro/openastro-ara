@@ -22,7 +22,6 @@ using ASCOM.Alpaca.Clients;
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -42,8 +41,8 @@ namespace OpenAstroAra.Server.Services;
 
 /// <summary>
 /// §14e capture-path PRb — the real <see cref="CameraService"/> also serves the Sequencer's
-/// <see cref="ICameraMediator"/> (live <c>GetInfo()</c> for <c>TakeExposure.Validate</c> + the
-/// camera-control instructions' guards) and <see cref="IImagingMediator"/>, whose
+/// <see cref="ICameraRole"/> (the live reading for the instructions' checks, cooling,
+/// readout mode and dew heater) and <see cref="IImagingMediator"/>, whose
 /// <see cref="CaptureImage"/> runs the SAME §14e pipeline as the REST endpoint (expose → download →
 /// §72 FITS → §28 catalog) and returns an inert <see cref="IExposureData"/> sentinel — the frame is
 /// already persisted server-side. <see cref="CaptureAndPrepareImage"/> (the §28 plate-solve
@@ -52,7 +51,7 @@ namespace OpenAstroAra.Server.Services;
 /// (<see cref="PrepareImage(IImageData, PrepareImageParameters, CancellationToken)"/>/live view)
 /// stay <see cref="NotSupportedException"/> until the §2105 image pipeline lands.
 /// </summary>
-public sealed partial class CameraService : ICameraMediator, IImagingMediator, IPlateSolveCamera {
+public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlateSolveCamera {
 
     // How long a sequencer capture waits for a concurrent (REST-initiated) capture to release the
     // in-flight gate before each re-check; captures are seconds-to-minutes, so 100ms is plenty fine.
@@ -79,38 +78,23 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     }
 
     /// <summary>
-    /// Synchronous live snapshot for the Sequencer from the §32.4 cache (never throws after
-    /// Dispose). Populates what the instructions consume: <c>Connected</c> (TakeExposure/cooling
-    /// guards), name/id, temperature + cooler state, readout modes and the dew heater for the
-    /// camera-control instructions. The ~40 remaining CameraInfo members stay at defaults — no
-    /// registered instruction reads them headless.
+    /// The Sequencer's live reading from the §32.4 cache (never throws after Dispose). What is not read yet is null.
     /// </summary>
-    public CameraInfo GetInfo() {
-        var info = GetCameraInfo();
+    public CameraReading GetReading() {
+        CameraReading reading;
+        string deviceId;
+        lock (_gate) {
+            if (_lifecycle.Live is null) {
+                return default;
+            }
+            reading = new CameraReading(true, _capabilities?.CanSetTemperature, _capabilities?.ReadoutModes?.Count);
+            deviceId = ConnectedDeviceId();
+        }
         // Outside _gate: the switch service takes its own lock.
-        info.HasDewHeater = info.Connected && _dewHeater?.Invoke()?.HasDewHeater(info.DeviceId) == true;
-        return info;
+        return reading with { HasDewHeater = _dewHeater?.Invoke()?.HasDewHeater(deviceId) == true };
     }
 
-    private CameraInfo GetCameraInfo() {
-        lock (_gate) {
-            var connected = _lifecycle.Live is not null;
-            var runtime = _runtime;
-            return new CameraInfo {
-                Connected = connected,
-                Name = _lifecycle.Device?.Name ?? string.Empty,
-                DeviceId = _lifecycle.Device?.UniqueId ?? string.Empty,
-                Temperature = connected ? runtime.CcdTemperature ?? double.NaN : double.NaN,
-                CoolerOn = connected && runtime.CoolerOn,
-                CoolerPower = connected ? runtime.CoolerPowerPct ?? double.NaN : double.NaN,
-                // #1187 — the CoolCamera/WarmCamera instructions' Validate() refuses a camera that
-                // reports no set-point regulation; left unset, every cooling step failed validation.
-                CanSetTemperature = connected && _capabilities?.CanSetTemperature == true,
-                TemperatureSetPoint = connected ? runtime.CoolerSetpointC ?? double.NaN : double.NaN,
-                ReadoutModes = connected ? _capabilities?.ReadoutModes ?? [] : [],
-            };
-        }
-    }
+    private string ConnectedDeviceId() => _lifecycle.Device?.UniqueId ?? string.Empty;
 
     /// <summary>
     /// §14e PRb — the sequencer capture: maps the NINA <see cref="CaptureSequence"/> onto the shared
@@ -426,35 +410,6 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     void IImagingMediator.SetSubSambleRectangle(ObservableRectangle observableRectangle) { }
     public event EventHandler<ImagePreparedEventArgs>? ImagePrepared;
 
-    // ── ICameraMediator control surface ──────────────────────────────────────────────────────────
-    // The capture-producing members stay NotSupported: TakeExposure goes through IImagingMediator
-    // above, and no registered instruction calls raw Capture/Download/LiveView (per the #315
-    // capture-block note, IsFreeToCapture now truthfully reflects the shared in-flight gate).
-
-    public Task Capture(CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus> progress) =>
-        Task.FromException(new NotSupportedException("raw mediator Capture is not wired; captures go through IImagingMediator.CaptureImage"));
-    public IAsyncEnumerable<IExposureData> LiveView(CancellationToken token) =>
-        throw new NotSupportedException("live view is not ported (§2105)");
-    public IAsyncEnumerable<IExposureData> LiveView(CaptureSequence sequence, CancellationToken token) =>
-        throw new NotSupportedException("live view is not ported (§2105)");
-    public Task<IExposureData> Download(CancellationToken token) =>
-        Task.FromException<IExposureData>(new NotSupportedException("raw mediator Download is not wired; captures go through IImagingMediator.CaptureImage"));
-
-    void ICameraMediator.AbortExposure() {
-        ICameraDevice? client;
-        lock (_gate) {
-            client = _lifecycle.Live;
-        }
-        if (client is not null) {
-            TryAbortQuietly(client);
-            RefreshCacheOnce();
-        }
-    }
-
-    // Per-exposure settings ride on the CaptureSequence; these WPF-era knobs are no-ops headless.
-    public void SetBinning(short x, short y) { }
-    void ICameraMediator.SetSubSambleRectangle(ObservableRectangle observableRectangle) { }
-
     // ── #1545 the camera steps of an imported plan ───────────────────────────────────────────────
 
     // Wall-clock ceiling for one property write: a call that takes longer is a hung driver. No terminal condition:
@@ -466,7 +421,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
 
     private static EquipmentRefusedException NotConnected() => new(EquipmentRefusalCause.NotConnected, CameraNotConnectedMessage);
 
-    async Task ICameraMediator.SetReadoutMode(short mode, CancellationToken ct) {
+    async Task ICameraRole.SetReadoutModeAsync(short mode, CancellationToken ct) {
         if (_lifecycle.Live is null) {
             throw NotConnected();
         }
@@ -499,18 +454,21 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
         }
     }
 
-    async Task ICameraMediator.SetDewHeater(bool onOff, CancellationToken ct) {
-        var info = GetInfo();
-        if (!info.Connected) {
-            throw NotConnected();
+    async Task ICameraRole.SetDewHeaterAsync(bool onOff, CancellationToken ct) {
+        string deviceId;
+        lock (_gate) {
+            if (_lifecycle.Live is null) {
+                throw NotConnected();
+            }
+            deviceId = ConnectedDeviceId();
         }
         if (_dewHeater?.Invoke() is not { } heater) {
             throw DewHeaterPairing.NoHeater();
         }
-        await heater.SetDewHeaterAsync(info.DeviceId, onOff, ct).ConfigureAwait(false);
+        await heater.SetDewHeaterAsync(deviceId, onOff, ct).ConfigureAwait(false);
     }
 
-    // ── #1187 sequencer cooling (NINA CameraVM.CoolCamera/WarmCamera semantics) ──────────────────
+    // ── #1187 sequencer cooling (NINA semantics) ──────────────────────────────────────────────────
     // Every set-point and cooler write goes through SetCoolerAsync, so the §25.5.5 capability gate
     // and the #1076 cooling-fan interlock (fan started before the first cooler-on, a fan that cannot
     // start refuses the cool, fan stopped after the cooler-off) cover sequences exactly as they
@@ -540,7 +498,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     /// <summary>Cooling is done at target + 1 °C, warming at target − 1 °C (NINA).</summary>
     internal const double CoolingReachedToleranceC = 1.0;
     internal const double CoolingProgressC = 0.5;
-    /// <summary><see cref="AtTargetTemp"/> tolerance (NINA's CameraVM.AtTargetTemp: ±2 °C).</summary>
+    /// <summary>The sensor counts as at its target within this (NINA: ±2 °C).</summary>
     internal const double AtTargetToleranceC = 2.0;
     /// <summary>WarmCamera's set-point target (NINA): a TEC cannot warm past ambient, so on a
     /// colder night the warm stalls short of it and still switches the cooler off. Deliberately
@@ -553,69 +511,39 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     /// <summary>Test seam for the cooling ramp's waits (ramps run minutes; tests run them instantly).</summary>
     internal Func<TimeSpan, CancellationToken, Task> CoolingDelay { get; set; } = Task.Delay;
 
-    // The final target of an in-flight CoolCamera/WarmCamera (the device set-point read-back is only
+    // The final target of an in-flight cool or warm (the device set-point read-back is only
     // the current ramp step). NaN when no sequencer cooling is running. Guarded by _gate.
     private double _coolingTargetC = double.NaN;
-    // #1210 — one sequencer cooling call at a time: a second CoolCamera/WarmCamera while one is in
-    // flight would clobber _coolingTargetC and fight the ramp for the set-point. Not reachable
+    // #1210 — one sequencer cooling call at a time: a second one in flight would clobber _coolingTargetC and fight the ramp for the set-point. Not reachable
     // from the single sequencer executor today; refused with a clear reason rather than raced.
     // Guarded by _gate.
     private bool _sequencerCoolingActive;
 
-    /// <summary>The in-flight sequencer cooling target, else the cooler's set-point read-back while
-    /// the cooler is on; NaN when disconnected or the cooler is off.</summary>
-    public double TargetTemp {
-        get {
-            lock (_gate) {
-                if (_lifecycle.Live is null) {
-                    return double.NaN;
-                }
-                if (!double.IsNaN(_coolingTargetC)) {
-                    return _coolingTargetC;
-                }
-                return _runtime.CoolerOn ? _runtime.CoolerSetpointC ?? double.NaN : double.NaN;
-            }
-        }
-    }
-
-    public bool AtTargetTemp {
-        get {
-            double temperature;
-            lock (_gate) {
-                temperature = _lifecycle.State == EquipmentConnectionState.Connected ? _runtime.CcdTemperature ?? double.NaN : double.NaN;
-            }
-            var target = TargetTemp;
-            return !double.IsNaN(temperature) && !double.IsNaN(target) && Math.Abs(temperature - target) <= AtTargetToleranceC;
-        }
-    }
-
     /// <summary>
-    /// #1187 — the sequencer's CoolCamera. <paramref name="duration"/> zero (or a start already
+    /// #1187 — the sequencer's Cool Camera. <paramref name="duration"/> zero (or a start already
     /// within 1 °C) writes the target at once; otherwise the set-point ramps linearly over it. Then
-    /// waits for the sensor to reach target + 1 °C. False (with the reason reported on
-    /// <paramref name="progress"/>) when the camera is disconnected, cannot take a set-point, the
+    /// waits for the sensor to reach target + 1 °C. Throws (with the reason reported on
+    /// <paramref name="progress"/> too) when the camera is disconnected, cannot take a set-point, the
     /// fan interlock or driver refuses the write, or the sensor stalls short of the target.
     /// Cancellation holds the set-point at the current sensor temperature and rethrows.
     /// </summary>
-    public async Task<bool> CoolCamera(double temperature, TimeSpan duration, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+    public async Task CoolAsync(double temperatureC, TimeSpan duration, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
         const string operation = "Cooling";
-        var refusal = BeginSequencerCooling(needsSetpoint: true);
-        if (refusal is not null) {
-            return CoolingFailed(operation, refusal, progress);
+        if (BeginSequencerCooling(needsSetpoint: true) is { } refusal) {
+            throw CoolingRefused(operation, NotCooled, refusal, progress);
         }
-        LogSequencerCoolStart(temperature, duration);
-        SetCoolingTarget(temperature);
+        LogSequencerCoolStart(temperatureC, duration);
+        SetCoolingTarget(temperatureC);
         try {
-            var shortfall = await RegulateTemperatureAsync(temperature, duration, cooling: true, progress, ct).ConfigureAwait(false);
+            var shortfall = await RegulateTemperatureAsync(temperatureC, duration, cooling: true, progress, ct).ConfigureAwait(false);
             if (shortfall is not null) {
-                return CoolingFailed(operation, shortfall, progress);
+                throw CoolingFailed(operation, NotCooled, shortfall, progress);
             }
             progress?.Report(new ApplicationStatus { Status = string.Empty });
-            return true;
         } catch (InvalidOperationException ex) {
             // SetCoolerAsync's refusals (fan interlock, capability gate, driver rejection) and a
             // camera that disconnected mid-ramp.
-            return CoolingFailed(operation, ex.Message, progress);
+            throw CoolingFailed(operation, NotCooled, ex.Message, progress, ex);
         } finally {
             EndSequencerCooling();
         }
@@ -625,23 +553,22 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     /// the cooler on, then return. Nothing keeps running, so Stop and Emergency Stop have nothing
     /// to cancel; the target's own Cool Camera waits for the sensor before the first light.</summary>
     // It leaves _coolingTargetC alone: the waiting Cool Camera after it sets that when it regulates.
-    public async Task<bool> StartCooling(double temperature, CancellationToken ct) {
+    public async Task StartCoolingAsync(double temperatureC, CancellationToken ct) {
+        const string what = "The cooler was not started";
         lock (_gate) {
-            if (_sequencerCoolingActive) {
-                return false; // a cooling step is regulating: leave it be
+            if (CoolingRefusalLocked(_capabilities, needsSetpoint: true) is { } refusal) {
+                throw new EquipmentRefusedException(refusal.Cause, $"{what}: {refusal.Reason}.");
             }
         }
         try {
-            await SetCoolerAsync(enabled: true, temperature, ct).ConfigureAwait(false);
-            return true;
+            await SetCoolerAsync(enabled: true, temperatureC, ct).ConfigureAwait(false);
         } catch (InvalidOperationException ex) {
-            LogStartCoolingFailed(ex.Message);
-            return false;
+            throw new SequenceEntityFailedException($"{what}: {ex.Message}.", ex);
         }
     }
 
     /// <summary>
-    /// #1187 — the sequencer's WarmCamera: with the cooler on, ramp the set-point toward
+    /// #1187 — the sequencer's Warm Camera: with the cooler on, ramp the set-point toward
     /// <see cref="WarmCameraTargetC"/> over <paramref name="duration"/> (a stall short of it — a cold
     /// night — is logged, not a failure), settle 20 s, then switch the cooler off. A cooler that is
     /// off (or whose state cannot be read) is never switched on; it only gets the cooler-off.
@@ -650,16 +577,15 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     /// #1210: the on/off decision is one direct read backed by the §32.4 cache — a single transient
     /// Alpaca failure on <c>CoolerOn</c> must not skip the ramp and cut a TEC straight from −20 °C.
     /// </summary>
-    public async Task<bool> WarmCamera(TimeSpan duration, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+    public async Task WarmAsync(TimeSpan duration, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
         const string operation = "Warming";
-        var refusal = BeginSequencerCooling(needsSetpoint: false);
-        if (refusal is not null) {
-            return CoolingFailed(operation, refusal, progress);
+        if (BeginSequencerCooling(needsSetpoint: false) is { } refusal) {
+            throw CoolingRefused(operation, NotWarmed, refusal, progress);
         }
         LogSequencerWarmStart(duration);
         try {
             var telemetry = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
-                ?? throw new InvalidOperationException("camera is not connected");
+                ?? throw new InvalidOperationException(NotConnectedReason);
             bool canSetTemperature;
             bool? coolerOn;
             double temperature;
@@ -688,9 +614,8 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
             }
             await SetCoolerAsync(enabled: false, targetTemperatureC: null, ct).ConfigureAwait(false);
             progress?.Report(new ApplicationStatus { Status = string.Empty });
-            return true;
         } catch (InvalidOperationException ex) {
-            return CoolingFailed(operation, ex.Message, progress);
+            throw CoolingFailed(operation, NotWarmed, ex.Message, progress, ex);
         } finally {
             EndSequencerCooling();
         }
@@ -702,7 +627,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
     private async Task<string?> RegulateTemperatureAsync(double target, TimeSpan duration, bool cooling,
             IProgress<ApplicationStatus>? progress, CancellationToken ct, double startTemperature = double.NaN) {
         var label = cooling ? "Cooling camera" : "Warming camera";
-        // The caller's already-resolved start (WarmCamera: direct read with the cache behind it)
+        // The caller's already-resolved start (a warm: direct read with the cache behind it)
         // wins; a second direct read here could fail where the first did not and skip the ramp.
         var start = double.IsNaN(startTemperature)
             ? (await ReadCoolingTelemetryAsync().ConfigureAwait(false))?.Temperature ?? double.NaN
@@ -785,14 +710,14 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
             }
 
             var telemetry = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
-                ?? throw new InvalidOperationException("camera is not connected");
+                ?? throw new InvalidOperationException(NotConnectedReason);
             var stall = new CoolingStall(Distance(telemetry.Temperature, target));
             while (!Reached(telemetry.Temperature, target, cooling)) {
                 var span = Math.Abs(start - target);
                 ReportCooling(progress, label, target, double.IsNaN(span) || span == 0 ? 0 : 1 - (Distance(telemetry.Temperature, target) / span));
                 await CoolingDelay(CoolingPollInterval, ct).ConfigureAwait(false);
                 telemetry = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
-                    ?? throw new InvalidOperationException("camera is not connected");
+                    ?? throw new InvalidOperationException(NotConnectedReason);
                 if (CoolerNotResponding(telemetry.CoolerOn, CoolingPollInterval)) {
                     return NotRespondingShortfall();
                 }
@@ -800,11 +725,14 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
                     !cooling || CoolerResponseWatch.Runs(telemetry.CoolerOn, telemetry.CoolerPowerPct, telemetry.Temperature, target));
                 if (stall.AtFullPower || stall.WithHeadroom) {
                     var power = telemetry.CoolerPowerPct is double p ? p.ToString("0", CultureInfo.InvariantCulture) + " %" : "unknown";
+                    var sensor = double.IsNaN(telemetry.Temperature)
+                        ? "an unknown temperature"
+                        : string.Create(CultureInfo.InvariantCulture, $"{telemetry.Temperature:0.#} °C");
                     var bound = stall.AtFullPower
                         ? string.Create(CultureInfo.InvariantCulture, $"pinned at that power for {stall.Pinned.TotalMinutes:0} min")
                         : string.Create(CultureInfo.InvariantCulture, $"still regulating after {stall.Idle.TotalMinutes:0} min");
                     return string.Create(CultureInfo.InvariantCulture,
-                        $"could not reach {target:0.#} °C (sensor at {telemetry.Temperature:0.#} °C, cooler power {power}, no progress for {stall.Idle.TotalMinutes:0} min, {bound})");
+                        $"could not reach {target:0.#} °C (sensor at {sensor}, cooler power {power}, no progress for {stall.Idle.TotalMinutes:0} min, {bound})");
                 }
             }
             return null;
@@ -875,38 +803,32 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
 
     /// <summary>Why a sequencer cooling call cannot start, or null — in which case the call now
     /// OWNS the sequencer cooling slot and must ALWAYS reach <see cref="EndSequencerCooling"/>
-    /// (CoolCamera/WarmCamera do so from a <c>finally</c>; a new caller must too, or the slot
+    /// (CoolAsync and WarmAsync do so from a <c>finally</c>; a new caller must too, or the slot
     /// stays taken and every later cooling step is refused). Reads the
     /// capabilities first if the refresh has not yet; unknown capabilities let the write be
     /// attempted. A second call while one is in flight is refused (#1210).</summary>
-    private string? BeginSequencerCooling(bool needsSetpoint) {
-        bool connected;
-        CameraCapabilitiesDto? caps;
+    private (EquipmentRefusalCause Cause, string Reason)? BeginSequencerCooling(bool needsSetpoint) {
+        bool unread;
         lock (_gate) {
-            connected = _lifecycle.Live is not null;
-            caps = _capabilities;
+            unread = _lifecycle.Live is not null && _capabilities is null;
         }
-        if (!connected) {
-            return "camera is not connected";
-        }
-        if (caps is null) {
+        if (unread) {
             RefreshCacheOnce();
-            lock (_gate) {
-                caps = _capabilities;
-            }
-        }
-        var refusal = CoolerCapabilityError(caps?.CanSetTemperature, caps?.HasCooler, needsSetpoint ? 0.0 : null);
-        if (refusal is not null) {
-            return refusal;
         }
         lock (_gate) {
-            if (_sequencerCoolingActive) {
-                return "another camera cooling step is still running";
+            if (CoolingRefusalLocked(_capabilities, needsSetpoint) is { } refusal) {
+                return refusal;
             }
             _sequencerCoolingActive = true;
         }
         return null;
     }
+
+    private (EquipmentRefusalCause Cause, string Reason)? CoolingRefusalLocked(CameraCapabilitiesDto? caps, bool needsSetpoint) =>
+        _lifecycle.Live is null ? (EquipmentRefusalCause.NotConnected, NotConnectedReason)
+        : CoolerCapabilityError(caps?.CanSetTemperature, caps?.HasCooler, needsSetpoint ? 0.0 : null) is { } lacks ? (EquipmentRefusalCause.NotSupported, lacks)
+        : _sequencerCoolingActive ? (EquipmentRefusalCause.Busy, "another camera cooling step is still running")
+        : null;
 
     private void EndSequencerCooling() {
         lock (_gate) {
@@ -915,10 +837,25 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
         }
     }
 
-    private bool CoolingFailed(string operation, string reason, IProgress<ApplicationStatus>? progress) {
+    private const string NotConnectedReason = "the camera is not connected";
+    private const string NotCooled = "The camera was not cooled";
+    private const string NotWarmed = "The camera was not warmed up";
+
+    private EquipmentRefusedException CoolingRefused(string operation, string what, (EquipmentRefusalCause Cause, string Reason) refusal,
+            IProgress<ApplicationStatus>? progress) {
+        ReportCoolingFailed(operation, refusal.Reason, progress);
+        return new EquipmentRefusedException(refusal.Cause, $"{what}: {refusal.Reason}.");
+    }
+
+    private SequenceEntityFailedException CoolingFailed(string operation, string what, string reason, IProgress<ApplicationStatus>? progress,
+            Exception? inner = null) {
+        ReportCoolingFailed(operation, reason, progress);
+        return new SequenceEntityFailedException($"{what}: {reason}.", inner!);
+    }
+
+    private void ReportCoolingFailed(string operation, string reason, IProgress<ApplicationStatus>? progress) {
         LogSequencerCoolingFailed(operation, reason);
         progress?.Report(new ApplicationStatus { Status = $"{operation} failed: {reason}" });
-        return false;
     }
 
     private static void ReportCooling(IProgress<ApplicationStatus>? progress, string label, double target, double fraction) =>
@@ -949,51 +886,19 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator, I
         }
         return await Task.Run(() => {
             double temperature;
-            try { temperature = client.CCDTemperature; } catch (Exception) { temperature = double.NaN; }
+            try { temperature = Known(client.CCDTemperature) ?? double.NaN; } catch (Exception) { temperature = double.NaN; }
             double? power;
-            try { power = client.CoolerPower; } catch (Exception) { power = null; }
+            try { power = Known(client.CoolerPower); } catch (Exception) { power = null; }
             bool? coolerOn;
             try { coolerOn = client.CoolerOn; } catch (Exception) { coolerOn = null; }
             return new CoolingTelemetry(temperature, power, coolerOn);
         }, CancellationToken.None).ConfigureAwait(false);
     }
 
-    public void RegisterCaptureBlock(ICameraConsumer cameraConsumer) { }
-    public void ReleaseCaptureBlock(ICameraConsumer cameraConsumer) { }
-    public bool IsFreeToCapture(ICameraConsumer cameraConsumer) => Volatile.Read(ref _captureInFlight) == 0;
-    public void RegisterCaptureBlock(object cameraConsumer) { }
-    public void ReleaseCaptureBlock(object cameraConsumer) { }
-    public bool IsFreeToCapture(object cameraConsumer) => Volatile.Read(ref _captureInFlight) == 0;
-
-    // Connection lifecycle is REST-driven; these mirror the headless stub. The instructions never
-    // call them.
-    public Task<bool> Connect() => Task.FromResult(false);
-    public Task Disconnect() => Task.CompletedTask;
-    public Task<IList<string>> Rescan() => Task.FromResult<IList<string>>(new List<string>());
-
-    public void RegisterHandler(object handler) { }
-    public void RegisterConsumer(ICameraConsumer consumer) { }
-    public void RemoveConsumer(ICameraConsumer consumer) { }
-    public void Broadcast(CameraInfo deviceInfo) { }
-
-    public string Action(string actionName, string actionParameters) => string.Empty;
-    public string SendCommandString(string command, bool raw = true) => string.Empty;
-    public bool SendCommandBool(string command, bool raw = true) => false;
-    public void SendCommandBlind(string command, bool raw = true) { }
-
-    public IDevice GetDevice() =>
-        throw new NotSupportedException(
-            "CameraService does not expose a raw ASCOM IDevice; the Sequencer uses GetInfo()/CaptureImage and connection is driven through the REST surface.");
-
-    public event Func<object, EventArgs, Task>? Connected;
-    public event Func<object, EventArgs, Task>? Disconnected;
-    public event Func<object, EventArgs, Task>? DownloadTimeout;
+    public bool IsFreeToCapture(object consumer) => Volatile.Read(ref _captureInFlight) == 0;
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Sequencer CoolCamera: target {TargetC} °C over {Duration}")]
     private partial void LogSequencerCoolStart(double targetC, TimeSpan duration);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Starting the cool failed: {Reason}")]
-    private partial void LogStartCoolingFailed(string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Sequencer WarmCamera over {Duration}")]
     private partial void LogSequencerWarmStart(TimeSpan duration);

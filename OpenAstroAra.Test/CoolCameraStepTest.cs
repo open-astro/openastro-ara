@@ -11,6 +11,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Camera;
 using System;
 using System.Threading;
@@ -26,34 +27,44 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Without_waiting_the_step_starts_the_cool_and_leaves_nothing_running() {
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.StartCooling(-10, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var camera = new Mock<ICameraRole>();
             var step = new CoolCamera(camera.Object) { Temperature = -10, WaitForTemperature = false };
 
             await step.Execute(new Progress<ApplicationStatus>(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
 
-            camera.Verify(c => c.StartCooling(-10, It.IsAny<CancellationToken>()), Times.Once);
-            camera.Verify(c => c.CoolCamera(It.IsAny<double>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
+            camera.Verify(c => c.StartCoolingAsync(-10, It.IsAny<CancellationToken>()), Times.Once);
+            camera.Verify(c => c.CoolAsync(It.IsAny<double>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
                 Times.Never, "no cool runs on after the step");
             Assert.That(step.GetEstimatedDuration(), Is.EqualTo(TimeSpan.Zero), "it takes no time in the plan");
         }
 
         [Test]
         public async Task By_default_the_step_waits_for_the_target_and_fails_when_it_isnt_reached() {
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.CoolCamera(-10, It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(false);
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.CoolAsync(-10, It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new OpenAstroAra.Core.Model.SequenceEntityFailedException("the sensor stays warm"));
             var step = new CoolCamera(camera.Object) { Temperature = -10 };
 
             Assert.That(step.WaitForTemperature, Is.True);
             await Assert.ThatAsync(
                 () => step.Execute(new Progress<ApplicationStatus>(), CancellationToken.None),
-                Throws.InstanceOf<OpenAstroAra.Core.Model.SequenceEntityFailedException>());
+                Throws.InstanceOf<OpenAstroAra.Core.Model.SequenceEntityFailedException>().With.Message.EqualTo("the sensor stays warm"));
+        }
+
+        // The Cool Camera that waits, before the first light, says it when the sensor stays warm.
+        [Test]
+        public async Task A_cooler_that_does_not_start_lets_the_plan_go_on_when_the_step_does_not_wait() {
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.StartCoolingAsync(-10, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "no camera"));
+            var step = new CoolCamera(camera.Object) { Temperature = -10, WaitForTemperature = false };
+
+            await Assert.DoesNotThrowAsync(() => step.Execute(new Progress<ApplicationStatus>(), CancellationToken.None));
         }
 
         [Test]
         public void A_clone_keeps_whether_it_waits() {
-            var step = new CoolCamera(new Mock<ICameraMediator>().Object) { Temperature = -10, WaitForTemperature = false };
+            var step = new CoolCamera(new Mock<ICameraRole>().Object) { Temperature = -10, WaitForTemperature = false };
             Assert.That(((CoolCamera)step.Clone()).WaitForTemperature, Is.False);
         }
     }

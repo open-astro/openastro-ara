@@ -483,8 +483,8 @@ namespace OpenAstroAra.Test {
             public ExposureRig(OpenAstroAra.Profile.Interfaces.IProfileService? profile = null,
                     OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator? wheel = null) {
                 Factory = HeadlessSequencerFactory.WithDefaults(filterWheelMediator: wheel, profileService: profile);
-                var camera = new Moq.Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>();
-                camera.Setup(c => c.GetInfo()).Returns(() => new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = CameraConnected });
+                var camera = new Moq.Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
+                camera.Setup(c => c.GetReading()).Returns(() => new OpenAstroAra.Sequencer.Connections.CameraReading(CameraConnected));
                 var imaging = new Moq.Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
                 imaging.Setup(m => m.CaptureImage(Moq.It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), Moq.It.IsAny<CancellationToken>(),
                         Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<string>()))

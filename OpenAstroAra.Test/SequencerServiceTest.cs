@@ -125,9 +125,9 @@ namespace OpenAstroAra.Test {
                 });
             imaging.Setup(m => m.CaptureImage(It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(exposure.Task);
-            var camera = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
-            var factory = HeadlessSequencerFactory.WithDefaults(cameraMediator: camera.Object, imagingMediator: imaging.Object);
+            var camera = new Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
+            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, imagingMediator: imaging.Object);
             var id = Guid.NewGuid();
             var svc = BuildService(id, BuildBody(c => c.Items.Add(
                 new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300 }), factory), factory: factory);
@@ -1011,13 +1011,13 @@ namespace OpenAstroAra.Test {
 
         private static (SequencerService Service, Guid Id, Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator> Imaging, TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData> Frame) ExposingRun(
                 IWsBroadcaster? ws = null, double exposureSeconds = 1, Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>? flipTelescope = null) {
-            var camera = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+            var camera = new Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
             var frame = new TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData>(TaskCreationOptions.RunContinuationsAsynchronously);
             var imaging = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
             imaging.Setup(m => m.CaptureImage(It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), It.IsAny<CancellationToken>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>>(), It.IsAny<string>())).Returns(frame.Task);
-            var factory = HeadlessSequencerFactory.WithDefaults(cameraMediator: camera.Object, imagingMediator: imaging.Object, telescopeMediator: flipTelescope?.Object);
+            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, imagingMediator: imaging.Object, telescopeMediator: flipTelescope?.Object);
             var id = Guid.NewGuid();
             var exposure = (OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)factory.Items
                 .OfType<OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure>().First().Clone();

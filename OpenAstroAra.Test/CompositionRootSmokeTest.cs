@@ -520,7 +520,7 @@ namespace OpenAstroAra.Test {
 
         [Test] public void The_focuser_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IFocuserRole, FocuserService>();
         [Test] public void The_focuser_of_autofocus_is_the_live_service() => AssertLive<IFocuserPort, FocuserService>();
-        [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
+        [Test] public void The_camera_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ICameraRole, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
 
         [Test]
@@ -585,7 +585,7 @@ namespace OpenAstroAra.Test {
             AssertSame<IGuiderService, IGuiderMediator>();
             AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
             AssertSame<IFocuserService, IFocuserPort>();
-            AssertSame<ICameraService, ICameraMediator>();
+            AssertSame<ICameraService, OpenAstroAra.Sequencer.Connections.ICameraRole>();
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
             AssertSame<IRotatorService, IRotatorMediator>();
