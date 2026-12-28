@@ -75,8 +75,8 @@ public sealed partial class CenteringService : ICenteringExecutor {
     private async Task<CenteringResult> GoToForSequenceAsync(Coordinates target, bool slewFirst, double? positionAngleDeg,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(target);
-        if (positionAngleDeg is not null && rotatorMediator is null) {
-            throw new PlateSolverConfigurationException("Cannot rotate: no rotator mediator is wired into the centering service.");
+        if (positionAngleDeg is not null && rotator is null) {
+            throw new PlateSolverConfigurationException("Cannot rotate: no rotator is wired into the centering service.");
         }
         using var stoppable = Stoppable(token);
         token = stoppable.Token;
@@ -93,7 +93,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
                 // NINA's rotate-first order (Center&Rotate): settle the position angle before the
                 // centre — a rotator move shifts the field centre on off-axis rigs, so rotating
                 // after centring would immediately un-centre what the loop just converged.
-                var rotated = await RotateToPositionAngleAsync(rotatorMediator!, angle, token);
+                var rotated = await RotateToPositionAngleAsync(rotator!, angle, token);
                 if (!rotated.Success) {
                     return rotated;
                 }
@@ -120,7 +120,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
     // Solve → sync the rotator to the solved sky angle → move by the folded delta, until the
     // solved position angle is within the profile's RotationTolerance (NINA parity, including
     // the once-more-than-attempts loop shape: attempt N's move gets verified by solve N+1).
-    private async Task<CenteringResult> RotateToPositionAngleAsync(OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator rotator,
+    private async Task<CenteringResult> RotateToPositionAngleAsync(IRotatorPort rotator,
             double positionAngleDeg, CancellationToken token) {
         // Rotation runs before the centre, so it needs the same ARA store → legacy sync.
         LegacyProfileBridge.SyncPlateSolve(profileService, profileStore);
@@ -167,9 +167,11 @@ public sealed partial class CenteringService : ICenteringExecutor {
                 Logger.Warning("Center-and-rotate: the rotation solve failed — the position angle cannot be verified");
                 return new CenteringResult(CenteringStep.Rotate, solve.Stars);
             }
-            // Feed the solved angle back so the rotator's sky-angle frame tracks reality;
-            // MoveRelative then works in that same frame.
-            rotator.Sync((float)solve.PositionAngle);
+            if (!double.IsFinite(solve.PositionAngle)) {
+                Logger.Warning("Center-and-rotate: the rotation solve gave no position angle, so nothing says how far to turn");
+                return CenteringResult.Failed(CenteringStep.Rotate);
+            }
+            await SyncRotatorAsync(rotator, solve.PositionAngle, token);
             var delta = FoldRotationDelta(positionAngleDeg, solve.PositionAngle);
             if (Math.Abs(delta) <= settings.RotationTolerance) {
                 Logger.Info($"Center-and-rotate: solved position angle {solve.PositionAngle:0.##}°, target {positionAngleDeg:0.##}° — within ±{settings.RotationTolerance:0.##}° after {attempt} move(s) (§38)");
@@ -180,12 +182,20 @@ public sealed partial class CenteringService : ICenteringExecutor {
             }
             Logger.Info($"Center-and-rotate: solved position angle {solve.PositionAngle:0.##}°, target {positionAngleDeg:0.##}° — rotating by {delta:0.##}° (§38)");
             // With rotator limits in the profile, the frame may only be reachable turned by 180 degrees (the same framing).
-            await (rotator is IRotatorFraming framing
-                ? framing.TurnToFramingAsync((float)delta, token)
-                : rotator.MoveRelative((float)delta, token));
+            await rotator.TurnToFramingAsync((float)delta, token);
         }
         Logger.Warning($"Center-and-rotate: rotation did not converge within {MaxRotationMoves} move(s) to ±{settings.RotationTolerance:0.##}°");
         return CenteringResult.Failed(CenteringStep.Rotate);
+    }
+
+    // Feeds the solved angle back so the rotator's sky-angle frame tracks reality. The turn after it is relative, so a
+    // rotator that does not take the angle still reaches the plan's.
+    private static async Task SyncRotatorAsync(IRotatorPort rotator, double positionAngleDeg, CancellationToken token) {
+        try {
+            await rotator.SyncSkyAsync((float)positionAngleDeg, token);
+        } catch (SequenceEntityFailedException ex) {
+            Logger.Warning($"Center-and-rotate: {ex.Message}");
+        }
     }
 
     /// <summary>

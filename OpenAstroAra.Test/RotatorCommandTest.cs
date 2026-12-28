@@ -14,7 +14,6 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -74,8 +73,7 @@ namespace OpenAstroAra.Test {
             return svc;
         }
 
-        private static Task<float> Move(RotatorService svc, CancellationToken ct = default) =>
-            ((IRotatorMediator)svc).MoveMechanical(90f, ct);
+        private static Task Move(RotatorService svc, CancellationToken ct = default) => svc.MoveToMechanicalAsync(90f, ct);
 
         [Test]
         public async Task A_move_that_never_returns_fails_with_one_StallTimeout() {
@@ -104,11 +102,10 @@ namespace OpenAstroAra.Test {
             var reads = 0;
             using var rotator = new FakeRotatorDevice { IsMovingScript = () => { Interlocked.Increment(ref reads); throw new InvalidOperationException("no IsMoving"); } };
             using var svc = await ConnectedAsync(rotator, Policy());
-            var angle = await Move(svc);
+            await Move(svc);
             // The exact count of 5 is pinned in DeviceCommandTest; here the lifecycle's own refresh also reads
             // IsMoving, so only the ceiling is asserted: a required flag would poll all 40 times (and stall).
             Assert.That(reads, Is.LessThan(40));
-            Assert.That(angle, Is.EqualTo(10f));
             Assert.That(_faults.Faults, Is.Empty);
         }
 

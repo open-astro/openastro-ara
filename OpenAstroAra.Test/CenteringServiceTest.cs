@@ -22,6 +22,7 @@ using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -234,7 +235,7 @@ namespace OpenAstroAra.Test {
             public Mock<IPlateSolverFactory> Factory { get; } = new();
             public Mock<ICaptureSolver> CaptureSolver { get; } = new();
             public Mock<ICenteringSolver> CenteringSolver { get; } = new();
-            public Mock<IRotatorMediator> Rotator { get; } = new();
+            public Mock<IRotatorPort> Rotator { get; } = new();
             public Mock<IPlateSolveMount> Telescope { get; } = new();
             public List<string> Calls { get; } = new();
 
@@ -280,7 +281,7 @@ namespace OpenAstroAra.Test {
                     .Returns(CenteringSolver.Object);
             }
 
-            public CenteringService CreateSUT(IProfileStore? profileStore = null, IRotatorMediator? rotator = null) =>
+            public CenteringService CreateSUT(IProfileStore? profileStore = null, IRotatorPort? rotator = null) =>
                 new(ProfileService.Object, Factory.Object, Mock.Of<IPlateSolveCamera>(), Telescope.Object, Mock.Of<IMountMotionControl>(),
                     Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>(), rotator ?? Rotator.Object,
                     profileStore: profileStore);
@@ -412,8 +413,8 @@ namespace OpenAstroAra.Test {
             var ok = await sut.CenterAndRotateAsync(Target, 137.5, NoProgress, CancellationToken.None);
 
             Assert.That(ok.Success, Is.True);
-            h.Rotator.Verify(r => r.Sync(137.6f), Times.Once, "the solved angle feeds the rotator's sky frame");
-            h.Rotator.Verify(r => r.MoveRelative(It.IsAny<float>(), It.IsAny<CancellationToken>()), Times.Never);
+            h.Rotator.Verify(r => r.SyncSkyAsync(137.6f, It.IsAny<CancellationToken>()), Times.Once, "the solved angle feeds the rotator's sky frame");
+            h.Rotator.Verify(r => r.TurnToFramingAsync(It.IsAny<float>(), It.IsAny<CancellationToken>()), Times.Never);
             h.CenteringSolver.Verify(s => s.Center(It.IsAny<CaptureSequence>(), It.IsAny<CenterSolveParameter>(),
                 It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
                 Times.Once, "the centre half still runs");
@@ -428,7 +429,7 @@ namespace OpenAstroAra.Test {
             var ok = await sut.CenterAndRotateAsync(Target, 10.0, NoProgress, CancellationToken.None);
 
             Assert.That(ok.Success, Is.True);
-            h.Rotator.Verify(r => r.MoveRelative(It.Is<float>(d => Math.Abs(d - 20f) < 1e-3), It.IsAny<CancellationToken>()),
+            h.Rotator.Verify(r => r.TurnToFramingAsync(It.Is<float>(d => Math.Abs(d - 20f) < 1e-3), It.IsAny<CancellationToken>()),
                 Times.Once);
             h.CaptureSolver.Verify(s => s.Solve(It.IsAny<CaptureSequence>(), It.IsAny<CaptureSolverParameter>(),
                 It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
@@ -486,7 +487,7 @@ namespace OpenAstroAra.Test {
             var ok = await sut.CenterAndRotateAsync(Target, 0.0, NoProgress, CancellationToken.None);
 
             Assert.That(ok, Is.EqualTo(CenteringResult.Failed(CenteringStep.Rotate)));
-            h.Rotator.Verify(r => r.MoveRelative(It.IsAny<float>(), It.IsAny<CancellationToken>()), Times.Exactly(10),
+            h.Rotator.Verify(r => r.TurnToFramingAsync(It.IsAny<float>(), It.IsAny<CancellationToken>()), Times.Exactly(10),
                 "exactly MaxRotationMoves moves, the last solve verify-only");
             h.CenteringSolver.Verify(s => s.Center(It.IsAny<CaptureSequence>(), It.IsAny<CenterSolveParameter>(),
                 It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
@@ -505,8 +506,33 @@ namespace OpenAstroAra.Test {
             var ok = await sut.CenterAndRotateAsync(Target, 0.0, NoProgress, CancellationToken.None);
 
             Assert.That(ok, Is.EqualTo(CenteringResult.Failed(CenteringStep.Rotate)));
-            h.Rotator.Verify(r => r.MoveRelative(It.IsAny<float>(), It.IsAny<CancellationToken>()), Times.Never,
+            h.Rotator.Verify(r => r.TurnToFramingAsync(It.IsAny<float>(), It.IsAny<CancellationToken>()), Times.Never,
                 "an unverifiable position angle must never drive a move");
+        }
+
+        [Test]
+        public async Task CenterAndRotate_never_turns_by_an_angle_that_the_solve_did_not_give() {
+            var h = new RotateHarness(rotationTolerance: 0.5, solvedAngles: double.NaN);
+            using var sut = h.CreateSUT();
+
+            var ok = await sut.CenterAndRotateAsync(Target, 35.0, NoProgress, CancellationToken.None);
+
+            Assert.That(ok, Is.EqualTo(CenteringResult.Failed(CenteringStep.Rotate)));
+            h.Rotator.VerifyNoOtherCalls();
+            Assert.That(h.Calls, Does.Not.Contain("centre"));
+        }
+
+        [Test]
+        public async Task CenterAndRotate_reaches_the_angle_with_a_rotator_that_takes_no_sync() {
+            var h = new RotateHarness(rotationTolerance: 0.5, 350.0, 10.0);
+            h.Rotator.Setup(r => r.SyncSkyAsync(It.IsAny<float>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "it has no Sync"));
+            using var sut = h.CreateSUT();
+
+            var ok = await sut.CenterAndRotateAsync(Target, 10.0, NoProgress, CancellationToken.None);
+
+            Assert.That(ok.Success, Is.True);
+            h.Rotator.Verify(r => r.TurnToFramingAsync(It.Is<float>(d => Math.Abs(d - 20f) < 1e-3), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]

@@ -16,8 +16,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using System;
@@ -40,9 +39,9 @@ namespace OpenAstroAra.Test {
         private static InputCoordinates SomeTarget() =>
             new InputCoordinates(new Coordinates(Angle.ByHours(5.5), Angle.ByDegree(-5.4), Epoch.J2000));
 
-        private static Mock<IRotatorMediator> Rotator(bool connected) {
-            var rotator = new Mock<IRotatorMediator>();
-            rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = connected });
+        private static Mock<IRotatorRole> Rotator(bool connected) {
+            var rotator = new Mock<IRotatorRole>();
+            rotator.SetupGet(r => r.IsConnected).Returns(connected);
             return rotator;
         }
 

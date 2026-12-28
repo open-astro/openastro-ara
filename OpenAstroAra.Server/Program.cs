@@ -293,7 +293,7 @@ public partial class Program {
             sp.GetRequiredService<OpenAstroAra.Server.Services.MainCameraPointingSolver>());
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IVerifyPositionService>(sp =>
             new OpenAstroAra.Server.Services.VerifyPositionService(sp.GetRequiredService<OpenAstroAra.Server.Services.MainCameraPointingSolver>(),
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()));
+                () => sp.GetService<IRotatorPort>()));
         // #2173 — clear an unverified mount position with a plate solve (no motion): the main camera, or the guide camera
         // only when there is no main camera, solved by ASTAP through the existing pipelines.
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPoseSolveCamera>(sp =>
@@ -304,7 +304,7 @@ public partial class Program {
                 sp.GetRequiredService<IPolarAlignFrameSolver>(),
                 sp.GetRequiredService<IPolarAlignFrameFetcher>(),
                 sp.GetRequiredService<IProfileStore>(),
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()));
+                () => sp.GetService<IRotatorPort>()));
         builder.Services.AddSingleton<OpenAstroAra.Server.Services.IPoseSolveCheckService>(sp =>
             new OpenAstroAra.Server.Services.PoseSolveCheckService(
                 sp.GetRequiredService<ITelescopeService>(),
@@ -470,10 +470,8 @@ public partial class Program {
         // below, once the profile dir is known); it is THE IFilterWheelService and mediator.
         builder.Services.AddSingleton<FilterWheelRouter>();
         builder.Services.AddSingleton<IFilterWheelService>(sp => sp.GetRequiredService<FilterWheelRouter>());
-        // §14e — fifth real device service: live rotator (mechanical/sky angle) + Move. REST-only;
-        // One singleton backs BOTH the REST IRotatorService and the Sequencer's IRotatorMediator
-        // (§8.1), so MoveRotatorMechanical drives the live device (mediator wiring is below; this
-        // replaces the HeadlessRotatorMediator stub).
+        // §14e — fifth real device service: live rotator (mechanical/sky angle) + Move.
+        // One singleton backs the REST IRotatorService and, below, the Sequencer's IRotatorRole and the IRotatorPort.
         builder.Services.AddSingleton<RotatorService>();
         builder.Services.AddSingleton<IRotatorService>(sp => sp.GetRequiredService<RotatorService>());
         // §14e — eighth real device service: live dome (azimuth + shutter/home/park) + slew, park,
@@ -587,9 +585,7 @@ public partial class Program {
             guider.MountTracking = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t ? t.TrackingEnabled : null;
             guider.ReadPierSidesFrom(() => sp.GetService<TelescopeService>());
             // The Guiding step: an off-axis guider's rotator that turned since tonight's calibration calibrates again.
-            guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
-                ? r.MechanicalPosition
-                : null;
+            guider.RotatorMechanicalDeg = () => sp.GetService<IRotatorPort>()?.GetMechanicalAngle();
             guider.RunWaitsForTheCamera = () => sp.GetService<SequencerService>()?.WaitsForTheCamera == true;
             // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
             guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
@@ -958,7 +954,7 @@ public partial class Program {
                 savedLights: sp.GetRequiredService<FrameSolveFeed>(),
                 // The rotator's mechanical angle for ROTATOR / the catalog row, so matching flats
                 // rotate back to it. Func<>: registered later in this file.
-                rotator: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
+                rotator: () => sp.GetService<IRotatorPort>(),
                 // #1689 — a light waits for the dome to reach the scope while it follows the mount.
                 domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
                 // #1545 — the plan's Dew Heater step drives the camera's heater switch (Func<>: as the fan).
@@ -1400,10 +1396,9 @@ public partial class Program {
         // name/position against that list).
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(
             sp => sp.GetRequiredService<FilterWheelRouter>());
-        // §14e — the real RotatorService backs IRotatorMediator too (replaces HeadlessRotatorMediator),
-        // so MoveRotatorMechanical drives the live Alpaca rotator.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(
-            sp => sp.GetRequiredService<RotatorService>());
+        // #1545 — the RotatorService is the Sequencer's rotator too, and the port centering uses.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IRotatorRole>(sp => sp.GetRequiredService<RotatorService>());
+        builder.Services.AddSingleton<IRotatorPort>(sp => sp.GetRequiredService<RotatorService>());
         // #1545 / ADR 0023 — the Sequencer's switches are the real SwitchService, so SetSwitchValue
         // drives the live Alpaca switches.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISwitchRole>(
@@ -1451,7 +1446,7 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IRotatorRole>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),

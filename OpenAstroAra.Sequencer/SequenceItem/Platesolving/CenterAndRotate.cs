@@ -44,10 +44,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     [JsonObject(MemberSerialization.OptIn)]
     public class CenterAndRotate : SequenceItem, IGoToTargetStep {
 
-        public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null, IAutofocusExecutor? autofocusExecutor = null,
+        public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorRole? rotator = null, IAutofocusExecutor? autofocusExecutor = null,
                 IEquipmentConnections? connections = null, IGuiderMediator? guiderMediator = null) {
             this.centeringExecutor = centeringExecutor;
-            this.rotatorMediator = rotatorMediator;
+            this.rotator = rotator;
             this.autofocusExecutor = autofocusExecutor;
             this.connections = connections;
             this.guiderMediator = guiderMediator;
@@ -55,7 +55,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         private readonly ICenteringExecutor? centeringExecutor;
-        private readonly IRotatorMediator? rotatorMediator;
+        private readonly IRotatorRole? rotator;
         private readonly IAutofocusExecutor? autofocusExecutor;
         private readonly IEquipmentConnections? connections;
         private readonly IGuiderMediator? guiderMediator;
@@ -136,7 +136,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         /// somebody turns the frame. So an inherited 0° is an angle nobody chose, as is one that Simple Mode marks so.</summary>
         private bool HasFramingAngle => PositionAngle != 0 || !(Inherited || AngleChosen == false);
 
-        private bool RotatorIsConnected => rotatorMediator?.GetInfo()?.Connected == true;
+        private bool RotatorIsConnected => rotator?.IsConnected == true;
 
         /// <summary>The rig has a rotator that should be there: not one the user disconnected.</summary>
         private bool RotatorIsMissing() =>
@@ -181,7 +181,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         public override object Clone() {
-            return new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor, connections, guiderMediator) {
+            return new CenterAndRotate(centeringExecutor, rotator, autofocusExecutor, connections, guiderMediator) {
                 Icon = Icon,
                 Name = Name,
                 Category = Category,
