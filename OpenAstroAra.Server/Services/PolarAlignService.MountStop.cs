@@ -177,8 +177,9 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>
         /// #2066, #2065 (ARA-10) — the pose flag: a run whose stop was not confirmed (<paramref name="mountStopped"/> false),
-        /// or whose mount session changed since its launch (a reconnect or a power cycle while it ran), leaves the mount's
-        /// position unverified (<see cref="MountPoseTrust.StopUnconfirmed"/>). GoTo, Park and the next polar alignment
+        /// or whose mount session changed since its launch (a reconnect or a power cycle while it ran) and which did not bring the
+        /// mount Home after that (<see cref="GoHomeAsync"/>), leaves the mount's position unverified
+        /// (<see cref="MountPoseTrust.StopUnconfirmed"/>). GoTo, Park and the next polar alignment
         /// are refused until a Home search ends at Home (#2173) or the user confirms the mount is at Home. Once per run; never throws.
         /// </summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -342,8 +343,9 @@ namespace OpenAstroAra.Server.Services {
             private int _reported;
             private int _poseFlagged;
 
-            /// <summary>#2066 — the mount's session (<see cref="ITelescopeService.SessionEpoch"/>) when the run was launched: a
-            /// change while it runs leaves the pose unverified (<see cref="NotePoseUnverifiedAfterRun"/>).</summary>
+            /// <summary>#2066 — the mount's session (<see cref="ITelescopeService.SessionEpoch"/>) when the run was launched, or
+            /// that of the run's own Find Home that brought the mount Home after a reconnect: a change since then leaves the pose
+            /// unverified (<see cref="NotePoseUnverifiedAfterRun"/>).</summary>
             public long MountSession { get; set; }
 
             /// <summary>True the first time only: the run's pose flag is sent once.</summary>

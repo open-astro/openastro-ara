@@ -218,6 +218,41 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.PositionUnverifiedReason, Is.EqualTo(MountPoseTrust.StopUnconfirmed), "flagged once the run ended");
         }
 
+        // The run's own Find Home ended at Home since the link came back: the position is as good as after any Find Home.
+        [TestCase("while adjusting", null)]
+        [TestCase("while adjusting, and the mount already says Home before it goes there", MountPoseTrust.StopUnconfirmed)]
+        [TestCase("on the last way Home", MountPoseTrust.StopUnconfirmed)]
+        public async Task A_run_that_brought_the_mount_Home_since_it_connected_again_leaves_its_position_trusted(string connectsAgain, string? unverified) {
+            var mount = GemAtHome();
+            var ws = new WsRecorder();
+            using var svc = NewHomeService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            var again = false;
+            if (connectsAgain == "on the last way Home") {
+                mount.OnFreshRead = _ => {
+                    if (!again && mount.Motions.Count(m => m.Kind == MotionKind.FindHome) == 2) {
+                        again = true;
+                        mount.Reconnect();
+                    }
+                };
+            } else {
+                again = true;
+                mount.Reconnect();
+                if (connectsAgain != "while adjusting") {
+                    mount.AtHomeAnswer = _ => Task.FromResult<bool?>(true);
+                }
+            }
+            var mark = Mark(svc);
+
+            await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
+            var status = await PollStateAsync(svc, mark, "checked", "failed").ConfigureAwait(false);
+
+            Assert.That(again, Is.True, "the link came back when it should");
+            Assert.That(status.State, Is.EqualTo("checked"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(mount.TruePose, Is.EqualTo(GemGeometry.Home(south: false)), mount.Describe());
+            Assert.That(mount.PositionUnverifiedReason, Is.EqualTo(unverified));
+        }
+
         [Test]
         public async Task A_mount_that_cannot_find_Home_verifies_by_turning_the_whole_way_back_and_no_Home() {
             var mount = PolledGemAt(-4.0); // cannot find Home
