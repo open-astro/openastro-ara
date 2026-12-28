@@ -17,9 +17,9 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.Trigger.Autofocus;
@@ -57,9 +57,9 @@ namespace OpenAstroAra.Test {
             return item.As<ISequenceItem>().Object;
         }
 
-        private static Mock<IFocuserMediator> Focuser(double temperature, bool connected = true) {
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = connected, Temperature = temperature });
+        private static Mock<IFocuserRole> Focuser(double temperature, bool connected = true) {
+            var focuser = new Mock<IFocuserRole>();
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(connected, temperature));
             return focuser;
         }
 
@@ -209,7 +209,7 @@ namespace OpenAstroAra.Test {
             var sut = new AutofocusAfterTemperatureChangeTrigger(focuser.Object, new FakeHistory()) { Amount = 5 };
             sut.Initialize();
 
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true, Temperature = 3.0 });
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, 3.0));
             Assert.That(sut.ShouldTrigger(null, LightExposure()), Is.True);
             Assert.That(sut.DeltaT, Is.EqualTo(7.0));
         }

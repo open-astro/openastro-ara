@@ -517,7 +517,8 @@ namespace OpenAstroAra.Test {
             Assert.That(app.Services.GetRequiredService<GuiderService>().Occupancy?.Invoke(), Is.SameAs(app.Services.GetRequiredService<RigOccupancy>()));
         }
 
-        [Test] public void Focuser_mediator_is_the_live_service() => AssertLive<IFocuserMediator, FocuserService>();
+        [Test] public void The_focuser_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IFocuserRole, FocuserService>();
+        [Test] public void The_focuser_of_autofocus_is_the_live_service() => AssertLive<IFocuserPort, FocuserService>();
         [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
 
@@ -576,7 +577,8 @@ namespace OpenAstroAra.Test {
             AssertSame<ISafetyMonitorService, OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>();
             AssertSame<ITelescopeService, ITelescopeMediator>();
             AssertSame<IGuiderService, IGuiderMediator>();
-            AssertSame<IFocuserService, IFocuserMediator>();
+            AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
+            AssertSame<IFocuserService, IFocuserPort>();
             AssertSame<ICameraService, ICameraMediator>();
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();

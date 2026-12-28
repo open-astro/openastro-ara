@@ -326,7 +326,9 @@ namespace OpenAstroAra.Test {
         public Action<int>? OnMove;
         public bool IsMoving => IsMovingScript?.Invoke() ?? false;
         public int Position { get { ThrowIfReadFails(); return Volatile.Read(ref _position); } }
-        public double Temperature => 8;
+        /// <summary>Null: the focuser has no temperature sensor, and the read throws.</summary>
+        public double? SensorC { get; init; } = 8;
+        public double Temperature => SensorC ?? throw new ASCOM.NotImplementedException();
         public bool TempComp { get; set; }
         public int MaxStep => 1000;
         public double StepSize => 5;
@@ -334,7 +336,10 @@ namespace OpenAstroAra.Test {
         public bool Absolute { get; init; } = true;
         /// <summary>When true a move lands at once; by default it changes nothing.</summary>
         public bool MoveLands { get; set; }
-        public void Move(int position) { OnMove?.Invoke(position); if (MoveLands) { Volatile.Write(ref _position, position); } }
+        /// <summary>What the last move asked for: a position, or steps when <see cref="Absolute"/> is false.</summary>
+        public int LastTarget => Volatile.Read(ref _lastTarget);
+        private int _lastTarget;
+        public void Move(int position) { Volatile.Write(ref _lastTarget, position); OnMove?.Invoke(position); if (MoveLands) { Volatile.Write(ref _position, position); } }
         public void Halt() { }
         public List<string> Actions { get; } = [];
         public System.Collections.Concurrent.ConcurrentQueue<string> ActionCalls { get; } = new();

@@ -15,9 +15,9 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
@@ -58,9 +58,9 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private static IFocuserMediator Focuser() {
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true });
+        private static IFocuserRole Focuser() {
+            var focuser = new Mock<IFocuserRole>();
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, null));
             return focuser.Object;
         }
 

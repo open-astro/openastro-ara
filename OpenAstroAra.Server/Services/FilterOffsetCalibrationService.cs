@@ -46,7 +46,7 @@ public sealed class FilterOffsetCalibrationService {
     private readonly IBatchJobService _jobs;
     private readonly ICameraService _camera;
     private readonly IFocuserService _focuser;
-    private readonly IFocuserMediator _focuserMediator;
+    private readonly IFocuserPort _focuserPort;
     private readonly IFilterWheelService _wheel;
     private readonly IFilterWheelMediator _wheelMediator;
     private readonly IProfileStore _profiles;
@@ -62,7 +62,7 @@ public sealed class FilterOffsetCalibrationService {
             IBatchJobService jobs,
             ICameraService camera,
             IFocuserService focuser,
-            IFocuserMediator focuserMediator,
+            IFocuserPort focuserPort,
             IFilterWheelService wheel,
             IFilterWheelMediator wheelMediator,
             IProfileStore profiles,
@@ -73,7 +73,7 @@ public sealed class FilterOffsetCalibrationService {
         _jobs = jobs;
         _camera = camera;
         _focuser = focuser;
-        _focuserMediator = focuserMediator;
+        _focuserPort = focuserPort;
         _wheel = wheel;
         _wheelMediator = wheelMediator;
         _profiles = profiles;
@@ -343,7 +343,9 @@ public sealed class FilterOffsetCalibrationService {
         }
         var record = _tracker.Snapshot();
         if (ok) {
-            return (record.FinalPosition ?? _focuserMediator.GetInfo().Position, record.Fit?.RSquared, null);
+            return (record.FinalPosition ?? _focuserPort.GetPosition()) is int best
+                ? (best, record.Fit?.RSquared, null)
+                : (null, null, "the focuser does not say where it is");
         }
         // A Cancel from the Smart Focus pane stops the autofocus in progress: the user wants the routine stopped.
         if (record.State == "cancelled") {
@@ -371,7 +373,7 @@ public sealed class FilterOffsetCalibrationService {
                 throw new InvalidOperationException("the manual filter wheel can't change filters by itself");
             }
             await _wheelMediator.ChangeFilter(new FilterInfo(reference.Name, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
-            await _focuserMediator.MoveFocuser(position, CancellationToken.None).ConfigureAwait(false);
+            await _focuserPort.MoveToAsync(position, CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             lock (_gate) {
                 run.Reason ??= $"Could not return to the reference filter {reference.Name}: {ex.Message}";

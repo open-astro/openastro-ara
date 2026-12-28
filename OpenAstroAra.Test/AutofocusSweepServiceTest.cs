@@ -17,7 +17,6 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
@@ -57,13 +56,12 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A focuser whose position tracks MoveFocuser calls; records the move history.</summary>
-        private static (Mock<IFocuserMediator> Mock, List<int> Moves) Focuser(bool connected = true, double temperature = double.NaN) {
+        private static (Mock<IFocuserPort> Mock, List<int> Moves) Focuser(bool connected = true, double temperature = double.NaN) {
             var moves = new List<int>();
             var position = StartPosition;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = connected, Position = position, Temperature = temperature });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position, temperature: temperature, connected: connected);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             return (focuser, moves);
         }
 
@@ -294,10 +292,9 @@ namespace OpenAstroAra.Test {
             // down to -200, so its centre is lifted to 400 (lowest probe 0) and no move goes below 0.
             var position = 500;
             var moves = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(steps: 4, stepSize: 100)).Object, focuser.Object, Frames().Object,
                 metric: (_, _) => Result(1.5 + 0.2 * Math.Pow((position - 100) / 100.0, 2), 42),
@@ -371,10 +368,9 @@ namespace OpenAstroAra.Test {
             const int maxPosition = 1_000;
             var moves = new List<int>();
             var position = 500; // inside the travel
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             int Current() => position;
             var profiles = Profiles(Settings(steps: 4, stepSize: 100));
             profiles.Setup(p => p.GetFocusCalibration()).Returns(new FocusCalibrationDto([], DateTimeOffset.UnixEpoch, null, null, BacklashUpSteps: 150, BacklashVerified: true));
@@ -397,10 +393,9 @@ namespace OpenAstroAra.Test {
             // probes above MaxStep.
             var moves = new List<int>();
             var position = 250;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             var tracker = new AutofocusRunTracker();
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(steps: 4, stepSize: 100)).Object, focuser.Object, Frames().Object,
@@ -471,12 +466,10 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_failed_run_says_why_through_LastFailure_and_a_later_success_clears_it() {
             // #1892 — RunAutofocus retries, then tells the user what failed.
-            var connected = false;
             var position = StartPosition;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = connected, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position, connected: false);
+            focuser.SetupMoves((p, _) => { position = p; return Task.FromResult(p); });
             using var svc = new AutofocusSweepService(Profiles(Settings()).Object, focuser.Object, Frames().Object,
                 metric: (_, _) => Result(1.5 + 0.2 * Math.Pow((position - (StartPosition - 150)) / 100.0, 2), 42));
 
@@ -487,7 +480,7 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.LastFailure.AtFocuserLimit, Is.False);
             Assert.That(svc.LastFailure.Cancelled, Is.False);
 
-            connected = true;
+            focuser.SetupReading(() => position);
             Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
             Assert.That(svc.LastFailure, Is.Null);
         }
@@ -497,10 +490,9 @@ namespace OpenAstroAra.Test {
             // #1892 — best focus lies past the travel stop at 0: the sweep clamps there, the sharpest probe is
             // the one at 0 and the fit is out of range, so the failure blames the focuser travel.
             var position = 500;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; return Task.FromResult(p); });
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(steps: 4, stepSize: 100)).Object, focuser.Object, Frames().Object,
                 metric: (_, _) => Result(1.5 + 0.2 * Math.Pow((position + 300) / 100.0, 2), 42),
@@ -1534,10 +1526,9 @@ namespace OpenAstroAra.Test {
         public async Task Defocused_plateau_from_the_2026_10_17_rig_run_neither_re_centres_into_it_nor_settles_there() {
             var position = 100;
             var probed = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; return Task.FromResult(p); });
             var profiles = Profiles(Settings(steps: 15, stepSize: 30, restore: true, stepSizeAuto: false));
             using var svc = new AutofocusSweepService(
                 profiles.Object, focuser.Object, Frames().Object,
@@ -1567,10 +1558,9 @@ namespace OpenAstroAra.Test {
             const int best = 200;
             var position = 100;
             var probed = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; return Task.FromResult(p); });
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(steps: 15, stepSize: 30, stepSizeAuto: false)).Object, focuser.Object, Frames().Object,
                 metric: (_, _) => {
@@ -1858,10 +1848,9 @@ namespace OpenAstroAra.Test {
             const int best = 216;
             var position = 220;
             var moves = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             var store = new InMemoryProfileStore();
             store.PutAutofocusSettings(Settings(steps: 8, stepSize: 30, stepSizeAuto: true));
             store.PutFocusCalibration(new FocusCalibrationDto(
@@ -1897,10 +1886,9 @@ namespace OpenAstroAra.Test {
             const int best = 10_000;
             var position = 10_000;
             var moves = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             var store = new InMemoryProfileStore();
             store.PutAutofocusSettings(Settings(steps: 4, stepSize: 40, stepSizeAuto: false));
             var probes = new List<FocusPoint>();
@@ -1936,10 +1924,9 @@ namespace OpenAstroAra.Test {
             const int best = 120;
             var position = best;
             var moves = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             using var svc = new AutofocusSweepService(
                 Profiles(Settings(steps: 4, stepSize: 100, stepSizeAuto: false)).Object, focuser.Object, Frames().Object,
                 metric: (_, _) => Result(1.5 + 0.2 * Math.Pow((position - best) / 100.0, 2), 42),

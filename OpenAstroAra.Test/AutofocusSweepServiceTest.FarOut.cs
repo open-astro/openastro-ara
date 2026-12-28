@@ -15,8 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -96,9 +94,9 @@ namespace OpenAstroAra.Test {
             var counter = start;
             double optics = start;
             var moves = new List<int>();
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = counter, Temperature = double.NaN });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns<int, CancellationToken>((p, token) => {
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => counter);
+            focuser.SetupMoves((p, token) => {
                 token.ThrowIfCancellationRequested();
                 // The optics sit anywhere in [counter − play, counter] and move only when the counter pushes them.
                 optics = p > counter ? Math.Max(optics, p - play) : Math.Min(optics, p);

@@ -96,8 +96,8 @@ namespace OpenAstroAra.Test {
             var device = new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false);
             await svc.ConnectAsync(new ConnectRequestDto(device), null, CancellationToken.None);
             await PollAsync(svc, d => d.Capabilities is not null);
-            await svc.MoveFocuser(800, CancellationToken.None);
-            Assert.That(await svc.MoveFocuser(600, CancellationToken.None), Is.EqualTo(600), "the reversal went 30 further in: hardware 570, offset -30");
+            await svc.MoveAndReadAsync(800, CancellationToken.None);
+            Assert.That(await svc.MoveAndReadAsync(600, CancellationToken.None), Is.EqualTo(600), "the reversal went 30 further in: hardware 570, offset -30");
 
             await svc.SetZeroAsync(null, CancellationToken.None);
 

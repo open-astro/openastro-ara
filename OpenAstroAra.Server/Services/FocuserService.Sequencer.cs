@@ -1,9 +1,3 @@
-// The device-event members (Connected/Disconnected) satisfy the equipment mediator interface but
-// are never raised server-side (the Flutter client drives state over REST/WS), so CS0067 "event is
-// never used" is expected here and intentionally suppressed for the whole file — same as
-// HeadlessFocuserMediator.
-#pragma warning disable CS0067
-
 #region "copyright"
 
 /*
@@ -21,14 +15,9 @@
 using ASCOM.Alpaca.Clients;
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,19 +25,11 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// §14e — the real <see cref="FocuserService"/> also serves the Sequencer's
-/// <see cref="IFocuserMediator"/> (playbook §8.1: one singleton backs both the REST service and the
-/// mediator), so the focuser sequence instructions (<c>MoveFocuserAbsolute</c>/<c>Relative</c>/
-/// <c>ByTemperature</c>) drive the live Alpaca device instead of the <c>HeadlessFocuserMediator</c>
-/// no-op stub.
-///
-/// The instructions only call <see cref="GetInfo"/> (Validate → <c>Connected</c>) and the
-/// <c>MoveFocuser*</c> methods (Execute), so those carry real behaviour. Connection lifecycle is
-/// driven through the REST surface (<see cref="ConnectAsync"/>/<see cref="DisconnectAsync"/>), so the
-/// parameterless mediator <c>Connect()</c>/<c>Disconnect()</c>, the command members, and the
-/// broadcast/event surface mirror the headless stub.
+/// #1545 / ADR 0023 — the real <see cref="FocuserService"/> also serves the Sequencer's <see cref="IFocuserRole"/> and the
+/// daemon's own <see cref="IFocuserPort"/>: one singleton backs the REST service and both, so the focuser steps and
+/// autofocus drive the live device.
 /// </summary>
-public sealed partial class FocuserService : IFocuserMediator {
+public sealed partial class FocuserService : IFocuserPort {
 
     // ADR 0011 rule 5: the focuser commands' timeout values and terminal condition. Hard timeout = wall-clock
     // ceiling for the blocking Move call only (the settle wait adds at most 600 x 100 ms = 60s, so ~6min worst
@@ -65,39 +46,38 @@ public sealed partial class FocuserService : IFocuserMediator {
     private DeviceCommand Command => _command ??= new DeviceCommand(CommandPolicy, _faults, _logger);
 
     /// <summary>
-    /// Synchronous live snapshot for the Sequencer, served from the §32.4 cache the background loop
-    /// maintains (no blocking HTTP on the sequence thread). Never throws after Dispose — a running
-    /// sequence may poll during shutdown, in which case it simply reports "not connected".
+    /// One consistent snapshot from the §32.4 cache the background loop maintains (no blocking HTTP on the sequence
+    /// thread). Unlike the REST methods it does not throw after Dispose: <c>Live</c> is null then.
     /// </summary>
-    public FocuserInfo GetInfo() {
+    public FocuserReading GetReading() {
         lock (_gate) {
-            var connected = _lifecycle.Live is not null;
-            var caps = _capabilities;
-            var runtime = Shown;
-            return new FocuserInfo {
-                Connected = connected,
-                Name = _lifecycle.Device?.Name ?? string.Empty,
-                DeviceId = _lifecycle.Device?.UniqueId ?? string.Empty,
-                Position = connected ? runtime.Position ?? 0 : 0,
-                Temperature = connected && runtime.Temperature is double t ? t : double.NaN,
-                IsMoving = connected && runtime.State is "moving" or "backlash_compensating",
-                TempComp = connected && runtime.TempCompEnabled,
-                TempCompAvailable = connected && (caps?.CanTempComp ?? false),
-                StepSize = connected ? caps?.StepSizeUm ?? 0 : 0,
-            };
+            return _lifecycle.Live is null
+                ? default
+                : new FocuserReading(true, _runtime.Temperature is double t && double.IsFinite(t) ? t : null);
         }
     }
 
-    // Absolute move: drive the device to the target and return the settled position.
-    public Task<int> MoveFocuser(int position, CancellationToken ct) => MoveFocuserBlockingAsync(position, ct);
+    public int? GetPosition() {
+        lock (_gate) {
+            return _lifecycle.Live is null ? null : KnownLocked(null);
+        }
+    }
 
-    // Relative move: current position + signed offset.
-    public async Task<int> MoveFocuserRelative(int position, CancellationToken ct) =>
-        await MoveFocuserBlockingAsync(CurrentPosition() + position, ct).ConfigureAwait(false);
+    public Task MoveToAsync(int position, CancellationToken ct) => MoveBlockingAsync(position, ct);
 
-    // Temperature-relative move (NINA semantics): shift the current position by slope × temperature.
-    public async Task<int> MoveFocuserByTemperatureRelative(double temperature, double Slope, CancellationToken ct) =>
-        await MoveFocuserBlockingAsync(CurrentPosition() + (int)Math.Round(Slope * temperature), ct).ConfigureAwait(false);
+    public async Task MoveByAsync(int steps, CancellationToken ct) =>
+        await MoveBlockingAsync(CurrentPosition() + steps, ct).ConfigureAwait(false);
+
+    // The move itself was confirmed, so this is neither a refusal nor a new fault: a position that cannot be read has a
+    // fault of its own (§42.3).
+    public async Task<int> MoveAndReadAsync(int position, CancellationToken ct) =>
+        await MoveBlockingAsync(position, ct).ConfigureAwait(false)
+            ?? throw new SequenceEntityFailedException("The focuser moved, but it does not say where it is.");
+
+    // Where the focuser stands: as just read, else as last shown. A focuser that only knows steps has no position, and
+    // its moves are the steps themselves, so it stands at 0. Null: it does not say. Caller holds the gate.
+    private int? KnownLocked(int? read) =>
+        read ?? _runtime.Position ?? (_capabilities is { AbsoluteFocuser: false } ? 0 : null);
 
     // #1541 — drive the focuser to the logical `target`; a reversal of the last move adds the new direction's
     // backlash to the same move (no return leg). The extra steps accumulate in _backlashOffset, so the hardware
@@ -174,45 +154,21 @@ public sealed partial class FocuserService : IFocuserMediator {
     // the computed absolute target doesn't drift by up to one polling interval (the cache can lag, and
     // a relative move is only meaningful against the focuser's true current position). Falls back to
     // the cache when the read fails, and is refused when there is nothing in it either: from a made-up 0
-    // the focuser would run to the wrong end. A focuser that only knows steps has no position; its move
-    // is the steps themselves.
+    // the focuser would run to the wrong end.
     private int CurrentPosition() {
         var client = _lifecycle.Live ?? throw NotConnected();
-        if (Logical(ReadPosition(client)) is int p) {
-            return p;
-        }
+        var read = Logical(ReadPosition(client));
         lock (_gate) {
-            return _runtime.Position ?? (_capabilities is { AbsoluteFocuser: false } ? 0 : throw new EquipmentRefusedException(
-                EquipmentRefusalCause.NotKnown, "The focuser was not moved: it does not say where it is."));
+            return KnownLocked(read) ?? throw new EquipmentRefusedException(
+                EquipmentRefusalCause.NotKnown, "The focuser was not moved: it does not say where it is.");
         }
     }
 
     private static EquipmentRefusedException NotConnected() =>
         new(EquipmentRefusalCause.NotConnected, "The focuser was not moved: it is not connected.");
 
-    public void ToggleTempComp(bool tempComp) {
-        IFocuserDevice? client;
-        lock (_gate) {
-            client = _lifecycle.Live;
-        }
-        if (client is null) {
-            return; // not connected: no-op (the REST/sequencer caller has already validated)
-        }
-        TrySetTempComp(client, tempComp);
-        _lifecycle.RequestRefresh();
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Best-effort property write: setting TempComp can throw on a focuser without temp-comp support; the failure is logged and ignored rather than faulting the sequence. CA1031's log-and-recover boundary applies.")]
-    private void TrySetTempComp(IFocuserDevice client, bool tempComp) {
-        try {
-            client.TempComp = tempComp;
-        } catch (Exception ex) {
-            LogTempCompIgnored(ex);
-        }
-    }
-
-    private async Task<int> MoveFocuserBlockingAsync(int target, CancellationToken ct) {
+    // Where the focuser came to rest; null when it does not say.
+    private async Task<int?> MoveBlockingAsync(int target, CancellationToken ct) {
         var client = _lifecycle.Live ?? throw NotConnected();
         // Backlash compensation stays in MoveCompensated, inside the call; the module owns the race,
         // the settle poll (direct IsMoving reads, refreshing the §32.4 cache each tick) and the faults.
@@ -230,9 +186,7 @@ public sealed partial class FocuserService : IFocuserMediator {
 
     // A move has come to rest: where the focuser stands, read directly and shown from now on. A refresh cannot do it, as
     // one from before may be under way. After a newer move or a new zero the runtime is no longer this move's to write.
-    // If both the live read and the cache are unavailable, answers 0 ("unknown") rather than the requested target — a
-    // failed move must not hand back the target and let the caller infer it reached it.
-    private int ReportSettled(IFocuserDevice client, int sent) {
+    private int? ReportSettled(IFocuserDevice client, int sent) {
         var settled = Logical(ReadPosition(client));
         lock (_gate) {
             if (sent == _positionChanges && _moveSequence % 2 == 0 && _lifecycle.IsLive(client)) {
@@ -240,7 +194,7 @@ public sealed partial class FocuserService : IFocuserMediator {
                 _compensating = false;
                 _runtime = _runtime with { State = "idle", Position = settled ?? _runtime.Position };
             }
-            return settled ?? _runtime.Position ?? 0;
+            return KnownLocked(settled);
         }
     }
 
@@ -263,33 +217,4 @@ public sealed partial class FocuserService : IFocuserMediator {
             return null;
         }
     }
-
-    // Connection lifecycle is driven by the REST surface (ConnectAsync/DisconnectAsync), not the
-    // parameterless mediator Connect/Disconnect; these mirror the headless stub. The instructions
-    // never call them.
-    public Task<bool> Connect() => Task.FromResult(false);
-    public Task Disconnect() => Task.CompletedTask;
-    public Task<IList<string>> Rescan() => Task.FromResult<IList<string>>(new List<string>());
-
-    public void RegisterHandler(object handler) { }
-    public void RegisterConsumer(IFocuserConsumer consumer) { }
-    public void RemoveConsumer(IFocuserConsumer consumer) { }
-    public void Broadcast(FocuserInfo deviceInfo) { }
-
-    public string Action(string actionName, string actionParameters) => string.Empty;
-    public string SendCommandString(string command, bool raw = true) => string.Empty;
-    public bool SendCommandBool(string command, bool raw = true) => false;
-    public void SendCommandBlind(string command, bool raw = true) { }
-
-    public IDevice GetDevice() =>
-        throw new NotSupportedException(
-            "FocuserService does not expose a raw ASCOM IDevice; the Sequencer uses GetInfo()/MoveFocuser and connection is driven through the REST surface.");
-
-    public void BroadcastSuccessfulAutoFocusRun(AutoFocusInfo info) { }
-    public void BroadcastNewAutoFocusPoint(DataPoint dataPoint) { }
-    public void BroadcastUserFocused(FocuserInfo info) { }
-    public void BroadcastAutoFocusRunStarting() { }
-
-    public event Func<object, EventArgs, Task>? Connected;
-    public event Func<object, EventArgs, Task>? Disconnected;
 }

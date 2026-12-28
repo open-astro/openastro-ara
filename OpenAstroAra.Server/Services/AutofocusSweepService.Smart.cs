@@ -107,13 +107,12 @@ public sealed partial class AutofocusSweepService {
         if (calibration is null) {
             return null; // never calibrated — Classic IS the calibrator (§59.1)
         }
-        var info = _focuser.GetInfo();
-        if (info is not { Connected: true }) {
-            return null; // Classic's own guard reports the failure properly
+        if (_focuser.GetPosition() is not int startPosition) {
+            return null; // not connected, or it does not say where it is: Classic's own guard reports the failure properly
         }
 
-        if (calibration.FocuserTemperatureC is { } calTemp && double.IsFinite(info.Temperature)) {
-            var drift = Math.Abs(info.Temperature - calTemp);
+        if (calibration.FocuserTemperatureC is { } calTemp && _focuser.GetReading().Temperature is { } temperature) {
+            var drift = Math.Abs(temperature - calTemp);
             if (drift > CalibrationTempDeltaC) {
                 LogSmartSkippedStale(drift, CalibrationTempDeltaC);
                 return null;
@@ -135,7 +134,6 @@ public sealed partial class AutofocusSweepService {
             return null;
         }
 
-        var startPosition = info.Position;
         var targetHfr = map.InFocusHfr * (1.0 + TargetHfrTolerancePct / 100.0);
         await PublishAutofocusEventAsync(WsEventCatalog.AutofocusStarted, new JsonObject { ["mode"] = "smart" }).ConfigureAwait(false);
 
@@ -182,7 +180,7 @@ public sealed partial class AutofocusSweepService {
                 SmartShot Side(SmartShot side) => side with {
                     FarOut = side.FarOut && !(double.IsFinite(shot1.Binned) && side.Hfr >= FineGateRatio * shot1.Hfr),
                 };
-                var minusPosition = await _focuser.MoveFocuser(minusTarget, token).ConfigureAwait(false);
+                var minusPosition = await _focuser.MoveAndReadAsync(minusTarget, token).ConfigureAwait(false);
                 // Shot 1 was in focus, so both sides are near it whatever they read: too few stars there means
                 // a short exposure (seven brackets were refused for it on 2026-12-21).
                 var minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
@@ -192,15 +190,15 @@ public sealed partial class AutofocusSweepService {
                 // move needs a measured backlash, and the probe measures at the V's flat bottom where it cannot
                 // see one: 2026-10-17 it stored 0 "verified" on a ZWO EAF whose upward move then landed ≈ 40
                 // steps short (1.27 where the downward sweep read 1.8), and the bracket saw "no clear rise".
-                await _focuser.MoveFocuser(overshoot, token).ConfigureAwait(false);
-                var plusPosition = await _focuser.MoveFocuser(plusTarget, token).ConfigureAwait(false);
+                await _focuser.MoveToAsync(overshoot, token).ConfigureAwait(false);
+                var plusPosition = await _focuser.MoveAndReadAsync(plusTarget, token).ConfigureAwait(false);
                 var plus = Side(await TakeSmartShotAsync(3, plusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
                 var finalShots = 3;
                 // HFR shifts a few percent with the exposure, so the shots taken at a shorter one than the
                 // run ended up with are taken again: the three must compare like with like.
                 if (plus.Trustworthy && minus.Trustworthy) {
                     if (minus.Exposure < _exposure) {
-                        await _focuser.MoveFocuser(minusPosition, token).ConfigureAwait(false);
+                        await _focuser.MoveToAsync(minusPosition, token).ConfigureAwait(false);
                         minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false));
                         _tracker?.ShotRepeated(minusPosition, useNew: true);
                         finalShots++;
@@ -227,7 +225,7 @@ public sealed partial class AutofocusSweepService {
                     verdict = $"no minimum inside the bracket (vertex {vertexOffset?.ToString("0") ?? "undefined"})";
                 }
                 if (verdict is not null) {
-                    var back = await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                    var back = await LandAndReadAsync(startPosition, landing, token).ConfigureAwait(false);
                     return await FallBackAsync($"the ±{bracket}-step bracket did not confirm focus: {verdict}",
                         "bracket_failed", back, restore: false).ConfigureAwait(false);
                 }
@@ -235,9 +233,9 @@ public sealed partial class AutofocusSweepService {
                 FocusPoint? vertexShotTaken = null;
                 int final;
                 if (vertexSteps == 0) {
-                    final = await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                    final = await LandAndReadAsync(startPosition, landing, token).ConfigureAwait(false);
                 } else {
-                    var vertexPosition = await LandFromAboveAsync(startPosition + vertexSteps, landing, token).ConfigureAwait(false);
+                    var vertexPosition = await LandAndReadAsync(startPosition + vertexSteps, landing, token).ConfigureAwait(false);
                     var vertexShot = await TakeSmartShotAsync(4, vertexPosition, settings, progress, token).ConfigureAwait(false);
                     vertexShotTaken = new FocusPoint(vertexPosition, vertexShot.Hfr, vertexShot.Features.StarCount);
                     finalShots++;
@@ -247,13 +245,13 @@ public sealed partial class AutofocusSweepService {
                         var contradicted = vertexShot.Trustworthy
                             ? $"the shot at its vertex reads worse than the centre ({vertexShot.Hfr:0.##} vs {shot1.Hfr:0.##})"
                             : UntrustworthyReason(vertexShot, "the shot at its vertex");
-                        var back = await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                        var back = await LandAndReadAsync(startPosition, landing, token).ConfigureAwait(false);
                         return await FallBackAsync($"the ±{bracket}-step bracket did not confirm focus: {contradicted}",
                             "bracket_failed", back, restore: false).ConfigureAwait(false);
                     }
                     var accepted = lopsided || (vertexShot.Trustworthy && vertexShot.Hfr < shot1.Hfr * VertexImprovementFactor);
                     LogSmartVertex(vertexSteps, vertexShot.Hfr, shot1.Hfr, accepted ? "kept" : "centre kept");
-                    final = accepted ? vertexPosition : await LandFromAboveAsync(startPosition, landing, token).ConfigureAwait(false);
+                    final = accepted ? vertexPosition : await LandAndReadAsync(startPosition, landing, token).ConfigureAwait(false);
                 }
                 // Shot 5, one confirmation frame AT the final position — the measured in-focus HFR and the
                 // picture of the focused field, as the sweep does.
@@ -459,12 +457,23 @@ public sealed partial class AutofocusSweepService {
     /// backlash as the calibration's best.</summary>
     /// The overshoot stops at the top of the travel: a focuser refuses a move past its MaxStep, and a target at
     /// the very top has no room above it, so it is moved to directly.
-    private async Task<int> LandFromAboveAsync(int position, Landing landing, CancellationToken token) {
+    private async Task LandFromAboveAsync(int position, Landing landing, CancellationToken token) {
+        await GoAboveAsync(position, landing, token).ConfigureAwait(false);
+        await _focuser.MoveToAsync(position, token).ConfigureAwait(false);
+    }
+
+    /// <summary>As <see cref="LandFromAboveAsync"/>, and returns where the focuser came to rest. Fails when it does not say:
+    /// a landing that only puts the focuser back uses the other one.</summary>
+    private async Task<int> LandAndReadAsync(int position, Landing landing, CancellationToken token) {
+        await GoAboveAsync(position, landing, token).ConfigureAwait(false);
+        return await _focuser.MoveAndReadAsync(position, token).ConfigureAwait(false);
+    }
+
+    private async Task GoAboveAsync(int position, Landing landing, CancellationToken token) {
         var above = (int)Math.Min((long)position + landing.Approach, landing.Travel.Max);
         if (above > position) {
-            await _focuser.MoveFocuser(above, token).ConfigureAwait(false);
+            await _focuser.MoveToAsync(above, token).ConfigureAwait(false);
         }
-        return await _focuser.MoveFocuser(position, token).ConfigureAwait(false);
     }
 
     /// <summary>How a run lands from above: the overshoot (<see cref="SweepOvershoot"/>) and
@@ -475,7 +484,7 @@ public sealed partial class AutofocusSweepService {
     /// sample was reached: a downward move directly, an upward one from above. A straight upward move stops
     /// a backlash short while the counter reads the target (≈ 48 steps on the CM4's EAF, 2026-10-17).</summary>
     private Task<int> LandAsync(int from, int target, Landing landing, CancellationToken token) =>
-        target > from ? LandFromAboveAsync(target, landing, token) : _focuser.MoveFocuser(target, token);
+        target > from ? LandAndReadAsync(target, landing, token) : _focuser.MoveAndReadAsync(target, token);
 
     /// <summary>The overshoot a landing from above passes through: one sweep step, or 1.5× the backlash the
     /// calibration's probe measured when that is more. The downward return only lands where the counter says

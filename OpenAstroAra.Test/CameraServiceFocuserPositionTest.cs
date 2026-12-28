@@ -13,7 +13,6 @@
 #endregion "copyright"
 
 using NUnit.Framework;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Server.Services;
 
@@ -26,23 +25,6 @@ namespace OpenAstroAra.Test {
     /// </summary>
     [TestFixture]
     public class CameraServiceFocuserPositionTest {
-
-        [Test]
-        public void Connected_focuser_yields_its_position() {
-            var info = new FocuserInfo { Connected = true, Position = 1234 };
-            Assert.That(CameraService.FocuserPositionFrom(info), Is.EqualTo(1234));
-        }
-
-        [Test]
-        public void Disconnected_focuser_yields_null() {
-            var info = new FocuserInfo { Connected = false, Position = 1234 };
-            Assert.That(CameraService.FocuserPositionFrom(info), Is.Null);
-        }
-
-        [Test]
-        public void No_focuser_yields_null() {
-            Assert.That(CameraService.FocuserPositionFrom(null), Is.Null);
-        }
 
         [Test]
         public void Connected_rotator_yields_its_mechanical_angle() {

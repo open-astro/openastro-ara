@@ -15,8 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -140,17 +138,14 @@ namespace OpenAstroAra.Test {
             // move shorter than the slack an upward one left therefore does not move them at all (the sky
             // answers from here, the counter reports `position`).
             var physical = start;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo {
-                Connected = true, Position = position, Temperature = focuserTemperature,
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position, temperature: focuserTemperature);
+            focuser.SetupMoves((p, _) => {
+                physical = p > position ? Math.Max(physical, p - upwardBacklash) : Math.Min(physical, p);
+                position = p;
+                moves.Add(p);
+                return Task.FromResult(p);
             });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => {
-                    physical = p > position ? Math.Max(physical, p - upwardBacklash) : Math.Min(physical, p);
-                    position = p;
-                    moves.Add(p);
-                    return Task.FromResult(p);
-                });
 
             var exposures = new List<double>();
             var frames = new Mock<IAnalysisFrameSource>();
@@ -1186,10 +1181,9 @@ namespace OpenAstroAra.Test {
             store.PutFocusCalibration(Calibration());
 
             var position = StartPosition;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = 12.5 });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position, temperature: 12.5);
+            focuser.SetupMoves((p, _) => { position = p; return Task.FromResult(p); });
             var frames = new Mock<IAnalysisFrameSource>();
             frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new AnalysisFrame(new ushort[16], 4, 4, DateTimeOffset.UnixEpoch));

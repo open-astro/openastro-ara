@@ -174,7 +174,7 @@ public sealed record SyntheticSkySettings(int BestPosition = 24_500, double HfrA
 /// distance from the configured best position; the exposure is honoured up to one second so a sweep
 /// feels like a sweep without taking minutes.</summary>
 public sealed partial class SyntheticSkyFrameSource : IAnalysisFrameSource {
-    private readonly IFocuserMediator _focuser;
+    private readonly IFocuserPort _focuser;
     private readonly SyntheticSkySettings _options;
     private readonly ILogger _logger;
     private int _frame;
@@ -182,21 +182,20 @@ public sealed partial class SyntheticSkyFrameSource : IAnalysisFrameSource {
     public const int Width = 800;
     public const int Height = 600;
 
-    public SyntheticSkyFrameSource(IFocuserMediator focuser, SyntheticSkySettings options, ILogger? logger = null) {
+    public SyntheticSkyFrameSource(IFocuserPort focuser, SyntheticSkySettings options, ILogger? logger = null) {
         _focuser = focuser ?? throw new ArgumentNullException(nameof(focuser));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? NullLogger.Instance;
     }
 
     public async Task<AnalysisFrame> CaptureForAnalysisAsync(double exposureSec, int binning, CancellationToken ct) {
-        var info = _focuser.GetInfo();
-        if (info is not { Connected: true }) {
+        if (_focuser.GetPosition() is not int position) {
             throw new InvalidOperationException("synthetic sky: the focuser is not connected");
         }
         await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(exposureSec, 0.05, 1.0)), ct).ConfigureAwait(false);
-        var hfr = SyntheticSky.HfrAt(info.Position, _options);
+        var hfr = SyntheticSky.HfrAt(position, _options);
         var pixels = SyntheticSky.Render(Width, Height, hfr, frameSeed: Interlocked.Increment(ref _frame));
-        LogProbe(_logger, info.Position, hfr);
+        LogProbe(_logger, position, hfr);
         return new AnalysisFrame(pixels, Width, Height, DateTimeOffset.UtcNow);
     }
 
@@ -209,7 +208,7 @@ public sealed partial class SyntheticSkyFrameSource : IAnalysisFrameSource {
 /// per pixel of HFR growth, so it crosses zero at the configured best position and flips sign through it.
 /// Move the simulator focuser to watch the readout follow.</summary>
 public sealed class SyntheticBahtinovFrameSource : IAnalysisFrameSource {
-    private readonly IFocuserMediator _focuser;
+    private readonly IFocuserPort _focuser;
     private readonly SyntheticSkySettings _options;
     private int _frame;
 
@@ -217,7 +216,7 @@ public sealed class SyntheticBahtinovFrameSource : IAnalysisFrameSource {
     public const int Height = 768;
     internal const double OffsetPerHfrPixel = 2.5;
 
-    public SyntheticBahtinovFrameSource(IFocuserMediator focuser, SyntheticSkySettings options) {
+    public SyntheticBahtinovFrameSource(IFocuserPort focuser, SyntheticSkySettings options) {
         _focuser = focuser ?? throw new ArgumentNullException(nameof(focuser));
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
@@ -227,13 +226,12 @@ public sealed class SyntheticBahtinovFrameSource : IAnalysisFrameSource {
         (position - o.BestPosition) / o.StepsPerPixel * OffsetPerHfrPixel;
 
     public async Task<AnalysisFrame> CaptureForAnalysisAsync(double exposureSec, int binning, CancellationToken ct) {
-        var info = _focuser.GetInfo();
-        if (info is not { Connected: true }) {
+        if (_focuser.GetPosition() is not int position) {
             throw new InvalidOperationException("synthetic sky: the focuser is not connected");
         }
         await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(exposureSec, 0.05, 1.0)), ct).ConfigureAwait(false);
-        var hfr = SyntheticSky.HfrAt(info.Position, _options);
-        var pixels = SyntheticSky.RenderBahtinov(Width, Height, 610, 380, OffsetAt(info.Position, _options), hfr,
+        var hfr = SyntheticSky.HfrAt(position, _options);
+        var pixels = SyntheticSky.RenderBahtinov(Width, Height, 610, 380, OffsetAt(position, _options), hfr,
             frameSeed: Interlocked.Increment(ref _frame));
         return new AnalysisFrame(pixels, Width, Height, DateTimeOffset.UtcNow);
     }

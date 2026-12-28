@@ -82,7 +82,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         settings.Steps >= 1 ? settings.Steps * 2 + 1 : 1;
 
     private readonly IProfileStore _profiles;
-    private readonly IFocuserMediator _focuser;
+    private readonly IFocuserPort _focuser;
     private readonly IAnalysisFrameSource _frames;
     private readonly Func<AnalysisFrame, CancellationToken, StarDetectionResult> _metric;
     // Null disables the coarse pass (tests that inject only the fine metric exercise the sweep alone).
@@ -109,7 +109,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
 
     public AutofocusSweepService(
             IProfileStore profiles,
-            IFocuserMediator focuser,
+            IFocuserPort focuser,
             IAnalysisFrameSource frames,
             ILogger<AutofocusSweepService>? logger = null,
             Func<AnalysisFrame, CancellationToken, StarDetectionResult>? metric = null,
@@ -228,7 +228,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
 
     /// <inheritdoc/>
     public FocusPlace? CurrentFocus =>
-        _focuser.GetInfo() is { Connected: true } info ? new FocusPlace(info.Position, CurrentFilterName()) : null;
+        _focuser.GetPosition() is int position ? new FocusPlace(position, CurrentFilterName()) : null;
 
     private async Task<bool> RunGatedAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         _lastFailure = null;
@@ -243,13 +243,12 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         _exposure = settings.ExposureSeconds;
         _climbOver = false;
         _restoreLanding = null;
-        var startInfo = _focuser.GetInfo();
-        var startPosition = startInfo?.Position ?? 0;
+        var startPosition = _focuser.GetPosition() ?? 0; // unknown: RunSweepCoreAsync rejects the run before a move
         var started = DateTimeOffset.UtcNow;
         var smartMode = _profiles.GetFocusCalibration() is not null;
         _tracker?.Begin(
             smartMode ? "smart" : "classic",
-            startPosition, smartMode ? SmartMaxShots : ProbeCount(settings), CurrentFilterName(), startInfo?.Temperature, runCts);
+            startPosition, smartMode ? SmartMaxShots : ProbeCount(settings), CurrentFilterName(), _focuser.GetReading().Temperature, runCts);
         try {
             // §59.1 mode routing: Smart when the profile carries a usable calibration, Classic otherwise
             // and as the §59.11 safety net. true = Smart succeeded; false = Smart ran and fell back
@@ -285,11 +284,12 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         if (settings.Steps < 1 || settings.StepSize < 1) {
             return await RejectAsync($"invalid sweep configuration (Steps={settings.Steps}, StepSize={settings.StepSize})").ConfigureAwait(false);
         }
-        var info = _focuser.GetInfo();
-        if (info is not { Connected: true }) {
+        if (!_focuser.GetReading().Connected) {
             return await RejectAsync("focuser is not connected").ConfigureAwait(false);
         }
-        var startPosition = info.Position;
+        if (_focuser.GetPosition() is not int startPosition) {
+            return await RejectAsync("the focuser does not say where it is").ConfigureAwait(false);
+        }
         var restoreOnFailure = settings.RestorePositionOnFailure;
         // §59.8 — the step size this run sweeps with (auto: measured V width → CFZ seed → the stored value as the
         // wide first sweep; manual: the stored value). Everything below — coarse half-width, probe spacing, the
@@ -360,7 +360,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 // enter the sweep moving down.
                 // Clamped: on a travel that holds the probes but not the overshoot above them, ClampSweepCentre
                 // can only keep the bottom probe inside it, and a focuser refuses a move past its MaxStep.
-                await _focuser.MoveFocuser((int)Math.Min((long)top + landing.Approach, travel.Max), token).ConfigureAwait(false);
+                await _focuser.MoveToAsync((int)Math.Min((long)top + landing.Approach, travel.Max), token).ConfigureAwait(false);
                 for (var i = 0; i <= settings.Steps * 2; i++) {
                     token.ThrowIfCancellationRequested();
                     var position = top - i * settings.StepSize;
@@ -373,7 +373,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                         MaxProgress = totalProbes,
                         ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
                     });
-                    var reached = await _focuser.MoveFocuser(position, token).ConfigureAwait(false);
+                    var reached = await _focuser.MoveAndReadAsync(position, token).ConfigureAwait(false);
                     var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
                     var result = _metric(frame, token);
                     var hfr = result.AverageHFR;
@@ -531,7 +531,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             // ends at the bottom, so even a best at (or rounding to) the top edge needs the
             // overshoot — a direct move there would be upward, i.e. backlash-inconsistent.
             // The overshoot clears the focuser's play (SweepOvershoot).
-            var final = await LandFromAboveAsync(best, landing, token).ConfigureAwait(false);
+            var final = await LandAndReadAsync(best, landing, token).ConfigureAwait(false);
             LogSweepComplete(final, fit.PredictedHfr, fit.RSquared, fit.Method);
             // §59.12 — one confirmation frame AT best focus: the measured in-focus HFR (not the fit's
             // prediction) and the picture of the focused field the Smart Focus pane shows. Best-effort.
@@ -735,7 +735,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         if (_history is null) return;
         try {
             _history.RecordAutofocus(
-                _focuser.GetInfo()?.Temperature ?? double.NaN,
+                _focuser.GetReading().Temperature ?? double.NaN,
                 _filterWheel?.GetInfo()?.SelectedFilter?.Name);
         } catch (Exception ex) {
             LogHistoryRecordFailed(ex);
@@ -769,11 +769,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 return;
             }
 
-            // NaN (focuser has no temperature probe) is unrepresentable in JSON — store null instead.
-            double? temperature = _focuser.GetInfo()?.Temperature;
-            if (temperature is { } t && !double.IsFinite(t)) {
-                temperature = null;
-            }
+            var temperature = _focuser.GetReading().Temperature; // null: the focuser has no temperature probe
 
             // §59.8 — the V's half-width rides along: the next automatic sweep is sized from it.
             double min = double.PositiveInfinity, max = double.NegativeInfinity;
@@ -929,7 +925,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             if (_restoreLanding is { } landing) {
                 await LandFromAboveAsync(startPosition, landing, ct).ConfigureAwait(false);
             } else {
-                await _focuser.MoveFocuser(startPosition, ct).ConfigureAwait(false);
+                await _focuser.MoveToAsync(startPosition, ct).ConfigureAwait(false);
             }
             LogRestored(startPosition);
         } catch (Exception ex) {

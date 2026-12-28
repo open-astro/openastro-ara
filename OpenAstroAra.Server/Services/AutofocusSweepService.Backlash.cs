@@ -140,14 +140,14 @@ public sealed partial class AutofocusSweepService {
         try {
             _tracker?.SetPhase("backlash");
             // 1. the control, below best (approached downward like every sweep sample)
-            var low = await _focuser.MoveFocuser(best - span, token).ConfigureAwait(false);
+            var low = await _focuser.MoveAndReadAsync(best - span, token).ConfigureAwait(false);
             var control = await BacklashShotAsync(settings, low, 1, token).ConfigureAwait(false);
             if (control is not double controlHfr || controlHfr <= tolerance) {
                 LogBacklashProbeInconclusive(control is null ? "the control shot had too few stars" : "the control shot did not read out of focus");
                 return await BacklashDoneAsync(landing, best, null, false, token).ConfigureAwait(false);
             }
             // 2. straight up to best: a focuser with backlash stops short, and reads it as HFR
-            var up = await _focuser.MoveFocuser(best, token).ConfigureAwait(false);
+            var up = await _focuser.MoveAndReadAsync(best, token).ConfigureAwait(false);
             var back = await BacklashShotAsync(settings, up, 2, token).ConfigureAwait(false);
             if (back is not double backHfr) {
                 LogBacklashProbeInconclusive("the return shot had too few stars");
@@ -173,8 +173,8 @@ public sealed partial class AutofocusSweepService {
             }
             // 3. verify: down again, then up to best + estimate — the counter overshoots by the
             // backlash so the optics land ON best
-            await _focuser.MoveFocuser(best - span, token).ConfigureAwait(false);
-            var compensated = await _focuser.MoveFocuser(best + steps, token).ConfigureAwait(false);
+            await _focuser.MoveToAsync(best - span, token).ConfigureAwait(false);
+            var compensated = await _focuser.MoveAndReadAsync(best + steps, token).ConfigureAwait(false);
             var check = await BacklashShotAsync(settings, compensated, 3, token).ConfigureAwait(false);
             var verified = check is double checkHfr && checkHfr <= tolerance;
             LogBacklashMeasured(steps, verified);

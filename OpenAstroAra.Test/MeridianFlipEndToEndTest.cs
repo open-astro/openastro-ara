@@ -22,7 +22,6 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -31,6 +30,7 @@ using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.SequenceItem.FilterWheel;
@@ -383,8 +383,8 @@ namespace OpenAstroAra.Test {
 
             var camera = new Mock<ICameraMediator>();
             camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true, Temperature = 8.0 });
+            var focuser = new Mock<IFocuserRole>();
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, 8.0));
             var dome = new Mock<IDomeMediator>();
             dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
 
