@@ -3628,6 +3628,31 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-27 — The camera's angle is kept with the guider's calibration: `camera_angle` (#2361)
+
+**Endpoint(s) or area:** `GET /api/v1/profile/calibration-state` (`CalibrationStateDto`) gains `camera_angle`, and `GuidingTuneRecordDto` (`guider_calibration` there, `calibrated_tonight` in the Guiding step's status) gains `camera_angle` too. Both are a new `CameraAngleDto` or null: `position_angle_deg` (from north through east), `dec_deg` and `mirrored` of the picture that was solved. No new route, reason or event.
+
+**Decision:** an off-axis guider turns with the camera, so a calibration is wrong after a turn, whoever made it. This widens the rule of the #2344 entry, which knew only a turn that a run had asked for.
+- The daemon looks at the angle in every centering that worked (a plan's, the user's, the flip's) and in every solved picture of the Rotate camera readout. The last look is `calibration_state.camera_angle`. A calibration that completes copies it into its own `camera_angle`.
+- More than 1° between the two means that the calibration is not used again, as after a turn that a run asked for. It also holds for a calibration of an earlier night, and after a restart of the daemon. A camera that was turned back fits again.
+- Half a turn is a meridian flip and counts as no turn. The limit is 1°/cos(dec), with the higher declination of the two looks: near the pole a telescope that is not square to its mount turns the solved angle by itself, and differently on each side of the pier.
+- A turn does not mirror a picture. One look that is mirrored against the last one is a wrong solve and is ignored. A second one that agrees with it is another camera or light path, and the guider calibrates again.
+- When no angle was known as the guider calibrated, the first look afterwards makes it calibrate again. The daemon cannot know whether somebody turned the camera in between. That happens once, because the angle is kept from then on, over nights and restarts. Without any look (no plate solver, no solve that worked) nothing changes.
+- Another main camera, or one that was off for a focal reducer, is judged by its angle: at the old angle the calibration stays, at another one the guider calibrates again. The picture's scale plays no part.
+- With a rotator that is connected now and was connected as the guider calibrated, only the rotator's own angle counts, as before. A separate guide scope is not looked at, and its profile gets no `camera_angle`.
+- A calibration that the daemon only saw complete (a guider without one calibrates at a plain start) is now kept in the profile too, once the guider guides.
+- A start that needs a new calibration stops a guider that already guides. Before, it answered "guiding" with nothing calibrated, and the daemon noted the old calibration as made now, at the new angle. A calibration that completed while the start waited for its turn counts as the new one.
+
+**Reasoning:** the user guide asked the person to remember **Calibrate again**. An extra calibration takes some minutes; a missed turn sends the corrections the wrong way and costs frames.
+
+**Compatibility:** additive. No client reads the field. A profile without it loads with null. An older daemon drops it when it writes the profile; the next look after an update then counts as the first one.
+
+**Spec ref:** `Services/GuiderService.TonightCalibration.cs` (`CameraAngleSeen`, `Turned`, `CameraTurnedSinceCalibration`), `Services/CameraAngleFeed.cs`, `Services/CenteringService.cs`, `Services/RotationAssistService.cs`, `Contracts/ProfileDtos.cs`, `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.cs` (`StartGuidingCore`).
+
+**Related:** #2361, #2344, #2360; tests `CameraTurnedSinceCalibrationTest`, `GuiderFakeIntegrationTest`, `GuiderCalibrationFailureTest`, `CenteringBlurredStarsTest`, `RotationAssistServiceTest`.
+
+---
+
 ## 2026-12-27 — The collimation verdict says which picture it was read from: `focuser_position` (#1134)
 
 **Endpoint(s) or area:** the event `autofocus.collimation_verdict`. No new routes.
