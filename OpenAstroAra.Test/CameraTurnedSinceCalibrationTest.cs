@@ -228,11 +228,12 @@ namespace OpenAstroAra.Test {
         [Test]
         public void A_mirrored_look_does_not_answer_a_run_that_asked_for_the_turn() {
             Look(10);
-            _svc.RecordCalibratedTonight();
             _svc.CameraTurnAsked(10);
             Look(10, mirrored: true);
-
             Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo("camera"));
+
+            Look(10);
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo("none"), "nobody turned it, and there is no calibration yet");
         }
 
         [Test]
