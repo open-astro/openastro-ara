@@ -405,7 +405,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             string? line = null;
             var gate = ItemUtility.GetPauseGate(context);
             var pause = gate?.InterruptToken ?? CancellationToken.None;
-            bool PauseCame() => pause.IsCancellationRequested || gate?.IsPauseRequested == true; // stays true after its Resume
+            bool PauseCame() => pause.IsCancellationRequested || gate?.IsPausedOtherThanByPrompt == true; // stays true after its Resume
             try {
                 if (await executor.RestoreGuiding(RecalibrateGuider, progress, token, PauseCame)) {
                     _guidingOwed = false;

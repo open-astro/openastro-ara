@@ -27,6 +27,7 @@ using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Rotator;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.Utility;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -197,15 +198,16 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_slew_that_Ara_itself_stopped_waits_for_the_user_and_is_not_tried_again_before_Resume(
                 [Values(InstructionErrorBehavior.ContinueOnError, InstructionErrorBehavior.AbortOnError)] InstructionErrorBehavior onError,
-                [Values] bool inParallel, [Values] bool pausedFirst) {
+                [Values] bool inParallel, [Values(null, PauseKind.User, PauseKind.Prompt)] PauseKind? pausedFirst) {
             var tries = 0;
+            var kind = pausedFirst == PauseKind.User ? PauseKind.User : PauseKind.AwaitingUser; // a prompt starts no countdown and does not end by itself
             Plan plan = null!;
             var goTo = Slew(() => {
                 if (++tries > 1) {
                     return Task.FromResult(true);
                 }
-                if (pausedFirst) {
-                    plan.Gate.RequestPause();
+                if (pausedFirst is { } first) {
+                    plan.Gate.RequestPause(first);
                 }
                 throw new MountStoppedException { ByPerson = false };
             });
@@ -218,11 +220,11 @@ namespace OpenAstroAra.Test {
             var said = new Said();
 
             var run = plan.Root.Run(said, CancellationToken.None);
-            await UntilPaused(plan.Gate, pausedFirst ? PauseKind.User : PauseKind.AwaitingUser);
+            await Poll.UntilAsync(() => Task.FromResult(plan.Gate.IsPauseRequested && plan.Gate.PendingKind == kind), TimeSpan.FromSeconds(10), "the pause", TimeSpan.FromMilliseconds(5));
             await Task.Delay(100);
             Assert.That((tries, plan.Frame.Ran), Is.EqualTo((1, 0)));
-            Assert.That(plan.Gate.PendingKind, Is.EqualTo(pausedFirst ? PauseKind.User : PauseKind.AwaitingUser));
-            if (!pausedFirst) {
+            Assert.That(plan.Gate.PendingKind, Is.EqualTo(kind));
+            if (pausedFirst is null) {
                 Assert.That(said.Last, Does.Contain("Ara parked or stopped the mount").And.Contain("Press Resume"));
             }
             plan.Gate.Resume();

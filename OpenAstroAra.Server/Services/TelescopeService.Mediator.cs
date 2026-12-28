@@ -1141,7 +1141,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             await Command(SlewCommandPolicy with { PublishFaults = false }).RunAsync(
                 MountRequest(client, "telescope.pierside", () => {
                     // #2067 — sent as any other move: a stop since the flip began drops it, and one that overtakes it is sent again.
-                    if (!SendMotion(NoteMotionDispatched(abortEpoch), client, "pier side", () => client.SideOfPier = side)) {
+                    if (!SendMotion(NoteMotionDispatched(abortEpoch, mayBeIgnored: true), client, "pier side", () => {
+                        token.ThrowIfCancellationRequested(); // it may have waited for a stop to go out first
+                        client.SideOfPier = side;
+                    })) {
                         throw new MountStoppedException();
                     }
                 }, c => AbortedSince(abortEpoch) || !ReadSlewing(c)),

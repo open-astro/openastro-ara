@@ -96,6 +96,12 @@ namespace OpenAstroAra.Sequencer.Utility {
             get { lock (_lock) { return _resume != null; } }
         }
 
+        /// <summary>#2067 — a pause is requested, and not only by a plan's own prompt: that one starts no countdown and does not
+        /// end by itself, so what needs the user beside it still has to say so (#1712).</summary>
+        public bool IsPausedOtherThanByPrompt {
+            get { lock (_lock) { return _resume != null && _kind != PauseKind.Prompt; } }
+        }
+
         private int _pauses;
 
         /// <summary>How many pauses there were so far, the pending one included.</summary>

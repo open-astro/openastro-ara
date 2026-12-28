@@ -555,7 +555,7 @@ namespace OpenAstroAra.Test {
             Assert.That(written.Wait(TimeSpan.FromSeconds(15)), Is.True, "the pier side was never written");
             if (by == "the watchdog") {
                 svc.StopSlew();
-                await Poll.UntilAsync(() => Task.FromResult(mount.Aborts == 1), TimeSpan.FromSeconds(15), "the watchdog's stop", TimeSpan.FromMilliseconds(5));
+                await Poll.UntilAsync(() => Task.FromResult(mount.Aborts >= 1), TimeSpan.FromSeconds(15), "the watchdog's stop", TimeSpan.FromMilliseconds(5));
             } else {
                 await svc.AbortSlewAsync(by, CancellationToken.None);
             }
@@ -563,7 +563,43 @@ namespace OpenAstroAra.Test {
 
             await Assert.ThatAsync(() => flip.WaitAsync(TimeSpan.FromSeconds(15)), Throws.InstanceOf<MountStoppedException>());
             Assert.That(mount.IsSlewing, Is.False);
-            Assert.That((mount.Gotos, mount.PierSideWrites, mount.Aborts), Is.EqualTo((0, 1, overtakesIt ? 2 : 1)));
+            Assert.That((mount.Gotos, mount.PierSideWrites), Is.EqualTo((0, 1)));
+            Assert.That(mount.Aborts, Is.InRange(overtakesIt ? 2 : 1, 2), "a stop right behind the write may go out twice too");
+        }
+
+        // A mount that slews may ignore the write. A stop that overtook an older GoTo is then sent again all the same, and at once.
+        [Test]
+        public async Task A_flips_pier_side_write_stands_in_for_no_older_GoTo() {
+            using var mount = new FakeTelescopeDevice { CanSetPierSideValue = true };
+            using var sent = new ManualResetEventSlim();
+            using var goToArrives = new ManualResetEventSlim();
+            using var written = new ManualResetEventSlim();
+            using var writeEnds = new ManualResetEventSlim();
+            SlewUntilStopped(mount);
+            var slews = mount.OnSlew!;
+            mount.OnSlew = (ra, dec) => {
+                sent.Set();
+                goToArrives.Wait(TimeSpan.FromSeconds(15)); // it hangs on its way
+                slews(ra, dec);
+            };
+            mount.OnSideOfPierWrite = () => {
+                written.Set();
+                writeEnds.Wait(TimeSpan.FromSeconds(15));
+            };
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound, useSideOfPier: true);
+            await svc.SlewAsync(new SlewRequestDto(8.0, 10.0), idempotencyKey: null, CancellationToken.None);
+            Assert.That(sent.Wait(TimeSpan.FromSeconds(15)), Is.True, "the GoTo never went out");
+            svc.FenceMotion(MountStopReasons.UserRequest);
+            using var stop = new CancellationTokenSource();
+            var flip = svc.MeridianFlip(Here, stop.Token);
+            Assert.That(written.Wait(TimeSpan.FromSeconds(15)), Is.True, "the pier side was never written");
+
+            goToArrives.Set();
+
+            await Poll.UntilAsync(() => Task.FromResult(mount.Aborts == 1 && !mount.IsSlewing), TimeSpan.FromSeconds(5), "the older GoTo to be stopped", TimeSpan.FromMilliseconds(5));
+            await stop.CancelAsync();
+            writeEnds.Set();
+            await Assert.ThatAsync(() => flip.WaitAsync(TimeSpan.FromSeconds(15)), Throws.Exception);
         }
 
         // ── Stall: the motion flag never clears ──────────────────────────────────────────────────────────────

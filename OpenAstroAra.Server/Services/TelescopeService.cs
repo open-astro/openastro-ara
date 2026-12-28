@@ -1050,7 +1050,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // does not hold the abort back: that would leave the mount driving on to the stopped GoTo's target for as long as the
     // checks take. The abort goes out at once, and every command waits for an abort on its way (MountStops.OnTheirWay) before its own
     // call, so the abort cannot reach the mount after it. Guarded by _abortReasonsGate.
-    private sealed class PendingMotion(long from) {
+    private sealed class PendingMotion(long from, bool mayBeIgnored = false) {
+        /// <summary>#2067 — a mount that slews may ignore the command (a flip's pier-side write), so it stands in for no older
+        /// move: that one's second abort goes out all the same.</summary>
+        public bool MayBeIgnored => mayBeIgnored;
         /// <summary>The abort-count reading.</summary>
         public long From { get; set; } = from;
         /// <summary>The mount the command's call is on its way to (from <see cref="SendMotion"/> on); null until then.</summary>
@@ -1089,10 +1092,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>#2066 — notes a motion command on its way; returns the token <see cref="NoteMotionSent"/> or
     /// <see cref="NoteMotionFailed"/> settles. <paramref name="abortEpoch"/> is the abort count when it was asked for.</summary>
-    private long NoteMotionDispatched(long abortEpoch) {
+    private long NoteMotionDispatched(long abortEpoch, bool mayBeIgnored = false) {
         lock (_abortReasonsGate) {
             var token = ++_nextMotionToken;
-            _pendingMotions[token] = new PendingMotion(abortEpoch);
+            _pendingMotions[token] = new PendingMotion(abortEpoch, mayBeIgnored);
             return token;
         }
     }
@@ -1112,6 +1115,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 return;
             }
             _motionTaken = Math.Max(_motionTaken, note.Order);
+            if (note.MayBeIgnored) {
+                return;
+            }
             stops.AcceptedMotionFrom = Math.Max(stops.AcceptedMotionFrom, note.From);
             if (stops.Abort is { } owed && note.From >= owed.Epoch) {
                 stops.Abort = null;
@@ -1276,7 +1282,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // waits for the abort before it does (SendMotion).
     private NewerMotionState NewerMotion(MountStops stops, long epoch) =>
         stops.AcceptedMotionFrom >= epoch ? NewerMotionState.Sent
-        : _pendingMotions.Values.Any(note => note.OnTheWireTo == stops && note.From >= epoch) ? NewerMotionState.Pending
+        : _pendingMotions.Values.Any(note => note.OnTheWireTo == stops && !note.MayBeIgnored && note.From >= epoch) ? NewerMotionState.Pending
         : NewerMotionState.None;
 
     /// <summary>#2066 — what a raced GoTo whose PUT returned after the counts since <paramref name="abortEpoch"/> does.

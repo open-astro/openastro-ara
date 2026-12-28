@@ -322,7 +322,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                     localCts.Token.ThrowIfCancellationRequested(); // its own pause came first, and ends by itself
                                     progress?.Report(new ApplicationStatus { Status = $"{GoToOrPause.StoppedByAra} Check the mount. Press Resume to run this step again" });
                                 }
-                                gate.RequestPause(ex.ByPerson || gate.IsPauseRequested ? PauseKind.User : PauseKind.AwaitingUser); // in a parallel block a pause cancels nothing
+                                gate.RequestPause(ex.ByPerson || gate.IsPausedOtherThanByPrompt ? PauseKind.User : PauseKind.AwaitingUser); // in a parallel block a pause cancels nothing
                                 await gate.WaitWhilePausedAsync(localCts.Token);
                                 i--; // no attempt was used up
                             } catch (Exception ex) {
