@@ -1402,6 +1402,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             if (guider.GetReading().Connected) {
                 Logger.Info("Meridian Flip - Safe rest: stopping the guider.");
                 await StopAutoguider(CancellationToken.None);
+            } else {
+                guiderLine = GuiderNotConnected;
             }
         } catch (Exception ex) {
             guiderLine = GuiderNotStopped;

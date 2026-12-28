@@ -1920,12 +1920,15 @@ namespace OpenAstroAra.Test {
 
         [TestCase("stops", "The guider is stopped, ")]
         [TestCase("fails", "The guider could NOT be stopped, ")]
-        [TestCase("not connected", "The guider is not connected, ")]
+        [TestCase("loses its link", "The guider is not connected, ")]
+        [TestCase("was never connected", "The guider is not connected, ")]
         public async Task The_alert_of_a_failed_flip_says_the_guider_is_stopped_only_when_it_is(string stop, string says) {
             SetupProfile(recenter: false);
             SetupSafety(Safety());
             SetupAFlipThatFails();
-            if (stop != "stops") {
+            if (stop == "was never connected") {
+                guider.SetupStatus(() => new GuiderStatus(false));
+            } else if (stop != "stops") {
                 guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                     .ThrowsAsync(stop == "fails" ? new SequenceEntityFailedException("the guider did not stop: no answer")
                         : new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "the guider is not connected"));
