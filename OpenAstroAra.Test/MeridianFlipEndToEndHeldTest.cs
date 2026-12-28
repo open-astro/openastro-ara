@@ -97,6 +97,7 @@ namespace OpenAstroAra.Test {
             Assert.That(done.InstructionsCompleted, Is.EqualTo(4));
             Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), night.TimelineText);
             Assert.That(night.Timeline.Count(e => e == "recentre"), Is.EqualTo(1), "one flip. " + night.TimelineText);
+            Assert.That(night.Telescope.GetInfo().SideBeforeMeridian, Is.Null, "the flip moved the mount");
         }
 
         [TestCase(true)]
