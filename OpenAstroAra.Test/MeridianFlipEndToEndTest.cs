@@ -52,6 +52,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dither = OpenAstroAra.Sequencer.SequenceItem.Guider.Dither;
 using DitherAfterExposures = OpenAstroAra.Sequencer.Trigger.Guider.DitherAfterExposures;
+using StartGuiding = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding;
 
 namespace OpenAstroAra.Test {
 
@@ -160,6 +161,9 @@ namespace OpenAstroAra.Test {
         /// trigger as the client builds it (imaging_run_body.dart). 0 = the plan has none. Stand-in guider
         /// only; on such a night it also records whether a start asked for a new calibration.</summary>
         public int DitherEvery { get; init; }
+
+        /// <summary>True = the plan has a Start Guiding step, which calibrates, before its first frame. Not with a target block.</summary>
+        public bool StartsGuiding { get; init; }
 
         public TimeSpan Exposure { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -287,8 +291,11 @@ namespace OpenAstroAra.Test {
         public UnattendedShutdownService? Shutdown { get; }
 
         /// <summary>Awaited while a step of the night is under way: <c>announce</c>, <c>recentre</c>, <c>resume recentre</c>,
-        /// <c>autofocus</c>, <c>guider start</c>.</summary>
+        /// <c>autofocus</c>, <c>guider start</c>, <c>guider dither</c>.</summary>
         public Func<string, Task>? During { get; set; }
+
+        /// <summary>The stand-in guider does not start: its calibration fails.</summary>
+        public bool GuiderStartFails { get; set; }
 
         /// <summary>Called as the run tells each of its events, before it goes on.</summary>
         public Action<string>? OnEvent { get; set; }
@@ -406,16 +413,19 @@ namespace OpenAstroAra.Test {
                     .Returns(() => { Note("guider select star"); return Task.FromResult(true); });
                 guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .Returns(async (bool newCalibration, IProgress<ApplicationStatus> _, CancellationToken _) => {
-                        SetGuiding(true, plan.DitherEvery > 0 && newCalibration ? "guider start (new calibration)" : "guider start");
+                        var starts = !GuiderStartFails;
+                        SetGuiding(starts, plan.DitherEvery > 0 && newCalibration ? "guider start (new calibration)" : "guider start");
                         await DuringAsync("guider start");
-                        return true;
+                        return starts;
                     });
                 // A dither is refused by a guider that is not guiding, as the real one refuses it.
                 guider.Setup(g => g.Dither(It.IsAny<CancellationToken>()))
-                    .Returns(() => {
+                    .Returns(async (CancellationToken token) => {
                         var guiding = Guiding;
                         Note(guiding ? "guider dither" : "guider dither refused");
-                        return Task.FromResult(guiding);
+                        await DuringAsync("guider dither");
+                        token.ThrowIfCancellationRequested();
+                        return guiding;
                     });
                 guider.SetupGet(g => g.LastDitherError).Returns(() => null);
                 guiderMediator = guider.Object;
@@ -492,7 +502,7 @@ namespace OpenAstroAra.Test {
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
                 meridianFlipExecutor: executor, cameraMediator: camera.Object, imagingMediator: imaging.Object,
                 centeringExecutor: planCentering.Object, filterWheelMediator: filterWheel.Object,
-                guiderMediator: plan.DitherEvery > 0 ? guiderMediator : null);
+                guiderMediator: plan.DitherEvery > 0 || plan.StartsGuiding ? guiderMediator : null);
             MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };
             // The flip trigger goes last: the client adds its Dither trigger ahead of it.
             void AddTheTriggers(SequentialContainer frames) {
@@ -574,6 +584,11 @@ namespace OpenAstroAra.Test {
                         RaCrossingAt(target.CrossesAt), target.FilterFrames ?? plan.FilterFrames));
                 }
             } else {
+                if (plan.StartsGuiding) {
+                    var guide = (StartGuiding)factory.Items.OfType<StartGuiding>().First().Clone();
+                    guide.ForceCalibration = true;
+                    root.Items.Add(guide);
+                }
                 AddTheTriggers(root);
                 for (var i = 0; i < plan.Frames; i++) {
                     root.Items.Add(Frame());
@@ -594,7 +609,8 @@ namespace OpenAstroAra.Test {
                 sequencesResolver: () => sequences.Object, checkpoint: null, profileStore: Store, notifications: notifications.Object,
                 centeringResolver: () => resumeCentering,
                 // As the daemon wires it: Resume after a failed flip reads this mount and brings it back.
-                telescopeResolver: () => _telescope) {
+                telescopeResolver: () => _telescope,
+                guiderResolver: () => guiderMediator) {
                 UtcNow = () => Clock.Now, // the pause around the meridian is judged on the night's clock
             };
         }
@@ -1560,6 +1576,19 @@ namespace OpenAstroAra.Test {
 
             Assert.That(night.Timeline[^1], Is.EqualTo("mount abortslew"), night.TimelineText);
             Assert.That(night.Shutdown!.IsCountingDown, Is.True);
+        }
+
+        // The alert says who stopped the mount: a person who finds the plan waiting in the morning did not.
+        [Test]
+        public async Task A_flip_that_a_reaction_stopped_before_its_end_says_that_Ara_did_it() {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with { UnattendedShutdown = true, FirstFlipConfirmed = true });
+            night.During = step => step == "recentre" ? night.StopMountByReactionAsync() : Task.CompletedTask;
+
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+
+            Assert.That(night.Shutdown!.IsCountingDown, Is.True);
+            Assert.That(night.Notifications.Single(n => n.Title == FlipNightRig.FailedTitle).Message, Does.StartWith("Ara itself parked or stopped the mount"));
         }
 
         // The stop is counted at once and the run is paused only when the mount has answered: the GoTo ends in between.
