@@ -1019,6 +1019,31 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The rig the list below is of.
   AraServer? _rig;
 
+  /// The reads of the rig so far, and the newest of them that is shown.
+  int _reads = 0;
+  int _shownRead = 0;
+
+  /// The list as it was last read off the rig or got its short names and
+  /// places, and how often it was changed in another way.
+  SimpleRun? _asRead;
+  int _changes = 0;
+
+  /// Moves on with every change of the list that is not only a read of the rig.
+  int _changesHere() {
+    if (!identical(state, _asRead)) {
+      _changes++;
+      _asRead = state;
+    }
+    return _changes;
+  }
+
+  /// Shows [run], which holds no change made on this device: a read of the rig
+  /// that is on its way still counts.
+  void _showRead(SimpleRun run) {
+    _changesHere();
+    state = _asRead = run;
+  }
+
   @override
   SimpleRun build() {
     // Another rig has another night, whichever look is open; Simple Mode reads
@@ -1088,7 +1113,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     try {
       final api = held.read();
       if (api == null) return;
-      final before = state;
+      final read = ++_reads;
+      final changes = _changesHere();
+      final shownId = state.sequenceId;
       final now = ref.read(clockProvider)().toUtc();
       final site = ref.read(siteSettingsProvider).value;
       final items = (await api.list()).items;
@@ -1116,10 +1143,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       final pick =
           queues.where(active).firstOrNull ??
-          queues.where((i) => i.id == before.sequenceId).firstOrNull ??
+          queues.where((i) => i.id == shownId).firstOrNull ??
           queues.firstOrNull;
       if (pick == null) {
-        await _dropIfGone(api, before, items);
+        await _dropIfGone(api, shownId, items, read, changes);
         return;
       }
       final body = (await api.getSequenceDetail(pick.id)).body;
@@ -1132,8 +1159,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final clock = waitsFrom == null || !waits
           ? null
           : await ref.read(timeSyncApiProvider)?.getState();
-      // This device changed the queue while the rig answered: that is newer.
-      if (!ref.mounted || !identical(state, before)) return;
+      if (!_stillCounts(read, changes)) return;
+      final before = state;
       final same = pick.id == before.sequenceId;
       final known = {
         if (same)
@@ -1144,7 +1171,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           _targetOf(b, known[b.name], body, site, now),
       ];
       if (targets.isEmpty) return;
-      state = SimpleRun(
+      _shownRead = read;
+      _showRead(SimpleRun(
         sequenceId: pick.id,
         targets: targets,
         // A failed one among [queues] never began.
@@ -1169,7 +1197,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
                       ? before.startAt
                       : null),
         dawnStop: dawnStopOf(body),
-      );
+      ));
       // Opened, so the run is followed and Full shows the same plan; not over
       // a sequence the user picked, nor while the rig runs something else.
       if (ref.read(selectedSequenceIdProvider) == null &&
@@ -1185,19 +1213,27 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
   }
 
+  /// Not when this device changed the queue while the rig answered, nor when a
+  /// read that was asked later is shown already: those are newer.
+  bool _stillCounts(int read, int changes) =>
+      ref.mounted && read > _shownRead && changes == _changesHere();
+
   /// The queue shown here was deleted on another device.
   Future<void> _dropIfGone(
     SequenceClient api,
-    SimpleRun before,
+    String? id,
     List<SequenceListItem> items,
+    int read,
+    int changes,
   ) async {
-    final id = before.sequenceId;
     if (id == null || items.any((i) => i.id == id)) return;
     try {
       await api.getSequenceDetail(id);
     } on DioException catch (e) {
       if (e.response?.statusCode != 404) rethrow;
-      if (ref.mounted && identical(state, before)) state = const SimpleRun();
+      if (!_stillCounts(read, changes)) return;
+      _shownRead = read;
+      _showRead(const SimpleRun());
     }
   }
 
@@ -1259,13 +1295,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return o == null ? null : simpleTargetTag(t.name, [o.id, ...o.aliases]);
     }
 
-    state = state.copyWith(
+    _showRead(state.copyWith(
       targets: [
         for (final t in state.targets) bare(t) ? t.withTag(tagOf(t)) : t,
       ],
       error: state.error,
       noStorage: state.noStorage,
-    );
+    ));
   }
 
   /// Where the framed targets read off the rig are themselves, by name: as
@@ -1299,11 +1335,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return t;
     }
 
-    state = state.copyWith(
+    _showRead(state.copyWith(
       targets: [for (final t in state.targets) placed(t)],
       error: state.error,
       noStorage: state.noStorage,
-    );
+    ));
   }
 
   /// The plan's rows. Nothing reads the settings behind them before Plan opens,
