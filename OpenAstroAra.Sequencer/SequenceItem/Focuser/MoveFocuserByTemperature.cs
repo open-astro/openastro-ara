@@ -16,7 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -28,13 +28,13 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
 
     [JsonObject(MemberSerialization.OptIn)]
-    public sealed class MoveFocuserByTemperature : SequenceItem, IValidatable, IFocuserConsumer {
+    public sealed class MoveFocuserByTemperature : SequenceItem, IValidatable {
 
-        public MoveFocuserByTemperature(IFocuserMediator focuserMediator) {
-            this.focuserMediator = focuserMediator;
+        public MoveFocuserByTemperature(IFocuserRole focuser) {
+            this.focuser = focuser;
         }
 
-        private MoveFocuserByTemperature(MoveFocuserByTemperature cloneMe) : this(cloneMe.focuserMediator) {
+        private MoveFocuserByTemperature(MoveFocuserByTemperature cloneMe) : this(cloneMe.focuser) {
             CopyMetaData(cloneMe);
         }
 
@@ -46,7 +46,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
             };
         }
 
-        private IFocuserMediator focuserMediator;
+        private readonly IFocuserRole focuser;
 
         private double slope = 1;
 
@@ -58,8 +58,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
                 RaisePropertyChanged();
             }
         }
-
-        private static double lastTemperature = -1000;
 
         private bool absolute = true;
 
@@ -94,30 +92,28 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            var info = focuserMediator.GetInfo();
-            Task<int> result;
+            var reading = focuser.GetReading();
+            // Taken for a number, a missing temperature would drive the focuser to the wrong place (0 without an intercept).
+            var temperature = reading.Temperature ?? throw (reading.Connected
+                ? new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, "The focuser was not moved: it reports no temperature.")
+                : new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "The focuser was not moved: it is not connected."));
 
             if (absolute) {
-                double position = Slope * info.Temperature + Intercept;
-                Logger.Info($"Moving Focuser By Temperature - Slope {Slope} * Temperature {info.Temperature} °C + Intercept {Intercept} = Position {position}");
-                result = focuserMediator.MoveFocuser((int)position, token);
-            } else {
-                Logger.Info($"Moving Focuser By Temperature Relative - Slope {Slope}");
-                result = focuserMediator.MoveFocuserByTemperatureRelative(info.Temperature, slope, token);
+                double position = Slope * temperature + Intercept;
+                Logger.Info($"Moving Focuser By Temperature - Slope {Slope} * Temperature {temperature} °C + Intercept {Intercept} = Position {position}");
+                return focuser.MoveToAsync((int)position, token);
             }
-
-            return result;
+            Logger.Info($"Moving Focuser By Temperature Relative - Slope {Slope}");
+            return focuser.MoveByAsync((int)Math.Round(Slope * temperature), token);
         }
 
         public bool Validate() {
             var i = new List<string>();
-            var info = focuserMediator.GetInfo();
-            if (!info.Connected) {
+            var reading = focuser.GetReading();
+            if (!reading.Connected) {
                 i.Add(Loc.Instance["LblFocuserNotConnected"]);
-            } else {
-                if (double.IsNaN(info.Temperature)) {
-                    i.Add(Loc.Instance["Lbl_SequenceItem_Focuser_MoveFocuserByTemperature_Validation_NoTemperature"]);
-                }
+            } else if (reading.Temperature is null) {
+                i.Add(Loc.Instance["Lbl_SequenceItem_Focuser_MoveFocuserByTemperature_Validation_NoTemperature"]);
             }
             Issues = i;
             return i.Count == 0;
@@ -127,25 +123,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
 
         public override string ToString() {
             return $"Category: {Category}, Item: {nameof(MoveFocuserByTemperature)}, Slope: {Slope}" + (absolute ? $", Intercept {Intercept}" : " (Relative mode)");
-        }
-
-        public void UpdateDeviceInfo(Equipment.Equipment.MyFocuser.FocuserInfo deviceInfo) {
-            ;
-        }
-
-        public void Dispose() {
-            // No unmanaged or owned-disposable state; the focuser mediator is not owned here.
-            GC.SuppressFinalize(this);
-        }
-
-        public void UpdateEndAutoFocusRun(AutoFocusInfo info) {
-            Logger.Info($"Autofocus notification received - Temperature {info.Temperature}");
-            lastTemperature = info.Temperature;
-        }
-
-        public void UpdateUserFocused(Equipment.Equipment.MyFocuser.FocuserInfo info) {
-            Logger.Info($"User Focused notification received - Temperature {info.Temperature}");
-            lastTemperature = info.Temperature;
         }
     }
 }

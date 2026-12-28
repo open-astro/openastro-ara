@@ -75,7 +75,7 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.State == EquipmentConnectionState.Connected,
                 TimeSpan.FromSeconds(15), "focuser never connected");
 
-            var move = ((IFocuserMediator)svc).MoveFocuser(6000, CancellationToken.None);
+            var move = svc.MoveToAsync(6000, CancellationToken.None);
             await Task.Delay(MidWait);
             Assert.That(move.IsCompleted, Is.False, "the wait is still confirming against the never-settling device");
             await svc.DisconnectAsync(null, CancellationToken.None);

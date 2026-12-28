@@ -16,7 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -40,7 +40,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
     /// drift driver, so this is the workhorse of the trigger family.
     ///
     /// Headless re-port of NINA's AutofocusAfterTemperatureChangeTrigger: reads the live
-    /// temperature from <see cref="IFocuserMediator"/> and the reference point from the
+    /// temperature from <see cref="IFocuserRole"/> and the reference point from the
     /// <see cref="IImageHistory"/> seam; the runner content deserializes from the plan JSON.
     /// <see cref="Amount"/> keeps NINA's class default (5) for import fidelity; the playbook's
     /// 1.5 °C recommendation is a profile-level default applied when ARA builds plans.
@@ -48,18 +48,18 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
     [JsonObject(MemberSerialization.OptIn)]
     public class AutofocusAfterTemperatureChangeTrigger : SequenceTrigger, IValidatable {
 
-        public AutofocusAfterTemperatureChangeTrigger(IFocuserMediator? focuserMediator = null, IImageHistory? history = null, IAutofocusConditionGate? conditionGate = null) : base() {
-            this.focuserMediator = focuserMediator;
+        public AutofocusAfterTemperatureChangeTrigger(IFocuserRole? focuser = null, IImageHistory? history = null, IAutofocusConditionGate? conditionGate = null) : base() {
+            this.focuser = focuser;
             this.history = history;
             this.conditionGate = conditionGate;
             Amount = 5;
         }
 
-        private AutofocusAfterTemperatureChangeTrigger(AutofocusAfterTemperatureChangeTrigger cloneMe) : this(cloneMe.focuserMediator, cloneMe.history, cloneMe.conditionGate) {
+        private AutofocusAfterTemperatureChangeTrigger(AutofocusAfterTemperatureChangeTrigger cloneMe) : this(cloneMe.focuser, cloneMe.history, cloneMe.conditionGate) {
             CopyMetaData(cloneMe);
         }
 
-        private readonly IFocuserMediator? focuserMediator;
+        private readonly IFocuserRole? focuser;
         private readonly IImageHistory? history;
         private readonly IAutofocusConditionGate? conditionGate;
         private double initialTemperature = double.NaN;
@@ -112,14 +112,14 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
         }
 
         public override void Initialize() {
-            initialTemperature = focuserMediator?.GetInfo()?.Temperature ?? double.NaN;
+            initialTemperature = focuser?.GetReading().Temperature ?? double.NaN;
         }
 
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             if (nextItem is not IExposureItem exposureItem) { return false; }
             if (exposureItem.ImageType != "LIGHT") { return false; }
 
-            var currentTemperature = focuserMediator?.GetInfo()?.Temperature ?? double.NaN;
+            var currentTemperature = focuser?.GetReading().Temperature ?? double.NaN;
             if (double.IsNaN(currentTemperature)) {
                 // No focuser (or one without a temperature sensor) — the delta is unmeasurable.
                 return false;
@@ -157,7 +157,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Autofocus {
             var i = new List<string>();
             // Only the equipment this trigger READS — a missing focuser makes the temperature
             // delta unmeasurable. Camera readiness is RunAutofocus's concern at execution.
-            if (focuserMediator?.GetInfo()?.Connected != true) {
+            if (focuser?.GetReading().Connected != true) {
                 i.Add(Loc.Instance["LblFocuserNotConnected"]);
             }
             Issues = i;

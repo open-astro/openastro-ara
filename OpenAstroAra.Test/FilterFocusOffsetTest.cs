@@ -17,8 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Alpaca;
@@ -39,7 +38,7 @@ namespace OpenAstroAra.Test {
         private static readonly int[] PlusSixty = [60];
         private static readonly int[] MinusOneTwenty = [-120];
         private InMemoryProfileStore _store = null!;
-        private Mock<IFocuserMediator> _focuser = null!;
+        private Mock<IFocuserRole> _focuser = null!;
         private ConcurrentQueue<int> _moves = null!;
         private CapturingLog _log = null!;
         private string _dir = null!;
@@ -61,11 +60,11 @@ namespace OpenAstroAra.Test {
             _store.PutFilterWheelPolicy(new FilterWheelPolicyDto(UseFilterWheelOffsets: true));
             _store.PutFilterWheelLabels(new FilterWheelLabelsDto(["L", "R", "Ha", "", "", "", ""]));
             _moves = new ConcurrentQueue<int>();
-            _focuser = new Mock<IFocuserMediator>();
-            _focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true });
-            _focuser.Setup(f => f.MoveFocuserRelative(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            _focuser = new Mock<IFocuserRole>();
+            _focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, null));
+            _focuser.Setup(f => f.MoveByAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Callback<int, CancellationToken>((d, _) => _moves.Enqueue(d))
-                .ReturnsAsync(0);
+                .Returns(Task.CompletedTask);
             _log = new CapturingLog();
             _dir = Directory.CreateTempSubdirectory("focus-offset-").FullName;
         }
@@ -75,7 +74,7 @@ namespace OpenAstroAra.Test {
             try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
         }
 
-        private FilterFocusOffset Offsets(Func<IFocuserMediator?>? focuser = null) =>
+        private FilterFocusOffset Offsets(Func<IFocuserRole?>? focuser = null) =>
             new(focuser ?? (() => _focuser.Object), _store, _log);
 
         private void OffsetsOff() => _store.PutFilterWheelPolicy(new FilterWheelPolicyDto(UseFilterWheelOffsets: false));
@@ -245,7 +244,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_failed_focuser_move_leaves_the_change_successful_and_warns() {
-            _focuser.Setup(f => f.MoveFocuserRelative(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            _focuser.Setup(f => f.MoveByAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("focuser stalled"));
             await using var wheel = new Wheel("0", "[100,40,-20]", Offsets());
             await ConnectedAsync(wheel);
@@ -298,11 +297,10 @@ namespace OpenAstroAra.Test {
             await OnFilterAsync(wheel, 0);
             _moves.Clear();
             var moveGate = new TaskCompletionSource();
-            _focuser.Setup(f => f.MoveFocuserRelative(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            _focuser.Setup(f => f.MoveByAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Returns<int, CancellationToken>(async (d, _) => {
                     _moves.Enqueue(d);
                     await moveGate.Task;
-                    return 0;
                 });
 
             var change = wheel.ChangeFilter(new FilterInfo("Ha", 0, 2), token: CancellationToken.None);

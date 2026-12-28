@@ -75,7 +75,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static Task<int> Move(FocuserService svc, CancellationToken ct = default) =>
-            ((IFocuserMediator)svc).MoveFocuser(700, ct);
+            svc.MoveAndReadAsync(700, ct);
 
         // Starts a move that does not end, and returns in the middle of the wait for it: the focuser has the move and was read
         // three times since (the service's own regular reading can be one of them).
