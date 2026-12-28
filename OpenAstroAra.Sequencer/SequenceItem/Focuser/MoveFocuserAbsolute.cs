@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -30,11 +30,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
     [JsonObject(MemberSerialization.OptIn)]
     public class MoveFocuserAbsolute : SequenceItem, IValidatable {
 
-        public MoveFocuserAbsolute(IFocuserMediator focuserMediator) {
-            this.focuserMediator = focuserMediator;
+        public MoveFocuserAbsolute(IFocuserRole focuser) {
+            this.focuser = focuser;
         }
 
-        private MoveFocuserAbsolute(MoveFocuserAbsolute cloneMe) : this(cloneMe.focuserMediator) {
+        private MoveFocuserAbsolute(MoveFocuserAbsolute cloneMe) : this(cloneMe.focuser) {
             CopyMetaData(cloneMe);
         }
 
@@ -44,7 +44,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
             };
         }
 
-        private IFocuserMediator focuserMediator;
+        private readonly IFocuserRole focuser;
 
         private int position;
 
@@ -69,12 +69,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             // todo - Interface lacks progress
-            return focuserMediator.MoveFocuser(Position, token);
+            return focuser.MoveToAsync(Position, token);
         }
 
         public bool Validate() {
             var i = new List<string>();
-            if (!focuserMediator.GetInfo().Connected) {
+            if (!focuser.GetReading().Connected) {
                 i.Add(Loc.Instance["LblFocuserNotConnected"]);
             }
             Issues = i;

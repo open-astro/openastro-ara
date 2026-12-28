@@ -52,6 +52,7 @@ namespace OpenAstroAra.Test {
         [TestCase("FlatDevice")]
         [TestCase("SafetyMonitor")]
         [TestCase("Switch")]
+        [TestCase("Focuser")]
         public void A_retired_role_has_no_mediator_left(string role) {
             string[] retired = { $"I{role}Mediator", $"I{role}Consumer", $"Headless{role}Mediator" };
             var assemblies = new[] {
@@ -63,6 +64,19 @@ namespace OpenAstroAra.Test {
             var left = assemblies.SelectMany(a => a.GetTypes()).Select(t => t.Name).Intersect(retired).ToList();
 
             Assert.That(left, Is.Empty, $"nothing in the Sequencer goes through the {role} mediator (ADR 0023)");
+        }
+
+        // Rule 9: the plate solvers ask for a device through the narrow ports of their own project.
+        [Test]
+        public void PlateSolving_names_no_mediator() {
+            var files = Directory.GetFiles(Path.Combine(FindRepoRoot(), "OpenAstroAra.PlateSolving"), "*.cs", SearchOption.AllDirectories);
+            Assert.That(files, Is.Not.Empty);
+
+            var offenders = files.Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), @"\bI\w+Mediator\b"))
+                .Select(Path.GetFileName)
+                .ToList();
+
+            Assert.That(offenders, Is.Empty, "a plate solver takes a port of OpenAstroAra.PlateSolving, not a mediator (ADR 0023 rule 9)");
         }
     }
 }

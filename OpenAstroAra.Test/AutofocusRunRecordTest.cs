@@ -16,8 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -54,13 +52,12 @@ namespace OpenAstroAra.Test {
             return profiles;
         }
 
-        private static (Mock<IFocuserMediator> Mock, List<int> Moves) Focuser() {
+        private static (Mock<IFocuserPort> Mock, List<int> Moves) Focuser() {
             var moves = new List<int>();
             var position = StartPosition;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = position, Temperature = 12.5 });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => position, temperature: 12.5);
+            focuser.SetupMoves((p, _) => { position = p; moves.Add(p); return Task.FromResult(p); });
             return (focuser, moves);
         }
 
@@ -237,8 +234,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_disconnected_focuser_is_a_rejected_run_in_the_record() {
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = false, Position = 0 });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => 0, connected: false);
             var tracker = new AutofocusRunTracker();
             using var svc = new AutofocusSweepService(
                 Profiles(Settings()).Object, focuser.Object, Frames().Object,

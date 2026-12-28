@@ -16,7 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -36,25 +35,23 @@ namespace OpenAstroAra.Test {
         private static readonly Coordinates Target = new(6.0, 45.0, Epoch.J2000, Coordinates.RAType.Hours);
         private static readonly Coordinates ThirtyDegreesOff = new(6.0, 15.0, Epoch.J2000, Coordinates.RAType.Hours);
 
-        private Mock<ITelescopeMediator> mount = null!;
+        private Mock<IPlateSolveMount> mount = null!;
         private CenteringSolver solver = null!;
 
         [SetUp]
         public void SetUp() {
-            mount = new Mock<ITelescopeMediator>();
+            mount = new Mock<IPlateSolveMount>();
             mount.Setup(m => m.GetCurrentPosition()).Returns(Target);
             mount.Setup(m => m.Sync(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var dome = new Mock<IDomeMediator>();
-            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
             // The first solve is 30° off; the second lands on the target.
             var captureSolver = new Mock<ICaptureSolver>();
             captureSolver.SetupSequence(c => c.Solve(It.IsAny<CaptureSequence>(), It.IsAny<CaptureSolverParameter>(),
                     It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = ThirtyDegreesOff })
                 .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = Target });
-            solver = new CenteringSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), Mock.Of<IImagingMediator>(),
-                mount.Object, Mock.Of<IFilterWheelMediator>(), dome.Object, Mock.Of<IDomeFollower>()) {
+            solver = new CenteringSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolveCamera>(),
+                mount.Object, Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>()) {
                 CaptureSolver = captureSolver.Object,
             };
         }

@@ -28,6 +28,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.ImageData;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -51,7 +52,7 @@ namespace OpenAstroAra.Server.Services;
 /// (<see cref="PrepareImage(IImageData, PrepareImageParameters, CancellationToken)"/>/live view)
 /// stay <see cref="NotSupportedException"/> until the §2105 image pipeline lands.
 /// </summary>
-public sealed partial class CameraService : ICameraMediator, IImagingMediator {
+public sealed partial class CameraService : ICameraMediator, IImagingMediator, IPlateSolveCamera {
 
     // How long a sequencer capture waits for a concurrent (REST-initiated) capture to release the
     // in-flight gate before each re-check; captures are seconds-to-minutes, so 100ms is plenty fine.

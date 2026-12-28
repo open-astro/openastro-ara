@@ -95,10 +95,6 @@ namespace OpenAstroAra.Test {
                 () => svc.ApplyFlatPanelAsync(new FlatPanelRequestDto(OpenCover: true), null, ct), ct)),
             ["switch value"] = () => Switch((svc, _, ct) => svc.SetValueAsync("dev-1", new SwitchValueRequestDto(0, 0), ct)),
             ["focuser stop"] = () => Focuser((svc, _, ct) => svc.HaltAsync(null, ct)),
-            ["focuser temperature compensation"] = () => Focuser((svc, _, _) => {
-                svc.ToggleTempComp(true);
-                return Task.CompletedTask;
-            }),
         };
 
         public static IEnumerable<string> CommandNames => Commands.Keys;

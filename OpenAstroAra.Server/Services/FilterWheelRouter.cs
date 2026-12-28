@@ -20,6 +20,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -38,7 +39,7 @@ namespace OpenAstroAra.Server.Services;
 /// disconnects and forgets the current one, so the card never shows two wheels and the sequencer
 /// never resolves filters against a wheel the user moved away from.</para>
 /// </summary>
-public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediator, IRetainedDeviceSource, IBootConnectSource, IDisposable {
+public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediator, IPlateSolveFilterWheel, IRetainedDeviceSource, IBootConnectSource, IDisposable {
 
     private readonly FilterWheelService _alpaca;
     private readonly ManualFilterWheelService _manual;
@@ -102,6 +103,8 @@ public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediato
         Rest.ChangeFilterAsync(request, idempotencyKey, ct);
 
     // ─── IFilterWheelMediator ───
+
+    FilterInfo? IPlateSolveFilterWheel.SelectedFilter => Mediator.GetInfo().SelectedFilter;
 
     public FilterWheelInfo GetInfo() => Mediator.GetInfo();
 

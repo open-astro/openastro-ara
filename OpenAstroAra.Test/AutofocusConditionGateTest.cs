@@ -17,6 +17,7 @@ using NUnit.Framework;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
@@ -238,11 +239,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void TempTrigger_DefersThenRetriesWhenTheSkyRecovers() {
-            var focuser = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyFocuser.FocuserInfo {
-                Connected = true,
-                Temperature = 4.0,
-            });
+            var focuser = new Mock<IFocuserRole>();
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, 4.0));
             var history = new AutofocusConditionGateTestHistory();
             history.Afs.Add(new AutofocusHistoryEntry(0, DateTimeOffset.UtcNow, 10.0, "Ha"));
             var gate = new FakeGate { Reason = "clouds passing" };

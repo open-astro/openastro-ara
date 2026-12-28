@@ -19,7 +19,6 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.PlateSolving.Interfaces;
 using System;
@@ -30,23 +29,23 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.PlateSolving {
 
     public class CenteringSolver : ICenteringSolver {
-        private readonly ITelescopeMediator telescopeMediator;
-        private readonly IFilterWheelMediator filterWheelMediator;
-        private readonly IDomeMediator domeMediator;
+        private readonly IPlateSolveMount mount;
+        private readonly IPlateSolveFilterWheel filterWheel;
+        private readonly IPlateSolveDome dome;
         private readonly IDomeFollower domeFollower;
 
         public CenteringSolver(IPlateSolver plateSolver,
                 IPlateSolver blindSolver,
-                IImagingMediator imagingMediator,
-                ITelescopeMediator telescopeMediator,
-                IFilterWheelMediator filterWheelMediator,
-                IDomeMediator domeMediator,
+                IPlateSolveCamera camera,
+                IPlateSolveMount mount,
+                IPlateSolveFilterWheel filterWheel,
+                IPlateSolveDome dome,
                 IDomeFollower domeFollower) {
-            this.telescopeMediator = telescopeMediator;
-            this.domeMediator = domeMediator;
+            this.mount = mount;
+            this.dome = dome;
             this.domeFollower = domeFollower;
-            this.filterWheelMediator = filterWheelMediator;
-            this.CaptureSolver = new CaptureSolver(plateSolver, blindSolver, imagingMediator, filterWheelMediator);
+            this.filterWheel = filterWheel;
+            this.CaptureSolver = new CaptureSolver(plateSolver, blindSolver, camera, filterWheel);
         }
 
         public ICaptureSolver CaptureSolver { get; set; }
@@ -70,8 +69,8 @@ namespace OpenAstroAra.PlateSolving {
             var startTime = DateTimeOffset.UtcNow;
             FilterInfo? oldFilter = null;
             if (seq.FilterType != null) {
-                oldFilter = filterWheelMediator.GetInfo()?.SelectedFilter;
-                await filterWheelMediator.ChangeFilter(seq.FilterType, progress, ct);
+                oldFilter = filterWheel.SelectedFilter;
+                await filterWheel.ChangeFilter(seq.FilterType, progress, ct);
             }
 
             try {
@@ -98,7 +97,7 @@ namespace OpenAstroAra.PlateSolving {
                     }
 
                     // All coordinates need to be in the same epoch as the scope for offsets to correctly be calculated
-                    var position = telescopeMediator.GetCurrentPosition();
+                    var position = mount.GetCurrentPosition();
                     var resultCoordinates = result.Coordinates.Transform(position.Epoch);
                     var parameterCoordinates = parameter.Coordinates.Transform(position.Epoch);
                     result.Separation = parameterCoordinates - resultCoordinates;
@@ -139,13 +138,13 @@ namespace OpenAstroAra.PlateSolving {
                         var syncMeasurement = new Measurement("Sync").Start();
 
                         progress?.Report(new ApplicationStatus() { Status = Loc.Instance["LblPlateSolveNotInsideToleranceSyncing"] });
-                        if (parameter.NoSync || !await telescopeMediator.Sync(resultCoordinates, ct)) {
+                        if (parameter.NoSync || !await mount.Sync(resultCoordinates, ct)) {
                             var oldOffset = offset;
                             offset = position - resultCoordinates;
 
                             Logger.Info($"Sync {(parameter.NoSync ? "disabled" : "failed")} - calculating offset instead to compensate.  Original: {positionWithOffset}; Original Offset {oldOffset}; Solved: {resultCoordinates}; New Offset: {offset}");
                         } else {
-                            var positionAfterSync = telescopeMediator.GetCurrentPosition();
+                            var positionAfterSync = mount.GetCurrentPosition();
 
                             // If Sync affects the scope position by at least 1 arcsecond, then continue iterating without
                             // using an offset
@@ -163,20 +162,19 @@ namespace OpenAstroAra.PlateSolving {
                             centeringAttempt.AddSubMeasurement(syncMeasurement.Stop());
                         }
 
-                        var scopePosition = telescopeMediator.GetCurrentPosition();
+                        var scopePosition = mount.GetCurrentPosition();
                         Logger.Info($"Slewing to target after sync. Current Position: {scopePosition}; Target coordinates: {parameterCoordinates}; Offset {offset}");
                         progress?.Report(new ApplicationStatus() { Status = Loc.Instance["LblPlateSolveNotInsideToleranceReslew"] });
 
                         parameter.BeforeSlew?.Invoke();
                         var slewMeasurement = new Measurement("Reslew").Start();
                         // #2075 — near the pole the sum can pass ±90° (operator + does not fold); fold it
-                        // to the same sky point so the mediator's range guard does not refuse it.
-                        await telescopeMediator.SlewToCoordinatesAsync((parameterCoordinates + offset).FoldedOverPole(), parameter.Asker, ct);
+                        // to the same sky point so the mount's range guard does not refuse it.
+                        await mount.SlewToCoordinatesAsync((parameterCoordinates + offset).FoldedOverPole(), parameter.Asker, ct);
                         slewMeasurement.Stop();
                         centeringAttempt.AddSubMeasurement(slewMeasurement);
 
-                        var domeInfo = domeMediator.GetInfo();
-                        if (domeInfo.Connected && domeInfo.CanSetAzimuth && !domeFollower.IsFollowing) {
+                        if (dome.CanTurn && !domeFollower.IsFollowing) {
                             var domeSyncMeasurement = new Measurement("DomeSync").Start();
                             progress?.Report(new ApplicationStatus() { Status = Loc.Instance["LblSynchronizingDome"] });
                             Logger.Info($"Centering Solver - Synchronize dome to scope since dome following is not enabled");
@@ -206,7 +204,7 @@ namespace OpenAstroAra.PlateSolving {
                     // to use a new one
                     using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
                     try {
-                        await filterWheelMediator.ChangeFilter(oldFilter, progress, timeoutCts.Token);
+                        await filterWheel.ChangeFilter(oldFilter, progress, timeoutCts.Token);
                     } catch (SequenceEntityFailedException ex) {
                         // §42.2 — ChangeFilter now fails loudly on an unconfirmed change; the
                         // restore is best-effort by design, and a throw here inside the finally

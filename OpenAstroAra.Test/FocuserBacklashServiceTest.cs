@@ -15,7 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -155,7 +154,7 @@ namespace OpenAstroAra.Test {
             public TaskCompletionSource? HeldRead;
             public readonly ManualResetEventSlim Release = new(false);
             public readonly ConcurrentQueue<int> Moves = new();
-            // When set, a move leaves the focuser moving until a test clears Moving.
+            // When set, a move leaves the focuser moving until a test clears Moving: a halt does not stop it either.
             public volatile bool MoveLeavesMoving;
             // When set, Move signals MoveEntered and waits for it before the move lands: the dispatch stays in flight.
             public ManualResetEventSlim? MoveGate;
@@ -211,7 +210,7 @@ namespace OpenAstroAra.Test {
                 _moving = MoveLeavesMoving;
                 Moves.Enqueue(position);
             }
-            public void Halt() => _moving = false;
+            public void Halt() { if (!MoveLeavesMoving) { _moving = false; } }
         }
 
         private static InMemoryProfileStore Store(int backlashIn, int backlashOut) {
@@ -246,12 +245,12 @@ namespace OpenAstroAra.Test {
             using var svc = new FocuserService(profiles: Store(backlashIn: 30, backlashOut: 40)) { RefreshPeriod = Tick };
             await ConnectAsync(svc, stub);
 
-            Assert.That(await svc.MoveFocuser(1200, CancellationToken.None), Is.EqualTo(1200), "the first move has no direction to reverse");
-            var settled = await svc.MoveFocuser(1000, CancellationToken.None);
+            Assert.That(await svc.MoveAndReadAsync(1200, CancellationToken.None), Is.EqualTo(1200), "the first move has no direction to reverse");
+            var settled = await svc.MoveAndReadAsync(1000, CancellationToken.None);
 
             Assert.That(stub.Moves, Is.EqualTo(MovesAfterReversal), "the reversal went 30 steps further in");
             Assert.That(settled, Is.EqualTo(1000), "the returned position is the user's scale (Logical subtraction)");
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "and so is the cached runtime, at once: a refresh from before the move is dropped");
+            Assert.That(svc.GetPosition(), Is.EqualTo(1000), "and so is the cached runtime, at once: a refresh from before the move is dropped");
         }
 
         [Test]
@@ -274,7 +273,7 @@ namespace OpenAstroAra.Test {
             await using var stub = StubFocuser.Start(1000);
             using var svc = new FocuserService(profiles: Store(backlashIn: 30, backlashOut: 40)) { RefreshPeriod = Tick };
             await ConnectAsync(svc, stub);
-            await svc.MoveFocuser(1200, CancellationToken.None);
+            await svc.MoveAndReadAsync(1200, CancellationToken.None);
 
             // The in reversal is compensated; the focuser reports motion for the next 8 reads, i.e. several refresh ticks.
             stub.MovingReadsAfterMove = 8;
@@ -286,7 +285,6 @@ namespace OpenAstroAra.Test {
 
             Assert.That((await svc.GetAsync(CancellationToken.None))!.Runtime.State, Is.EqualTo("backlash_compensating"),
                 "still compensating two refresh ticks after the dispatch");
-            Assert.That(svc.GetInfo().IsMoving, Is.True);
             var settled = await PollAsync(svc, d => d.Runtime.State == "idle");
             Assert.That(settled?.Runtime.State, Is.EqualTo("idle"), "cleared once the focuser stops moving");
             Assert.That(settled!.Runtime.Position, Is.EqualTo(1000));
@@ -301,7 +299,7 @@ namespace OpenAstroAra.Test {
             var device = new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false);
             await svc.ConnectAsync(new ConnectRequestDto(device), idempotencyKey: null, ct);
             Assert.That((await PollAsync(svc, d => d.Capabilities is not null))?.Capabilities, Is.Not.Null, "connected with capabilities");
-            await svc.MoveFocuser(1200, ct); // an out move: the next in move is a reversal
+            await svc.MoveAndReadAsync(1200, ct); // an out move: the next in move is a reversal
             return svc;
         }
 
@@ -383,7 +381,7 @@ namespace OpenAstroAra.Test {
         private static async Task<Hold> HoldRefreshAsync(FocuserService svc, HoldableFocuser focuser, CancellationToken ct) {
             var hold = new Hold();
             focuser.PositionHold = hold;
-            _ = Task.Run(() => svc.ToggleTempComp(false), ct);
+            _ = Task.Run(() => svc.HaltAsync(null, ct), ct); // asks for a refresh, and may run it itself
             await hold.Taken.Task.WaitAsync(ct);
             return hold;
         }
@@ -404,10 +402,10 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
             var refresh = await HoldRefreshAsync(svc, focuser, ct);
 
-            Assert.That(await svc.MoveFocuser(1000, ct), Is.EqualTo(1000));
+            Assert.That(await svc.MoveAndReadAsync(1000, ct), Is.EqualTo(1000));
 
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "the refresh under way still holds 1200");
-            Assert.That(svc.GetInfo().IsMoving, Is.False, "and the move is over");
+            Assert.That(svc.GetPosition(), Is.EqualTo(1000), "the refresh under way still holds 1200");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.Runtime.State, Is.EqualTo("idle"), "and the move is over");
             refresh.Release.SetResult();
         }
 
@@ -417,11 +415,11 @@ namespace OpenAstroAra.Test {
             using var focuser = new HoldableFocuser();
             using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
             var refresh = await HoldRefreshAsync(svc, focuser, ct);
-            await svc.MoveFocuser(1000, ct);
+            await svc.MoveAndReadAsync(1000, ct);
 
             await EndRefreshAsync(refresh, focuser, ct);
 
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "not the old 1200, and not 1230 (1200 and the 30 backlash steps)");
+            Assert.That(svc.GetPosition(), Is.EqualTo(1000), "not the old 1200, and not 1230 (1200 and the 30 backlash steps)");
             focuser.Release.Set();
         }
 
@@ -434,12 +432,12 @@ namespace OpenAstroAra.Test {
             focuser.MoveLeavesMoving = true;
             var sent = new BackgroundTaskEnd();
             focuser.OnMove = sent.Mark;
-            var move = svc.MoveFocuser(1000, ct);
+            var move = svc.MoveAndReadAsync(1000, ct);
             await sent.Ended.WaitAsync(ct);
             // One more refresh, asked for while the first is still under way, reads the focuser as moving.
             var during = new Hold();
             focuser.PositionHold = during;
-            svc.ToggleTempComp(false);
+            await svc.HaltAsync(null, ct);
             before.Release.SetResult();
             await during.Taken.Task.WaitAsync(ct);
             focuser.Moving = false;
@@ -448,7 +446,7 @@ namespace OpenAstroAra.Test {
             await EndRefreshAsync(during, focuser, ct);
 
             Assert.That((await svc.GetAsync(ct))!.Runtime.State, Is.EqualTo("idle"));
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000));
+            Assert.That(svc.GetPosition(), Is.EqualTo(1000));
             focuser.Release.Set();
         }
 
@@ -465,7 +463,7 @@ namespace OpenAstroAra.Test {
 
             await EndRefreshAsync(refresh, focuser, ct);
 
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1200), "where it was, until a read from after the move");
+            Assert.That(svc.GetPosition(), Is.EqualTo(1200), "where it was, until a read from after the move");
             focuser.Release.Set();
             Assert.That((await PollAsync(svc, d => d.Runtime.Position == 1000))?.Runtime.Position, Is.EqualTo(1000));
         }
@@ -475,13 +473,13 @@ namespace OpenAstroAra.Test {
         public async Task A_position_read_before_a_new_zero_is_never_shown_on_the_new_scale(CancellationToken ct) {
             using var focuser = new HoldableFocuser();
             using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
-            await svc.MoveFocuser(1000, ct); // hardware 970, offset -30
+            await svc.MoveAndReadAsync(1000, ct); // hardware 970, offset -30
             var refresh = await HoldRefreshAsync(svc, focuser, ct);
             await svc.SetZeroAsync(idempotencyKey: null, ct);
 
             await EndRefreshAsync(refresh, focuser, ct);
 
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "not 970, the old hardware position without its offset");
+            Assert.That(svc.GetPosition(), Is.EqualTo(1000), "not 970, the old hardware position without its offset");
             focuser.Release.Set();
             Assert.That((await PollAsync(svc, d => d.Runtime.Position == 0))?.Runtime.Position, Is.Zero);
         }
@@ -494,7 +492,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
             var refresh = await HoldRefreshAsync(svc, focuser, ct); // so that no refresh says anything
             focuser.MoveLeavesMoving = true;
-            var first = svc.MoveFocuser(1400, ct);
+            var first = svc.MoveAndReadAsync(1400, ct);
             while (focuser.Moves.Count < 2) {
                 await Task.Delay(10, ct);
             }
@@ -533,7 +531,7 @@ namespace OpenAstroAra.Test {
             // The move is at rest, and its end reads the position when the user disconnects and connects again.
             var end = new Hold();
             focuser.OnMove = () => focuser.PositionHold = end;
-            var move = svc.MoveFocuser(1400, ct);
+            var move = svc.MoveAndReadAsync(1400, ct);
             await end.Taken.Task.WaitAsync(ct);
             await svc.DisconnectAsync(idempotencyKey: null, ct);
             await svc.ConnectAsync(request, idempotencyKey: null, ct);
@@ -560,10 +558,9 @@ namespace OpenAstroAra.Test {
             }
             focuser.OnMove = () => throw new InvalidOperationException("driver says no");
 
-            Assert.That(() => svc.MoveFocuser(1000, ct), Throws.InstanceOf<SequenceEntityFailedException>()); // a reversal, with backlash steps
+            Assert.That(() => svc.MoveAndReadAsync(1000, ct), Throws.InstanceOf<SequenceEntityFailedException>()); // a reversal, with backlash steps
 
             Assert.That((await svc.GetAsync(ct))!.Runtime.State, Is.EqualTo(state));
-            Assert.That(svc.GetInfo().IsMoving, Is.EqualTo(moving));
         }
 
         [Test]
@@ -576,7 +573,7 @@ namespace OpenAstroAra.Test {
             var device = new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false);
             await svc.ConnectAsync(new ConnectRequestDto(device), idempotencyKey: null, ct);
             await refresh.Taken.Task.WaitAsync(ct);
-            await svc.MoveFocuser(1200, ct);
+            await svc.MoveAndReadAsync(1200, ct);
 
             await EndRefreshAsync(refresh, focuser, ct);
 
@@ -589,13 +586,13 @@ namespace OpenAstroAra.Test {
             await using var stub = StubFocuser.Start(1000);
             using var svc = new FocuserService(profiles: Store(backlashIn: 30, backlashOut: 40)) { RefreshPeriod = Tick };
             await ConnectAsync(svc, stub);
-            await svc.MoveFocuser(1200, CancellationToken.None);
-            await svc.MoveFocuser(1000, CancellationToken.None); // hardware 970, offset -30
+            await svc.MoveAndReadAsync(1200, CancellationToken.None);
+            await svc.MoveAndReadAsync(1000, CancellationToken.None); // hardware 970, offset -30
 
-            var settled = await svc.MoveFocuserRelative(200, CancellationToken.None); // logical 1000 -> 1200, out reversal
+            await svc.MoveByAsync(200, CancellationToken.None); // logical 1000 -> 1200, out reversal
 
             Assert.That(stub.Moves, Is.EqualTo(MovesAfterSecondReversal), "1200 logical - 30 standing + 40 out backlash");
-            Assert.That(settled, Is.EqualTo(1200));
+            Assert.That(svc.GetPosition(), Is.EqualTo(1200));
         }
 
         [Test]
@@ -603,15 +600,15 @@ namespace OpenAstroAra.Test {
             await using var stub = StubFocuser.Start(1000);
             using var svc = new FocuserService(profiles: Store(backlashIn: 30, backlashOut: 40)) { RefreshPeriod = Tick };
             await ConnectAsync(svc, stub);
-            await svc.MoveFocuser(1200, CancellationToken.None);
-            await svc.MoveFocuser(1000, CancellationToken.None); // hardware 970, offset -30, last direction in
+            await svc.MoveAndReadAsync(1200, CancellationToken.None);
+            await svc.MoveAndReadAsync(1000, CancellationToken.None); // hardware 970, offset -30, last direction in
             await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None);
             await PollAsync(svc, d => d.State == EquipmentConnectionState.Disconnected);
 
             await ConnectAsync(svc, stub);
 
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(970), "a fresh session reads the hardware as it is: no standing offset");
-            Assert.That(await svc.MoveFocuser(1500, CancellationToken.None), Is.EqualTo(1500));
+            Assert.That(svc.GetPosition(), Is.EqualTo(970), "a fresh session reads the hardware as it is: no standing offset");
+            Assert.That(await svc.MoveAndReadAsync(1500, CancellationToken.None), Is.EqualTo(1500));
             Assert.That(stub.Moves.ToArray()[^1], Is.EqualTo(1500), "no last direction on a fresh session: an out move is not a reversal");
         }
 
@@ -622,19 +619,19 @@ namespace OpenAstroAra.Test {
             var store = Store(backlashIn: 30, backlashOut: 0);
             using var focuser = new FocuserService(profiles: store) { RefreshPeriod = Tick };
             await ConnectAsync(focuser, stub);
-            await focuser.MoveFocuser(10_100, CancellationToken.None); // a direction for the sweep's first reversal to reverse
+            await focuser.MoveAndReadAsync(10_100, CancellationToken.None); // a direction for the sweep's first reversal to reverse
             var frames = new Mock<IAnalysisFrameSource>();
             frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Returns(() => Task.FromResult(new AnalysisFrame(new ushort[64 * 64], 64, 64, DateTimeOffset.UnixEpoch)));
             // The sweep's own requests, passed straight to the service: the hardware must get exactly these.
             var asked = new ConcurrentQueue<int>();
-            var recording = new Mock<IFocuserMediator>();
-            recording.Setup(f => f.GetInfo()).Returns(() => focuser.GetInfo());
-            recording.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns((int target, CancellationToken ct) => {
-                    asked.Enqueue(target);
-                    return focuser.MoveFocuser(target, ct);
-                });
+            var recording = new Mock<IFocuserPort>();
+            recording.Setup(f => f.GetReading()).Returns(focuser.GetReading);
+            recording.Setup(f => f.GetPosition()).Returns(focuser.GetPosition);
+            recording.SetupMoves((target, ct) => {
+                asked.Enqueue(target);
+                return focuser.MoveAndReadAsync(target, ct);
+            });
             var before = stub.Moves.Count;
             using var sweep = new AutofocusSweepService(store, recording.Object, frames.Object,
                 travelRange: _ => Task.FromResult<(int, int)?>((0, 50_000)),
@@ -646,7 +643,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await sweep.RunAutofocusAsync(new Progress<ApplicationStatus>(), CancellationToken.None), Is.True);
 
-            // Compared move by move, not through GetInfo(): the reported position has the backlash steps taken out.
+            // Compared move by move, not through GetPosition(): the reported position has the backlash steps taken out.
             Assert.That(asked, Is.Not.Empty, "the sweep moved the focuser");
             Assert.That(stub.Moves.ToArray()[before..], Is.EqualTo(asked.ToArray()),
                 "no backlash steps in the sweep: the hardware moved exactly where the sweep asked");

@@ -16,8 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyDome;
-using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -43,22 +41,19 @@ namespace OpenAstroAra.Test {
             var target = new Coordinates(Angle.ByHours(0.0), Angle.ByDegree(89.9), Epoch.JNOW);
             var position = new Coordinates(Angle.ByHours(0.0), Angle.ByDegree(89.95), Epoch.JNOW);
             var solved = new Coordinates(Angle.ByHours(0.0), Angle.ByDegree(89.65), Epoch.JNOW);
-            var mount = new Mock<ITelescopeMediator>();
+            var mount = new Mock<IPlateSolveMount>();
             mount.Setup(m => m.GetCurrentPosition()).Returns(position);
             var slews = new List<Coordinates>();
             mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback<Coordinates, MoveAsker, CancellationToken>((c, _, _) => slews.Add(c))
                 .ReturnsAsync(true);
-            mount.Setup(m => m.GetInfo()).Returns(new TelescopeInfo());
-            var dome = new Mock<IDomeMediator>();
-            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo());
             var captureSolver = new Mock<ICaptureSolver>();
             captureSolver.SetupSequence(c => c.Solve(It.IsAny<CaptureSequence>(), It.IsAny<CaptureSolverParameter>(),
                     It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = solved })
                 .ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = target });
-            var solver = new CenteringSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), Mock.Of<IImagingMediator>(),
-                mount.Object, Mock.Of<IFilterWheelMediator>(), dome.Object, Mock.Of<IDomeFollower>()) {
+            var solver = new CenteringSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolveCamera>(),
+                mount.Object, Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>()) {
                 CaptureSolver = captureSolver.Object,
             };
             var parameter = new CenterSolveParameter { Asker = OpenAstroAra.Equipment.Interfaces.Mediator.MoveAsker.Center, Coordinates = target, Threshold = 1.0, Attempts = 1, NoSync = true };

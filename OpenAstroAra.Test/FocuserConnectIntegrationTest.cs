@@ -57,7 +57,7 @@ namespace OpenAstroAra.Test {
                 Assert.That(withCaps!.Capabilities!.MaxPosition, Is.GreaterThan(0), "an absolute focuser exposes a max position");
                 Assert.That(withCaps.Runtime.Position, Is.Not.Null, "the position is read from the focuser");
                 Assert.That(withCaps.Runtime.Position!.Value, Is.InRange(0, withCaps.Capabilities.MaxPosition));
-                Assert.That(svc.GetInfo().Connected, Is.True, "the mediator should report connected");
+                Assert.That(svc.GetReading().Connected, Is.True, "the reading should report connected");
             } finally {
                 await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             }
@@ -109,21 +109,16 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>
-        /// §14e — the same <see cref="FocuserService"/> also serves <see cref="IFocuserMediator"/>:
-        /// the Sequencer's <c>MoveFocuserAbsolute</c> instruction calls <c>GetInfo().Connected</c>
-        /// (Validate) and <c>MoveFocuser(position)</c> (Execute), which blocks until the focuser
-        /// settles and returns the final position. This exercises that live mediator path.
+        /// §14e — the same <see cref="FocuserService"/> also serves <see cref="IFocuserPort"/>:
+        /// a move blocks until the focuser settles and returns the final position.
         /// </summary>
         [Test]
-        public async Task Mediator_MoveFocuser_drives_the_live_device_and_returns_the_settled_position() {
+        public async Task A_move_drives_the_live_device_and_returns_the_settled_position() {
             RequireMotionOptIn("moves the focuser");
             var device = await DiscoverAsync().ConfigureAwait(false);
             Assert.That(device, Is.Not.Null, "no Focuser device discovered from the running OmniSim");
 
             using var svc = new FocuserService();
-            // FocuserService implements IFocuserMediator; the GetInfo()/MoveFocuser members below are
-            // exactly the mediator surface the MoveFocuserAbsolute instruction drives (called directly
-            // on the concrete type to satisfy CA1859 — interface conformance is covered by the unit test).
 
             await svc.ConnectAsync(new ConnectRequestDto(device!), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             var connected = await PollUntilAsync(svc, s => s != EquipmentConnectionState.Connecting).ConfigureAwait(false);
@@ -131,23 +126,23 @@ namespace OpenAstroAra.Test {
 
             var withCaps = await PollUntilCapsAsync(svc).ConfigureAwait(false);
             Assert.That(withCaps, Is.Not.Null, "capabilities were never seeded after connect");
-            Assert.That(svc.GetInfo().Connected, Is.True, "the mediator should report connected once the REST connect lands");
+            Assert.That(svc.GetReading().Connected, Is.True, "the reading should report connected once the REST connect lands");
 
             var max = withCaps!.Capabilities!.MaxPosition;
-            var current = svc.GetInfo().Position;
+            var current = svc.GetPosition()!.Value;
             var target = TargetFrom(current, max);
 
-            // Blocking move via the mediator — returns once the device settles at the target.
+            // Blocking move through the port — returns once the device settles at the target.
             // Exact equality is safe against the OmniSim (no step-size quantisation, so it lands
             // exactly on the requested integer position); a physical focuser that rounds to the
             // nearest motor step could settle a step or two off, so real gear (#1134) gets a small tolerance.
             try {
-                var settled = await svc.MoveFocuser(target, CancellationToken.None).ConfigureAwait(false);
-                Assert.That(settled, Is.EqualTo(target).Within(Tolerance), "MoveFocuser should return the settled position");
-                Assert.That(svc.GetInfo().Position, Is.EqualTo(target).Within(Tolerance), "the mediator snapshot should reflect the move");
+                var settled = await svc.MoveAndReadAsync(target, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(settled, Is.EqualTo(target).Within(Tolerance), "the move should return the settled position");
+                Assert.That(svc.GetPosition(), Is.EqualTo(target).Within(Tolerance), "the snapshot should reflect the move");
             } finally {
                 if (OnRealGear) {
-                    await svc.MoveFocuser(current, CancellationToken.None).ConfigureAwait(false);
+                    await svc.MoveAndReadAsync(current, CancellationToken.None).ConfigureAwait(false);
                 }
             }
 

@@ -80,8 +80,9 @@ public sealed class AutofocusRunTracker {
         }
     }
 
-    /// <summary>A run is starting: reset the snapshot and register its cancellation source.</summary>
-    public void Begin(string mode, int startPosition, int totalSteps, string? filter, double? temperature, CancellationTokenSource runCts) {
+    /// <summary>A run is starting: reset the snapshot and register its cancellation source. The start position is null when
+    /// the focuser does not say where it is.</summary>
+    public void Begin(string mode, int? startPosition, int totalSteps, string? filter, double? temperature, CancellationTokenSource runCts) {
         lock (_gate) {
             _state = "running";
             _mode = mode;

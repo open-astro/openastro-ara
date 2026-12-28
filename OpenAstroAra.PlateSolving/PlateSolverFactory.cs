@@ -15,7 +15,6 @@
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.PlateSolving.Solvers;
 using OpenAstroAra.Profile.Interfaces;
@@ -37,12 +36,12 @@ namespace OpenAstroAra.PlateSolving {
             return new ImageSolver(plateSolver, blindSolver);
         }
 
-        public ICaptureSolver GetCaptureSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IImagingMediator imagingMediator, IFilterWheelMediator filterWheelMediator) {
-            return new CaptureSolver(plateSolver, blindSolver, imagingMediator, filterWheelMediator);
+        public ICaptureSolver GetCaptureSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IPlateSolveCamera camera, IPlateSolveFilterWheel filterWheel) {
+            return new CaptureSolver(plateSolver, blindSolver, camera, filterWheel);
         }
 
-        public ICenteringSolver GetCenteringSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IImagingMediator imagingMediator, ITelescopeMediator telescopeMediator, IFilterWheelMediator filterWheelMediator, IDomeMediator domeMediator, IDomeFollower domeFollower) {
-            return new CenteringSolver(plateSolver, blindSolver, imagingMediator, telescopeMediator, filterWheelMediator, domeMediator, domeFollower);
+        public ICenteringSolver GetCenteringSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IPlateSolveCamera camera, IPlateSolveMount mount, IPlateSolveFilterWheel filterWheel, IPlateSolveDome dome, IDomeFollower domeFollower) {
+            return new CenteringSolver(plateSolver, blindSolver, camera, mount, filterWheel, dome, domeFollower);
         }
     }
 

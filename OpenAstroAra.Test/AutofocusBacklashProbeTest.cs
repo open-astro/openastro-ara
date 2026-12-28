@@ -15,8 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -57,15 +55,14 @@ namespace OpenAstroAra.Test {
             var moves = new List<int>();
             var counter = Start;
             var optics = Start;
-            var focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(() => new FocuserInfo { Connected = true, Position = counter, Temperature = 10 });
-            focuser.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .Returns<int, CancellationToken>((p, _) => {
-                    optics = p > counter ? p - backlashUp : p;
-                    counter = p;
-                    moves.Add(p);
-                    return Task.FromResult(p);
-                });
+            var focuser = new Mock<IFocuserPort>();
+            focuser.SetupReading(() => counter, temperature: 10);
+            focuser.SetupMoves((p, _) => {
+                optics = p > counter ? p - backlashUp : p;
+                counter = p;
+                moves.Add(p);
+                return Task.FromResult(p);
+            });
             var frames = new Mock<IAnalysisFrameSource>();
             var captures = 0;
             frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

@@ -30,8 +30,7 @@ namespace OpenAstroAra.Server.Services;
 /// Its lifecycle (generation supersede, §32.4 background-refresh cache, Halt-before-disconnect, the §42.3
 /// probe and read health) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). Capabilities are
 /// static, so they are read once (lazily) and cached separately from the runtime.
-/// REST-only for now — the <c>IFocuserMediator</c> unification (MoveFocuser/autofocus
-/// instructions) is the follow-up.
+/// The Sequencer and autofocus use the same service through <see cref="IFocuserPort"/> (ADR 0023).
 /// </summary>
 public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 

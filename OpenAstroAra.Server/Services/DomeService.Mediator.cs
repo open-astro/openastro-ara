@@ -24,6 +24,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -54,7 +55,9 @@ internal readonly record struct DomeCaps(
 /// SyncToScopeCoordinates/IsFollowingScope) goes through the <see cref="DomeFollower"/> attached by the
 /// composition root (#1689); with none attached it reports "not following".
 /// </summary>
-public sealed partial class DomeService : IDomeMediator {
+public sealed partial class DomeService : IDomeMediator, IPlateSolveDome {
+
+    bool IPlateSolveDome.CanTurn => GetInfo().CanSetAzimuth; // false without a connected dome
 
     // ADR 0011 rule 5: the dome commands' timeout values and terminal condition. Hard timeout = wall-clock
     // ceiling for the blocking call only (the settle wait adds at most 1,800 x 100 ms = 180s, so ~8min

@@ -21,6 +21,7 @@ using System.Threading;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
 using System;
@@ -533,7 +534,8 @@ namespace OpenAstroAra.Test {
             Assert.That(app.Services.GetRequiredService<GuiderService>().Occupancy?.Invoke(), Is.SameAs(app.Services.GetRequiredService<RigOccupancy>()));
         }
 
-        [Test] public void Focuser_mediator_is_the_live_service() => AssertLive<IFocuserMediator, FocuserService>();
+        [Test] public void The_focuser_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IFocuserRole, FocuserService>();
+        [Test] public void The_focuser_of_autofocus_is_the_live_service() => AssertLive<IFocuserPort, FocuserService>();
         [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
 
@@ -584,6 +586,11 @@ namespace OpenAstroAra.Test {
 
         [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
         [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
+        [Test] public void PlateSolve_camera_is_the_live_service() => AssertLive<IPlateSolveCamera, CameraService>();
+        [Test] public void PlateSolve_filter_wheel_is_the_live_service() => AssertLive<IPlateSolveFilterWheel, FilterWheelRouter>();
+        [Test] public void PlateSolve_mount_is_the_live_service() => AssertLive<IPlateSolveMount, TelescopeService>();
+        [Test] public void PlateSolve_dome_is_the_live_service() => AssertLive<IPlateSolveDome, DomeService>();
+        [Test] public void The_mount_whose_stops_hold_a_center_is_the_live_service() => AssertLive<IMountMotionControl, TelescopeService>();
 
         [Test]
         public void The_REST_services_and_their_mediator_aliases_are_one_singleton() {
@@ -592,7 +599,8 @@ namespace OpenAstroAra.Test {
             AssertSame<ISafetyMonitorService, OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>();
             AssertSame<ITelescopeService, ITelescopeMediator>();
             AssertSame<IGuiderService, IGuiderMediator>();
-            AssertSame<IFocuserService, IFocuserMediator>();
+            AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
+            AssertSame<IFocuserService, IFocuserPort>();
             AssertSame<ICameraService, ICameraMediator>();
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();

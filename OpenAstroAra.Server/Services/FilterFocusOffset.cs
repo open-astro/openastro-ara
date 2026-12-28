@@ -14,17 +14,17 @@
 
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>#1667 — moves the focuser by the two filters' offset difference after a filter change, when the profile asks for it.</summary>
 public sealed partial class FilterFocusOffset {
-    private readonly Func<IFocuserMediator?> _focuser;
+    private readonly Func<IFocuserRole?> _focuser;
     private readonly IProfileStore _profile;
     private readonly ILogger<FilterFocusOffset> _logger;
 
-    public FilterFocusOffset(Func<IFocuserMediator?> focuser, IProfileStore profile, ILogger<FilterFocusOffset> logger) {
+    public FilterFocusOffset(Func<IFocuserRole?> focuser, IProfileStore profile, ILogger<FilterFocusOffset> logger) {
         _focuser = focuser;
         _profile = profile;
         _logger = logger;
@@ -46,11 +46,11 @@ public sealed partial class FilterFocusOffset {
         }
         var focuser = _focuser();
         try {
-            if (focuser is null || !focuser.GetInfo().Connected) {
+            if (focuser is null || !focuser.GetReading().Connected) {
                 LogNoFocuser(from.Name, to.Name, delta);
                 return;
             }
-            await focuser.MoveFocuserRelative(delta, ct).ConfigureAwait(false);
+            await focuser.MoveByAsync(delta, ct).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             throw;
         } catch (Exception ex) {

@@ -21,6 +21,7 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -81,7 +82,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     private readonly INotificationService? notifications;
     private readonly IEquipmentReconnector? reconnector;
     private readonly ICameraMediator? cameraMediator;
-    private readonly IFocuserMediator? focuserMediator;
+    private readonly IFocuserRole? focuser;
 
     // §58.9 timing knobs — spec values by default; internal so the unit tests can shrink them
     // (a 5 s watchdog sample would make every watchdog test take wall-clock seconds).
@@ -154,7 +155,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             INotificationService? notifications,
             IEquipmentReconnector? reconnector,
             ICameraMediator? cameraMediator,
-            IFocuserMediator? focuserMediator,
+            IFocuserRole? focuser,
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor? autofocusExecutor = null,
             OpenAstroAra.Sequencer.Interfaces.IImageHistory? imageHistory = null) {
         this.profileService = profileService;
@@ -167,7 +168,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         this.notifications = notifications;
         this.reconnector = reconnector;
         this.cameraMediator = cameraMediator;
-        this.focuserMediator = focuserMediator;
+        this.focuser = focuser;
         this.autofocusExecutor = autofocusExecutor;
         this.imageHistory = imageHistory;
     }
@@ -1052,7 +1053,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         bool focuserConnected;
         double? focuserTemperature = null;
         try {
-            var info = focuserMediator?.GetInfo();
+            var info = focuser?.GetReading();
             focuserConnected = info?.Connected == true;
             focuserTemperature = info?.Temperature;
         } catch (Exception) {
@@ -1185,7 +1186,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // if_temp_drifted re-focuses when it can and a rig with no focuser simply keeps its focus, so a
         // manual-focus refractor must not fail every flip (review of #1320).
         var mustRefocus = MeridianFlipPolicy.RefocusMode(safety.MeridianRefocus) == MeridianFlipPolicy.RefocusAlways;
-        if (mustRefocus && await EnsureConnected(DeviceType.Focuser, () => focuserMediator?.GetInfo().Connected ?? false, token) is { } focuserFail) {
+        if (mustRefocus && await EnsureConnected(DeviceType.Focuser, () => focuser?.GetReading().Connected ?? false, token) is { } focuserFail) {
             return focuserFail;
         }
 

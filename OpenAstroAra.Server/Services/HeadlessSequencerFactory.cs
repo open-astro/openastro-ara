@@ -169,7 +169,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
-            IFocuserMediator? focuserMediator = null,
+            IFocuserRole? focuser = null,
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
             ISwitchRole? switches = null,
@@ -189,7 +189,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IFrameSolveFeed? frameSolveFeed = null,
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
-        Build(safetyMonitor, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
+        Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, cameraMediator, rotatorMediator,
             switches, domeMediator, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
@@ -205,7 +205,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
-            IFocuserMediator? focuserMediator = null,
+            IFocuserRole? focuser = null,
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
             ISwitchRole? switches = null,
@@ -241,7 +241,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         safetyMonitor ??= new NoSafetyMonitor();
         telescopeMediator ??= new HeadlessTelescopeMediator();
         guiderMediator ??= new HeadlessGuiderMediator();
-        focuserMediator ??= new HeadlessFocuserMediator();
+        focuser ??= new NoFocuser();
         cameraMediator ??= new HeadlessCameraMediator();
         // §14e PRb — TakeExposure's capture dependency; the real CameraService-backed
         // IImagingMediator swaps in via Program.cs DI, this stub only enables prototype
@@ -312,11 +312,10 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // through the factory or those generated bodies fail to load.
             [typeof(SlewScopeToAltAz)] = () => new SlewScopeToAltAz(profileService, telescopeMediator, guiderMediator),
             // §38k-12 — focuser-bound instructions. All three take only
-            // IFocuserMediator. The headless stub no-ops the move ops
-            // and returns 0 for the resulting position.
-            [typeof(MoveFocuserAbsolute)] = () => new MoveFocuserAbsolute(focuserMediator),
-            [typeof(MoveFocuserRelative)] = () => new MoveFocuserRelative(focuserMediator),
-            [typeof(MoveFocuserByTemperature)] = () => new MoveFocuserByTemperature(focuserMediator),
+            // IFocuserRole; without a focuser they construct, and a run refuses.
+            [typeof(MoveFocuserAbsolute)] = () => new MoveFocuserAbsolute(focuser),
+            [typeof(MoveFocuserRelative)] = () => new MoveFocuserRelative(focuser),
+            [typeof(MoveFocuserByTemperature)] = () => new MoveFocuserByTemperature(focuser),
             // §38k-13 — camera-control instructions. They take only
             // ICameraMediator (no IImagingMediator / image pipeline), so
             // they register against the headless camera stub: Cool/Warm
@@ -440,7 +439,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // TriggerRunner resolves through the item prototype above, which carries the
             // §59 sweep executor.
             [typeof(AutofocusAfterTimeTrigger)] = () => new AutofocusAfterTimeTrigger(imageHistory, autofocusConditionGate),
-            [typeof(AutofocusAfterTemperatureChangeTrigger)] = () => new AutofocusAfterTemperatureChangeTrigger(focuserMediator, imageHistory, autofocusConditionGate),
+            [typeof(AutofocusAfterTemperatureChangeTrigger)] = () => new AutofocusAfterTemperatureChangeTrigger(focuser, imageHistory, autofocusConditionGate),
             [typeof(AutofocusAfterHFRIncreaseTrigger)] = () => new AutofocusAfterHFRIncreaseTrigger(imageHistory, filterWheelMediator, autofocusConditionGate),
             [typeof(AutofocusAfterFilterChange)] = () => new AutofocusAfterFilterChange(filterWheelMediator, imageHistory, profileService, autofocusConditionGate),
             // Previously unregistered: a WILMA-added or NINA-imported ReconnectTrigger
@@ -472,6 +471,15 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         public Task SetPortAsync(int deviceNumber, short writableIndex, double value, CancellationToken ct) => throw Unwired();
         private static EquipmentRefusedException Unwired() =>
             new(EquipmentRefusalCause.NotSupported, "This sequencer was built without switches");
+    }
+
+    // The default when no focuser is handed in: the prototypes construct, and a run refuses.
+    private sealed class NoFocuser : IFocuserRole {
+        public FocuserReading GetReading() => default;
+        public Task MoveToAsync(int position, CancellationToken ct) => throw Unwired();
+        public Task MoveByAsync(int steps, CancellationToken ct) => throw Unwired();
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a focuser");
     }
 
     // The default when no connections are handed in: the prototypes construct, and a run refuses.

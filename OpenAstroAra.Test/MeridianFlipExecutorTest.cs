@@ -24,9 +24,9 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Equipment.MyCamera;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -125,7 +125,7 @@ namespace OpenAstroAra.Test {
         private Mock<INotificationService> notifications = null!;
         private Mock<IEquipmentReconnector> reconnector = null!;
         private Mock<ICameraMediator> camera = null!;
-        private Mock<IFocuserMediator> focuser = null!;
+        private Mock<IFocuserRole> focuser = null!;
         private List<NotificationDto> published = null!;
 
         /// <summary>A safety-policies DTO with §58.9 enabled and everything else at inert values.
@@ -184,8 +184,8 @@ namespace OpenAstroAra.Test {
             reconnector = new Mock<IEquipmentReconnector>();
             camera = new Mock<ICameraMediator>();
             camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
-            focuser = new Mock<IFocuserMediator>();
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true });
+            focuser = new Mock<IFocuserRole>();
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, null));
         }
 
         private MeridianFlipExecutor CreateSafetySUT() =>
@@ -2002,7 +2002,7 @@ namespace OpenAstroAra.Test {
                 double? lastAutofocusTemperature, double focuserTemperature) {
             SetupProfile(recenter: true, autoFocus: false);
             SetupSafety(safety with { FlipSafetyEnabled = false, MeridianGuiderRecal = safety.MeridianGuiderRecal ?? "auto_restore" });
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = true, Temperature = focuserTemperature });
+            focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, focuserTemperature));
             return new MeridianFlipExecutor(profileService.Object, telescope.Object, guider.Object,
                 centering.Object, dome.Object, domeFollower.Object, profileStore.Object,
                 notifications.Object, reconnector.Object, camera.Object, focuser.Object, autofocus.Object,
@@ -2187,7 +2187,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: false, autoFocus: false);
             SetupSafety(Safety(enabled: true, firstFlipConfirmed: true));
             SetupHealthyTrackingMount();
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = false });
+            focuser.Setup(f => f.GetReading()).Returns(default(FocuserReading));
             var autofocus = AutofocusLogging();
             var sut = new MeridianFlipExecutor(profileService.Object, telescope.Object, guider.Object,
                 centering.Object, dome.Object, domeFollower.Object, profileStore.Object,
@@ -2209,7 +2209,7 @@ namespace OpenAstroAra.Test {
             // "always" is the one policy that insists — then the focuser IS required.
             callLog.Clear(); published.Clear();
             SetupSafety(Safety(enabled: true, firstFlipConfirmed: true) with { MeridianRefocus = "always" });
-            focuser.Setup(f => f.GetInfo()).Returns(new FocuserInfo { Connected = false });
+            focuser.Setup(f => f.GetReading()).Returns(default(FocuserReading));
             var insisting = CreateSafetySUT();
             Assert.That(await insisting.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
             Assert.That(published.Any(n => n.Severity == NotificationSeverity.Critical), Is.True, "aborted before it started: the focuser the policy needs is missing");

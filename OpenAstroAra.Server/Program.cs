@@ -455,9 +455,8 @@ public partial class Program {
         builder.Services.AddSingleton<IMountClockGate>(sp => sp.GetRequiredService<TelescopeService>());
         builder.Services.AddSingleton<IMountSpecSheetSource>(sp => sp.GetRequiredService<TelescopeService>());
         // §14e — fourth real device service: live focuser (position/temp) + Move. One singleton
-        // backs BOTH the REST IFocuserService and the Sequencer's IFocuserMediator (§8.1), so the
-        // MoveFocuser* instructions drive the live device (the mediator wiring is below; this
-        // replaces the HeadlessFocuserMediator stub).
+        // backs BOTH the REST IFocuserService and the Sequencer's IFocuserRole (wired below), so the
+        // MoveFocuser* instructions drive the live device.
         builder.Services.AddSingleton<FocuserService>();
         builder.Services.AddSingleton<IFocuserService>(sp => sp.GetRequiredService<FocuserService>());
         // §14e — sixth real device service: live filter wheel (slots + current position) + change
@@ -466,7 +465,7 @@ public partial class Program {
         // below; this replaces the HeadlessFilterWheelMediator stub). On connect the wheel's filter
         // list imports into the active profile so SwitchFilter resolves filters by name/position.
         builder.Services.AddSingleton(sp => new FilterFocusOffset(
-            () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
+            () => sp.GetService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
             sp.GetRequiredService<IProfileStore>(),
             sp.GetRequiredService<ILogger<FilterFocusOffset>>()));
         builder.Services.AddSingleton<FilterWheelService>();
@@ -929,7 +928,7 @@ public partial class Program {
                 fallbackFramesDir: System.IO.Path.Combine(profileDir, "frames"),
                 // §38: snapshot the connected focuser's position at capture so the
                 // FITS FOCUSPOS header + catalog column feed the §50.4 view.
-                focuser: sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
+                focuser: sp.GetService<IFocuserPort>(),
                 // §60.9 — explicit here because this factory lambda bypasses the
                 // constructor activation that injects the optional param for the
                 // other device services. Forgetting it silences camera events.
@@ -980,7 +979,7 @@ public partial class Program {
             builder.Services.AddSingleton<SyntheticSkySettings>(options);
             builder.Services.AddSingleton<IAnalysisFrameSource>(sp =>
                 new SyntheticSkyFrameSource(
-                    sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
+                    sp.GetRequiredService<IFocuserPort>(),
                     options,
                     sp.GetRequiredService<ILogger<SyntheticSkyFrameSource>>()));
             builder.Services.AddSingleton<SyntheticGuideFrames>();
@@ -1001,7 +1000,7 @@ public partial class Program {
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor>(sp =>
             new AutofocusSweepService(
                 sp.GetRequiredService<IProfileStore>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
+                sp.GetRequiredService<IFocuserPort>(),
                 sp.GetRequiredService<IAnalysisFrameSource>(),
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AutofocusSweepService>>(),
                 history: sp.GetRequiredService<ImageHistoryService>(),
@@ -1388,10 +1387,9 @@ public partial class Program {
         // that reported success while nothing guided.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(
             sp => sp.GetRequiredService<GuiderService>());
-        // §14e — the real FocuserService backs IFocuserMediator too (replaces HeadlessFocuserMediator),
-        // so the MoveFocuser* sequence instructions drive the live Alpaca focuser.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(
-            sp => sp.GetRequiredService<FocuserService>());
+        // #1545 — the FocuserService is the Sequencer's focuser too, and the port autofocus uses.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IFocuserRole>(sp => sp.GetRequiredService<FocuserService>());
+        builder.Services.AddSingleton<IFocuserPort>(sp => sp.GetRequiredService<FocuserService>());
         // §14e PRb — the real CameraService backs ICameraMediator + IImagingMediator too (replaces
         // HeadlessCameraMediator), so TakeExposure validates against the live camera and captures
         // through the §14e pipeline into the §28 catalog.
@@ -1417,6 +1415,13 @@ public partial class Program {
         // Open/Close shutter, Park, FindHome and SlewAzimuth instructions drive the live Alpaca dome.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(
             sp => sp.GetRequiredService<DomeService>());
+        // #1545 / ADR 0023 rule 9 — the plate solvers' ports are the same live devices.
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveCamera>(sp => sp.GetRequiredService<CameraService>());
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveFilterWheel>(sp => sp.GetRequiredService<FilterWheelRouter>());
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveMount>(sp => sp.GetRequiredService<TelescopeService>());
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveDome>(sp => sp.GetRequiredService<DomeService>());
+        // Centering holds its re-slew after a stop of the mount.
+        builder.Services.AddSingleton<IMountMotionControl>(sp => sp.GetRequiredService<TelescopeService>());
         // #1689 — the real follower (replaces the headless stub): turns the dome to keep the slit in front of the
         // mount. Hosted so its poll starts with the daemon and attaches itself to the DomeService.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.IDomeSynchronization>(sp =>
@@ -1447,7 +1452,7 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
@@ -1503,7 +1508,7 @@ public partial class Program {
             new BahtinovFocusService(
                 // Development only (SyntheticSky): a mask star whose offset follows the simulator focuser.
                 sp.GetService<SyntheticSkySettings>() is { } sky
-                    ? new SyntheticBahtinovFrameSource(sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(), sky)
+                    ? new SyntheticBahtinovFrameSource(sp.GetRequiredService<IFocuserPort>(), sky)
                     : sp.GetRequiredService<IAnalysisFrameSource>(),
                 () => BahtinovOpticsFor(sp.GetRequiredService<IProfileStore>()),
                 () => sp.GetRequiredService<RigOccupancy>().Running(RigHolding.MainCamera),

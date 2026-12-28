@@ -111,7 +111,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
     // when that fails too (rig night 2026-10-17).
     private async Task<bool> SlewToTargetAsync(Coordinates target, CancellationToken token) {
         Logger.Info($"Centering: slewing to {target} before the first solve");
-        if (await telescopeMediator.SlewToCoordinatesAsync(target, MoveAsker.Center, token)) {
+        if (await mount.SlewToCoordinatesAsync(target, MoveAsker.Center, token)) {
             return true;
         }
         Logger.Warning($"Centering: the slew to {target} was refused (mount not connected, parked, at a limit or the target below the horizon) — not solving off target");
@@ -138,7 +138,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
         }
         var plateSolver = plateSolverFactory.GetPlateSolver(settings);
         var blindSolver = plateSolverFactory.GetBlindSolver(settings);
-        var captureSolver = plateSolverFactory.GetCaptureSolver(plateSolver, blindSolver, imagingMediator, filterWheelMediator);
+        var captureSolver = plateSolverFactory.GetCaptureSolver(plateSolver, blindSolver, camera, filterWheel);
         var sequence = new CaptureSequence(
             settings.ExposureTime, ImageTypes.SNAPSHOT, filterType: null,
             binning: new BinningMode(settings.Binning, settings.Binning), exposureCount: 1) {
@@ -158,7 +158,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
             StarCheck = StarCheck.StopWhenBlurred,
             QuietWhenUnsolved = true, // the failed step says so
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),
-            Coordinates = telescopeMediator.GetCurrentPosition(),
+            Coordinates = mount.GetCurrentPosition(),
         };
         for (var attempt = 0; attempt <= MaxRotationMoves; attempt++) {
             token.ThrowIfCancellationRequested();

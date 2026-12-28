@@ -67,6 +67,8 @@ namespace OpenAstroAra.Test {
             public readonly TaskCompletionSource Returning = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public int CurrentSlot = 3;
             public int FocuserPosition = 5000;
+            /// <summary>False: the focuser does not say where it is, and no autofocus records where it ended.</summary>
+            public bool PositionReadable = true;
             public bool Manual;
             public bool Absolute = true;
             public bool CameraConnected = true;
@@ -126,9 +128,9 @@ namespace OpenAstroAra.Test {
                 focuser.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
                     new FocuserDto("foc", "Focuser", FocuserConnected ? EquipmentConnectionState.Connected : EquipmentConnectionState.Disconnected,
                         new FocuserCapabilitiesDto(0, 100_000, 2.0, false, Absolute), new FocuserStateDto("idle", FocuserPosition, null, false)));
-                var focuserMediator = new Mock<IFocuserMediator>();
-                focuserMediator.Setup(f => f.MoveFocuser(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync((int p, CancellationToken _) => FocuserPosition = p);
+                var focuserPort = new Mock<IFocuserPort>();
+                focuserPort.SetupMoves((p, _) => Task.FromResult(FocuserPosition = p));
+                focuserPort.Setup(f => f.GetPosition()).Returns(() => PositionReadable ? FocuserPosition : null);
                 var camera = new Mock<ICameraService>();
                 camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
                     new CameraDto("cam", "Camera", CameraConnected ? EquipmentConnectionState.Connected : EquipmentConnectionState.Disconnected,
@@ -146,7 +148,7 @@ namespace OpenAstroAra.Test {
                 builder.Services.AddSingleton<IBatchJobService>(new InMemoryBatchJobService(null));
                 builder.Services.AddSingleton(camera.Object);
                 builder.Services.AddSingleton(focuser.Object);
-                builder.Services.AddSingleton(focuserMediator.Object);
+                builder.Services.AddSingleton(focuserPort.Object);
                 builder.Services.AddSingleton(wheel.Object);
                 builder.Services.AddSingleton(wheelMediator.Object);
                 builder.Services.AddSingleton<IProfileStore>(Store);
@@ -245,7 +247,9 @@ namespace OpenAstroAra.Test {
                     rig.FocuserPosition = best;
                     rig.Tracker.SetFit(new FocusCurveFitResult { BestPosition = best, PredictedHfr = 2, RSquared = 0.97, IsUsable = true, WithinSampledRange = true },
                         best - 100, best + 100);
-                    rig.Tracker.Complete(best, 2.0, 40);
+                    if (rig.PositionReadable) {
+                        rig.Tracker.Complete(best, 2.0, 40);
+                    }
                     return true;
                 }
                 rig.Tracker.Fail("only 2 of 9 probes had measurable stars", null);
@@ -370,6 +374,20 @@ namespace OpenAstroAra.Test {
             Assert.That(result.GetProperty("reason").GetString(), Does.Contain("reference filter L failed both autofocus runs"));
             Assert.That(Row(result, 1).GetProperty("offset").ValueKind, Is.EqualTo(JsonValueKind.Null), "no offset against nothing");
             Assert.That(Row(result, 0).GetProperty("status").GetString(), Is.EqualTo("failed"));
+        }
+
+        // Taken for 0, it became the filter's offset.
+        [Test]
+        public async Task A_best_position_nobody_knows_fails_the_filter() {
+            await using var rig = new Rig { PositionReadable = false };
+            rig.Seed([1000, 1000], [1050]);
+            await rig.StartAsync();
+
+            using var started = await rig.CalibrateAsync(0, 1);
+            var result = await rig.WaitForEndAsync();
+
+            Assert.That(result.GetProperty("state").GetString(), Is.EqualTo("failed"));
+            Assert.That(result.GetProperty("reason").GetString(), Does.Contain("the focuser does not say where it is"));
         }
 
         [Test]

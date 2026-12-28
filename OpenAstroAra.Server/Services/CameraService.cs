@@ -17,7 +17,6 @@ using ASCOM.Common.Alpaca;
 using ASCOM.Common.DeviceInterfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenAstroAra.Equipment.Equipment.MyFocuser;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
@@ -161,7 +160,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         IFrameRepository? frames = null,
         IProfileStore? profileStore = null,
         string? fallbackFramesDir = null,
-        IFocuserMediator? focuser = null,
+        IFocuserPort? focuser = null,
         EquipmentEventPublisher? events = null,
         ImageHistoryService? imageHistory = null,
         IEquipmentFaultSink? faults = null,
@@ -216,7 +215,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // ambient). Optional: no weather station, no headers, no complaints.
     private readonly IObservingConditionsService? _weather;
 
-    private readonly IFocuserMediator? _focuser;
+    private readonly IFocuserPort? _focuser;
     // §28 — the Equipment-layer profile the plate-solve capture's wrapped IImageData carries for
     // render paths the solve loop never takes (RenderImage/Stretch); SaveToDisk does not read it,
     // so it is optional. Func<>: it is registered after this service.
@@ -296,12 +295,12 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // Snapshotted just after pixel readout (the focuser is stationary during an
     // exposure, so post-readout == shutter-open for this metadata). A focuser
     // fault must never abort a capture whose pixels are already in hand, so a
-    // throwing GetInfo() degrades to "no position recorded".
+    // throwing port degrades to "no position recorded".
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Recording focuser position is best-effort metadata; a mediator/transport fault must not fail a capture whose image is already downloaded. Log-and-recover boundary.")]
+        Justification = "Recording focuser position is best-effort metadata; a focuser fault must not fail a capture whose image is already downloaded. Log-and-recover boundary.")]
     private int? ReadFocuserPosition() {
         try {
-            return FocuserPositionFrom(_focuser?.GetInfo());
+            return _focuser?.GetPosition();
         } catch (Exception ex) {
             LogFocuserSnapshotFailed(ex);
             return null;
@@ -329,12 +328,6 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // not cool a camera whose lights were taken warm.
     internal static double? CoolerSetpointFrom(bool? coolerOn, double? setPoint) =>
         coolerOn == true && setPoint is double sp && double.IsFinite(sp) ? sp : null;
-
-    // §38: the connected focuser's step position at capture, for the §50.4
-    // focus-vs-temperature view. Null when no focuser is connected (or absent),
-    // so FOCUSPOS is simply omitted and the catalog column stays null.
-    internal static int? FocuserPositionFrom(FocuserInfo? info) =>
-        info is { Connected: true } ? info.Position : null;
 
     public Task<CameraDto?> GetAsync(CancellationToken ct) {
         lock (_gate) {

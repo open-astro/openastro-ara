@@ -54,7 +54,7 @@ namespace OpenAstroAra.Test {
             public PlateSolveResult RotationSolve { get; init; } = new() { Success = true };
             public Action? AtSolve { get; init; }
             public AutofocusRunTracker AutofocusRuns { get; } = new();
-            public Mock<ITelescopeMediator> Mount { get; } = new();
+            public Mock<IPlateSolveMount> Mount { get; } = new();
             public CenteringService Service { get; }
             public List<(double Angle, double Dec, bool Mirrored)> CameraAngles { get; } = new();
 
@@ -89,13 +89,13 @@ namespace OpenAstroAra.Test {
                 var factory = new Mock<IPlateSolverFactory>();
                 factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
                 factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
-                factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+                factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
                     .Returns(rotation.Object);
-                factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(),
-                        It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(), It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
+                factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(),
+                        It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(), It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                     .Returns(centering.Object);
-                Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IImagingMediator>(), Mount.Object, Mock.Of<IFilterWheelMediator>(),
-                    Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>(), Mock.Of<IRotatorMediator>(), autofocus: Autofocus.Object, occupancy: occupancy, autofocusRuns: AutofocusRuns,
+                Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IPlateSolveCamera>(), Mount.Object, Mock.Of<IMountMotionControl>(), Mock.Of<IPlateSolveFilterWheel>(),
+                    Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>(), Mock.Of<IRotatorMediator>(), autofocus: Autofocus.Object, occupancy: occupancy, autofocusRuns: AutofocusRuns,
                     cameraAngles: new CameraAngleFeed((angle, dec, mirrored) => CameraAngles.Add((angle, dec, mirrored))));
             }
 
