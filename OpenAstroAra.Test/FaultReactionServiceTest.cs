@@ -1063,6 +1063,41 @@ namespace OpenAstroAra.Test {
             sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        // ── #2368: tracking reads on again, or the bad weather parked the mount, while the sky holds the run ──
+
+        [TestCase(SkyHold.WaitsForThePerson, NotificationSeverity.Warning, "Telescope recovered, sequence still paused", FaultReactionService.SkyText)]
+        [TestCase(SkyHold.GoesOnByItself, NotificationSeverity.Info, "Telescope recovered", FaultReactionService.SkyGoesOnText)]
+        public async Task Tracking_that_reads_on_again_under_an_unsafe_sky_says_that_the_run_waits(SkyHold sky, NotificationSeverity severity, string title, string text) {
+            TrackingStoppedAt(hourAngle: -2);
+            telescope.Setup(t => t.TrackingConfirmedTicks).Returns(2);
+            sequencer.Setup(s => s.WaitsForTheSky(TrackingRun)).Returns(sky);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once, "the release that asks the sky");
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That((posted[^1].Severity, posted[^1].Title), Is.EqualTo((severity, title)));
+            Assert.That(posted[^1].Message, Is.EqualTo("'Test Device' is tracking again. " + text));
+        }
+
+        [TestCase(SkyHold.WaitsForThePerson, NotificationSeverity.Warning, FaultReactionService.SkyText)]
+        [TestCase(SkyHold.GoesOnByItself, NotificationSeverity.Info, FaultReactionService.SkyGoesOnText)]
+        public async Task A_mount_the_weather_parked_while_tracking_was_off_is_not_called_used(SkyHold sky, NotificationSeverity severity, string text) {
+            TrackingStoppedAt(hourAngle: -2);
+            telescope.Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new TelescopeDto("t1", "Mount", EquipmentConnectionState.Connected, null,
+                    new TelescopeStateDto("parked", null, null, Tracking: false, Parked: true, AtHome: false)));
+            sequencer.Setup(s => s.WaitsForTheSky(TrackingRun)).Returns(sky);
+
+            service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.TrackingLost));
+            await service.WhenIdleAsync();
+
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(posted[^1].Severity, Is.EqualTo(severity));
+            Assert.That(PostedMessage("Mount stopped tracking"), Is.EqualTo("'Test Device' stopped tracking, and Ara does not turn it back on now. " + text));
+        }
+
         // ── #1589: a stop near the meridian names both fixes ──
 
         private const string StopBeforeMeridianText =

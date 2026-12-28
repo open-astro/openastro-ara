@@ -26,6 +26,7 @@ using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
@@ -42,7 +43,7 @@ namespace OpenAstroAra.Test {
     /// <see cref="SlowDome"/>), the monitor and the plate solver are stand-ins.</summary>
     [TestFixture]
     [NonParallelizable] // the dome service publishes through the process-global Notifier, and FrameInHand holds static state
-    public class DomeInBadWeatherEndToEndTest {
+    public partial class DomeInBadWeatherEndToEndTest {
 
         private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
         private static readonly string[] ClosedOnTheParkedMount = ["close, mount parked"];
@@ -110,7 +111,10 @@ namespace OpenAstroAra.Test {
                     Interlocked.Increment(ref centred);
                     return new PlateSolveResult { Success = true };
                 });
-            sequencer = new SequencerService(new SequenceBodyDeserializer(factory), sequencesResolver: () => store.Object, notifications: notifications.Object,
+            var apps = new Mock<IWsBroadcaster>();
+            apps.Setup(a => a.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .Callback<WsEvent, JsonElement, CancellationToken>((sent, _, _) => onEvent?.Invoke(sent.Token)).Returns(Task.CompletedTask);
+            sequencer = new SequencerService(new SequenceBodyDeserializer(factory), apps.Object, sequencesResolver: () => store.Object, notifications: notifications.Object,
                 centeringResolver: () => centring.Object, telescopeResolver: () => gear.Mount.Service, telescopeServiceResolver: () => gear.Mount.Service,
                 safetyReactionResolver: () => rig.Safety) {
                 MountStopPollInterval = TimeSpan.FromMilliseconds(10),
@@ -374,10 +378,12 @@ namespace OpenAstroAra.Test {
             await ItRainsAsync();
 
             Assert.That(await sequencer.ResumeRunsAsync([id], CancellationToken.None), Is.Zero);
+            Assert.That(await sequencer.ResumeRunsAsync([id], bySafety: true, CancellationToken.None), Is.Zero);
             Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
 
             await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
-            Assert.That(await sequencer.ResumeRunsAsync([id], CancellationToken.None), Is.EqualTo(1));
+            Assert.That(await sequencer.ResumeRunsAsync([id], CancellationToken.None), Is.Zero, "#2368: the sky is unsafe, and the mount parked");
+            Assert.That(await sequencer.ResumeRunsAsync([id], bySafety: true, CancellationToken.None), Is.EqualTo(1), "it is still the weather reaction's");
         }
 
         // Darks behind the closed dome, a device fault, the person's own Pause: not the weather's.
