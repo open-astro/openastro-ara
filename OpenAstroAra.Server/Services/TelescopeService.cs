@@ -1246,7 +1246,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // start the motor again after every stop, also one sent from another device. Without a lease each ask is its own press.
         // Asked before anything else: an arrow that is held while the mount is away is still the same press once it is back.
         var asksForPad = rate != 0 && leaseMs is not null && unlessAbortedSince is null;
-        var stopsAtStart = asksForPad ? CurrentStops.Lease.PressBeganAt(axis, rate, leaseMs!.Value, LeaseClock.GetUtcNow(), AbortEpoch)
+        var stopsAtStart = asksForPad ? CurrentStops.Lease.PressBeganAt(axis, leaseMs!.Value, LeaseClock.GetUtcNow(), AbortEpoch)
             : unlessAbortedSince ?? AbortEpoch;
         var client = RequireConnectedClient();
         var lease = StopsOf(client).Lease;
@@ -1338,11 +1338,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         } catch (Exception ex) {
             if (!starts) {
                 OweStop(client, command, ex);
-            } else if (ex is ASCOM.DriverException) {
+            } else if (IsRefusal(ex)) {
                 RestoreLease(client, command);
             } else {
-                // #2067 — no answer from the driver (it refused nothing): the motor may have started, and the caller is told
-                // that it did not.
+                // #2067 — no answer from the driver, or an error that refused nothing (a bridge reports an answer of the mount that it
+                // lost that way): the motor may have started, and the caller is told that it did not.
                 LogMoveAxisStartUnanswered(_logger, ex, axis, effective, Stopwatch.GetElapsedTime(began).TotalSeconds);
                 await StartEndedAsync(client, command, effective, leaseMs: null, stop: true).ConfigureAwait(false);
             }
@@ -1434,6 +1434,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// from outside the routine when there is one (Polar Align reads its own stop last), else whatever counted.</summary>
     private string StoppedSinceWords(long since) =>
         MountStopReasons.Describe(AbortReasonSince(since, except: MountStopReasons.PolarAlign) ?? AbortReasonSince(since, except: null));
+
+    /// <summary>#2067 — the driver refused a motor's start, so nothing moves: the ASCOM errors that say so. Any other one leaves it
+    /// open.</summary>
+    private static bool IsRefusal(Exception ex) => ex is ASCOM.InvalidValueException or ASCOM.NotImplementedException or ASCOM.ParkedException
+        or ASCOM.InvalidOperationException or ASCOM.NotConnectedException or ASCOM.SlavedException;
 
     internal static bool IsSuperseded(Exception ex) =>
         ex.Message.Contains("superseded", StringComparison.OrdinalIgnoreCase);
@@ -1646,7 +1651,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static partial void LogMoveAxisSlow(ILogger logger, int axis, double rate, double driverSeconds, double readBackSeconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "MoveAxis on axis {Axis} at {Rate}°/s got no answer in {Seconds:F1} s: the motor may run, so the axis is stopped, unless a newer MoveAxis has it (#2067).")]
+        Message = "MoveAxis on axis {Axis} at {Rate}°/s failed or got no answer ({Seconds:F1} s): the motor may run, so the axis is stopped, unless a newer MoveAxis has it (#2067).")]
     private static partial void LogMoveAxisStartUnanswered(ILogger logger, Exception ex, int axis, double rate, double seconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,

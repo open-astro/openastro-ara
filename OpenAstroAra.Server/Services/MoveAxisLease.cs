@@ -54,9 +54,9 @@ public sealed class MoveAxisLease {
         public int Unanswered; // asks of the pad that are on their way to the mount
     }
 
-    /// <summary>One press of an arrow: until when an ask at <paramref name="Rate"/> still belongs to it, and the stop count it
-    /// began under; null once Ara stopped the motor without counting a stop.</summary>
-    private sealed record Press(DateTimeOffset Until, double Rate, long? Stops);
+    /// <summary>One press of an arrow: until when an ask still belongs to it, and the stop count it began under; null once Ara
+    /// stopped the motor without counting a stop.</summary>
+    private sealed record Press(DateTimeOffset Until, long? Stops);
 
     private readonly object _gate = new();
     private readonly Dictionary<int, AxisState> _axes = [];
@@ -72,15 +72,16 @@ public sealed class MoveAxisLease {
     }
 
     /// <summary>The stop count under which the direction pad's press on <paramref name="axis"/> began. The pad sends the same
-    /// move again while the arrow is held, so an ask at the same rate within a lease of the last one, or of its answer
-    /// (<see cref="Answered"/>), is the same press: it keeps the count from its start, whatever stopped the mount meanwhile.
-    /// After <see cref="LetGo"/>, another rate or a lease without an ask, it is a new press, under <paramref name="stops"/>.
+    /// move again while the arrow is held, so an ask within a lease of the last one, or of its answer (<see cref="Answered"/>), is
+    /// the same press: it keeps the count from its start, whatever stopped the mount meanwhile. Its rate plays no part: two apps may
+    /// hold one arrow at different speeds. After <see cref="LetGo"/>, or a lease without an ask, it is a new press, under
+    /// <paramref name="stops"/>.
     /// Null: a GoTo, a park, a Find Home or a disconnect stopped the motor of this press (<see cref="StopAll"/>).</summary>
-    public long? PressBeganAt(int axis, double rate, int leaseMs, DateTimeOffset now, long stops) {
+    public long? PressBeganAt(int axis, int leaseMs, DateTimeOffset now, long stops) {
         lock (_gate) {
             var state = StateLocked(axis);
-            var same = state.Press is { } press && press.Rate == rate && (press.Until > now || state.Unanswered > 0);
-            state.Press = new Press(now.AddMilliseconds(Clamp(leaseMs)), rate, same ? state.Press!.Stops : stops);
+            var same = state.Press is { } press && (press.Until > now || state.Unanswered > 0);
+            state.Press = new Press(now.AddMilliseconds(Clamp(leaseMs)), same ? state.Press!.Stops : stops);
             return state.Press.Stops;
         }
     }
