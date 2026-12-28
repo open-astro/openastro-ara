@@ -68,6 +68,8 @@ namespace OpenAstroAra.Test {
             /// <summary>What an accepted guide does: true = calibrate until the test says how it ends, false = guide at once.</summary>
             public bool Calibrates { get; set; } = true;
 
+            public bool RefusesToClear { get; set; }
+
             public CalibratingGuider() {
                 Server.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
                 Server.OnRpc("get_pixel_scale", JsonValue.Create(6.45));
@@ -83,6 +85,11 @@ namespace OpenAstroAra.Test {
                 Server.OnRpc("get_lock_position", new JsonArray(320.0, 240.0));
                 Server.OnRpc("guide", Guide);
                 Server.OnRpc("stop_capture", _ => Stop());
+                Server.OnRpc("clear_calibration", _ => {
+                    Note("clear_calibration");
+                    if (RefusesToClear) { throw new InvalidOperationException("cannot clear calibration while calibrating"); }
+                    return JsonValue.Create(0);
+                });
                 Server.OnRpc("restore_calibration", _ => {
                     Note("restore_calibration");
                     if (State != "Stopped") { throw new InvalidOperationException("cannot restore calibration while calibrating or guiding"); }
@@ -402,11 +409,11 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("stop_capture"));
         }
 
-        private async Task<GuiderService> ConnectedServiceAsync() {
+        private async Task<GuiderService> ConnectedServiceAsync(IProfileStore? store = null) {
             var svc = new GuiderService(_profile,
                 new GuiderRecoveryCoordinator(Mock.Of<IGuiderProcessSupervisor>(), Mock.Of<INotificationService>(), Mock.Of<IDiagnosticsService>(),
                     NullLogger<GuiderRecoveryCoordinator>.Instance),
-                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>());
+                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), profileStore: store);
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", _fake.Server.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await Until(() => svc.GetInfo().Connected).ConfigureAwait(false), Is.True);
             _fake.ClearCommands();
@@ -426,6 +433,45 @@ namespace OpenAstroAra.Test {
             Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.True);
             Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("guide, stop_capture, restore_calibration, guide"));
             Assert.That(svc.LastStartEndedForGood, Is.False, "the second start worked");
+        }
+
+        /// <summary>#2360 — after a flip, on an off-axis guider whose camera was turned: the new calibration runs and fails.</summary>
+        private async Task<GuiderService> ANewCalibrationFailsAfterATurnAsync() {
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderSetupType = "oag" });
+            var svc = await ConnectedServiceAsync(store).ConfigureAwait(false);
+            svc.CameraTurnAsked(2);
+            svc.CameraAngleSeen(35);
+            Assert.That(svc.CalibrationTonightStale(), Is.EqualTo("camera"));
+            var start = svc.RecalibrateAndGuide(NoProgress, CancellationToken.None);
+            await CalibratingAsync().ConfigureAwait(false);
+            await _fake.StepWestAsync().ConfigureAwait(false);
+            await _fake.FailCalibrationAsync(NightsReason).ConfigureAwait(false);
+            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);
+            return svc;
+        }
+
+        [Test]
+        public async Task After_a_flip_a_calibration_that_ran_and_failed_is_not_run_again_when_the_earlier_one_no_longer_fits() {
+            // The same pulses give the same answer, so the run pauses at once.
+            using var svc = await ANewCalibrationFailsAfterATurnAsync().ConfigureAwait(false);
+
+            Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("guide, stop_capture, clear_calibration"));
+            Assert.That(svc.LastStartEndedForGood, Is.True);
+        }
+
+        [Test]
+        public async Task A_guider_that_will_not_clear_its_calibration_raises_no_second_message() {
+            _fake.RefusesToClear = true;
+            var sink = new RecordingSink();
+            Notifier.Use(sink);
+            using var svc = await ANewCalibrationFailsAfterATurnAsync().ConfigureAwait(false);
+
+            Assert.That(_fake.Count("clear_calibration"), Is.EqualTo(1));
+            Assert.That(svc.LastStartError, Is.EqualTo(NightsReason), "the reason for the pause is the start's own");
+            lock (sink.Seen) {
+                Assert.That(sink.Seen, Has.None.Contain("cannot clear calibration"));
+            }
         }
 
         [Test]

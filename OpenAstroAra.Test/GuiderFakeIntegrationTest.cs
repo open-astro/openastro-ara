@@ -3216,6 +3216,153 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.CalibrationTonightStale(), Is.EqualTo("camera"), "still, for the next start");
         }
 
+        /// <summary>#2360 — a guider that calibrated tonight, on a rig where that calibration then stopped fitting.
+        /// <paramref name="guide"/> answers every guide request after that: null = it guides.</summary>
+        private static async Task<(FakeGuider Fake, GuiderService Svc, List<bool> Recalibrate, Mock<IDiagnosticsService> Diagnostics)> OutdatedCalibrationAsync(
+                string? reason, Func<FakeGuider, GuiderService, string?> guide) {
+            var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var recalibrate = new List<bool>();
+            var guiding = 0;
+            GuiderService? svc = null;
+            var answers = false;
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref guiding) == 0 ? "Stopped" : "Guiding"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRpc("guide", p => {
+                recalibrate.Add(p["params"]?["recalibrate"]?.GetValue<bool>() ?? false);
+                if (Volatile.Read(ref answers) && guide(fake, svc!) is { } refusal) {
+                    throw new InvalidOperationException(refusal);
+                }
+                Volatile.Write(ref guiding, 1);
+                return JsonValue.Create(0);
+            });
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini", GuiderSetupType = "oag" });
+            var diagnostics = new Mock<IDiagnosticsService>();
+            svc = new GuiderService(new HeadlessProfileService(), NewRecovery(), NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(),
+                profileStore: store, diagnostics: diagnostics.Object, araProfileResolver: () => (Guid.NewGuid(), "Rig A"));
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            double rotator = 10;
+            svc.RotatorMechanicalDeg = () => rotator;
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True, "tonight's calibration");
+            Volatile.Write(ref guiding, 0);
+            recalibrate.Clear();
+            diagnostics.Invocations.Clear();
+            switch (reason) {
+                case "rotator":
+                    rotator = 40;
+                    break;
+                case "rig":
+                    store.PutPhd2Settings(store.GetPhd2Settings() with { GuideFocalLength = store.GetPhd2Settings().GuideFocalLength + 100 });
+                    break;
+                case "camera":
+                    svc.CameraTurnAsked(2);
+                    svc.CameraAngleSeen(35);
+                    break;
+            }
+            Assert.That(svc.CalibrationTonightStale(), Is.EqualTo(reason));
+            Volatile.Write(ref answers, true);
+            return (fake, svc, recalibrate, diagnostics);
+        }
+
+        private static readonly IProgress<OpenAstroAra.Core.Model.ApplicationStatus> NoStatus = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+        // (why tonight's calibration no longer fits, after a meridian flip, the reason in words)
+        [TestCase("rotator", false, "the rotator turned")]
+        [TestCase("rotator", true, "the rotator turned")]
+        [TestCase("rig", false, "the guide camera, the guide scope or the mount was changed")]
+        [TestCase("rig", true, "the guide camera, the guide scope or the mount was changed")]
+        [TestCase("camera", false, "the camera was turned, or may have been")]
+        [TestCase("camera", true, "the camera was turned, or may have been")]
+        public async Task When_the_new_calibration_fails_one_that_no_longer_fits_is_not_put_back(string reason, bool afterAFlip, string words) {
+            // #2360 — no star was found, so the guider never got to erase the calibration it holds.
+            var (fake, svc, recalibrate, diagnostics) = await OutdatedCalibrationAsync(reason, (_, _) => "failed to find a suitable guide star").ConfigureAwait(false);
+            await using var _fake = fake;
+            using var _svc = svc;
+
+            Assert.That(await (afterAFlip ? svc.RecalibrateAndGuide(NoStatus, CancellationToken.None)
+                : svc.StartGuidingCalibratedTonight(NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.False);
+
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"));
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo(afterAFlip ? "True,True" : "True"),
+                "a flip has nobody who asks a second time; the plan's Start Guiding does that itself");
+            Assert.That(fake.ReceivedMethods, Has.Member("clear_calibration"), "the guider does not keep it for a later start");
+            Assert.That(svc.CalibrationTonightStale(), Is.EqualTo(reason), "the next start calibrates too");
+            Assert.That(svc.WhyCalibrationNoLongerFits, Is.EqualTo(words));
+            Assert.That(svc.LastStartError, Is.EqualTo("failed to find a suitable guide star"));
+            diagnostics.Verify(d => d.ClearOpenEventsByTypeAsync(CalibrationFailed, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce,
+                "\"it is guiding on its earlier calibration\" is not true any more");
+            diagnostics.Verify(d => d.CreateEventAsync(It.IsAny<DiagnosticEventDto>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        public async Task After_a_flip_a_calibration_that_still_fits_is_put_back_when_the_new_one_fails() {
+            var refused = 0;
+            var (fake, svc, recalibrate, _) = await OutdatedCalibrationAsync(null,
+                (_, _) => Interlocked.Increment(ref refused) == 1 ? "failed to find a suitable guide star" : null).ConfigureAwait(false);
+            await using var _fake = fake;
+            using var _svc = svc;
+
+            Assert.That(await SettlingAsync(fake, svc.RecalibrateAndGuide(NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False"));
+            Assert.That(fake.ReceivedMethods, Has.Member("restore_calibration").And.No.Member("clear_calibration"));
+            Assert.That(svc.WhyCalibrationNoLongerFits, Is.Null);
+        }
+
+        [Test]
+        public async Task After_a_flip_a_new_calibration_is_asked_for_a_second_time_when_the_earlier_one_no_longer_fits() {
+            var refused = 0;
+            var (fake, svc, recalibrate, _) = await OutdatedCalibrationAsync("rotator",
+                (_, _) => Interlocked.Increment(ref refused) == 1 ? "all equipment must be connected first" : null).ConfigureAwait(false);
+            await using var _fake = fake;
+            using var _svc = svc;
+
+            Assert.That(await SettlingAsync(fake, svc.RecalibrateAndGuide(NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True"));
+            Assert.That(svc.CalibrationTonightStale(), Is.Null, "tonight's calibration is the new one");
+        }
+
+        [Test]
+        public async Task A_new_calibration_that_worked_is_kept_when_only_the_start_after_it_failed() {
+            var asked = 0;
+            var (fake, svc, recalibrate, _) = await OutdatedCalibrationAsync("rotator", (guider, service) => {
+                if (Interlocked.Increment(ref asked) > 1) {
+                    return null;
+                }
+                _ = guider.BroadcastAsync(PhdEvents.CalibrationComplete());
+                SpinWait.SpinUntil(() => service.CalibrationTonightStale() is null, TimeSpan.FromSeconds(10));
+                return "the guide star was lost";
+            }).ConfigureAwait(false);
+            await using var _fake = fake;
+            using var _svc = svc;
+
+            Assert.That(await SettlingAsync(fake, svc.RecalibrateAndGuide(NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False"), "minutes of calibrating are not thrown away");
+            Assert.That(fake.ReceivedMethods, Has.No.Member("clear_calibration").And.No.Member("restore_calibration"));
+        }
+
+        [Test]
+        public async Task Guiding_that_somebody_else_started_keeps_its_calibration_when_the_start_fails() {
+            var (fake, svc, _, _) = await OutdatedCalibrationAsync("rotator", (guider, service) => {
+                _ = guider.BroadcastAsync(PhdEvents.AppState("Guiding"));
+                SpinWait.SpinUntil(() => service.GetInfo().Guiding, TimeSpan.FromSeconds(10));
+                return "refused";
+            }).ConfigureAwait(false);
+            await using var _fake = fake;
+            using var _svc = svc;
+
+            Assert.That(await svc.StartGuidingCalibratedTonight(NoStatus, CancellationToken.None).ConfigureAwait(false), Is.False);
+
+            Assert.That(fake.ReceivedMethods, Has.No.Member("clear_calibration"), "a guider that guides without one drives the mount by nothing");
+        }
+
         [Test]
         public async Task A_failed_calibration_on_the_other_pier_side_does_not_fall_back_to_the_old_one() {
             // #1589 field report — the earlier calibration is the one that ran away; guiding on it is worse than

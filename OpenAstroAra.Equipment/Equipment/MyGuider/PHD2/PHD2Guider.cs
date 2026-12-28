@@ -1301,7 +1301,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 var clearMessage = new Phd2ClearCalibration() {
                     Parameters = new string[] { "Both" }
                 };
-                var clearGuidance = await SendMessage(clearMessage, 10000);
+                var clearGuidance = await SendMessage<GenericPhdMethodResponse>(clearMessage, LiveRpcTimeoutMs, notifyOnError: false);
 
                 if (clearGuidance == null || clearGuidance.error != null) {
                     return false;

@@ -128,6 +128,32 @@ namespace OpenAstroAra.Test {
             Assert.That(calls, Is.EqualTo(3));
         }
 
+        [TestCase("the guider found no guide star.", "the guider found no guide star")]
+        [TestCase("RA Calibration Failed: star did not move enough", "the calibration failed: the guide star did not move enough in RA")]
+        [TestCase(null, "the guider did not start guiding")]
+        public async Task A_paused_run_says_why_the_old_calibration_was_not_used(string? guidersReason, string plain) {
+            // #2360 — the start fails instead of guiding on a calibration that is wrong.
+            var guider = Guider();
+            guider.Setup(g => g.StartGuidingCalibratedTonight(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            guider.SetupGet(g => g.LastStartError).Returns(guidersReason);
+            guider.SetupGet(g => g.WhyCalibrationNoLongerFits).Returns("the rotator turned");
+            var (item, gate) = Rig(guider.Object);
+            item.CalibrateEachNight = true;
+            string? status = null;
+            using var stop = new CancellationTokenSource();
+
+            var execute = item.Execute(new SyncProgress(s => status = s.Status), stop.Token);
+            Assert.That(() => gate.IsPauseRequested, Is.True.After(5000, 10));
+
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(status, Is.EqualTo($"Guiding did not start ({plain}; the old calibration no longer fits, because the rotator turned) "
+                + "— check the guider, then press Resume to try again"));
+            guider.Verify(g => g.StartGuidingCalibratedTonight(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(2),
+                "one retry back to back, then the pause: no loop of calibrations");
+            await stop.CancelAsync();
+            await Assert.ThatAsync(() => execute, Throws.InstanceOf<OperationCanceledException>());
+        }
+
         [Test]
         public async Task A_first_refusal_is_retried_once_before_the_run_pauses() {
             // #1875 — a start the guider refuses once (equipment still connecting) must not pause the run.

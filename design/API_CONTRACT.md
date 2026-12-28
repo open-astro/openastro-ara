@@ -2744,7 +2744,6 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Related:** #2048, #2066, #2067, #2068, #2081, #2082, #2083, #2089, #2165, #2167, ADR 0022, ADR 0024; tests `PolarAlignServiceTest` (Turn, Start), `PolarAlignGeometryTest`, `EquipmentEndpointsPolarAlignHttpTest`, `RefusalHandlerTest`, `OpenApiContractSnapshotTest`, `ProfileSectionTableTest`.
 
-
 ---
 
 ## 2026-11-24 — Polar Align: Done chains into Home, verify, Home (`homing`, `home_failed`); Start has no stage; `check_step_deg` and `stop_tracking_when_done` removed
@@ -3604,6 +3603,28 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/widgets/equipment/guider_calibration_dialog.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
 
 **Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016
+
+---
+
+## 2026-12-27 — A failed calibration does not go back to one that no longer fits (#2360)
+
+**Endpoint(s) or area:** a plan's Start Guiding and the guider step of a meridian flip; the text of a paused run and of the notifications "Guiding did not come back after the flip" and "Guiding did not start again"; the diagnostic `guider.calibration.failed`. No new route, field or event; `openapi.yaml` does not change.
+
+**Decision:** amends the 2026-11-10 entry on the calibration of each night and the 2026-12-02 entry on the start after a flip.
+- The daemon knows that tonight's calibration is wrong when the guide camera, the guide optics or the guider's mount changed, when an off-axis guider turned with its rotator, or when it turned with a camera that a person turned. When a new calibration fails then, `restore_calibration` is not called and nothing guides on the earlier one. The start fails and the run pauses as `paused_awaiting_user`.
+- Start Guiding asks the guider a second time before it pauses, as before. After a flip a plan with `RecalibrateGuider` asks for a new calibration two times. A calibration that ran and failed is not asked for again.
+- After such a failed start the daemon sends the guider `clear_calibration`. A guider that found no star had not erased the earlier calibration, and would guide on it later. Guiding that runs keeps its calibration.
+- `guider.calibration.failed` says that the guider guides on its earlier calibration, so it is cleared then too.
+- The reason in the texts gets a second half: `the guider found no guide star; the old calibration no longer fits, because the rotator turned`.
+- With no calibration of tonight, and after a flip while tonight's still fits, the way back to the earlier calibration stays.
+
+**Reasoning:** after a rotator turn the corrections go the wrong way by the angle of the turn. A paused run loses less than a night of frames guided like that.
+
+**Compatibility:** an older client shows the longer reason as it shows any other.
+
+**Spec ref:** `Services/GuiderService.Mediator.cs` (`RecalibrateAndGuide`, `StartGuidingCalibratedTonight`), `Services/GuiderService.TonightCalibration.cs` (`WhyCalibrationNoLongerFits`, `DropCalibrationThatNoLongerFitsAsync`), `Services/MeridianFlipExecutor.cs`, `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`PlainReason`).
+
+**Related:** #2360, #1716, #1589, #2344; tests `GuiderFakeIntegrationTest`, `GuiderCalibrationFailureTest`, `StartGuidingPauseTest`, `MeridianFlipExecutorTest`, `MeridianFlipGuiderEndToEndTest`.
 
 ---
 

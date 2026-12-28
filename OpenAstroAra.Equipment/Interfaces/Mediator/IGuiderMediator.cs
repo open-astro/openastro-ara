@@ -72,12 +72,19 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// calibrating: its pulses move the mount. Guiding that runs goes on. Returns at once.</summary>
         void EndStartAfterMountStop() { }
 
+        /// <summary>#2360: why the calibration the guider made earlier tonight must not be used any more, in plain words that
+        /// follow "because" ("the rotator turned"). Null when it may be used, and when there is none of tonight.</summary>
+        string? WhyCalibrationNoLongerFits => null;
+
         /// <summary>#1716: guide on a new calibration. If that fails, put back the guider's saved
-        /// calibration, guide on it and warn. False only when neither gives guiding.</summary>
+        /// calibration, guide on it and warn. False only when neither gives guiding.
+        /// #2360: a calibration that no longer fits (<see cref="WhyCalibrationNoLongerFits"/>) is not put back: a new
+        /// one is asked for a second time instead, unless the first answer was for good.</summary>
         Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token);
 
         /// <summary>#1716: the first start of the night (a night starts at local noon) goes through
-        /// <see cref="RecalibrateAndGuide"/>; later starts that night reuse the calibration.</summary>
+        /// <see cref="RecalibrateAndGuide"/>; later starts that night reuse the calibration. When it no longer fits, the
+        /// guider calibrates again, and a calibration that fails is a start that fails (#2360).</summary>
         Task<bool> StartGuidingCalibratedTonight(IProgress<ApplicationStatus> progress, CancellationToken token);
 
         /// <summary>#1589 field report: a run's Start Guiding. Like <see cref="StartGuiding"/>, but a calibration

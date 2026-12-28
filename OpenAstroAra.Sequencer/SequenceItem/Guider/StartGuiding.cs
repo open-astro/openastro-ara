@@ -78,7 +78,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             if (ItemUtility.GetPauseGate(parent) is { } gate) {
                 await StartOrPause(guiderMediator, gate, Start, progress, token);
             } else if (!await Start()) {
-                Logger.Warning($"Guiding did not start again after the slew: {PlainReason(guiderMediator.LastStartError)}");
+                Logger.Warning($"Guiding did not start again after the slew: {PlainReason(guiderMediator, guiderMediator.LastStartError)}");
             }
         }
 
@@ -134,7 +134,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                     }
                     return;
                 }
-                var why = PlainReason(reason);
+                var why = PlainReason(guiderMediator, reason);
                 if (gate is null) {
                     throw new SequenceEntityFailedException($"Failed to start guiding: {why}");
                 }
@@ -147,6 +147,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                 askedAgain = false;
                 Logger.Info("Start guiding: resumed — trying to start guiding again");
             }
+        }
+
+        /// <summary><see cref="PlainReason(string?)"/>, and why Ara did not guide on the calibration it had (#2360).</summary>
+        public static string PlainReason(IGuiderMediator guiderMediator, string? reason) {
+            var plain = PlainReason(reason);
+            return guiderMediator.WhyCalibrationNoLongerFits is { } misfit
+                ? $"{plain.TrimEnd('.', ' ')}; the old calibration no longer fits, because {misfit}"
+                : plain;
         }
 
         /// <summary>The guider's own refusal text for unconnected equipment is not a sentence for a person at the rig,
