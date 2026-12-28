@@ -248,6 +248,19 @@ class FalsifiedByTest(unittest.TestCase):
         r = self.run_check(self.body("case a", path="packaging/debian/opt/openastroara/scripts/helper.sh"))
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_the_linux_runner_is_production_and_its_tests_are_not(self):
+        self._one_new_dart_case()
+        runner = "client/openastroara_client/linux/runner/alarm_sound_look.cc"
+        its_test = "client/openastroara_client/linux/runner_test/alarm_sound_look_test.cc"
+        for path in (runner, its_test):
+            self.write(path, "// c++\n")
+        self.commit("runner")
+        r = self.run_check(self.body("case a", path=runner))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        r = self.run_check(self.body("case a", path=its_test))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("is not production code", r.stdout)
+
     def test_helper_path_is_refused_unless_the_name_says_the_helper_is_the_subject(self):
         self.start_branch()
         self.write(DART, "void main() { test('case a', () {}); test('Fake rotator moves', () {}); }\n")
