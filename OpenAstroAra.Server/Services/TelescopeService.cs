@@ -900,6 +900,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         });
     }
 
+    /// <inheritdoc />
+    public long PlanAbortEpoch => PlanMoveAskedAt(goTo: false);
+
     /// <summary>#2067 — the stop count that a move of a plan, a Center or the flip is asked for at: a later stop drops it.</summary>
     private long PlanMoveAskedAt(bool goTo) {
         lock (_abortReasonsGate) {

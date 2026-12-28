@@ -92,15 +92,35 @@ public sealed partial class GuiderService : IGuiderMediator {
         if (guider is null) {
             return false;
         }
+        var startsEnded = guider.StartsEnded; // #2067 — a stop of the mount during the preparation below ends this start too
         ThrowIfOutOfStep("A run's Start Guiding");
         NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
-        return await guider.StartGuiding(forceCalibration, progress ?? _noProgress, token).ConfigureAwait(false);
+        return await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token).ConfigureAwait(false);
     }
 
     private int _panelStarts; // starts asked for on the panel and not ended yet
 
     public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || MediatorGuider()?.IsStartingGuiding == true;
+
+    public void EndStartAfterMountStop() {
+        if (MediatorGuider() is { } guider) {
+            _ = Task.Run(() => EndStartQuietlyAsync(guider), CancellationToken.None);
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best effort beside a stop of the mount, which must not wait for the guider. Log-and-recover boundary.")]
+    private async Task EndStartQuietlyAsync(PHD2Guider guider) {
+        try {
+            await guider.EndStartAsync().ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogStartNotEnded(ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The mount was stopped, but the start of guiding could not be ended")]
+    private partial void LogStartNotEnded(Exception ex);
 
     internal Func<DateTimeOffset> CalibrationNightClock { get; set; } = () => DateTimeOffset.UtcNow;
 

@@ -3658,15 +3658,18 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 **Decision:**
 - `abort` counts the stop, sends it and pauses the active runs at once. The answer still waits for the mount, and still says when the stop failed. Before, the runs were paused after the mount had answered. A GoTo of a plan that begins between the count and the pause is dropped.
+- After a person's stop no trigger of the plan starts before Resume, also not a meridian flip, which runs through an ordinary pause. The triggers are asked again after Resume.
+- `abort` also ends a start of guiding that runs, whoever asked for it, and stops a guider that calibrates: its pulses move the mount. The answer does not wait for that. Guiding that runs goes on. `pause` does none of this.
 - A stop while Resume brings the mount back, re-centers or refocuses ends that. An autofocus ends as after a cancel: with the usual setting the focuser goes back first. After a person's stop the run waits, with no unattended shutdown: as `paused`, or as `paused_awaiting_user` when Resume still brought the mount back. A new Resume starts again with the re-center, unless its body says `recenter: false`. A Resume that comes while the earlier re-center or autofocus still ends counts the same, and its own body says what is done. After a stop that a reaction of the daemon sent, the run is held for the person as before (`paused_awaiting_user`), and the unattended shutdown counts.
-- After a person's stop nothing counts down to a park: a countdown that runs ends, and a stop in the GoTo back to the target after a failed flip starts none.
-- The automatic resume after bad weather and the recovery of a lost guide star do not take a run on after a person's stop. They do not unpark, slew, park or guide it. The automatic resume posts the notification "Safe again — the plan stays paused".
+- After a person's stop nothing counts down to a park: a countdown that runs ends, and a stop in the GoTo back to the target after a failed flip, or while guiding comes back after Resume, starts none. Guiding that is started on the panel afterwards starts none either.
+- A GoTo of a plan that ends because the daemon itself parked or stopped the mount holds the run as `paused_awaiting_user`, and the unattended shutdown counts. When the daemon parks or stops the mount after a flip and its re-center are done, the flip counts as done: a pause of the weather reaction stays `paused` and ends by itself, and a run that nobody paused becomes `paused_awaiting_user` with the notification "The plan waits after the meridian flip".
+- The automatic resume after bad weather and the recovery of a lost guide star, guider link or guide camera do not take a run on after a person's stop. They do not unpark, slew, park or guide it. The automatic resume posts the notification "Safe again — the plan stays paused".
 - A person's stop is one with the reason `user_request`, `emergency_stop`, `pad_stop` or `findhome`, or with reasons the daemon does not know.
 
 **Reasoning:** on a slow mount the answer to the stop takes a second. In that time Resume sent its next GoTo by itself, and the run read `paused` while the mount slewed.
 
 **Compatibility:** no change for a client. It can see `sequence.paused` before the answer to `abort`.
 
-**Spec ref:** `Services/MountStopHandler.cs`, `Services/MountStopWatch.cs`, `Services/SequencerService.cs` (`HoldRunsAfterMountStopAsync`), `Services/SequencerService.ResumeRefinement.cs`, `Services/TargetRecenter.cs`, `Services/SafetyReactionService.cs`, `Services/GuiderService.StarLostRecovery.cs`.
+**Spec ref:** `Services/MountStopHandler.cs`, `Services/MountStopWatch.cs`, `Services/SequencerService.cs` (`HoldRunsAfterMountStopAsync`), `Services/SequencerService.ResumeRefinement.cs`, `Services/TargetRecenter.cs`, `Services/SafetyReactionService.cs`, `Services/GuiderService.StarLostRecovery.cs`, `Services/GuiderService.GuidingRestore.cs`, `Services/MeridianFlipExecutor.cs`, `Utility/PauseGate.cs`.
 
 **Related:** #2067, #2107; tests `StopMountAndTheRunTest`, `MountStopHandlerTest`, `TargetRecenterTest`, `DomeInBadWeatherEndToEndTest`, `GuiderStarLostWatchTest`.

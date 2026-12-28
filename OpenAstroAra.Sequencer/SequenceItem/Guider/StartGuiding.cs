@@ -104,6 +104,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                     started = false;
                     reason = ex.Message;
                 }
+                if (!started) {
+                    token.ThrowIfCancellationRequested(); // #2067 — ended by a pause or a stop: the guider refused nothing
+                }
                 // A refused start returns false without throwing; the guider's own reason is kept for the pause.
                 var forGood = false;
                 if (!started && reason is null) {

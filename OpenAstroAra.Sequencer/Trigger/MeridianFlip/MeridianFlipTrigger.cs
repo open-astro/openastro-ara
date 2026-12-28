@@ -230,6 +230,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         }
 
         public override async Task Execute(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (ItemUtility.GetPauseGate(context)?.HoldsAfterMountStop() == true) {
+                return; // #2067 — a person stopped the mount while this trigger was asked; it is asked again after Resume
+            }
             var onlyGuidingIsOwed = _onlyGuidingIsOwed && _guidingOwed;
             _onlyGuidingIsOwed = false;
             if (_flipOwed && FailedFlipRestLine(telescopeMediator.GetInfo()) is { } stillAtRest) {
@@ -365,10 +368,32 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.Now;
             lastFlipCoordinates = target;
+            if (executor.StoppedByAraAfterFlip) {
+                await WaitAfterAraStoppedTheMount(context, progress);
+                return;
+            }
             if (_guidingOwed) {
                 // An earlier flip of this trigger stopped the guider; this one found it stopped and left it alone.
                 await BringGuidingBack(context, progress, token);
             }
+        }
+
+        /// <summary>#2067 — the mount flipped, then the weather or a fault reaction parked or stopped it. A reaction that paused the
+        /// run also takes it on again, so its pause stays as it is. One that left the run going leaves nobody to do that: the run
+        /// waits for the user. While the mount is at rest the next Resume is held, as after guiding that did not come back.</summary>
+        private async Task WaitAfterAraStoppedTheMount(ISequenceContainer context, IProgress<ApplicationStatus> progress) {
+            _guidingOwed |= executor.GuidingLeftStopped;
+            _guidingLostAfterFlip = true;
+            if (ItemUtility.GetPauseGate(context)?.IsPauseRequested == true) {
+                return;
+            }
+            await executor.TellThatTheRunWaitsAfterFlip();
+            const string line = "Ara parked or stopped the mount after the meridian flip. Check the mount, then press Resume";
+            if (PauseAwaitingUser(context, progress, line, out var root)) {
+                return;
+            }
+            _ = root?.Interrupt();
+            throw new InvalidOperationException(line);
         }
 
         /// <summary>#1589 — guiding is owed from a flip that paused the run. It comes back before the next
@@ -389,11 +414,14 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 Logger.Error("Meridian Flip - Starting guiding again threw.", ex);
                 line = $"Guiding did not start ({ex.Message.TrimEnd('.', ' ')}) — check the guider, then press Resume to try again";
             }
+            if (executor.MountStoppedByPerson) {
+                line = "The mount was stopped, so guiding did not start. Press Resume to go on";
+            }
             Logger.Error("Meridian Flip - Guiding did not start again. Pausing the sequence awaiting user attention again.");
             // No flip is owed here (a failed flip's debt is settled before guiding is asked): the run waits as after
             // a flip whose guiding did not come back, so a park while it waits holds the next Resume too.
             _guidingLostAfterFlip = true;
-            if (PauseAwaitingUser(context, progress, line, out var root)) {
+            if (PauseAwaitingUser(context, progress, line, out var root, noClock: executor.MountStoppedByPerson)) {
                 return;
             }
             _ = root?.Interrupt();

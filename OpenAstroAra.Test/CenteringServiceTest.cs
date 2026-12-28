@@ -143,11 +143,12 @@ namespace OpenAstroAra.Test {
 
         // #2067 — a stop while a picture is taken or solved, the mount standing still, holds the re-slew that follows it.
         [Test]
-        public async Task A_stop_of_the_mount_since_the_centre_began_holds_its_next_re_slew([Values] bool forAPlan) {
+        public async Task A_stop_of_the_mount_since_the_centre_began_holds_its_next_re_slew([Values] bool forAPlan, [Values] bool byPerson) {
             var mount = new Mock<ITelescopeMediator>();
             mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             var stops = 3L; // from earlier: they hold nothing
             mount.As<IMountMotionControl>().SetupGet(m => m.AbortEpoch).Returns(() => stops);
+            mount.As<IMountMotionControl>().Setup(m => m.AbortReasonsSince(3)).Returns([byPerson ? MountStopReasons.UserRequest : MountStopReasons.Park]);
             var (sut, seen) = CentreWith(_ => { }, mount.Object);
             using var _ = sut;
 
@@ -160,7 +161,7 @@ namespace OpenAstroAra.Test {
             var beforeSlew = seen()!.BeforeSlew!;
             Assert.That(() => beforeSlew(), Throws.Nothing);
             stops++;
-            Assert.That(() => beforeSlew(), Throws.InstanceOf<MountStoppedException>());
+            Assert.That(() => beforeSlew(), Throws.InstanceOf<MountStoppedException>().With.Property(nameof(MountStoppedException.ByPerson)).EqualTo(byPerson));
         }
 
         [Test]

@@ -189,6 +189,21 @@ namespace OpenAstroAra.Test {
             Assert.That(calls, Is.EqualTo(2), "Resume tries again");
         }
 
+        // #2067 — a start that a pause or a stop ended may answer false. The person's own pause stays an ordinary one.
+        [Test]
+        public async Task A_start_that_answers_false_after_the_pause_ended_it_does_not_wait_for_the_user() {
+            var guider = Guider();
+            using var paused = new CancellationTokenSource();
+            var calls = 0;
+            guider.Setup(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => { calls++; paused.Cancel(); return false; });
+            var (item, gate) = Rig(guider.Object);
+
+            await Assert.CatchAsync<OperationCanceledException>(() => item.Execute(NoProgress, paused.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+
+            Assert.That((calls, gate.IsPauseRequested), Is.EqualTo((1, false)));
+        }
+
         [Test]
         public async Task An_abort_during_the_pause_propagates() {
             var guider = Guider();

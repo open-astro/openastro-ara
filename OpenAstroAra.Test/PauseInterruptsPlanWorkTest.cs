@@ -335,6 +335,57 @@ namespace OpenAstroAra.Test {
             await run.WaitAsync(Soon);
         }
 
+        // #2067 — a flip that is due behind the trigger that the pause cut short. A plain pause lets it run, and the pause lands
+        // after it. After a person's Stop Mount it moves nothing before Resume, and it is not lost.
+        [Test]
+        public async Task A_flip_that_is_due_behind_an_interrupted_trigger_runs_in_a_plain_pause_and_waits_after_Stop_Mount([Values] bool stopMount) {
+            var (block, gate, entered) = Plan(new AfterItem());
+            var (slow, flip) = (new SlowTrigger(), new FlipLikeTrigger());
+            flip.Release.SetResult();
+            block.Add(slow);
+            block.Add(flip);
+
+            var run = block.Execute(NoProgress, CancellationToken.None);
+            await slow.Started.Task.WaitAsync(Soon);
+            gate.MountStopped = stopMount;
+            gate.RequestPause();
+
+            await entered.Task.WaitAsync(Soon);
+            Assert.That((slow.Finished, flip.Starts), Is.EqualTo((false, stopMount ? 0 : 1)));
+
+            gate.Resume();
+            await run.WaitAsync(Soon);
+            Assert.That((slow.Finished, flip.Starts, flip.Finished, gate.MountStopped), Is.EqualTo((true, 1, true, false)));
+        }
+
+        /// <summary>Asked after an item only: nobody asks it a second time for that item.</summary>
+        private sealed class AfterTrigger : SlowTrigger {
+            public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) => false;
+            public override bool ShouldTriggerAfter(ISequenceItem? previousItem, ISequenceItem? nextItem) => !Finished;
+            public override object Clone() => new AfterTrigger();
+        }
+
+        [Test]
+        public async Task A_trigger_after_an_item_waits_after_Stop_Mount_and_is_not_lost() {
+            var slow = new SlowItem();
+            var (block, gate, entered) = Plan(slow);
+            var trigger = new AfterTrigger();
+            trigger.Release.SetResult();
+            block.Add(trigger);
+
+            var run = block.Execute(NoProgress, CancellationToken.None);
+            await slow.Started.Task.WaitAsync(Soon);
+            gate.MountStopped = true; // the runs are told in this order: the mark, then the pause
+            slow.Release.SetResult();
+
+            await entered.Task.WaitAsync(Soon);
+            Assert.That(trigger.Starts, Is.Zero);
+
+            gate.Resume();
+            await run.WaitAsync(Soon);
+            Assert.That(trigger.Starts, Is.EqualTo(1));
+        }
+
         [Test]
         public async Task An_instructions_own_wait_for_the_user_does_not_interrupt_it() {
             var slow = new SlowItem();

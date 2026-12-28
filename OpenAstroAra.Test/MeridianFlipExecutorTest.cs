@@ -918,6 +918,26 @@ namespace OpenAstroAra.Test {
             Assert.That(published.Single().Message, Does.StartWith("The mount was stopped during the flip"));
         }
 
+        // #2067 — Stop Mount is counted a moment before the runs hear of it, and the flip, or the return of guiding, begins in between.
+        [Test]
+        public async Task A_flip_that_begins_while_the_run_is_told_of_Stop_Mount_ends_with_that_stop([Values] bool onlyGuiding) {
+            var mount = telescope.As<IMountMotionControl>();
+            mount.SetupGet(m => m.AbortEpoch).Returns(4);
+            mount.SetupGet(m => m.PlanAbortEpoch).Returns(3);
+            mount.Setup(m => m.AbortReasonsSince(3)).Returns([MountStopReasons.UserRequest]);
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+
+            var ok = onlyGuiding
+                ? await sut.RestoreGuiding(false, Progress, CancellationToken.None)
+                : await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That((ok, sut.MountStoppedByPerson), Is.EqualTo((false, true)));
+            Assert.That(callLog.Where(c => c is "Flip" or "StartGuiding" or "Recenter"), Is.Empty, string.Join(",", callLog));
+        }
+
         // A device call that timed out throws a cancel too; nobody else has the mount then, so the safe rest runs.
         [Test]
         public async Task A_recenter_that_times_out_is_a_failed_flip_with_its_safe_rest_and_not_a_Stop() {

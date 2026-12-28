@@ -65,13 +65,13 @@ internal sealed class MountStopWatch : IAsyncDisposable {
 
     // A park during a run is never a person's (it is refused): the weather or the fault reaction sent it. When nobody can tell,
     // it is a person's: no clock then parks the mount, and Ara does not move it by itself.
-    private static bool MadeByPerson(IMountMotionControl mount, long since) =>
+    internal static bool MadeByPerson(IMountMotionControl mount, long since) =>
         mount.AbortReasonsSince(since)?.Any(reason => reason is MountStopReasons.UserRequest
             or MountStopReasons.EmergencyStop or MountStopReasons.PadStop or MountStopReasons.FindHome) ?? true;
 
     public void ThrowIfStopped() {
         if (Stopped) {
-            throw new MountStoppedException();
+            throw new MountStoppedException { ByPerson = ByPerson };
         }
     }
 

@@ -191,6 +191,27 @@ namespace OpenAstroAra.Test {
             Assert.That((tries, plan.Frame.Ran, goTo.Status), Is.EqualTo((2, 1, SequenceEntityStatus.FINISHED)));
         }
 
+        // Ara itself parked or stopped the mount, and nobody is there: the run waits for the user, with the clock of the unattended shutdown.
+        [TestCase(InstructionErrorBehavior.ContinueOnError)]
+        [TestCase(InstructionErrorBehavior.AbortOnError)]
+        public async Task A_slew_that_Ara_itself_stopped_waits_for_the_user_and_is_not_tried_again_before_Resume(InstructionErrorBehavior onError) {
+            var tries = 0;
+            var goTo = Slew(() => ++tries == 1 ? throw new MountStoppedException { ByPerson = false } : Task.FromResult(true));
+            goTo.ErrorBehavior = onError;
+            var plan = TwoTargets(goTo);
+            var said = new Said();
+
+            var run = plan.Root.Run(said, CancellationToken.None);
+            await UntilPaused(plan.Gate, PauseKind.AwaitingUser);
+            await Task.Delay(100);
+            Assert.That((tries, plan.Frame.Ran), Is.EqualTo((1, 0)));
+            Assert.That(said.Last, Does.Contain("Ara parked or stopped the mount").And.Contain("Press Resume"));
+            plan.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((tries, plan.Frame.Ran, goTo.Status), Is.EqualTo((2, 1, SequenceEntityStatus.FINISHED)));
+        }
+
         // With no pause gate the step can only fail: its own attempts must not move the mount after that stop either.
         [Test]
         public async Task A_stopped_slew_is_not_tried_again_by_the_steps_own_attempts() {

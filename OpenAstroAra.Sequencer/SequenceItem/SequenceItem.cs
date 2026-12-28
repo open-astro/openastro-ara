@@ -309,13 +309,20 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                 throw;
                             } catch (OperationCanceledException) {
                                 throw;
-                            } catch (MountStoppedException) when (ItemUtility.GetPauseGate(this.Parent) is not null) {
-                                // #2067 — the step did not fail: a person stopped the mount. Whatever the step does on an error (go
+                            } catch (MountStoppedException ex) when (ItemUtility.GetPauseGate(this.Parent) is not null) {
+                                // #2067 — the step did not fail: the mount was stopped. Whatever the step does on an error (go
                                 // on, or go to the end of the plan with its park) would move it again, so the run pauses, as Stop
-                                // Mount pauses it, and the step runs again on Resume.
+                                // Mount pauses it, and the step runs again on Resume. Nobody is there when Ara stopped the mount
+                                // itself: then the run waits for the user.
                                 Logger.Warning($"{this} - The mount was stopped. Pausing the run; the step runs again on Resume.");
                                 var gate = ItemUtility.GetPauseGate(this.Parent)!;
-                                gate.RequestPause(PauseKind.User);
+                                if (ex.ByPerson) {
+                                    gate.MountStopped = true;
+                                } else {
+                                    localCts.Token.ThrowIfCancellationRequested(); // its own pause came first, and ends by itself
+                                    progress?.Report(new ApplicationStatus { Status = $"{GoToOrPause.StoppedByAra} Check the mount. Press Resume to run this step again" });
+                                }
+                                gate.RequestPause(ex.ByPerson ? PauseKind.User : PauseKind.AwaitingUser);
                                 await gate.WaitWhilePausedAsync(localCts.Token);
                                 i--; // no attempt was used up
                             } catch (Exception ex) {

@@ -62,10 +62,18 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// same flow; the trigger then owes the run its guiding.</summary>
         bool GuidingLeftStopped => false;
 
-        /// <summary>#2067 — after a flip that returned false or threw: a person stopped the mount during it. Read by the trigger
-        /// right after the call, on the same flow: the run then waits with no unattended-shutdown clock, whose end would park the
-        /// mount they stopped.</summary>
+        /// <summary>#2067 — after a flip or a <see cref="RestoreGuiding"/> that returned false or threw: a person stopped the mount
+        /// during it. Read by the trigger right after the call, on the same flow: the run then waits with no unattended-shutdown
+        /// clock, whose end would park the mount they stopped.</summary>
         bool MountStoppedByPerson => false;
+
+        /// <summary>#2067 — after a flip that returned true: the mount had flipped and was on the target when Ara itself parked or
+        /// stopped it (the weather, a fault), so the rest of the flip was left out. Read by the trigger right after the call, on the
+        /// same flow: a reaction that paused the run ends its pause by itself; without one the run waits for the user.</summary>
+        bool StoppedByAraAfterFlip => false;
+
+        /// <summary>#2067 — tells the user that the run waits for them after <see cref="StoppedByAraAfterFlip"/>.</summary>
+        Task TellThatTheRunWaitsAfterFlip() => Task.CompletedTask;
 
         /// <summary>#1589 — the guider step of a flip alone, for a run that paused with guiding owed and was
         /// resumed: guiding comes back the way it does after a flip (the profile's mode; with

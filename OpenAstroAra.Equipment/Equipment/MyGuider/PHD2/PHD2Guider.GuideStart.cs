@@ -110,6 +110,39 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// <summary>A start of guiding runs, or the guider calibrates (a calibration found running after a reconnect).</summary>
         public bool IsStartingGuiding => _startGate.CurrentCount == 0 || State == PhdAppState.CALIBRATING;
 
+        private int _startsEnded;
+
+        /// <summary>How often <see cref="EndStartAsync"/> ended the starts asked for until then.</summary>
+        public int StartsEnded => Volatile.Read(ref _startsEnded);
+
+        /// <summary>#2067 — a person stopped the mount, and a calibration moves it with its pulses: every start of guiding asked
+        /// for until now ends, and so does what a cancelled one left running in the guider. Guiding that runs goes on.</summary>
+        public async Task EndStartAsync() {
+            if (State == PhdAppState.GUIDING) {
+                return;
+            }
+            Interlocked.Increment(ref _startsEnded);
+            if (!IsStartingGuiding && !_guideRequestOpen) {
+                return;
+            }
+            GiveUpStart(GuidingWasStopped, GuiderStartFailure.Stopped);
+            // In line behind those starts and ahead of the next one, which must not be stopped with them.
+            if (!await _startGate.WaitAsync(StuckStartLimit)) {
+                return;
+            }
+            try {
+                if (State == PhdAppState.GUIDING) {
+                    return; // its calibration was over before the start was
+                }
+                await EndOpenGuideRequestAsync();
+                if (State == PhdAppState.CALIBRATING) {
+                    await StopGuiding(CancellationToken.None);
+                }
+            } finally {
+                _startGate.Release();
+            }
+        }
+
         private void NoteStartAlive() => Interlocked.Exchange(ref _startAliveAt, Environment.TickCount64);
 
         /// <summary>The calibration moved on. <paramref name="step"/>: a finished step, whose length the stall limit follows.</summary>

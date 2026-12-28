@@ -46,6 +46,9 @@ namespace OpenAstroAra.Sequencer.Utility {
     /// </summary>
     internal static class GoToOrPause {
 
+        /// <summary>#2067 — why the run waits for the user when the mount was not stopped by a person.</summary>
+        internal const string StoppedByAra = "Ara parked or stopped the mount.";
+
         /// <param name="goTo">The go-to. True = the mount stands at the target already: center there, without the opening slew.</param>
         /// <param name="autofocus">Runs the one autofocus when the stars are blurred; null = none on this daemon.</param>
         public static Task RunAsync(ISequenceItem step, Func<bool, Task> goTo, IProgress<ApplicationStatus>? progress, CancellationToken token, IAutofocusExecutor? autofocus = null) {
@@ -85,10 +88,13 @@ namespace OpenAstroAra.Sequencer.Utility {
                     throw;
                 } catch (Exception ex) when (gate is not null) {
                     reason = ex.Message;
-                    if (ex is MountStoppedException) {
+                    if (ex is MountStoppedException { ByPerson: true }) {
                         // #2067 — a person stopped the mount, and is there: their ordinary pause, as Stop Mount's own. Waiting for
                         // an absent user would start the unattended shutdown, and its end parks the mount they stopped.
                         kind = PauseKind.User;
+                        gate.MountStopped = true;
+                    } else if (ex is MountStoppedException) {
+                        reason = StoppedByAra;
                     }
                     if (ex is RotatorRangeException) {
                         what = "The camera was not turned for this target.";
