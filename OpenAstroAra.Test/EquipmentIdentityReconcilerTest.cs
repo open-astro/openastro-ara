@@ -252,7 +252,8 @@ namespace OpenAstroAra.Test {
             using var rig = Rig.Start();
             rig.Store.PutCalibrationState(new CalibrationStateDto(
                 new GuiderCalibrationEntryDto(true, Now.AddDays(-3)), new GuiderCalibrationEntryDto(true, Now.AddDays(-2)),
-                GuideDarks: new GuideDarksRecordDto("ZWO ASI120MM Mini|", 50, null, [new GuideDarkSetDto(1, 500, 4000, Now)], PendingBinnings: [2])));
+                GuideDarks: new GuideDarksRecordDto("ZWO ASI120MM Mini|", 50, null, [new GuideDarkSetDto(1, 500, 4000, Now)], PendingBinnings: [2]),
+                CameraAngle: new CameraAngleDto(35, 20, true)));
             var first = await rig.Svc.ObserveAsync(GearSlot.GuideCamera, new("ZWO ASI120MM Mini", "ZWO_MINI_1"), CancellationToken.None).ConfigureAwait(false);
             Assert.That(first, Is.EqualTo(EquipmentIdentityOutcome.FirstSeen));
             Assert.That(rig.Store.GetCalibrationState().DarkLibrary.Valid, Is.True);
@@ -260,6 +261,7 @@ namespace OpenAstroAra.Test {
             var swap = await rig.Svc.ObserveAsync(GearSlot.GuideCamera, new("QHY5III585M", "QHY_585_42"), CancellationToken.None).ConfigureAwait(false);
             Assert.That(swap, Is.EqualTo(EquipmentIdentityOutcome.Changed));
             var state = rig.Store.GetCalibrationState();
+            Assert.That(state.CameraAngle, Is.EqualTo(new CameraAngleDto(35, 20, true)), "the main camera did not change (#2361)");
             Assert.That(state.DarkLibrary.Valid, Is.False);
             Assert.That(state.DarkLibrary.LastBuiltAt, Is.EqualTo(Now.AddDays(-3)), "the build time is history, kept");
             Assert.That(state.DefectMap.Valid, Is.False);

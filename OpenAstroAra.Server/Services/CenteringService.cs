@@ -70,6 +70,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     private readonly IRotatorMediator? rotatorMediator; // §38 rotation fidelity — null on rigs without a rotator
     // The main camera's orientation on the sky after each Center, for the stars' stretch direction on later lights.
     private readonly SkyOrientationMemo? orientation;
+    internal CameraAngleFeed? CameraAngles { get; }
     // For a Center the user asked for whose stars are blurred: focus once, when nothing else has the focuser or the camera.
     private readonly IAutofocusExecutor? autofocus;
     private readonly RigOccupancy? occupancy;
@@ -89,7 +90,9 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             SkyOrientationMemo? orientation = null,
             IAutofocusExecutor? autofocus = null,
             RigOccupancy? occupancy = null,
-            AutofocusRunTracker? autofocusRuns = null) {
+            AutofocusRunTracker? autofocusRuns = null,
+            CameraAngleFeed? cameraAngles = null) {
+        CameraAngles = cameraAngles;
         this.orientation = orientation;
         this.autofocus = autofocus;
         this.occupancy = occupancy;
@@ -149,6 +152,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
                     result = await CenterCoreAsync(target, starCheck, options, beforeSlew, solveProgress, progress, stoppable.Token);
                 }
                 orientation?.Record(result);
+                CameraAngles?.Report(result);
             } finally {
                 _centeringGate.Release();
             }

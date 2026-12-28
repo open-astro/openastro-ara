@@ -84,6 +84,7 @@ public sealed partial class RotationAssistService : IRotationAssistService, IDis
     private readonly Func<double> _toleranceDeg;
     private readonly Func<double> _defaultExposureSeconds;
     private readonly ILogger<RotationAssistService> _logger;
+    internal CameraAngleFeed? CameraAngles { get; }
     private readonly SemaphoreSlim _opLock = new(1, 1);
     private readonly object _gate = new();
 
@@ -107,7 +108,9 @@ public sealed partial class RotationAssistService : IRotationAssistService, IDis
     private bool _disposed;
 
     public RotationAssistService(IPositionAngleSolver solver, Func<double> toleranceDeg,
-            Func<double>? defaultExposureSeconds = null, ILogger<RotationAssistService>? logger = null) {
+            Func<double>? defaultExposureSeconds = null, ILogger<RotationAssistService>? logger = null,
+            CameraAngleFeed? cameraAngles = null) {
+        CameraAngles = cameraAngles;
         _solver = solver ?? throw new ArgumentNullException(nameof(solver));
         _toleranceDeg = toleranceDeg ?? throw new ArgumentNullException(nameof(toleranceDeg));
         _defaultExposureSeconds = defaultExposureSeconds ?? (() => 2.0);
@@ -399,6 +402,7 @@ public sealed partial class RotationAssistService : IRotationAssistService, IDis
                     LogSolveFaulted(ex);
                 }
                 if (solved is { } s && double.IsFinite(s.PositionAngleDeg)) {
+                    CameraAngles?.Report(s);
                     var pa = s.PositionAngleDeg;
                     var delta = CenteringService.FoldRotationDelta(target, pa);
                     var jpeg = RenderQuietly(s.Frame);
@@ -488,6 +492,7 @@ public sealed partial class RotationAssistService : IRotationAssistService, IDis
             return;
         }
         if (solved is { } s && double.IsFinite(s.PositionAngleDeg)) {
+            CameraAngles?.Report(s);
             var delta = CenteringService.FoldRotationDelta(target, s.PositionAngleDeg);
             var jpeg = RenderQuietly(s.Frame);
             var tolerance = ToleranceQuietly();

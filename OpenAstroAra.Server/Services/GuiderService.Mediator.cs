@@ -83,13 +83,14 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// Dec direction is unknown.</summary>
     public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
         forceCalibration
-            ? StartGuidingCore(forceCalibration: true, StartAskedNow(), progress, token)
+            ? StartGuidingAndKeepCalibrationAsync(forceCalibration: true, StartAskedNow(), progress, token)
             : StartGuidingOnThisPierSide(forceCalibration: false, progress, token);
 
     /// <summary>The guider's own start: no reuse rule.</summary>
     /// <param name="asked"><see cref="StartAskedNow"/> from when the start was asked for.</param>
+    /// <param name="leaveGuidingAlone"><see cref="LeavesGuidingAlone"/>.</param>
     private async Task<bool> StartGuidingCore(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
+            IProgress<ApplicationStatus> progress, CancellationToken token, bool leaveGuidingAlone = false) {
         var guider = MediatorGuider();
         if (guider is null) {
             return false;
@@ -99,12 +100,17 @@ public sealed partial class GuiderService : IGuiderMediator {
         ThrowIfOutOfStep("A run's Start Guiding");
         NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
-        if (await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token).ConfigureAwait(false)) {
+        if (await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token, leaveGuidingAlone).ConfigureAwait(false)) {
             return true;
         }
         await DropCalibrationThatNoLongerFitsAsync().ConfigureAwait(false);
         return false;
     }
+
+    /// <summary>NINA's rule: a plan or a flip that asks for a new calibration leaves a guider alone that guides. A run that was
+    /// paused while the guider calibrated asks again after Resume. Ara keeps it to a calibration of tonight that still fits
+    /// (#2361).</summary>
+    private bool LeavesGuidingAlone() => CalibrationTonightStale() is null;
 
     private (PHD2Guider Guider, int StartsEnded)? StartAskedNow() => MediatorGuider() is { } guider ? (guider, guider.StartsEnded) : null;
 
@@ -146,8 +152,8 @@ public sealed partial class GuiderService : IGuiderMediator {
                 || (!LastStartEndedForGood && !token.IsCancellationRequested
                     && await StartGuidingOnThisPierSide(forceCalibration: false, asked, progress, token).ConfigureAwait(false));
         }
-        if (await StartGuidingCore(forceCalibration: true, asked, progress, token).ConfigureAwait(false)) {
-            RecordCalibratedTonight();
+        if (await StartGuidingCore(forceCalibration: true, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
+            NoteCalibrationOfTheStart();
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
         }
@@ -219,6 +225,17 @@ public sealed partial class GuiderService : IGuiderMediator {
         return PierSideNotAsTheDriverSays();
     }
 
+    // The guider turns a calibration over when the driver's side changes. One made while the driver named the same wrong side
+    // is right as long as that stands, so a guider that guides on it now guides the right way.
+    private bool CalibratedOnTheSideTheDriverNamesNow() {
+        lock (_gate) {
+            if (!_calibrationUnderTheWrongSide) {
+                return false;
+            }
+        }
+        return PierSideNotAsTheDriverSays();
+    }
+
     /// <summary>#1589 field report (2026-12-12): a park and return left the mount on the East side with a West
     /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
     /// Dec ran away at full pulses. A calibration from the other side is never reused: the guider calibrates
@@ -238,14 +255,24 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
         if (!forceCalibration && CalibrationSideMisleadsTheGuider()) {
             LogCalibrationSideMisleads();
-            return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
+            return await CalibrateForTonightAsync(asked, progress, token,
+                LeavesGuidingAlone() && CalibratedOnTheSideTheDriverNamesNow()).ConfigureAwait(false);
         }
         if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
             && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide && FlipDecDirectionUnknown()) {
             LogCalibrationFromOtherPierSide(calSide, mountSide);
             return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
         }
-        return await StartGuidingCore(forceCalibration, asked, progress, token).ConfigureAwait(false);
+        return await StartGuidingAndKeepCalibrationAsync(forceCalibration, asked, progress, token).ConfigureAwait(false);
+    }
+
+    private async Task<bool> StartGuidingAndKeepCalibrationAsync(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
+            IProgress<ApplicationStatus> progress, CancellationToken token) {
+        if (!await StartGuidingCore(forceCalibration, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
+            return false;
+        }
+        KeepTonightsCalibration();
+        return true;
     }
 
     /// <summary>Calibrate again and guide; a failed calibration does not fall back to the earlier one (#1589).</summary>
@@ -253,13 +280,21 @@ public sealed partial class GuiderService : IGuiderMediator {
         CalibrateForTonightAsync(StartAskedNow(), progress, token);
 
     private async Task<bool> CalibrateForTonightAsync((PHD2Guider Guider, int StartsEnded)? asked, IProgress<ApplicationStatus> progress,
-            CancellationToken token) {
-        if (!await StartGuidingCore(forceCalibration: true, asked, progress, token).ConfigureAwait(false)) {
+            CancellationToken token, bool leaveGuidingAlone = false) {
+        if (!await StartGuidingCore(forceCalibration: true, asked, progress, token, leaveGuidingAlone).ConfigureAwait(false)) {
             return false;
         }
-        RecordCalibratedTonight();
+        NoteCalibrationOfTheStart();
         await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
         return true;
+    }
+
+    private void NoteCalibrationOfTheStart() {
+        if (MediatorGuider()?.LastStartFoundItGuiding == true) {
+            KeepTonightsCalibration(); // nothing was calibrated now
+        } else {
+            RecordCalibratedTonight();
+        }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

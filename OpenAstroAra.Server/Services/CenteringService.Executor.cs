@@ -50,6 +50,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
     private async Task<CenteringResult> CentreForSequenceAsync(Coordinates target, Action beforeSlew, IProgress<ApplicationStatus> progress, CancellationToken token) {
         var result = await CenterCoreAsync(target, StarCheck.StopWhenBlurred, options: null, beforeSlew, solveProgress: null, progress, token);
         orientation?.Record(result);
+        CameraAngles?.Report(result);
         if (result.Success) {
             // #2344 — the picture that centred the target also says how the camera stands.
             return new CenteringResult(Camera: double.IsFinite(result.PositionAngle) && profileService.ActiveProfile is { } profile

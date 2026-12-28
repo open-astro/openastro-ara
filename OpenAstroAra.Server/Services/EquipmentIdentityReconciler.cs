@@ -226,7 +226,8 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
                     DarkLibrary: state.DarkLibrary with { Valid = false },
                     DefectMap: state.DefectMap with { Valid = false },
                     // Kept, with the camera it was made with: the page says "another guide camera" (#2321).
-                    GuideDarks: state.GuideDarks is { } darks ? darks with { PendingBinnings = [] } : null));
+                    GuideDarks: state.GuideDarks is { } darks ? darks with { PendingBinnings = [] } : null,
+                    CameraAngle: state.CameraAngle)); // the main camera's
                 break;
             default:
                 break;
