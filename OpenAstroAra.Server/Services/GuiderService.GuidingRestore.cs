@@ -278,8 +278,11 @@ public sealed partial class GuiderService {
         }
         if (stop.Stopped) {
             failure = "the mount was stopped"; // tried again while the runs are still Ara's, so not after a person's stop
-            if (stop.ByPerson && !guidedAlready) {
+            if (stop.ByPerson && !guidedAlready && MediatorGuider()?.State is not ("Guiding" or "LostLock")) { // guiding that runs goes on
                 await StopGuiderAfterMountStopAsync().ConfigureAwait(false);
+                await NotifyQuietlyAsync(NotificationSeverity.Warning, GuidingOffTitle,
+                    "The mount was stopped while Ara was starting guiding again, so guiding is off. Resume does not start it: "
+                    + "start guiding first if this plan needs it.").ConfigureAwait(false);
             }
         }
         if (failure is not null) {
@@ -289,6 +292,8 @@ public sealed partial class GuiderService {
         LogGuidingRestored();
         return true;
     }
+
+    internal const string GuidingOffTitle = "Guiding is off";
 
     /// <summary>Null when the guider guides and has settled, else what went wrong.</summary>
     private async Task<string?> RestartAndSettleGuidingAsync(CancellationToken ct) {

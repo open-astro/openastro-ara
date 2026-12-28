@@ -133,8 +133,8 @@ public sealed partial class SequencerService {
                 // #2067 — a stop of the mount, and then another Resume while this one still held the gate (an autofocus that is
                 // cut short takes the focuser back first): it starts from the beginning, with what the newest Resume asks for.
                 (recenter, refocus) = (run.LastResume?.Recenter ?? true, run.LastResume?.Refocus ?? false);
-                if (!recenter && !refocus) {
-                    return;
+                if ((!recenter && !refocus) || run.Root is not ISequenceContainer root || !ReferenceEquals(target, FindActiveTarget(root))) {
+                    return; // or the target was skipped meanwhile: the next one has its own go-to
                 }
             }
         } finally {

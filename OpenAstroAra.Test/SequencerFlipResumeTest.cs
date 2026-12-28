@@ -153,7 +153,7 @@ namespace OpenAstroAra.Test {
                 return true;
             }
 
-            public Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            public Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token, Func<bool>? pauseCame = null) {
                 bench.GuiderIsGuiding = true;
                 bench.NoteGuider("guider start");
                 return Task.FromResult(true);

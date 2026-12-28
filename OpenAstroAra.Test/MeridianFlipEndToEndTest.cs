@@ -165,6 +165,9 @@ namespace OpenAstroAra.Test {
         /// <summary>True = the plan has a Start Guiding step, which calibrates, before its first frame. Not with a target block.</summary>
         public bool StartsGuiding { get; init; }
 
+        /// <summary>That step stands in a parallel block: a pause does not cancel it there.</summary>
+        public bool StartsGuidingInParallel { get; init; }
+
         public TimeSpan Exposure { get; init; } = TimeSpan.FromSeconds(60);
 
         /// <summary>The run stands still after this frame (a long dither, a guider recovery) until
@@ -598,7 +601,13 @@ namespace OpenAstroAra.Test {
                 if (plan.StartsGuiding) {
                     var guide = (StartGuiding)factory.Items.OfType<StartGuiding>().First().Clone();
                     guide.ForceCalibration = true;
-                    root.Items.Add(guide);
+                    if (plan.StartsGuidingInParallel) {
+                        var block = new ParallelContainer();
+                        block.Items.Add(guide);
+                        root.Items.Add(block);
+                    } else {
+                        root.Items.Add(guide);
+                    }
                 }
                 AddTheTriggers(root);
                 for (var i = 0; i < plan.Frames; i++) {

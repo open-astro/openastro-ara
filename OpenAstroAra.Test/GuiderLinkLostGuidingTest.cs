@@ -311,7 +311,7 @@ namespace OpenAstroAra.Test {
 
         // #2067 — a person's Stop Mount is their last word: the start of guiding that Ara makes for the lost link ends with it.
         [Test]
-        public async Task Stop_Mount_while_guiding_is_restored_ends_the_start_and_leaves_the_guider_stopped([Values] bool duringTheSettle) {
+        public async Task Stop_Mount_while_guiding_is_restored_ends_a_calibration_and_leaves_guiding_that_runs([Values] bool guides) {
             using var rig = new Rig();
             var (mount, stop) = TargetRecenterTest.StoppableMount();
             rig.Service.Recenter = new TargetRecenter(() => null, mount: () => mount);
@@ -320,20 +320,33 @@ namespace OpenAstroAra.Test {
                 .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => stopped ? Array.Empty<Guid>() : (IReadOnlyList<Guid>)ids.ToList());
             await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
             fake.OnRpc("stop_capture", JsonValue.Create(0));
-            if (duringTheSettle) {
-                rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 3600; // guiding never counts as settled here
-            }
+            rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 3600; // guiding never counts as settled here
             var guidingStarts = rig.OnRestart!;
             rig.OnRestart = async distance => {
-                await guidingStarts(distance).ConfigureAwait(false);
+                if (guides) {
+                    await guidingStarts(distance).ConfigureAwait(false);
+                } else {
+                    var guider = rig.Service.RequireConnectedGuider();
+                    fake.OnRpc("get_app_state", JsonValue.Create("Calibrating"));
+                    await fake.BroadcastAsync(PhdEvents.Calibrating("West", 1, 2)).ConfigureAwait(false);
+                    await WaitUntilAsync(() => guider.AppState?.State == "Calibrating").ConfigureAwait(false);
+                }
                 stopped = true;
                 stop(MountStopReasons.UserRequest);
             };
 
             await DropAndReconnectStoppedAsync(rig, fake).ConfigureAwait(false);
 
-            Assert.That(await WaitUntilAsync(() => fake.ReceivedMethods.Contains("stop_capture"), 5000).ConfigureAwait(false), Is.True, "guiding that had just started is stopped again");
-            await Task.Delay(300).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => stopped).ConfigureAwait(false), Is.True);
+            if (!guides) {
+                Assert.That(await WaitUntilAsync(() => fake.ReceivedMethods.Contains("stop_capture"), 5000).ConfigureAwait(false), Is.True, "its pulses move the mount");
+                fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+                await fake.BroadcastAsync(PhdEvents.AppState("Stopped")).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => rig.Titled(GuiderService.GuidingOffTitle) == 1).ConfigureAwait(false), Is.True, "nothing starts guiding after Resume");
+            }
+            await Task.Delay(500).ConfigureAwait(false);
+            Assert.That(fake.ReceivedMethods.Contains("stop_capture"), Is.EqualTo(!guides));
+            Assert.That(rig.Titled(GuiderService.GuidingOffTitle), Is.EqualTo(guides ? 0 : 1));
             Assert.That(rig.Restarts(), Is.EqualTo(1), "no second try");
             Assert.That(rig.Resumed(), Is.Zero);
             Assert.That(rig.Titled(StillTryingTitle), Is.Zero);

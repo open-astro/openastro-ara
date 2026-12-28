@@ -635,7 +635,29 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             AnnouncePause(sequenceId, run, needsUser: kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
         } else if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser && run.State == SequenceRunState.PausedAwaitingUser) {
             // #1712 — a plan's prompt already holds the run there with no clock; a failure still starts it (repeats join).
-            _unattendedShutdown?.NotifyRunPausedAwaitingUser(sequenceId, run.RunId);
+            StartShutdownClock(sequenceId, run);
+        }
+    }
+
+    /// <summary>§58.12 — not on a run that a person's Stop Mount holds, whatever else needs the user there (#2067): the clock's
+    /// end parks the mount. What came while the clock was started is looked at after it.</summary>
+    private void StartShutdownClock(Guid id, RunState run) {
+        if (run.HeldByMountStop) {
+            return;
+        }
+        _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+        if (run.State == SequenceRunState.Running) {
+            // A Resume followed the state at once and took the run on before the clock was there to stop (TakeOnForUser).
+            _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
+        } else if (run.HeldByMountStop) {
+            EndCountdownAfterMountStop();
+        }
+    }
+
+    // Only a countdown is ended. A shutdown that already puts the rig to bed goes on, as before.
+    private void EndCountdownAfterMountStop() {
+        if (_unattendedShutdown?.IsCountingDown == true) {
+            _unattendedShutdown.NotifyUserActivity("telescope.abort");
         }
     }
 
@@ -645,11 +667,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     /// the engine thread.</summary>
     private void AnnouncePause(Guid id, RunState run, bool needsUser) {
         if (needsUser) {
-            _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
-            if (run.State == SequenceRunState.Running) {
-                // A Resume followed the state at once and took the run on before the clock was there to stop (TakeOnForUser).
-                _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
-            }
+            StartShutdownClock(id, run);
         }
         var turn = run.CameraTurn is not null ? run.Gate.CameraTurns.Pending : null;
         if (turn is not null) {
@@ -796,15 +814,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         PauseRunsWhereAsync(adoptable: false, interruptFrames, only: ids, ct);
 
     public async Task HoldRunsAfterMountStopAsync(CancellationToken ct) {
-        // Only a countdown is ended. A shutdown that already puts the rig to bed goes on, as before.
-        if (_unattendedShutdown?.IsCountingDown == true) {
-            _unattendedShutdown.NotifyUserActivity("telescope.abort");
-        }
         foreach (var run in _runs.Values) {
             if (IsAbortableRun(run.State)) {
                 run.HeldByMountStop = true; // before the look at the state: a run that reads paused may be about to go on
             }
         }
+        EndCountdownAfterMountStop(); // after the note on the runs: from here on none starts
         await PauseActiveRunsAsync(ct).ConfigureAwait(false);
         EndGuiderStartAfterMountStop(); // after the pause: a plan's own start then ends as a paused step, not as one that failed
     }

@@ -95,6 +95,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                         gate.MountStopped = true;
                     } else if (ex is MountStoppedException) {
                         reason = StoppedByAra;
+                        kind = gate.IsPauseRequested ? PauseKind.User : kind; // the weather's own pause came first, and ends by itself
                     }
                     if (ex is RotatorRangeException) {
                         what = "The camera was not turned for this target.";

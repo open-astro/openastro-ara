@@ -256,10 +256,10 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
             // #1589: after Resume the trigger runs once more, to bring guiding back, and never to flip.
             gate.Resume();
-            executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>())).ReturnsAsync(true);
             Assert.That(sut.ShouldTrigger(null, null), Is.True, "guiding is owed, so the trigger runs");
             await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
-            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(),
+            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()), Times.Once(),
                 "guiding was asked for, the plan's way");
             executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
@@ -286,10 +286,10 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
             // After Resume the trigger runs once more, to bring guiding back (#1589), never to flip.
             gate.Resume();
-            executorMock.Setup(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            executorMock.Setup(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>())).ReturnsAsync(true);
             Assert.That(sut.ShouldTrigger(null, null), Is.True, "guiding is owed, so the trigger runs");
             await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
-            executorMock.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            executorMock.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()), Times.Once());
             executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(),
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
             Assert.That(sut.ShouldTrigger(null, null), Is.False, "and with guiding back nothing is left to do");
@@ -729,10 +729,10 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 3);
             // After Resume the trigger runs once more, to bring guiding back (#1589), never to flip.
             gate.Resume();
-            executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            executorMock.Setup(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>())).ReturnsAsync(true);
             Assert.That(sut.ShouldTrigger(null, NextItem(OneMinuteFrame).Object), Is.True, "guiding is owed, so the trigger runs");
             await sut.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
-            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            executorMock.Verify(x => x.RestoreGuiding(true, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()), Times.Once());
             executorMock.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), true,
                 It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once(), "the flip happened: a resume must not flip again");
             SideOfPierOnAndTheMountReports(PierSide.pierUnknown, minutesLeft: 2);
