@@ -37,7 +37,7 @@ When you file an issue, set all three groups. Triage state labels (`needs-triage
 
 The `Stale` workflow (`.github/workflows/stale.yml`, `scripts/stale-issues.py`) runs every day (04:47 UTC).
 
-- An open issue with no activity for 30 days gets the `stale` label and a comment. It is closed as not planned after 30 more days with no activity.
+- An open issue with no activity for 30 days gets the `stale` label and one comment. The comment names the reporter and gives the date the issue will be closed. If there is still no activity on that date, 30 days later, it is closed as not planned.
 - Activity is any event on the issue (a comment, an edit, a label change, an assignment, a reopen), and also a mention in a pull request or in another issue. An open pull request that mentions the issue keeps it active for as long as that pull request itself moves.
 - Any activity after the mark removes the label and starts the count again.
 - Issues labelled `P1`, `P2`, `testing` or `safe-to-review` are never marked. The script also exempts AlpacaBridge's `on hold`, a label this repo does not have.
