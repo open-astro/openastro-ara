@@ -75,6 +75,9 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
     private volatile Func<string, string, string?>? _queryResponder;
     private readonly Func<string, string?>? _putResponder;
     private readonly Func<string, string, string?>? _putBodyResponder;
+    // A script that holds its answer back blocks its thread. Several at once would hold the thread pool's few threads on a
+    // small machine, and the client under test, which needs the same pool, would wait seconds for one.
+    private readonly bool _ownThreads;
 
     /// <summary>Every PUT the device received, as (lower-cased path, form body) — for tests that
     /// assert a write reached the device (the scripted GETs never reflect a write).</summary>
@@ -87,6 +90,7 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
         _responder = responder;
         _putResponder = putResponder;
         _putBodyResponder = putBodyResponder;
+        _ownThreads = atOnce > 1;
         _loop = Task.WhenAll(Enumerable.Range(0, atOnce).Select(_ => Task.Run(LoopAsync)));
     }
 
@@ -139,8 +143,11 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
             if (ctx.Request.HttpMethod == "GET") {
                 var getPath = ctx.Request.Url?.AbsolutePath.ToLowerInvariant() ?? "";
                 Gets.Enqueue(getPath);
-                var scripted = _queryResponder?.Invoke(getPath, ctx.Request.Url?.Query.TrimStart('?').ToLowerInvariant() ?? "")
-                    ?? _responder?.Invoke(getPath);
+                var query = ctx.Request.Url?.Query.TrimStart('?').ToLowerInvariant() ?? "";
+                string? Script() => _queryResponder?.Invoke(getPath, query) ?? _responder?.Invoke(getPath);
+                var scripted = _ownThreads
+                    ? await Task.Factory.StartNew(Script, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false)
+                    : Script();
                 if (scripted is not null) {
                     value = scripted;
                 }
