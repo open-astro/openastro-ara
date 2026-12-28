@@ -970,10 +970,17 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// refresh of it takes many seconds. The driver asked now (<see cref="ReadTrackingNowAsync"/>) knows better.</summary>
         public bool DaemonCacheLags { get; set; }
 
+        /// <summary>The driver reports a change of tracking this much later, in the daemon's status and asked now alike.</summary>
+        public TimeSpan TrackingSeenAfter { get; set; }
+
+        private TimeSpan _trackingChangedAt = TimeSpan.MinValue / 2;
+
+        private bool ReportedTrackingLocked() => _t - _trackingChangedAt < TrackingSeenAfter ? !_tracking : _tracking;
+
         public Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) {
             lock (_lock) {
                 IntegrateLocked();
-                return Task.FromResult<(bool?, bool?)>(_connected ? (_tracking, ReportedSlewingLocked(SampleLocked())) : (null, null));
+                return Task.FromResult<(bool?, bool?)>(_connected ? (ReportedTrackingLocked(), ReportedSlewingLocked(SampleLocked())) : (null, null));
             }
         }
 
@@ -1016,7 +1023,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                 return new TelescopeInfo {
                     Connected = true,
                     SiderealTime = AraLstDeg / 15.0,
-                    TrackingEnabled = DaemonCacheLags && _trackingWrites > 0 ? !_tracking : _tracking,
+                    TrackingEnabled = DaemonCacheLags && _trackingWrites > 0 ? !_tracking : ReportedTrackingLocked(),
                     Slewing = (DaemonCacheLags && _everMoved) || (!SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s)),
                     SideOfPier = PierSource is PierSideSource.Unknown or PierSideSource.Error ? PierSide.pierUnknown : s.Side,
                     AtPark = _atPark,
@@ -1068,6 +1075,9 @@ namespace OpenAstroAra.Test.PolarAlign {
                 CommandLocked(trackingEnabled ? "tracking on" : "tracking off", isMotion: false);
                 if (!_connected || (trackingEnabled && (_atPark || _inhibited))) {
                     return false;
+                }
+                if (_tracking != trackingEnabled) {
+                    _trackingChangedAt = _t;
                 }
                 _tracking = trackingEnabled;
                 AddSampleLocked(force: true);
@@ -1746,6 +1756,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         private PierSide ReportedSideLocked(double reportedRaDeg) => PierSource switch {
             PierSideSource.HourAngleModel => GemGeometry.HourAngleModelSide(MountLstDeg - reportedRaDeg),
             PierSideSource.Mechanical => GemGeometry.Side(BelievedLocked(), South),
+            PierSideSource.Opposite => GemGeometry.HourAngleModelSide(MountLstDeg - reportedRaDeg) == PierSide.pierEast ? PierSide.pierWest : PierSide.pierEast,
             _ => PierSide.pierUnknown,
         };
 

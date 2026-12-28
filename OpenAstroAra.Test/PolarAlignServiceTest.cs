@@ -1679,6 +1679,20 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(", ", calls), Is.EqualTo("tracking True, tracking False"), "no slew, the user's off put back");
         }
 
+        // The wait goes by the clock of the turns, which never jumps, and not by the time of day, which is set on a Pi after it starts.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_wait_for_a_mount_to_report_its_tracking_goes_by_the_clock_of_the_turns(bool on) {
+            var mount = PolledGemAt(-4.0);
+            mount.SetTrackingEnabled(!on);
+            mount.OnTrackingWrite = write => mount.TrackingSeenAfter = write == on ? TimeSpan.FromMilliseconds(150) : TimeSpan.Zero;
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, null).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
         [Test]
         public async Task A_mount_that_keeps_tracking_ends_the_live_readout_as_tracking_not_off() {
             // #2072 — the mount accepts tracking off and keeps tracking: the readout would take its turn for knob motion.

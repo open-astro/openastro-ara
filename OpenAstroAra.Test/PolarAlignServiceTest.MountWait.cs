@@ -258,6 +258,66 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
+        /// <summary>A mount that connects again after the second photo, while its driver reads as <paramref name="answers"/> says from
+        /// the first reading after the wait on: the reading's number (from 1).</summary>
+        private static (PolarAlignService Svc, FakeGemMount Mount, WsRecorder Ws) ConnectsAgainBetweenTwoTurns(Action<FakeGemMount, int> answers) {
+            var mount = PolledGemAt(-4.0);
+            var ws = new WsRecorder();
+            var (svc, frames) = NewTurnStopService(mount, ws);
+            TimeSpan? back = null;
+            var reading = 0;
+            mount.OnFreshRead = _ => {
+                if (back is { } at && mount.Now - at >= PolarAlignService.MovesMountConnectedFor) {
+                    answers(mount, ++reading);
+                }
+            };
+            frames.OnFrame = n => {
+                if (n == 2) {
+                    mount.Reconnect();
+                    back = mount.Now;
+                }
+            };
+            return (svc, mount, ws);
+        }
+
+        // Hour angle and Dec still say that it stands where it stood.
+        [TestCase(1, TestName = "{m}(once)")]
+        [TestCase(int.MaxValue, TestName = "{m}(never again)")]
+        public async Task A_mount_that_does_not_tell_its_pier_side_after_the_wait_is_not_called_moved(int readings) {
+            var (svc, mount, ws) = ConnectsAgainBetweenTwoTurns((m, n) => m.PierSource = n <= readings ? PierSideSource.Unknown : PierSideSource.HourAngleModel);
+            using var _ = svc;
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, null).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            await StopQuicklyAsync(svc).ConfigureAwait(false);
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2), mount.Describe());
+        }
+
+        [TestCase(0, TestName = "{m}(told at once)")]
+        [TestCase(2, TestName = "{m}(told by the third reading)")]
+        public async Task A_mount_that_is_on_the_other_pier_side_after_the_wait_is_not_turned(int readingsWithout) {
+            var (svc, mount, ws) = ConnectsAgainBetweenTwoTurns((m, n) => m.PierSource = n <= readingsWithout ? PierSideSource.Unknown : PierSideSource.Opposite);
+            using var _ = svc;
+
+            await RunToAdjustingOrFailedAsync(svc, null).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.MountMoved), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(1), mount.Describe());
+        }
+
+        // Nobody touched it: the driver only gives no position for a while.
+        [TestCase(20, "adjusting", 2)]
+        [TestCase(40, "failed", 1)]
+        public async Task A_mount_that_gives_no_position_after_the_wait_is_asked_for_a_while(int readings, string state, int turns) {
+            var (svc, mount, ws) = ConnectsAgainBetweenTwoTurns((m, n) => m.FreshReadsFail = n <= readings ? 1 : 0);
+            using var _ = svc;
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, null).ConfigureAwait(false), Is.EqualTo(state), ErrorReason(ws) + " " + mount.Describe());
+            mount.OnFreshRead = null;
+            mount.FreshReadsFail = 0;
+            await StopQuicklyAsync(svc).ConfigureAwait(false);
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(turns), mount.Describe());
+        }
+
         // The mount connects again after a photo, and somebody turns it while Ara waits for its position.
         [Test]
         public async Task A_mount_that_was_moved_while_a_turn_waited_for_it_is_not_turned() {

@@ -839,12 +839,12 @@ namespace OpenAstroAra.Server.Services {
                 LogTrackingEnableFailed(ex);
                 return false;
             }
-            var deadline = DateTimeOffset.UtcNow + TrackingConfirmTimeout;
+            var since = Clock.GetTimestamp();
             while (!await IsTrackingAsync(ct).ConfigureAwait(false)) {
-                if (DateTimeOffset.UtcNow >= deadline) {
+                if (Clock.GetElapsedTime(since) >= TrackingConfirmTimeout) {
                     return false;
                 }
-                await Task.Delay(TrackingConfirmPoll, ct).ConfigureAwait(false);
+                await Task.Delay(TrackingConfirmPoll, Clock, ct).ConfigureAwait(false);
             }
             return true;
         }
@@ -1340,7 +1340,7 @@ namespace OpenAstroAra.Server.Services {
                 throw MeasurementLostItsCamera(lost);
             }
             // The turns left were checked from where it stood, and a person can have been at the mount.
-            var stands = await ReadLivePointingAsync(site, gen, ct).ConfigureAwait(false);
+            var stands = await ReadLivePointingAsync(site, gen, ct, stood).ConfigureAwait(false);
             _measurementCameraWaited += Clock.GetElapsedTime(since);
             if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
                 LogMovedInCameraWait(stood?.HaHours, stood?.DecDeg, stood?.Side, stands?.HaHours, stands?.DecDeg, stands?.Side);
@@ -1351,15 +1351,16 @@ namespace OpenAstroAra.Server.Services {
             return true;
         }
 
-        /// <summary>Whether a mount that does not track still points where it did: the same pier side, and each axis within
-        /// <see cref="StandingToleranceDeg"/>. The hour angle counts as it is, not as a distance on the sky: near the pole a
-        /// big turn of the RA axis is a small one there. A reading that is missing says nothing, so it is not "yes".
+        /// <summary>Whether a mount that does not track still points where it did: the same pier side, where both readings tell it,
+        /// and each axis within <see cref="StandingToleranceDeg"/>. The hour angle counts as it is, not as a distance on the sky:
+        /// near the pole a big turn of the RA axis is a small one there. A reading that is missing says nothing, so it is not "yes".
         /// <para>A mount that reports J2000 so near the pole (<see cref="Pointing.OwnHaHours"/>): the two poles are about 0.15°
         /// apart, so the hour angle of date turns with the sky when the mount only calls its numbers J2000, and says nothing at
         /// the pole itself. There it stands too when its own hour angle is unchanged, or went with the sky
         /// (<paramref name="skyTurnDeg"/>, at most <see cref="MinTrackingAllowanceDeg"/>).</para></summary>
         private static bool StandsWhereItStood(Pointing? before, Pointing? now, double skyTurnDeg) {
-            if (before is not { } b || now is not { } n || b.Side != n.Side || Math.Abs(n.DecDeg - b.DecDeg) > StandingToleranceDeg) {
+            if (before is not { } b || now is not { } n || Math.Abs(n.DecDeg - b.DecDeg) > StandingToleranceDeg
+                    || (b.Side != n.Side && b.Side != PierSide.pierUnknown && n.Side != PierSide.pierUnknown)) {
                 return false;
             }
             static double TurnDeg(double from, double to) => WrapHours(to - from) * 15.0;
@@ -2131,8 +2132,9 @@ namespace OpenAstroAra.Server.Services {
         /// <param name="stopUnconfirmed">#2066 — the run's exit could not confirm its stop, and this error carries the
         /// cut-power sentence itself (no <c>mount_did_not_stop</c> follows): an app that words the end from
         /// <paramref name="stoppedBy"/> keeps the warning. Sent only when true.</param>
-        /// <param name="cause">#2067 — for <c>slew_failed</c>: which of its causes it was (<see cref="CauseKeptTurning"/>, …), so the
-        /// app words the end in its own language; left out when there is no token for it.</param>
+        /// <param name="cause">#2067 — for <c>slew_failed</c> (<see cref="CauseKeptTurning"/>, …) and <c>not_safe_here</c>
+        /// (<see cref="CauseNoTurnLeftFromHome"/>): which of its causes it was, so the app words the end in its own language; left out
+        /// when there is no token for it.</param>
         private Task PublishErrorAsync(string reason, string message, string? stoppedBy = null, bool stopUnconfirmed = false,
                 string? cause = null) {
             var payload = new JsonObject {

@@ -90,7 +90,7 @@ namespace OpenAstroAra.Server.Services {
             } finally {
                 _ownTrackingWrites = _mount.TrackingWriteCount; // a refused or thrown write is still ours
             }
-            var deadline = DateTimeOffset.UtcNow + TrackingConfirmTimeout;
+            var since = Clock.GetTimestamp();
             while (true) {
                 var (connected, tracking, slewing) = await ReadMountForReadoutAsync(ct).ConfigureAwait(false);
                 if (!accepted && (!connected || tracking)) {
@@ -101,12 +101,12 @@ namespace OpenAstroAra.Server.Services {
                     LogTrackingOffConfirmed();
                     return stoppedAt;
                 }
-                if (DateTimeOffset.UtcNow >= deadline) {
+                if (Clock.GetElapsedTime(since) >= TrackingConfirmTimeout) {
                     LogTrackingStayedOn(TrackingConfirmTimeout.TotalSeconds, connected, tracking, slewing);
                     throw new RoutineFailedException(TrackingNotOff,
                         !connected ? MountGoneMessage : tracking ? TrackingStayedOnMessage : MountMovingMessage);
                 }
-                await Task.Delay(TrackingConfirmPoll, ct).ConfigureAwait(false);
+                await Task.Delay(TrackingConfirmPoll, Clock, ct).ConfigureAwait(false);
             }
         }
 

@@ -103,6 +103,8 @@ namespace OpenAstroAra.Test.PolarAlign {
         HourAngleModel,
         /// <summary>From the mount's own (believed) mechanical pose.</summary>
         Mechanical,
+        /// <summary>The side the mount is not on: what a mount says that somebody put on the other side.</summary>
+        Opposite,
         /// <summary>Always <c>pierUnknown</c>.</summary>
         Unknown,
         /// <summary>The read fails; the mediator answers <c>pierUnknown</c> and <see cref="IMountMotionControl.ReadNowAsync"/> too.</summary>
