@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -136,19 +138,28 @@ class _Rig implements SequenceClient {
     return SequenceDetail(id: id, body: bodies[id]!);
   }
 
+  /// Holds back the answer to the next read of the list, which says what was so
+  /// when it was asked.
+  Completer<void>? holdList;
+
   @override
-  Future<SequencePage> list({int limit = 50, String? cursor}) async =>
-      SequencePage(
-        items: [
-          for (final id in bodies.keys)
-            SequenceListItem(
-              id: id,
-              description: descriptions[id],
-              modifiedUtc: changed[id],
-              currentRunState: runs[id],
-            ),
-        ],
-      );
+  Future<SequencePage> list({int limit = 50, String? cursor}) async {
+    final page = SequencePage(
+      items: [
+        for (final id in bodies.keys)
+          SequenceListItem(
+            id: id,
+            description: descriptions[id],
+            modifiedUtc: changed[id],
+            currentRunState: runs[id],
+          ),
+      ],
+    );
+    final hold = holdList;
+    holdList = null;
+    await hold?.future;
+    return page;
+  }
 
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async =>
@@ -320,6 +331,7 @@ ProviderContainer _device(
   bool guider = false,
   bool connected = true,
   List<CustomTarget> recent = const [],
+  Future<void>? catalogReady,
 }) {
   final c = ProviderContainer(
     overrides: [
@@ -349,7 +361,9 @@ ProviderContainer _device(
         ],
       ),
       dsoCatalogProvider.overrideWith(
-        (ref) async => const [
+        (ref) async {
+          await catalogReady;
+          return const [
           PlanningDso(
             id: 'NGC0224',
             name: 'Andromeda Galaxy',
@@ -359,7 +373,8 @@ ProviderContainer _device(
             decDeg: 41.3,
             aliases: ['M 31'],
           ),
-        ],
+        ];
+        },
       ),
     ],
   );
@@ -1341,6 +1356,63 @@ void main() {
       phone.read(simpleRunProvider.notifier).newPlan();
     };
     expect((await _open(phone)).targets, isEmpty);
+  });
+
+  test('a start is seen when an older read of the rig ends during the new one', () async {
+    await _queue(phone, _m31, _lrgb);
+    final desk = _device(rig);
+    final read = desk.read(simpleRunProvider.notifier).readFromRig;
+    final older = rig.holdList = Completer<void>();
+    unawaited(read(openWaiting: false));
+    rig.runs['seq-1'] = SequenceRunState.running;
+    final newer = rig.holdList = Completer<void>();
+    unawaited(read(openWaiting: false));
+    older.complete();
+    await pumpEventQueue();
+    expect(desk.read(simpleRunProvider).started, isFalse, reason: 'the older read is shown');
+    expect(desk.read(selectedSequenceIdProvider), isNull);
+    newer.complete();
+    await pumpEventQueue();
+    expect(desk.read(simpleRunProvider).started, isTrue);
+    expect(desk.read(selectedSequenceIdProvider), 'seq-1');
+  });
+
+  test('an older read of the rig that ends last does not bring back the list before', () async {
+    await _queue(phone, _m31, _lrgb);
+    rig.runs['seq-1'] = SequenceRunState.running;
+    final desk = _device(rig);
+    final read = desk.read(simpleRunProvider.notifier).readFromRig;
+    final older = rig.holdList = Completer<void>();
+    unawaited(read());
+    rig.runs['seq-1'] = SequenceRunState.completed;
+    final next = await rig.create('M31', rig.bodies['seq-1']!, description: kSimpleQueueDescription);
+    rig.runs[next] = SequenceRunState.running;
+    await read();
+    expect(desk.read(simpleRunProvider).sequenceId, next);
+    older.complete();
+    await pumpEventQueue();
+    expect(desk.read(simpleRunProvider).sequenceId, next);
+  });
+
+  test('a start is seen when the short names come in while the rig answers', () async {
+    await _queue(phone, _m31, _lrgb);
+    final catalog = Completer<void>();
+    final desk = _device(rig, catalogReady: catalog.future);
+    final read = desk.read(simpleRunProvider.notifier).readFromRig;
+    await read(openWaiting: false);
+    expect(desk.read(simpleRunProvider).targets.single.tag, isNull);
+    rig.runs['seq-1'] = SequenceRunState.running;
+    final hold = rig.holdList = Completer<void>();
+    unawaited(read(openWaiting: false));
+    catalog.complete();
+    await pumpEventQueue();
+    expect(desk.read(simpleRunProvider).targets.single.tag, 'M 31');
+    hold.complete();
+    await pumpEventQueue();
+    final run = desk.read(simpleRunProvider);
+    expect(run.started, isTrue);
+    expect(run.targets.single.tag, 'M 31');
+    expect(desk.read(selectedSequenceIdProvider), 'seq-1');
   });
 
   test('a list counts as the one of tonight until the next dawn', () {
