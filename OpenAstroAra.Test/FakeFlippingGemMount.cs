@@ -317,6 +317,9 @@ namespace OpenAstroAra.Test {
         /// <summary>From now on a slew goes on until it is stopped, or until this is false again.</summary>
         public volatile bool SlewsGoOn;
 
+        /// <summary>Runs before the mount does or answers a request ("get slewing", "put sideofpier"): a test holds it back.</summary>
+        public volatile Action<string>? OnRequest;
+
         /// <summary>A slew is under way and somebody read that: the GoTo that started it has its answer.</summary>
         public bool SlewWasSeen {
             get {
@@ -393,6 +396,7 @@ namespace OpenAstroAra.Test {
 
         private string? Get(string path) {
             var name = path[(path.LastIndexOf('/') + 1)..];
+            OnRequest?.Invoke("get " + name);
             lock (_gate) {
                 switch (name) {
                     case "slewing":
@@ -447,6 +451,7 @@ namespace OpenAstroAra.Test {
             if (Housekeeping.Contains(name)) {
                 return null;
             }
+            OnRequest?.Invoke("put " + name);
             string command;
             string? refusal;
             lock (_gate) {

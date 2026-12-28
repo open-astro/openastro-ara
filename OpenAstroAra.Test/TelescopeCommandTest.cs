@@ -30,6 +30,7 @@ using OpenAstroAra.Sequencer.Trigger.Platesolving;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -531,21 +532,38 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.Gotos + mount.Parks, Is.EqualTo(before.Gotos + before.Parks + 1), "Resume runs the step again");
         }
 
-        // Some mounts start the flip on the write of the pier side: a stop then ends that move, and the GoTo must not follow it.
+        // Some mounts start the flip on the write of the pier side: a stop then ends that move, and the GoTo must not follow it. A stop
+        // that overtakes the write is sent again after it, whoever it came from.
         [Test]
-        public async Task A_stop_while_the_pier_side_write_moves_the_mount_drops_the_flips_GoTo() {
+        public async Task A_stop_while_the_pier_side_write_moves_the_mount_drops_the_flips_GoTo(
+                [Values(MountStopReasons.UserRequest, MountStopReasons.PoseUnverified, "the watchdog")] string by, [Values] bool overtakesIt) {
             using var mount = new FakeTelescopeDevice { CanSetPierSideValue = true };
             SlewUntilStopped(mount);
             using var written = new ManualResetEventSlim();
-            mount.OnSideOfPierWrite = () => { mount.IsSlewing = true; written.Set(); };
+            using var answer = new ManualResetEventSlim(!overtakesIt);
+            mount.OnSideOfPierWrite = () => {
+                if (overtakesIt) {
+                    written.Set();
+                    answer.Wait(TimeSpan.FromSeconds(15));
+                }
+                mount.IsSlewing = true;
+                written.Set();
+            };
             using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound, useSideOfPier: true);
 
             var flip = svc.MeridianFlip(Here, CancellationToken.None);
             Assert.That(written.Wait(TimeSpan.FromSeconds(15)), Is.True, "the pier side was never written");
-            await svc.AbortSlewAsync(CancellationToken.None);
+            if (by == "the watchdog") {
+                svc.StopSlew();
+                await Poll.UntilAsync(() => Task.FromResult(mount.Aborts == 1), TimeSpan.FromSeconds(15), "the watchdog's stop", TimeSpan.FromMilliseconds(5));
+            } else {
+                await svc.AbortSlewAsync(by, CancellationToken.None);
+            }
+            answer.Set();
 
             await Assert.ThatAsync(() => flip.WaitAsync(TimeSpan.FromSeconds(15)), Throws.InstanceOf<MountStoppedException>());
-            Assert.That(mount.Gotos, Is.Zero);
+            Assert.That(mount.IsSlewing, Is.False);
+            Assert.That((mount.Gotos, mount.PierSideWrites, mount.Aborts), Is.EqualTo((0, 1, overtakesIt ? 2 : 1)));
         }
 
         // ── Stall: the motion flag never clears ──────────────────────────────────────────────────────────────

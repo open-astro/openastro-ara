@@ -1672,5 +1672,35 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Notifications, Is.Empty);
             Assert.That(night.Guiding, Is.True);
         }
+
+        // The flip begins with the write of the pier side, on which some mounts start to move: a stop that comes just before it, or
+        // while it is on its way, holds the mount too.
+        [Test]
+        public async Task A_stop_at_a_flips_pier_side_write_holds_the_mount([Values] bool beforeIt, [Values] bool byAPerson) {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with {
+                FirstFlipConfirmed = true, AbortSlewTakes = TimeSpan.FromMilliseconds(100), FlipSafety = false, // no watchdog to end a flip that goes on
+            });
+            night.Mount.SlewsGoOn = true;
+            Task? stopped = null;
+            night.Mount.OnRequest = request => {
+                if (request == (beforeIt ? "get cansetpierside" : "put sideofpier")) {
+                    night.Mount.OnRequest = null;
+                    stopped = Task.Run(byAPerson ? () => night.PressStopMountAsync() : night.StopMountByReactionAsync);
+                    SpinWait.SpinUntil(() => night.Mount.Commands.Contains("abortslew"), TimeSpan.FromSeconds(15));
+                }
+            };
+
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            await stopped!.WaitAsync(TimeSpan.FromSeconds(15));
+            await Task.Delay(300); // nothing follows
+
+            Assert.That(night.Mount.Commands.Where(c => c is "abortslew" or "goto" || c.StartsWith("sideofpier", StringComparison.Ordinal)),
+                Is.EqualTo(beforeIt ? JustOneAbort : AbortedAgainBehindTheWrite), night.TimelineText);
+            Assert.That((night.Mount.MechanicalSide, night.Mount.Slewing), Is.EqualTo((PierSide.pierWest, false)));
+        }
+
+        private static readonly string[] JustOneAbort = ["abortslew"];
+        private static readonly string[] AbortedAgainBehindTheWrite = ["abortslew", "sideofpier=0", "abortslew"];
     }
 }

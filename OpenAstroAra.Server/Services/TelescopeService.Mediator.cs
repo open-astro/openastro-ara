@@ -1107,7 +1107,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             await ThrowIfPoseUnverifiedForSequenceAsync(client, "telescope.flip", token).ConfigureAwait(false);
         }
         if (_profileService?.ActiveProfile?.MeridianFlipSettings.UseSideOfPier == true) {
-            await CommandDestinationPierSideAsync(client, targetCoordinates, token).ConfigureAwait(false);
+            await CommandDestinationPierSideAsync(client, targetCoordinates, abortEpoch, token).ConfigureAwait(false);
         }
         var slewed = await GotoAsync(targetCoordinates, flip, token, abortEpoch).ConfigureAwait(false);
         RefreshCacheOnce();
@@ -1120,7 +1120,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // do the flip, as before. Best-effort by design — it never fails the flip on its own.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort pier-side hint ahead of the flip goto: any driver/HTTP failure here is logged and the goto still runs (the mount flips on its own past the meridian). CA1031's log-and-recover boundary applies.")]
-    private async Task CommandDestinationPierSideAsync(ITelescopeDevice client, Coordinates target, CancellationToken token) {
+    private async Task CommandDestinationPierSideAsync(ITelescopeDevice client, Coordinates target, long abortEpoch, CancellationToken token) {
         try {
             if (!client.CanSetPierSide) {
                 return;
@@ -1139,10 +1139,17 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             // A mount still moving at the bound gets the goto anyway (the executor's watchdog
             // owns that case), but say so in the log. Never a fault: the hint is best-effort.
             await Command(SlewCommandPolicy with { PublishFaults = false }).RunAsync(
-                MountRequest(client, "telescope.pierside", () => client.SideOfPier = side, c => !ReadSlewing(c)),
+                MountRequest(client, "telescope.pierside", () => {
+                    // #2067 — sent as any other move: a stop since the flip began drops it, and one that overtakes it is sent again.
+                    if (!SendMotion(NoteMotionDispatched(abortEpoch), client, "pier side", () => client.SideOfPier = side)) {
+                        throw new MountStoppedException();
+                    }
+                }, c => AbortedSince(abortEpoch) || !ReadSlewing(c)),
                 token).ConfigureAwait(false);
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             throw;
+        } catch (MountStoppedException) {
+            // Not sent. The goto after it is dropped for the same reason, and says who stopped the mount.
         } catch (SequenceEntityFailedException ex) when (ex.InnerException is null) {
             LogFlipPierSideStillMoving(); // stall at the bound, or the mount dropped mid-wait
         } catch (Exception ex) {
