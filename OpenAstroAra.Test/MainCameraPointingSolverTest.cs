@@ -57,8 +57,8 @@ namespace OpenAstroAra.Test {
         }
 
         private static MainCameraPointingSolver Solver(Mock<IProfileService> profileService, ICameraService? camera, IPlateSolverFactory? factory = null) =>
-            new(profileService.Object, factory ?? new Mock<IPlateSolverFactory>(MockBehavior.Strict).Object, Mock.Of<IImagingMediator>(),
-                Mock.Of<ITelescopeMediator>(), Mock.Of<IFilterWheelMediator>(), profileStore: null, camera: camera);
+            new(profileService.Object, factory ?? new Mock<IPlateSolverFactory>(MockBehavior.Strict).Object, Mock.Of<IPlateSolveCamera>(),
+                Mock.Of<ITelescopeMediator>(), Mock.Of<IPlateSolveFilterWheel>(), profileStore: null, camera: camera);
 
         [Test]
         public async Task Preflight_names_a_camera_that_is_not_connected() {
@@ -132,7 +132,7 @@ namespace OpenAstroAra.Test {
             var factory = new Mock<IPlateSolverFactory>();
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
-            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
                 .Returns(captureSolver.Object);
             var solver = Solver(profileService, Camera(EquipmentConnectionState.Connected, free: true).Object, factory.Object);
 
@@ -170,7 +170,7 @@ namespace OpenAstroAra.Test {
             var factory = new Mock<IPlateSolverFactory>();
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
-            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
                 .Returns(captureSolver.Object);
             var solver = Solver(profileService, Camera(EquipmentConnectionState.Connected, free: true).Object, factory.Object);
 
@@ -190,7 +190,7 @@ namespace OpenAstroAra.Test {
             var profileService = ProfileWithOptics(800, 3.8);
             profileService.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(settings.Object);
             var frame = new AnalysisFrame(new ushort[64 * 48], 64, 48, new DateTimeOffset(start));
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IPlateSolveCamera>();
             imaging.Setup(i => i.CaptureAndPrepareImage(It.IsAny<CaptureSequence>(), It.IsAny<OpenAstroAra.Core.Utility.PrepareImageParameters>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
                 .ReturnsAsync(CameraService.RenderForSolve(frame, new ExposureRequestDto(ExposureSec: 3, Gain: null), isBayered: false, cameraName: null, profile: null));
             var imageSolver = new Mock<IImageSolver>();
@@ -199,8 +199,8 @@ namespace OpenAstroAra.Test {
             var factory = new Mock<IPlateSolverFactory>();
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
-            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
-                .Returns(new CaptureSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), imaging.Object, Mock.Of<IFilterWheelMediator>()) { ImageSolver = imageSolver.Object });
+            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
+                .Returns(new CaptureSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), imaging.Object, Mock.Of<IPlateSolveFilterWheel>()) { ImageSolver = imageSolver.Object });
             var solver = Solver(profileService, Camera(EquipmentConnectionState.Connected, free: true).Object, factory.Object);
 
             var outcome = await solver.CaptureAndSolveAsync(3.0, (45.0, 85.0), blindFailover: false, CancellationToken.None);

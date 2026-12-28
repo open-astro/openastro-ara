@@ -16,7 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.PlateSolving;
@@ -41,7 +40,7 @@ namespace OpenAstroAra.Test {
         // Frames as given (the last one repeats); none of them solves unless `solves`.
         private async Task<PlateSolveResult> SolveAsync(StarCheck check, IImageData[] sky, bool solves = false, Action? atSolve = null, CancellationToken token = default) {
             _frames = 0;
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IPlateSolveCamera>();
             imaging.Setup(i => i.CaptureAndPrepareImage(It.IsAny<CaptureSequence>(), It.IsAny<PrepareImageParameters>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
                 .ReturnsAsync(() => {
                     var frame = sky[Math.Min(_frames++, sky.Length - 1)];
@@ -51,7 +50,7 @@ namespace OpenAstroAra.Test {
             solver.Setup(s => s.Solve(It.IsAny<IImageData>(), It.IsAny<PlateSolveParameter>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => atSolve?.Invoke())
                 .ReturnsAsync(() => new PlateSolveResult { Success = solves });
-            var loop = new CaptureSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), imaging.Object, Mock.Of<IFilterWheelMediator>()) { ImageSolver = solver.Object };
+            var loop = new CaptureSolver(Mock.Of<IPlateSolver>(), Mock.Of<IPlateSolver>(), imaging.Object, Mock.Of<IPlateSolveFilterWheel>()) { ImageSolver = solver.Object };
             return await loop.Solve(new CaptureSequence(),
                 new CaptureSolverParameter { FocalLength = 448, PixelSize = 3.76, Binning = 1, Attempts = 5, StarCheck = check }, null, null, token);
         }

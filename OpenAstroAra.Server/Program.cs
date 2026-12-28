@@ -1412,6 +1412,13 @@ public partial class Program {
         // Open/Close shutter, Park, FindHome and SlewAzimuth instructions drive the live Alpaca dome.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(
             sp => sp.GetRequiredService<DomeService>());
+        // #1545 / ADR 0023 rule 9 — the plate solvers' ports are the same live devices.
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveCamera>(sp => sp.GetRequiredService<CameraService>());
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveFilterWheel>(sp => sp.GetRequiredService<FilterWheelRouter>());
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveMount>(sp => sp.GetRequiredService<TelescopeService>());
+        builder.Services.AddSingleton<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveDome>(sp => sp.GetRequiredService<DomeService>());
+        // Centering holds its re-slew after a stop of the mount.
+        builder.Services.AddSingleton<IMountMotionControl>(sp => sp.GetRequiredService<TelescopeService>());
         // #1689 — the real follower (replaces the headless stub): turns the dome to keep the slit in front of the
         // mount. Hosted so its poll starts with the daemon and attaches itself to the DomeService.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.IDomeSynchronization>(sp =>

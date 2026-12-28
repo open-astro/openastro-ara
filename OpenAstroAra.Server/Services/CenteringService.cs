@@ -61,10 +61,11 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     private readonly IProfileService profileService;
     private readonly IProfileStore? profileStore;
     private readonly IPlateSolverFactory plateSolverFactory;
-    private readonly IImagingMediator imagingMediator;
-    private readonly ITelescopeMediator telescopeMediator;
-    private readonly IFilterWheelMediator filterWheelMediator;
-    private readonly IDomeMediator domeMediator;
+    private readonly IPlateSolveCamera camera;
+    private readonly IPlateSolveMount mount;
+    private readonly IMountMotionControl mountMotion;
+    private readonly IPlateSolveFilterWheel filterWheel;
+    private readonly IPlateSolveDome dome;
     private readonly IDomeFollower domeFollower;
     private readonly IRotatorMediator? rotatorMediator; // §38 rotation fidelity — null on rigs without a rotator
     // The main camera's orientation on the sky after each Center, for the stars' stretch direction on later lights.
@@ -77,10 +78,11 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     public CenteringService(
             IProfileService profileService,
             IPlateSolverFactory plateSolverFactory,
-            IImagingMediator imagingMediator,
-            ITelescopeMediator telescopeMediator,
-            IFilterWheelMediator filterWheelMediator,
-            IDomeMediator domeMediator,
+            IPlateSolveCamera camera,
+            IPlateSolveMount mount,
+            IMountMotionControl mountMotion,
+            IPlateSolveFilterWheel filterWheel,
+            IPlateSolveDome dome,
             IDomeFollower domeFollower,
             IRotatorMediator? rotatorMediator = null,
             IProfileStore? profileStore = null,
@@ -94,10 +96,11 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         this.autofocusRuns = autofocusRuns;
         this.profileService = profileService;
         this.plateSolverFactory = plateSolverFactory;
-        this.imagingMediator = imagingMediator;
-        this.telescopeMediator = telescopeMediator;
-        this.filterWheelMediator = filterWheelMediator;
-        this.domeMediator = domeMediator;
+        this.camera = camera;
+        this.mount = mount;
+        this.mountMotion = mountMotion;
+        this.filterWheel = filterWheel;
+        this.dome = dome;
         this.domeFollower = domeFollower;
         this.rotatorMediator = rotatorMediator;
             this.profileStore = profileStore;
@@ -119,11 +122,10 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     /// <summary>#2067 — each re-slew looks for a stop of the mount only from its own start on. One that came while a picture was
     /// taken or solved (the mount stood still) must hold it too: this throws after any stop since now.</summary>
     private Action HoldAfterMountStop() {
-        var stops = telescopeMediator as IMountMotionControl;
-        var since = stops?.AbortEpoch;
+        var since = mountMotion.AbortEpoch;
         return () => {
-            if (stops is not null && since is long from && stops.AbortEpoch != from) {
-                throw new MountStoppedException { ByPerson = MountStopWatch.MadeByPerson(stops, from) };
+            if (mountMotion.AbortEpoch != since) {
+                throw new MountStoppedException { ByPerson = MountStopWatch.MadeByPerson(mountMotion, since) };
             }
         };
     }
@@ -196,7 +198,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         var plateSolver = plateSolverFactory.GetPlateSolver(settings);
         var blindSolver = plateSolverFactory.GetBlindSolver(settings);
         var centeringSolver = plateSolverFactory.GetCenteringSolver(
-            plateSolver, blindSolver, imagingMediator, telescopeMediator, filterWheelMediator, domeMediator, domeFollower);
+            plateSolver, blindSolver, camera, mount, filterWheel, dome, domeFollower);
 
         // The solve exposure (SNAPSHOT so it isn't catalogued); the loop re-uses it each attempt.
         var sequence = new CaptureSequence(
