@@ -70,6 +70,8 @@ namespace OpenAstroAra.Test {
 
             public bool RefusesToClear { get; set; }
 
+            public bool RefusesToStop { get; set; }
+
             public CalibratingGuider() {
                 Server.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
                 Server.OnRpc("get_pixel_scale", JsonValue.Create(6.45));
@@ -144,6 +146,7 @@ namespace OpenAstroAra.Test {
                 bool calibrating, open;
                 lock (_gate) {
                     _commands.Add("stop_capture");
+                    if (RefusesToStop) { throw new InvalidOperationException("busy"); }
                     calibrating = _state == "Calibrating";
                     open = _requestOpen;
                     _state = "Stopped";
@@ -407,6 +410,52 @@ namespace OpenAstroAra.Test {
             Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);
             Assert.That(guider.LastStartError, Is.EqualTo("DEC Calibration Failed: star did not move enough"));
             Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("stop_capture"));
+        }
+
+        [Test]
+        public async Task A_new_calibration_on_a_guider_that_guides_stops_it_first() {
+            // #2361 — it answered "guiding" with nothing done, and Ara took that for a new calibration.
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            _fake.Put("Guiding");
+            var start = guider.StartGuiding(true, NoProgress, CancellationToken.None);
+            await CalibratingAsync().ConfigureAwait(false);
+            await _fake.CompleteCalibrationAsync().ConfigureAwait(false);
+
+            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.True, guider.LastStartError);
+            Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("stop_capture, guide"));
+        }
+
+        [Test]
+        public async Task A_start_that_wants_no_new_calibration_leaves_a_guider_that_guides_alone() {
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            _fake.Put("Guiding");
+
+            Assert.That(await guider.StartGuiding(false, NoProgress, CancellationToken.None).WaitAsync(Soon).ConfigureAwait(false), Is.True);
+            Assert.That(_fake.Commands, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_second_start_that_waited_for_a_new_calibration_does_not_ask_for_another() {
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            var first = guider.StartGuiding(true, NoProgress, CancellationToken.None);
+            var second = guider.StartGuiding(true, NoProgress, CancellationToken.None);
+            await CalibratingAsync().ConfigureAwait(false);
+            await _fake.CompleteCalibrationAsync().ConfigureAwait(false);
+
+            Assert.That(await first.WaitAsync(Soon).ConfigureAwait(false), Is.True, guider.LastStartError);
+            Assert.That(await second.WaitAsync(Soon).ConfigureAwait(false), Is.True, guider.LastStartError);
+            Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("guide"));
+        }
+
+        [Test]
+        public async Task Guiding_that_does_not_stop_for_a_new_calibration_fails_the_start() {
+            using var guider = await ConnectAsync().ConfigureAwait(false);
+            _fake.Put("Guiding");
+            _fake.RefusesToStop = true;
+
+            Assert.That(await guider.StartGuiding(true, NoProgress, CancellationToken.None).WaitAsync(Soon).ConfigureAwait(false), Is.False);
+            Assert.That(guider.LastStartError, Is.EqualTo("guiding did not stop for the new calibration"));
+            Assert.That(_fake.Count("guide"), Is.Zero);
         }
 
         private async Task<GuiderService> ConnectedServiceAsync(IProfileStore? store = null) {
