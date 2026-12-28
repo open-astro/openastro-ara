@@ -213,6 +213,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     PositionUnverified = PoseTrust.Reason is not null,
                     PositionUnverifiedReason = PoseTrust.Reason,
                     SideOfPier = PierSideWord(_sideOfPier),
+                    MountEpoch = _equatorialSystemKnown ? MapEpoch(_equatorialSystemRaw).ToString() : null,
                 }
                 : IdleRuntime;
             var caps = connected ? _capabilities : null;
@@ -509,13 +510,17 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
             client = _lifecycle.Live;
         }
+        if (!TryReadEpoch(request.Epoch, out var named)) {
+            throw new ArgumentException(UnknownEpochMessage, nameof(request));
+        }
+        var place = new AskedPlace(request.RightAscensionHours, request.DeclinationDegrees, named ?? (sync ? null : Epoch.JNOW));
         if (Binds(MoveRule.Range) && IsCoordinateOutOfRange(request.RightAscensionHours, request.DeclinationDegrees)) {
             throw new ArgumentOutOfRangeException(nameof(request), request,
                 "RightAscensionHours must be in [0, 24) and DeclinationDegrees in [-90, 90].");
         }
         if (!sync && !IsCoordinateOutOfRange(request.RightAscensionHours, request.DeclinationDegrees)) {
             // #2044, #1589, #2073 — the target's limits (horizon, clearance, counterweight), after its range (an out-of-range target keeps the range answer).
-            var target = new Coordinates(request.RightAscensionHours, request.DeclinationDegrees, Epoch.J2000, Coordinates.RAType.Hours);
+            var target = new Coordinates(place.RaHours, place.DecDegrees, named ?? Epoch.JNOW, Coordinates.RAType.Hours);
             if (MoveAdmission.LimitRefusal(MoveAsker.Person, _profileStore, target, MountAlignmentMode, _logger) is { } limit) {
                 throw limit;
             }
@@ -529,28 +534,64 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             LogMountOpRejectedClock(request.Sync == true ? "telescope.sync" : "telescope.slew", clockRefusal);
             throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
         }
-        var ra = request.RightAscensionHours;
-        var dec = request.DeclinationDegrees;
         if (clockRefusal is not null) {
             // #2071 — a clock push is running (the app's time sync just after it connects), or a host clock step is
             // about to start one: wait for it, as a sequencer GoTo does, instead of refusing a GoTo the push is about
             // to allow. A GoTo is noted as a move from its request (#2066), so a stop during the wait wins over it.
-            return SlewOnceMountClockSettledAsync(ra, dec, sync, idempotencyKey, sync ? null : NoteMotionRequested().Token, ct);
+            return SlewOnceMountClockSettledAsync(place, idempotencyKey, sync ? null : NoteMotionRequested().Token, ct);
         }
         // A sync moves nothing, so guiding carries on, and it is allowed while the position is
         // unverified (#2070). The checks above still throw synchronously.
         if (sync) {
-            return Task.FromResult(DispatchSlew(client, ra, dec, sync: true, idempotencyKey, motion: null));
+            return SyncAsync(client, place, idempotencyKey, ct);
         }
-        // #2073 — read before the pose check and the guider stop (up to StopGuidingBeforeMoveTimeout): an
+        // #2073 — read before the pose check, the read of the mount's frame (#2367) and the guider stop (up to StopGuidingBeforeMoveTimeout): an
         // abort or an emergency stop that lands after this request must win over its goto. See SlewInBackground.
         // #2066 — noted as a move from here, not from its send: a raced GoTo's second abort must not go out while this
         // one waits for the guider and then race its PUT.
-        return SlewAfterGuidingStoppedAsync(client, ra, dec, idempotencyKey, NoteMotionRequested().Token, ct);
+        return SlewAfterGuidingStoppedAsync(client, place, idempotencyKey, NoteMotionRequested().Token, ct);
     }
 
-    private async Task<OperationAcceptedDto> SlewOnceMountClockSettledAsync(double ra, double dec, bool sync,
-            string? idempotencyKey, long? motion, CancellationToken ct) {
+    /// <summary>#2367 — the place a person's GoTo or sync names. With no <paramref name="Epoch"/> (a sync that names none) the
+    /// numbers are in the mount's own frame already: the app converts a solve itself before it syncs.</summary>
+    private readonly record struct AskedPlace(double RaHours, double DecDegrees, Epoch? Epoch);
+
+    /// <summary>#2367 — the epoch a slew request names, <c>J2000</c> or <c>JNOW</c>; null when it names none. False for any other
+    /// word.</summary>
+    internal static bool TryReadEpoch(string? word, out Epoch? epoch) {
+        (var known, epoch) = word switch {
+            null => (true, (Epoch?)null),
+            nameof(Epoch.J2000) => (true, Epoch.J2000),
+            nameof(Epoch.JNOW) => (true, Epoch.JNOW),
+            _ => (false, null),
+        };
+        return known;
+    }
+
+    internal const string UnknownEpochMessage = "epoch must be J2000 or JNOW, or left out.";
+
+    /// <summary>#2367 — <paramref name="place"/> in the frame the mount reports, by the rule of a plan's GoTo. A mount whose frame
+    /// cannot be read is refused (<c>mount-frame-unknown</c>): a guess lands about a third of a degree off.</summary>
+    private async Task<(double RaHours, double DecDegrees)> InMountFrameAsync(ITelescopeDevice client, AskedPlace place, string op, string what, CancellationToken ct) {
+        if (place.Epoch is not { } epoch) {
+            return (place.RaHours, place.DecDegrees);
+        }
+        if (await ResolveEquatorialSystemAsync(client, ct).ConfigureAwait(false) is not { } system) {
+            LogMountOpRejectedUnknownSystem(op);
+            throw new RefusalException(RefusalCatalog.MountFrameUnknown,
+                $"The mount has not said which coordinates it uses (J2000 or JNow), so the {what} was not sent. Check the mount's connection and try again.");
+        }
+        var target = TransformBestEffort(new Coordinates(place.RaHours, place.DecDegrees, epoch, Coordinates.RAType.Hours), MapSlewEpoch(system));
+        return (WrapRaHours(target.RA), target.Dec);
+    }
+
+    private async Task<OperationAcceptedDto> SyncAsync(ITelescopeDevice client, AskedPlace place, string? idempotencyKey, CancellationToken ct) {
+        var (ra, dec) = await InMountFrameAsync(client, place, "telescope.sync", "sync", ct).ConfigureAwait(false);
+        return DispatchSlew(client, ra, dec, sync: true, idempotencyKey, motion: null);
+    }
+
+    // With no motion it is a sync.
+    private async Task<OperationAcceptedDto> SlewOnceMountClockSettledAsync(AskedPlace place, string? idempotencyKey, long? motion, CancellationToken ct) {
         string? clockRefusal;
         try {
             clockRefusal = await MountClockRefusalAfterPushAsync(ct).ConfigureAwait(false);
@@ -571,23 +612,27 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 NoteMotionFailed(m);
             }
             if (clockRefusal is not null) {
-                LogMountOpRejectedClock(sync ? "telescope.sync" : "telescope.slew", clockRefusal);
+                LogMountOpRejectedClock(motion is null ? "telescope.sync" : "telescope.slew", clockRefusal);
                 throw new RefusalException(RefusalCatalog.MountClockNotVerified, clockRefusal);
             }
             throw new InvalidOperationException("telescope is not connected");
         }
         return motion is { } token
-            ? await SlewAfterGuidingStoppedAsync(client, ra, dec, idempotencyKey, token, ct).ConfigureAwait(false)
-            : DispatchSlew(client, ra, dec, sync: true, idempotencyKey, motion: null);
+            ? await SlewAfterGuidingStoppedAsync(client, place, idempotencyKey, token, ct).ConfigureAwait(false)
+            : await SyncAsync(client, place, idempotencyKey, ct).ConfigureAwait(false);
     }
 
-    private async Task<OperationAcceptedDto> SlewAfterGuidingStoppedAsync(ITelescopeDevice client, double ra, double dec, string? idempotencyKey, long motion, CancellationToken ct) {
+    private async Task<OperationAcceptedDto> SlewAfterGuidingStoppedAsync(ITelescopeDevice client, AskedPlace place, string? idempotencyKey, long motion, CancellationToken ct) {
+        double ra, dec;
         try {
             // #2070 — before the guider stops: a refused GoTo leaves everything as it was. force does not bypass it.
             // It runs before SlewInBackground's TryEnableTracking (#2073), so a refused GoTo turns nothing on.
             if (MoveAdmission.Binds(MoveAsker.Person, MoveKind.Slew, MoveRule.Pose)) {
                 await ThrowIfPoseUnverifiedAsync(client, "slew", ct).ConfigureAwait(false);
             }
+            // #2367 — before the guider stops, for the same reason. The read may take seconds right after a connect: the GoTo is
+            // noted already, so a stop meanwhile drops it.
+            (ra, dec) = await InMountFrameAsync(client, place, "telescope.slew", "GoTo", ct).ConfigureAwait(false);
             await StopGuidingBeforeMountMoveAsync("slew").ConfigureAwait(false);
         } catch {
             NoteMotionFailed(motion);
@@ -596,6 +641,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         return DispatchSlew(client, ra, dec, sync: false, idempotencyKey, motion);
     }
 
+    // ra and dec are in the mount's own frame (#2367), as everything here and in SlewInBackground that is held against its position.
     private OperationAcceptedDto DispatchSlew(ITelescopeDevice client, double ra, double dec, bool sync, string? idempotencyKey, long? motion) {
         NoteMountCommand(w => w.NoteMotionCommanded());
         lock (_gate) {

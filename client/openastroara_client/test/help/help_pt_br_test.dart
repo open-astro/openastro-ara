@@ -29,7 +29,7 @@ const _stillEnglish = {
   'eq.dome.': 4,
   'eq.safety.': 3,
   'eq.camera.': 3,
-  'eq.mount.': 3,
+  'eq.mount.': 2,
   'eq.rotator.': 3,
   'eq.switch.': 2,
   'diagnostics.mode': 1,
@@ -261,8 +261,12 @@ void main() {
         ).allMatches(entry.substring(entry.indexOf('body:'))))
           m[1]!,
       }.where(
-        // The name of the look itself; no button has it.
-        (name) => en[name] != ptWords[name] && name != 'shellSimpleMode',
+        // The name of the look itself, which no button has, and of the Planning
+        // tab, whose page has the English word too, as the tab's id.
+        (name) =>
+            en[name] != ptWords[name] &&
+            name != 'shellSimpleMode' &&
+            name != 'appShellTabPlanning',
       );
       // The files with its info button, and those listed below.
       final pages = {

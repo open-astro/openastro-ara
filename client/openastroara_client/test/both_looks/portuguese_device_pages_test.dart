@@ -37,7 +37,7 @@ const _pages = [
 /// What the rig names, and words that both languages share.
 const _shared = {
   'ASI2600MC', 'Mount', 'EAF', 'EFW', 'Rotator', 'Flat panel', 'Dome', 'Weather', 'Safety', 'Power box › Fan', //
-  'L', 'R', 'G', 'B', 'Ha', 'Hα', 'OIII', 'SII', 'Sensor', 'Driver', 'Dec (°)', 'Offset', 'Latitude', 'Longitude',
+  'L', 'R', 'G', 'B', 'Ha', 'Hα', 'OIII', 'SII', 'Sensor', 'Driver', 'Dec (°, JNow)', 'Offset', 'Latitude', 'Longitude',
   '1.2', // the version of a driver
 };
 

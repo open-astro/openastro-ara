@@ -328,7 +328,10 @@ public sealed record TelescopeStateDto(
     // ("east" | "west", null when the mount cannot say).
     double? AltitudeDegrees = null,
     double? AzimuthDegrees = null,
-    string? SideOfPier = null);
+    string? SideOfPier = null,
+    // #2367 — the frame of the RA/Dec and target RA/Dec above, as the mount reports it: "J2000" or "JNOW" (as the
+    // mount_epoch of verify-position). Null until it was read.
+    string? MountEpoch = null);
 
 /// <summary>#2070 — one mount whose position is unverified, as the daemon keeps it across restarts.</summary>
 public sealed record MountPoseEntry(string DeviceId, string Reason);
@@ -339,11 +342,15 @@ public sealed record MountPoseFile(IReadOnlyList<MountPoseEntry> Unverified);
 /// <param name="Force">A slew while a sequence run is in progress stops guiding and pauses the run,
 /// so it is refused (409) unless the caller says it knows: the client asks, then repeats with
 /// <c>force: true</c>. A sync never moves the mount and is never refused.</param>
+/// <param name="Epoch">#2367 — the frame of the two coordinates: <c>J2000</c> or <c>JNOW</c>. The daemon puts them in the
+/// frame the mount reports. With none, a GoTo is in JNOW, and the coordinates of a sync are in the mount's own frame
+/// already and go to it unchanged.</param>
 public sealed record SlewRequestDto(
     double RightAscensionHours,
     double DeclinationDegrees,
     bool? Sync = false,
-    bool? Force = false);
+    bool? Force = false,
+    string? Epoch = null);
 
 public sealed record ParkRequestDto(string? Reason = null);
 

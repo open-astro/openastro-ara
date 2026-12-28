@@ -2224,6 +2224,9 @@ const Map<String, Help> helpRegistry = {
     title: 'GoTo coordinates',
     body:
         'Slews the mount to the entered right ascension (in hours, 0–24) and declination (in degrees, −90 to +90). '
+        'Both are JNow: the coordinates of today\'s sky. A catalogue usually gives J2000, and those numbers land about '
+        'a third of a degree off here; type them in the Planning flow instead. Ara converts the target to the '
+        'coordinates your mount uses, so the position shown above can differ a little from what you typed.\n\n'
         'This is a raw coordinate slew — no plate-solve verification afterward, so the target lands only as accurately '
         'as your alignment. For framing a target for imaging, prefer the Planning flow, which slews AND centers with '
         'plate solving. Never GoTo blindly with the telescope near obstructions.',

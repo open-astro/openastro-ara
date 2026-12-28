@@ -100,6 +100,10 @@ public static class RefusalCatalog {
     // A GoTo, Sync, Center or polar alignment before the mount's clock is set from the synced rig clock and checked (#2071).
     public static readonly RefusalCause MountClockNotVerified = new("mount-clock-not-verified", 409, "Mount clock not verified");
 
+    // #2367 — a GoTo, or a sync that names its epoch, while the mount's coordinate system (J2000 or JNOW) cannot be read: the
+    // place cannot be put in the mount's frame without a guess.
+    public static readonly RefusalCause MountFrameUnknown = new("mount-frame-unknown", 409, "The mount's coordinate system is not known");
+
     // Slice 2: End Night (#1901).
     public static readonly RefusalCause EndNightInProgress = new("end-night-in-progress", 409, "End Night is already running");
     // #1185 — one plan at a time: another plan's run is not over (starting, running, paused, waiting for the person or
@@ -165,6 +169,6 @@ public static class RefusalCatalog {
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
-        DomeNotOpen, GuideBinningUnknown,
+        DomeNotOpen, GuideBinningUnknown, MountFrameUnknown,
     ];
 }
