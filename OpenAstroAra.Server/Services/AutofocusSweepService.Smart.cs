@@ -454,9 +454,9 @@ public sealed partial class AutofocusSweepService {
 
     /// <summary>Land on <paramref name="position"/> from above — the direction the calibration's samples
     /// were approached from — through the backlash overshoot, so the focuser rests on the same side of its
-    /// backlash as the calibration's best.</summary>
+    /// backlash as the calibration's best.
     /// The overshoot stops at the top of the travel: a focuser refuses a move past its MaxStep, and a target at
-    /// the very top has no room above it, so it is moved to directly.
+    /// the very top has no room above it, so it is moved to directly.</summary>
     private async Task LandFromAboveAsync(int position, Landing landing, CancellationToken token) {
         await GoAboveAsync(position, landing, token).ConfigureAwait(false);
         await _focuser.MoveToAsync(position, token).ConfigureAwait(false);

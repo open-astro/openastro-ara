@@ -132,6 +132,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(moves, Is.Empty);
             Assert.That(tracker.Snapshot().Reason, Is.EqualTo("the focuser does not say where it is"));
+            Assert.That(tracker.Snapshot().StartPosition, Is.Null, "the record shows no start position that nobody read");
             Assert.That(autofocus.CurrentFocus, Is.Null);
         }
 

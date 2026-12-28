@@ -112,10 +112,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Focuser {
             var reading = focuser.GetReading();
             if (!reading.Connected) {
                 i.Add(Loc.Instance["LblFocuserNotConnected"]);
-            } else {
-                if (reading.Temperature is null) {
-                    i.Add(Loc.Instance["Lbl_SequenceItem_Focuser_MoveFocuserByTemperature_Validation_NoTemperature"]);
-                }
+            } else if (reading.Temperature is null) {
+                i.Add(Loc.Instance["Lbl_SequenceItem_Focuser_MoveFocuserByTemperature_Validation_NoTemperature"]);
             }
             Issues = i;
             return i.Count == 0;

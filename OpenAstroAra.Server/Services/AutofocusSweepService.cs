@@ -243,7 +243,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         _exposure = settings.ExposureSeconds;
         _climbOver = false;
         _restoreLanding = null;
-        var startPosition = _focuser.GetPosition() ?? 0; // unknown: RunSweepCoreAsync rejects the run before a move
+        var startPosition = _focuser.GetPosition();
         var started = DateTimeOffset.UtcNow;
         var smartMode = _profiles.GetFocusCalibration() is not null;
         _tracker?.Begin(
