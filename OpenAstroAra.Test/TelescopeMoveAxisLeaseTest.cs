@@ -824,12 +824,29 @@ namespace OpenAstroAra.Test {
         }
 
         // #2067 — a start whose answer never came may have started the motor, and whoever asked for it is told it failed: the axis
-        // is stopped at once, with a lease or without. A start the driver refused needs none.
-        [TestCase(true, 3000)]
-        [TestCase(true, null)]
-        [TestCase(false, 3000)]
-        public async Task A_start_with_no_answer_is_stopped_at_once(bool noAnswer, int? leaseMs) {
-            using var device = new FakeTelescopeDevice { MoveAxisThrows = noAnswer ? new TimeoutException("no answer") : new ASCOM.DriverException("refused") };
+        // is stopped at once, with a lease or without. So is one that ended with a driver error which says nothing (a bridge
+        // reports a lost answer of the mount that way). A start the driver refused needs no stop.
+        [TestCase("no answer", 3000)]
+        [TestCase("no answer", null)]
+        [TestCase("driver error", 3000)]
+        [TestCase("invalid value", 3000)]
+        [TestCase("not implemented", 3000)]
+        [TestCase("parked", 3000)]
+        [TestCase("invalid operation", 3000)]
+        [TestCase("not connected", 3000)]
+        public async Task A_start_with_no_answer_is_stopped_at_once(string fault, int? leaseMs) {
+            var mayRun = fault is "no answer" or "driver error";
+            using var device = new FakeTelescopeDevice {
+                MoveAxisThrows = fault switch {
+                    "no answer" => new TimeoutException(fault),
+                    "driver error" => new ASCOM.DriverException(fault),
+                    "invalid value" => new ASCOM.InvalidValueException(fault),
+                    "not implemented" => new ASCOM.MethodNotImplementedException(fault),
+                    "parked" => new ASCOM.ParkedException(fault),
+                    "invalid operation" => new ASCOM.InvalidOperationException(fault),
+                    _ => new ASCOM.NotConnectedException(fault),
+                },
+            };
             var clock = new ManualClock();
             using var svc = new TelescopeService { DeviceFactory = _ => device, LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan };
             await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("fake", "Fake mount", DeviceType.Telescope, "fake", "127.0.0.1", 1, 0, false)),
@@ -842,10 +859,10 @@ namespace OpenAstroAra.Test {
 
             await Assert.ThatAsync(() => svc.MoveAxisAsync(0, 1.0, leaseMs, CancellationToken.None), Throws.Exception);
 
-            Assert.That(device.MoveAxisStops, Is.EqualTo(noAnswer ? 1 : 0));
+            Assert.That(device.MoveAxisStops, Is.EqualTo(mayRun ? 1 : 0));
             clock.Advance(TimeSpan.FromSeconds(60));
             svc.CheckLeases();
-            Assert.That(device.MoveAxisStops, Is.EqualTo(noAnswer ? 1 : 0), "once");
+            Assert.That(device.MoveAxisStops, Is.EqualTo(mayRun ? 1 : 0), "once");
         }
 
         // #2083 — the rate a routine's turn runs at comes from the mount's AxisRates, at or below the request: a request

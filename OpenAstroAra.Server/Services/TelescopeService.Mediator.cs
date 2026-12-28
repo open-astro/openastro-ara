@@ -505,7 +505,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 return await RunMountCommandAsync(SlewCommandPolicy, "telescope.slew", (asker, MoveKind.Slew),
                     // Async goto: returns immediately, Slewing goes true; the settle-wait
                     // confirms arrival. Same call the REST SlewInBackground path uses.
-                    c => c.SlewToCoordinatesAsync(targetRa, targetDec),
+                    c => {
+                        token.ThrowIfCancellationRequested(); // #2067 — as in FindHome
+                        c.SlewToCoordinatesAsync(targetRa, targetDec);
+                    },
                     c => !ReadSlewing(c) && PointingNear(c, targetRa, targetDec),
                     token,
                     gotoTargetDecDeg: targetDec,
@@ -545,7 +548,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     }
 
     public Task<bool> ParkTelescope(IProgress<ApplicationStatus> progress, MoveAsker asker, CancellationToken token) =>
-        RunMountCommandAsync(CommandPolicy, "telescope.park", (asker, MoveKind.Park), c => c.Park(),
+        RunMountCommandAsync(CommandPolicy, "telescope.park", (asker, MoveKind.Park), c => {
+                token.ThrowIfCancellationRequested(); // #2067 — as in FindHome
+                c.Park();
+            },
             c => ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> UnparkTelescope(IProgress<ApplicationStatus> progress, CancellationToken token) =>

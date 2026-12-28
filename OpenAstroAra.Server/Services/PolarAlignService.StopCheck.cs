@@ -264,7 +264,7 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>One reading for <see cref="StillWatch"/>: where the mount is, whether it slews, and the driver's own time
         /// for that (<see cref="MountReading.SampledAtUtc"/>; null from a driver that gives none).</summary>
-        private readonly record struct StillReading(double RaDeg, double DecDeg, bool Slewing, DateTimeOffset? SampledAt, TimeSpan SampledWithin, bool ValuesAlone) {
+        internal readonly record struct StillReading(double RaDeg, double DecDeg, bool Slewing, DateTimeOffset? SampledAt, TimeSpan SampledWithin, bool ValuesAlone) {
             /// <summary>The mount was sampled at this time or later, on the driver's clock.</summary>
             public DateTimeOffset? SampledNotBefore => SampledAt - SampledWithin;
         }
@@ -297,7 +297,7 @@ namespace OpenAstroAra.Server.Services {
         /// counts as still and takes nothing back either: the samples before and after it, at the same place, still say that
         /// the mount did not move between them.</para>
         /// </summary>
-        private sealed class StillWatch {
+        internal sealed class StillWatch {
             private (StillReading Reading, TimeSpan ReadAt)? _place; // the first sample of this place
             private (StillReading Reading, TimeSpan ReadAt)? _still; // the first one since then from which on none slews
             private StillReading? _last; // the last new sample
