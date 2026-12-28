@@ -346,7 +346,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 // unguided with no alert.
                 if (await GuidingRefusedAfterFlip(recalibrateGuider, calibrateAgain, progress, stop.Token) is { } refusal) {
                     stop.ThrowIfStopped(); // the start was cut short, not refused
-                    var what = (recalibrateGuider
+                    var what = (recalibrateGuider && guiderMediator.WhyCalibrationNoLongerFits is null
                         ? "guiding did not start again on a new calibration or on an earlier one"
                         : "guiding did not start again") + (refusal.Length > 0 ? $" ({refusal})" : string.Empty);
                     Logger.Error($"Meridian Flip - After the flip, {what}.");
@@ -532,7 +532,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty });
                     return true;
                 }
-                why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator.LastStartError);
+                why = OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator, guiderMediator.LastStartError);
             } else {
                 Logger.Info("Meridian Flip - The run was guided before the flip: starting guiding again before the next frame.");
                 asked = true;
@@ -930,7 +930,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     }
 
     /// <summary>#1716 — a plan that recalibrates: guide on a new calibration, or failing that on the earlier
-    /// one. False = neither gave guiding.</summary>
+    /// one while it still fits (#2360). False = neither gave guiding.</summary>
     private async Task<bool> RecalibrateAutoguider(IProgress<ApplicationStatus> progress, CancellationToken token) {
         Logger.Info("Meridian Flip - Resuming the guider on a new calibration, or on the earlier one.");
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Recalibrating the guider" });
@@ -943,7 +943,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// The guider is asked two times: a start that is refused, or that throws, is tried once more, as the
     /// Start Guiding step does (#1875). A plan that recalibrates (<paramref name="recalibrate"/>) makes its
     /// two asks inside <see cref="IGuiderMediator.RecalibrateAndGuide"/> (a new calibration, then the earlier
-    /// one), so after a no it is asked again only when the link dropped under it.
+    /// one, or a new one again when that no longer fits), so after a no it is asked again only when the link
+    /// dropped under it.
     /// A guider whose link dropped during the flip gets one wait for the link first
     /// (<see cref="WaitForTheGuiderLink"/>). Only a Stop is passed on as a cancel: the guider's start answers
     /// false on one, and any other cancel (a timeout inside the guider client) is a guider fault.</summary>
@@ -988,10 +989,15 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             }
             Logger.Warning($"Meridian Flip - The guider did not start guiding ({reason ?? "no reason given"}); trying once more.");
         }
-        if (!string.IsNullOrWhiteSpace(reason)) {
-            return OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(reason);
+        if (string.IsNullOrWhiteSpace(reason)) {
+            if (!guiderMediator.GetInfo().Connected) {
+                return "the guider is not connected";
+            }
+            if (guiderMediator.WhyCalibrationNoLongerFits is null) {
+                return string.Empty;
+            }
         }
-        return guiderMediator.GetInfo().Connected ? string.Empty : "the guider is not connected";
+        return OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(guiderMediator, reason);
     }
 
     /// <summary>The guider's link dropped during the flip: wait for it through the sequencer's own guider

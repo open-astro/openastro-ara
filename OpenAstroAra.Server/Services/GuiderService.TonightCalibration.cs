@@ -117,6 +117,10 @@ public sealed partial class GuiderService {
     /// then, one of another night neither.</summary>
     private const string StaleByCamera = "camera";
 
+    /// <summary><see cref="CalibrationTonightStale"/>: no calibration tonight. The one reason that says nothing against an
+    /// earlier calibration.</summary>
+    private const string NoneTonight = "none";
+
     /// <summary>Why tonight's calibration may not be reused, or null when it may. "camera" = an off-axis guider turned with
     /// a camera that a run asked a person to turn (#2344); "none" = no calibration tonight;
     /// "rig" = the guide camera, guide optics or guider mount changed since; "rotator" = an off-axis guider's rotator
@@ -126,7 +130,7 @@ public sealed partial class GuiderService {
             return StaleByCamera;
         }
         if (CalibrationTonight() is not { } record) {
-            return "none";
+            return NoneTonight;
         }
         if (!string.Equals(record.RigKey, CurrentRigKey(), StringComparison.Ordinal)) {
             return "rig";
@@ -137,6 +141,43 @@ public sealed partial class GuiderService {
         }
         return null;
     }
+
+    /// <inheritdoc/>
+    public string? WhyCalibrationNoLongerFits => CalibrationTonightStale() switch {
+        StaleByCamera => "the camera was turned, or may have been",
+        "rig" => "the guide camera, the guide scope or the mount was changed",
+        "rotator" => "the rotator turned",
+        _ => null,
+    };
+
+    /// <summary>#2360 — a start failed and the guider's calibration no longer fits. The guider erases it only once it
+    /// calibrates, so after a start that found no star it still holds it, and would guide on it when nobody knows the
+    /// reason any more (another night, a restart of the Ara server). Cleared, the next start has to calibrate. Best
+    /// effort: while the reason stands, Ara's own starts calibrate anyway.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The start failed already and its reason is what the caller needs: a guider that does not answer here is logged.")]
+    private async Task DropCalibrationThatNoLongerFitsAsync() {
+        try {
+            if (WhyCalibrationNoLongerFits is not { } why || GetInfo().Guiding) { // guiding that runs all the same is not cut off
+                return;
+            }
+            // Not on the start's token: a run that was stopped leaves the same calibration behind.
+            var cleared = await ClearCalibration(CancellationToken.None).ConfigureAwait(false);
+            LogCalibrationDropped(why, cleared);
+            // "It is guiding on its earlier calibration" is over too.
+            await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogCalibrationNotDropped(ex);
+        }
+    }
+
+    [LoggerMessage(EventId = 6395, Level = LogLevel.Warning,
+        Message = "Guiding did not start, and the guider's calibration no longer fits, because {Reason}: it is not used again (cleared in the guider: {Cleared})")]
+    private partial void LogCalibrationDropped(string reason, bool cleared);
+
+    [LoggerMessage(EventId = 6396, Level = LogLevel.Warning,
+        Message = "The guider's calibration no longer fits and could not be cleared; the next start calibrates again")]
+    private partial void LogCalibrationNotDropped(Exception ex);
 
     internal static double AngleBetweenDeg(double a, double b) {
         var d = Math.Abs((a - b) % 360.0);

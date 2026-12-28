@@ -1633,6 +1633,23 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog, Has.None.EqualTo("Park"));
         }
 
+        [TestCase("the guider found no guide star", "the guider found no guide star")]
+        [TestCase(null, "the guider did not start guiding")]
+        public async Task On_a_plan_that_recalibrates_the_alert_says_why_the_earlier_calibration_was_not_used(string? guidersReason, string plain) {
+            // #2360 — after a rotator turn the earlier calibration is wrong, so nothing went back to it.
+            var sut = AGoodFlipWithFlipSafetyOn();
+            SetupRecalibrateAndGuide(false);
+            guider.SetupGet(g => g.LastStartError).Returns(guidersReason);
+            guider.SetupGet(g => g.WhyCalibrationNoLongerFits).Returns("the rotator turned");
+
+            await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
+                Throws.TypeOf<GuidingNotRestoredException>());
+
+            Assert.That(published.Single().Message, Does.StartWith("The mount flipped, but guiding did not start again "
+                + $"({plain}; the old calibration no longer fits, because the rotator turned). The run is paused"));
+            Assert.That(callLog.Count(c => c == RecalibrateAndGuide), Is.EqualTo(1));
+        }
+
         [Test]
         public async Task On_a_plan_that_recalibrates_a_guider_whose_link_dropped_is_waited_for_and_asked_once_more() {
             var sut = AGoodFlipWithFlipSafetyOn();
@@ -2480,6 +2497,21 @@ namespace OpenAstroAra.Test {
             Assert.That(alert.Message, check == "the guider" ? Does.Contain("set it back") : Does.Not.Contain("set it back"));
             Assert.That(Statuses(progress).Last(), Is.EqualTo($"Guiding did not start ({why}) — check {check}, then press Resume to try again"),
                 "the run status keeps the reason while the run waits");
+        }
+
+        // (the guider reads as guiding, so it is only asked to guide on)
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Restoring_guiding_says_why_the_old_calibration_was_not_used(bool guiderInASession) {
+            SetupForRestoringGuiding(Safety(), guiderInASession);
+            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            guider.SetupGet(g => g.LastStartError).Returns("the guider found no guide star");
+            guider.SetupGet(g => g.WhyCalibrationNoLongerFits).Returns("the rotator turned");
+            var progress = new RecordingProgress();
+
+            Assert.That(await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None), Is.False);
+
+            AssertToldGuidingDidNotStart(progress, "the guider found no guide star; the old calibration no longer fits, because the rotator turned", "the guider");
         }
 
         // (the plan recalibrates)

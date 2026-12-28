@@ -230,6 +230,40 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Not.Null, "the completed flip is on record");
         }
 
+        [Test]
+        public async Task A_flip_does_not_go_back_to_a_calibration_from_before_the_rotator_turned_and_the_run_waits() {
+            // #2360 — thin cloud after the flip: no guide star, two times. The guider still holds the calibration then.
+            await using var night = await FlipNightRig.ConnectAsync(AGuidedNight() with { RecalibrateGuiderAtFlip = true });
+            night.Store.PutPhd2Settings(night.Store.GetPhd2Settings() with { GuiderSetupType = "oag" });
+            var service = (GuiderService)night.GuiderMediator!;
+            double rotator = 10;
+            service.RotatorMechanicalDeg = () => rotator;
+            service.RecordCalibratedTonight();
+            rotator = 40;
+            const string NoStar = "failed to find a suitable guide star";
+            const string ClearCalibration = "clear_calibration";
+            night.Guider!.RefuseGuide(NoStar, times: 2);
+
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+
+            Assert.That(night.Guider.Commands, Is.EqualTo(new[] {
+                Stop, Loop, FindStar, RefusedGuideWithANewCalibration, ClearCalibration, RefusedGuideWithANewCalibration, ClearCalibration,
+            }), night.TimelineText);
+            Assert.That(night.Guider.Calibrated, Is.False, "nothing is left for a later start to guide on");
+            Assert.That(night.Frames, Has.Count.EqualTo(FramesBeforeFlip), "no frame is taken");
+            Assert.That(night.Notifications.Single(n => n.Title == GuidingDidNotComeBackTitle).Message, Does.Contain(
+                $"guiding did not start again ({NoStar}; the old calibration no longer fits, because the rotator turned)"));
+            Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(CalibrationFailedTitle), "that one says it guides on the earlier calibration");
+            night.Guider.ClearCommands();
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            Assert.That(night.Guider.Commands, Is.EqualTo(new[] { Loop, FindStar, GuideWithANewCalibration }), night.TimelineText);
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public async Task When_guiding_cannot_be_brought_back_the_run_waits_for_the_user_and_a_resume_does_not_flip_again(bool useSideOfPier) {
