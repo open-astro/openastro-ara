@@ -1242,12 +1242,13 @@ namespace OpenAstroAra.Test {
             Assert.That(device.Aborts, Is.EqualTo(aborts));
         }
 
-        // The stop hangs, the user presses Park meanwhile, and the mount takes the park: the stop that then fails is the older one.
+        // The stop hangs for longer than a park waits for it, and the mount takes the park: the stop that then fails is the older one.
         [Test]
         public async Task A_stop_that_fails_after_a_newer_move_was_taken_is_not_sent_again() {
             using var device = new FakeTelescopeDevice { IsSlewing = true };
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
+            svc.ReAbortWaitBound = TimeSpan.FromMilliseconds(100);
             using var answer = new ManualResetEventSlim();
             device.OnAbort = () => {
                 answer.Wait(Limit);
