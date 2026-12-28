@@ -17,6 +17,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
+using PierSide = OpenAstroAra.Core.Enums.PierSide;
 
 namespace OpenAstroAra.Server.Services {
 
@@ -140,7 +141,7 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>Ends the run as <see cref="MountMoved"/>, with no further turn, unless the driver says now that the mount points
         /// where it <paramref name="stood"/>. Null, there or from the driver, is no proof of that.</summary>
         private async Task ThrowIfMovedAsync(bool? atHome, Pointing? stood, long since, int gen, CancellationToken ct) {
-            var stands = await ReadLivePointingAsync(_profileStore.GetSiteSettings(), gen, ct).ConfigureAwait(false);
+            var stands = await ReadLivePointingAsync(_profileStore.GetSiteSettings(), gen, ct, stood).ConfigureAwait(false);
             if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
                 LogMovedInMountWait(atHome, stood?.HaHours, stood?.DecDeg, stands?.HaHours, stands?.DecDeg);
                 throw new RoutineFailedException(MountMoved, MountMovedMessage);
@@ -149,25 +150,30 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>Where the mount points, for a decision to turn it: from the driver, never from the daemon's status, and only
         /// from a connection old enough to be believed (<see cref="WaitForLivePositionAsync"/>). A failed reading is asked for
-        /// again, <see cref="LiveReadTries"/> times in all; null when none came.</summary>
-        private async Task<Pointing?> ReadLivePointingAsync(SiteSettingsDto site, int gen, CancellationToken ct) {
+        /// again, for as long as the check after a turn asks (<see cref="TurnStopWindow"/>); null when none came. One without the
+        /// pier side is asked for again too when <paramref name="stood"/>, to compare it with, has one, up to
+        /// <see cref="PierSideTries"/> times in all: the position alone has to do then.</summary>
+        private async Task<Pointing?> ReadLivePointingAsync(SiteSettingsDto site, int gen, CancellationToken ct, Pointing? stood = null) {
             var began = Clock.GetTimestamp();
-            var failed = 0;
+            var asking = TimeSpan.Zero; // without the waits for the mount's connection to get old enough
+            var sidesMissing = 0;
             while (true) {
                 var session = await WaitForLivePositionAsync(began, gen, ct).ConfigureAwait(false);
-                if (await ReadPointingAsync(site, ct, fromDriver: true).ConfigureAwait(false) is not { } here) {
-                    if (++failed == LiveReadTries) {
-                        return null;
-                    }
-                    await Task.Delay(MountWaitPoll, Clock, ct).ConfigureAwait(false);
-                    ThrowIfRunEnded(gen);
-                } else if (_motionControl.SessionEpoch == session) {
+                var asked = Clock.GetTimestamp();
+                if (await ReadPointingAsync(site, ct, fromDriver: true).ConfigureAwait(false) is { } here && _motionControl.SessionEpoch == session
+                        && (here.Side != PierSide.pierUnknown || stood is null or { Side: PierSide.pierUnknown } || ++sidesMissing == PierSideTries)) {
                     return here;
+                }
+                await Task.Delay(MountWaitPoll, Clock, ct).ConfigureAwait(false);
+                ThrowIfRunEnded(gen);
+                asking += Clock.GetElapsedTime(asked);
+                if (asking >= TurnStopWindow) {
+                    return null;
                 }
             }
         }
 
-        private const int LiveReadTries = 3;
+        private const int PierSideTries = 3;
 
         private const string MountMovedMessage =
             "The mount may have been moved, so Ara did not turn it. Start Polar Align again.";

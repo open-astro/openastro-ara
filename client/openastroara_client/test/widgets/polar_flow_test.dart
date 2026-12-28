@@ -109,8 +109,8 @@ void main() {
       PolarAlignLive(phase: PolarAlignStates.homing, checkResult: _result, waitingForMount: true),
     ];
     for (final live in moves) {
-      expect(polarFlowLine(en, live), 'The mount has just connected. Waiting half a minute before it moves…');
-      expect(polarFlowLine(pt, live), 'A montagem acabou de se conectar. Aguardando meio minuto antes de movê-la…');
+      expect(polarFlowLine(en, live), 'Mount just connected: waiting half a minute…');
+      expect(polarFlowLine(pt, live), 'Montagem recém-conectada: espera de meio minuto…');
     }
     expect(polarFlowLine(en, const PolarAlignLive(phase: PolarAlignStates.stopped, waitingForMount: true)), isNull);
   });

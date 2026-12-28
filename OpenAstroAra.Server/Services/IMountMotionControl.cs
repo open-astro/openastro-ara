@@ -42,8 +42,8 @@ public interface IMountMotionControl {
     bool HomeIsSensorSearch => false;
 
     /// <summary>Counts every mount session the daemon starts or ends: a connect, a disconnect, a fault trip. A run that
-    /// sees it change while it ran leaves the mount's position unverified: a reconnected mount may have been moved,
-    /// re-homed or swapped meanwhile.</summary>
+    /// sees it change while it ran leaves the mount's position unverified, unless its own Find Home ended at Home after
+    /// that: a reconnected mount may have been moved, re-homed or swapped meanwhile.</summary>
     long SessionEpoch => 0;
 
     /// <summary>#2067 — how long ago the daemon connected to the mount (the present <see cref="SessionEpoch"/> began); null while

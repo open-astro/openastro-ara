@@ -18093,7 +18093,7 @@ abstract class AppLocalizations {
   /// Polar Align, instead of the step's line: the mount connected less than 35 s ago and its driver may still answer with an old position, so the run waits before it moves the mount
   ///
   /// In en, this message translates to:
-  /// **'The mount has just connected. Waiting half a minute before it moves…'**
+  /// **'Mount just connected: waiting half a minute…'**
   String get polarWaitingForMount;
 
   /// Polar align: the calm line during the three-point measurement

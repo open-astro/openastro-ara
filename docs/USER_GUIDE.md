@@ -512,7 +512,8 @@ framing/focus loop when you need to point or focus by eye.
   the mount window then says so. A Home that fails, never moves, loses a reading or happens across a
   reconnect still clears nothing. A mount with no Home in Ara: run its zero search from its hand controller or app, then
   confirm Home. The same happens when
-  the mount disconnects and connects again while Polar Align is open. Every end of a run turns tracking off, so the mount
+  the mount disconnects and connects again while Polar Align is open, unless Polar Align itself sends the mount Home after
+  that and the mount gets there. Every end of a run turns tracking off, so the mount
   cannot track into the pier while nobody watches. A GoTo turns tracking on again by itself; a sequence
   started over an open run needs a slew or *Set Tracking* before it guides or images. Starting
   guiding while Polar Align is still open stops the mount the same way, then gives back the tracking

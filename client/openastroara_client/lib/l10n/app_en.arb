@@ -13089,7 +13089,7 @@
   "@polarActionReadMount": {"description": "Completes \"Couldn't …\": the mount's state could not be read for the Polar align screen"},
   "polarMeasuring": "Measuring the mount's axis…",
   "@polarMeasuring": {"description": "Polar align: the calm line during the three-point measurement when the rig has not said which point"},
-  "polarWaitingForMount": "The mount has just connected. Waiting half a minute before it moves…",
+  "polarWaitingForMount": "Mount just connected: waiting half a minute…",
   "@polarWaitingForMount": {"description": "Polar Align, instead of the step's line: the mount connected less than 35 s ago and its driver may still answer with an old position, so the run waits before it moves the mount"},
   "polarMeasuringPoint": "Measuring — point {point} of {total}",
   "@polarMeasuringPoint": {"description": "Polar align: the calm line during the three-point measurement", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},

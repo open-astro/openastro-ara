@@ -142,10 +142,13 @@ namespace OpenAstroAra.Server.Services {
             await renewLeaseIfDue().ConfigureAwait(false);
             // All of it before the last look at whether the run was stopped: the tracking write can block on a slow link, and a Stop
             // meanwhile has answered by the time it returns. Nothing that waits may stand between BeginMotion and Find Home.
-            await ReadyToMoveAsync(() => {
+            var leavesForHome = false;
+            var session = await ReadyToMoveAsync(async () => {
+                // For the end of this trip. The mount connected again since the run knew where it stood: a mount that says it is at Home
+                // now is not seen to go there.
+                leavesForHome = _motionControl.SessionEpoch != end.MountSession && await AskAtHomeAsync(ct).ConfigureAwait(false) == false;
                 ThrowIfRunEnded(gen); // the mount is somebody else's after a stop from outside: no tracking write any more
                 TrackingOffForHome(gen);
-                return Task.CompletedTask;
             }, standsStill: false, gen, ct).ConfigureAwait(false);
             BeginMotion(MountMotion.Home, gen, ct);
             LogGoingHome();
@@ -185,6 +188,11 @@ namespace OpenAstroAra.Server.Services {
                 throw new RoutineFailedException(HomeFailed, HomeFailedMessage);
             }
             ThrowIfRunEnded(gen);
+            if (leavesForHome) {
+                // It was seen to go Home on this connection, as MountPoseTrust.HomeSearchMayTrust asks. A connection that is newer
+                // still leaves the position unverified.
+                end.MountSession = session;
+            }
             EndMotion();
             CounterweightIsDown();
             LogAtHome();
