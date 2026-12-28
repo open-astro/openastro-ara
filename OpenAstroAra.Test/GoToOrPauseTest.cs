@@ -192,20 +192,39 @@ namespace OpenAstroAra.Test {
         }
 
         // Ara itself parked or stopped the mount, and nobody is there: the run waits for the user, with the clock of the unattended shutdown.
-        [TestCase(InstructionErrorBehavior.ContinueOnError)]
-        [TestCase(InstructionErrorBehavior.AbortOnError)]
-        public async Task A_slew_that_Ara_itself_stopped_waits_for_the_user_and_is_not_tried_again_before_Resume(InstructionErrorBehavior onError) {
+        // The weather pauses the run before it parks, and ends that pause itself: it stays as it is, also in a parallel block, where a pause
+        // does not cancel the step.
+        [Test]
+        public async Task A_slew_that_Ara_itself_stopped_waits_for_the_user_and_is_not_tried_again_before_Resume(
+                [Values(InstructionErrorBehavior.ContinueOnError, InstructionErrorBehavior.AbortOnError)] InstructionErrorBehavior onError,
+                [Values] bool inParallel, [Values] bool pausedFirst) {
             var tries = 0;
-            var goTo = Slew(() => ++tries == 1 ? throw new MountStoppedException { ByPerson = false } : Task.FromResult(true));
+            Plan plan = null!;
+            var goTo = Slew(() => {
+                if (++tries > 1) {
+                    return Task.FromResult(true);
+                }
+                if (pausedFirst) {
+                    plan.Gate.RequestPause();
+                }
+                throw new MountStoppedException { ByPerson = false };
+            });
             goTo.ErrorBehavior = onError;
-            var plan = TwoTargets(goTo);
+            var block = new ParallelContainer();
+            if (inParallel) {
+                block.Add(goTo);
+            }
+            plan = TwoTargets(inParallel ? block : goTo);
             var said = new Said();
 
             var run = plan.Root.Run(said, CancellationToken.None);
-            await UntilPaused(plan.Gate, PauseKind.AwaitingUser);
+            await UntilPaused(plan.Gate, pausedFirst ? PauseKind.User : PauseKind.AwaitingUser);
             await Task.Delay(100);
             Assert.That((tries, plan.Frame.Ran), Is.EqualTo((1, 0)));
-            Assert.That(said.Last, Does.Contain("Ara parked or stopped the mount").And.Contain("Press Resume"));
+            Assert.That(plan.Gate.PendingKind, Is.EqualTo(pausedFirst ? PauseKind.User : PauseKind.AwaitingUser));
+            if (!pausedFirst) {
+                Assert.That(said.Last, Does.Contain("Ara parked or stopped the mount").And.Contain("Press Resume"));
+            }
             plan.Gate.Resume();
             await run.WaitAsync(TimeSpan.FromSeconds(10));
 
