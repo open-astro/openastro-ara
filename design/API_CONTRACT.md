@@ -3673,3 +3673,25 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/MountStopHandler.cs`, `Services/MountStopWatch.cs`, `Services/SequencerService.cs` (`HoldRunsAfterMountStopAsync`), `Services/SequencerService.ResumeRefinement.cs`, `Services/TargetRecenter.cs`, `Services/SafetyReactionService.cs`, `Services/GuiderService.StarLostRecovery.cs`, `Services/GuiderService.GuidingRestore.cs`, `Services/MeridianFlipExecutor.cs`, `Utility/PauseGate.cs`.
 
 **Related:** #2067, #2107; tests `StopMountAndTheRunTest`, `MountStopHandlerTest`, `TargetRecenterTest`, `DomeInBadWeatherEndToEndTest`, `GuiderStarLostWatchTest`.
+
+---
+
+## 2026-12-27 — A run paused for a lost device stays paused when the sky was unsafe during the pause (#2368)
+
+**Endpoint(s) or area:** the reaction to a lost device or guider (`equipment.fault_action`, notifications) and the safety reaction. No new route, field or event; `openapi.yaml` does not change.
+
+**Decision:**
+- A run that the daemon paused for a lost device goes on by itself only when the sky was safe for the whole pause. "Unsafe" is what the safety reaction acts on: the monitor, a weather limit, or a source that is lost after an unsafe reading. With `on_unsafe: ignore` nothing changes.
+- Else the run stays `paused` until a person's Resume, also when it is safe again. The device's `recovered` or `readopted` action then has `resumed_runs: 0`, and the notification says that the device is back and that the run waits because of the sky. The daemon does not unpark, slew or guide for it.
+- When it is safe again, the notification "Safe again — the plan stays paused" says that the run still waits.
+- A run that the safety reaction paused, or took over from a lost guide star, stays with that reaction. It unparks, re-centers and resumes it as before.
+- A person's Resume does what it did before. It does not unpark the mount for a run that only a lost device paused.
+- The notification for a guider that is back is "Guider back" when guiding was off. Before, it was "Guiding restored".
+
+**Reasoning:** the safety reaction parks the mount also for a run that is paused already, but it brings back only the runs it paused itself. The run of the lost device went on under an unsafe sky, on a parked mount.
+
+**Compatibility:** no change of shape. A client that waits for the run to go on after that action reads `resumed_runs`, as it does when another device is still lost.
+
+**Spec ref:** `Services/SequencerService.SkyHold.cs`, `Services/SequencerService.cs` (`ResumeRunsAsync`), `Services/SafetyReactionService.OtherPauses.cs`, `Services/FaultReactionService.cs`, `Services/FaultReactionService.SharedPause.cs`.
+
+**Related:** #2368, #2369, #1901; tests `DomeInBadWeatherEndToEndTest` (`DomeInBadWeatherEndToEndTest.LostDevice.cs`), `FaultReactionServiceTest`.
