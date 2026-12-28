@@ -389,7 +389,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Stop_Mount_while_guiding_comes_back_after_Resume_ends_that_start_and_starts_no_countdown([Values] bool startFails) {
             await using var night = await FlipNightRig.ConnectAsync(FlipNight());
-            await ResumeAndStopWhileGuidingComesBackAsync(night, night.PressStopMountAsync, startFails);
+            await ResumeAndStopWhileGuidingComesBackAsync(night, () => night.PressStopMountAsync(), startFails);
             await Task.Delay(300); // nothing follows
 
             Assert.That(night.Timeline.Reverse().TakeWhile(e => e != "STOP MOUNT"), Is.EquivalentTo(AbortThenGuiderStop), night.TimelineText);
