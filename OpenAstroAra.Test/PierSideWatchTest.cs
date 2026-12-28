@@ -80,6 +80,39 @@ namespace OpenAstroAra.Test {
             Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra, 0.2, slewing: false), Is.EqualTo(PierSide.pierEast));
         }
 
+        // #2356 — with no side to go by, only the time says that a mount crossed the meridian without its flip.
+        [TestCase(PierSide.pierUnknown)]
+        [TestCase(PierSide.pierEast)]
+        [TestCase(PierSide.pierWest)]
+        public void A_mount_that_only_followed_the_sky_since_before_the_meridian_is_known_until_it_moves(PierSide reported) {
+            var watch = new PierSideWatch();
+            Assert.That(watch.SideBeforeMeridian, Is.Null);
+            watch.Observe(Mount, reported, Ra, -0.1, slewing: false);
+            watch.Observe(Mount, PierSide.pierUnknown, Ra, 0.4, slewing: false);
+            Assert.That(watch.SideBeforeMeridian, Is.EqualTo(reported));
+
+            watch.Observe(Mount, reported, Ra, 0.4, slewing: true);
+            watch.Observe(Mount, reported, Ra, 0.4, slewing: false);
+            Assert.That(watch.SideBeforeMeridian, Is.Null, "a go-to past the meridian");
+        }
+
+        [Test]
+        public void One_lost_read_before_the_meridian_does_not_hide_the_side() {
+            var watch = new PierSideWatch();
+            foreach (var side in new[] { PierSide.pierUnknown, PierSide.pierEast, PierSide.pierUnknown }) {
+                watch.Observe(Mount, side, Ra, -0.1, slewing: false);
+            }
+            Assert.That(watch.SideBeforeMeridian, Is.EqualTo(PierSide.pierEast));
+        }
+
+        [Test]
+        public void A_mount_with_no_side_that_was_moved_by_hand_was_not_seen_there() {
+            var watch = new PierSideWatch();
+            watch.Observe(Mount, PierSide.pierUnknown, Ra, -0.1, slewing: false);
+            watch.Observe(Mount, PierSide.pierUnknown, Ra - 2.0, 1.9, slewing: false);
+            Assert.That(watch.SideBeforeMeridian, Is.Null);
+        }
+
         [Test]
         public void An_unknown_side_is_never_made_up() {
             var watch = SeenWestBeforeTheMeridian();
