@@ -337,7 +337,7 @@ public sealed partial class SafetyReactionService {
         var line = DomeInTheWay();
         bool unsafeNow;
         lock (_lock) {
-            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe is null);
+            unsafeNow = ReadsUnsafeLocked();
             line ??= _shutterCloses ? DomeNotFullyOpenLine : null;
             if (line is not null) {
                 return (unsafeNow ? StillUnsafeLine : line, unsafeNow); // nobody opens a dome in the rain because Ara said so
@@ -428,14 +428,12 @@ public sealed partial class SafetyReactionService {
         }
     }
 
-    // It turned safe and no automatic resume comes: the dome is still the person's to open.
+    // It turned safe and no automatic resume comes: a plan that waits for the person, and the dome, which is theirs to open.
     private async Task TellThatItIsSafeAsync(IReadOnlyCollection<Guid> ids) {
         Task closing;
+        bool behindDome;
         lock (_lock) {
-            if (!_behindDome) {
-                return;
-            }
-            closing = _closing;
+            (closing, behindDome) = (_closing, _behindDome);
         }
         await closing.ConfigureAwait(false); // "dome closed" comes first
         lock (_lock) {
@@ -443,7 +441,10 @@ public sealed partial class SafetyReactionService {
                 return;
             }
         }
-        if (DomeInTheWayOfAutoResume() is { } line) {
+        if (ids.Count == 0 && await TellThatAnotherPauseWaitsAsync().ConfigureAwait(false)) {
+            return; // it names the dome too
+        }
+        if (behindDome && DomeInTheWayOfAutoResume() is { } line) {
             await WaitForThePersonAsync(ids, line).ConfigureAwait(false);
         }
     }

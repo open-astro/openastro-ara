@@ -161,8 +161,8 @@ namespace OpenAstroAra.Test {
             Sequencer.Setup(s => s.GetRunStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
                 new SequenceRunStateDto(id, Guid.NewGuid(), RunIsActive ? SequenceRunState.Paused : SequenceRunState.Stopped, null, null, DateTimeOffset.UtcNow, null, 0, 1, null));
             Sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => RunIsActive ? [.. ids] : []);
-            Sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => {
+            Sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) => {
                     Note("resume");
                     return ids.Count;
                 });

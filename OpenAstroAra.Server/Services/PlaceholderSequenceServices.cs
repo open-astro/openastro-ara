@@ -223,7 +223,9 @@ public sealed class PlaceholderSequencerService : ISequencerService {
     public Task<IReadOnlyList<Guid>> DaemonPausedRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>(Array.Empty<Guid>());
 
-    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) {
+    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => ResumeRunsAsync(ids, bySafety: false, ct);
+
+    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, bool bySafety, CancellationToken ct) {
         var resumed = 0;
         foreach (var id in ids) {
             ct.ThrowIfCancellationRequested();

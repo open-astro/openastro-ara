@@ -39,6 +39,11 @@ public sealed partial class FaultReactionService {
 
     private const string WaitsForOthersText = "The sequence stays paused until the rest of the equipment is back, and then goes on by itself.";
     private const string StillPausedText = "The sequence is still paused. Press Resume when the rig is ready.";
+    // #2368 — the sky was unsafe during the pause.
+    internal const string SkyText = "The sky was unsafe during the pause, so the sequence does not go on by itself. "
+        + "When it is safe, get the rig ready (dome open, mount unparked), then press Resume.";
+    internal const string SkyGoesOnText = "The sequence stays paused because of the weather, and goes on by itself when it is safe again.";
+    internal const string SkyAndOthersText = "The sequence stays paused: the rest of the equipment is not back yet, and the sky was unsafe.";
 
     // The runs this episode holds paused: those it pauses now and, with [join], those another episode under way has paused.
     private async Task<IReadOnlyList<Guid>> PauseOrJoinAsync(object key, bool join, bool adoptable = false, bool interruptFrames = false) {
@@ -80,7 +85,7 @@ public sealed partial class FaultReactionService {
         }
     }
 
-    // Resumes the runs that no other episode still needs paused.
+    // Resumes the runs that no other episode still needs paused. The sequencer keeps one paused when the sky was unsafe (#2368).
     private async Task<int> ResumeRunsAsync(IReadOnlyList<Guid> ids, object? key = null) {
         await _pauseTurn.WaitAsync(_cts.Token).ConfigureAwait(false);
         try {
@@ -119,13 +124,24 @@ public sealed partial class FaultReactionService {
         }
     }
 
-    // After a resume that left runs out: whether one is still paused, and whether it goes on by itself once another
-    // episode has its device back. The holders are read first: the person can have stopped or resumed the run since
-    // they joined, and the other episode can end meanwhile. Then nothing is paused any more.
-    private async Task<(bool Paused, bool ForOthers)> StillPausedAsync(IReadOnlyList<Guid> ids) {
+    // After a resume that left runs out: why one is still paused (null = none is any more), and whether it needs the person's
+    // Resume. The holders are read first: the person can have stopped or resumed the run since they joined, and the other
+    // episode can end meanwhile. Then nothing is paused any more.
+    private async Task<(string? Why, bool NeedsThePerson)> StillPausedAsync(IReadOnlyList<Guid> ids) {
         var others = WaitsForOthers(ids);
-        return await AnyStillDaemonPausedAsync(ids).ConfigureAwait(false) ? (true, others) : (false, false);
+        return (WaitsForTheSky(ids), others) switch {
+            (SkyHold.None, _) when !await AnyStillDaemonPausedAsync(ids).ConfigureAwait(false) => (null, false),
+            (SkyHold.None, true) => (WaitsForOthersText, false),
+            (SkyHold.None, false) => (StillPausedText, true),
+            (_, true) => (SkyAndOthersText, false),
+            (SkyHold.GoesOnByItself, false) => (SkyGoesOnText, false),
+            _ => (SkyText, true),
+        };
     }
+
+    // #2368 — the person's Resume wins when the runs differ.
+    private SkyHold WaitsForTheSky(IReadOnlyList<Guid> ids) =>
+        _sequencerResolver?.Invoke() is { } sequencer && ids.Count > 0 ? ids.Max(sequencer.WaitsForTheSky) : SkyHold.None;
 
     // Whether another episode still needs one of these runs paused, and none has left it to the user.
     private bool WaitsForOthers(IReadOnlyList<Guid> ids) {

@@ -612,8 +612,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         await PublishActionAsync(fault, "released", persistAs: "released:user_command", extra: p => {
             p["paused_runs"] = pausedRuns.Count;
         }).ConfigureAwait(false);
-        await NotifyFaultQuietlyAsync(fault.DeviceType, ReleasedSeverity(pausedRuns), "Mount stopped tracking",
-            $"'{label}' was used while Ara was turning tracking back on, so Ara stopped. "
+        // #2368 — the bad weather parks the mount too, and then nobody used it.
+        var (why, needsThePerson) = WaitsForTheSky(pausedRuns) == SkyHold.None ? (null, true) : await StillPausedAsync(pausedRuns).ConfigureAwait(false);
+        await NotifyFaultQuietlyAsync(fault.DeviceType, needsThePerson ? ReleasedSeverity(pausedRuns) : NotificationSeverity.Info, "Mount stopped tracking",
+            why is not null ? $"'{label}' stopped tracking, and Ara does not turn it back on now. {why}"
+            : $"'{label}' was used while Ara was turning tracking back on, so Ara stopped. "
             + (pausedRuns.Count > 0 ? "The run stays paused. Press Resume when the mount is ready." : "Tracking was left as you set it."))
             .ConfigureAwait(false);
         LogTrackingReleasedByUser();
@@ -881,6 +884,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
         var current = fault;
         var retry = new GuiderRetry();
+        var guidingIsBack = true;
         while (true) {
             // #2169 rig check — a camera drop is over only when real frames come (the guider's own camera watch
             // checks it); until then the user is told once and a run the user takes over ends the wait.
@@ -941,26 +945,29 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 current = followUp;
                 continue;
             }
-            if (outcome != GuiderRetryOutcome.Back) {
+            if (outcome == GuiderRetryOutcome.Stopped) {
                 return; // daemon shutdown, or the user took the runs or the guider over
             }
+            guidingIsBack = outcome == GuiderRetryOutcome.Back;
             break;
         }
         var resumed = await ResumeRunsAsync(paused, key).ConfigureAwait(false);
         // The hub's Recovered already broadcast `recovered` and resolved the fault-log row.
-        var (stillPaused, others) = resumed == 0 ? await StillPausedAsync(paused).ConfigureAwait(false) : (false, false);
-        if (resumed == 0 && !stillPaused) {
+        var (why, needsThePerson) = resumed == 0 ? await StillPausedAsync(paused).ConfigureAwait(false) : (null, false);
+        if (resumed == 0 && why is null) {
             return; // the user (or safety) already settled the pause: nothing to announce
         }
-        var back = fault.Details switch {
-            "star_lost" => "Guide star back",
-            "equipment_disconnected" => "Guide camera back",
-            _ => "Guiding restored",
+        var guides = guidingIsBack && (guided || fault.Details is "star_lost" or "dec_runaway");
+        var back = (fault.Details, guides) switch {
+            ("equipment_disconnected", _) => "Guide camera back",
+            ("star_lost", true) => "Guide star back",
+            (_, true) => "Guiding restored",
+            _ => "Guider back",
         };
-        var doing = $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again";
-        if (stillPaused) {
-            await NotifyFaultQuietlyAsync(fault.DeviceType, others ? NotificationSeverity.Info : NotificationSeverity.Warning,
-                others ? back : $"{back}, sequence still paused", $"{doing}. {(others ? WaitsForOthersText : StillPausedText)}").ConfigureAwait(false);
+        var doing = $"'{label}' is {(guides ? "guiding" : fault.Details == "equipment_disconnected" ? "sending guide frames" : "connected")} again";
+        if (why is not null) {
+            await NotifyFaultQuietlyAsync(fault.DeviceType, needsThePerson ? NotificationSeverity.Warning : NotificationSeverity.Info,
+                needsThePerson ? $"{back}, sequence still paused" : back, $"{doing}. {why}").ConfigureAwait(false);
             return;
         }
         await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, $"{back} — sequence resumed",
@@ -1382,7 +1389,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
     }
 
-    private enum GuiderRetryOutcome { Back, Stopped }
+    // TheSky (#2368): guiding is not started again, because the runs wait for the person anyway.
+    private enum GuiderRetryOutcome { Back, Stopped, TheSky }
 
     private sealed class GuiderRetry {
         public int Waits;   // waits so far this episode: picks the next backoff step
@@ -1423,6 +1431,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             if (_cts.IsCancellationRequested || await UserTookOverAsync(fault, label, paused, disconnectsAtFault).ConfigureAwait(false)) {
                 return GuiderRetryOutcome.Stopped;
             }
+            if (WaitsForTheSky(paused) == SkyHold.WaitsForThePerson) {
+                return GuiderRetryOutcome.TheSky;
+            }
             var back = await RestoreGuidingQuietlyAsync(paused, lostAgain).ConfigureAwait(false);
             if (lostAgain.IsCompleted || _cts.IsCancellationRequested) {
                 return GuiderRetryOutcome.Stopped;
@@ -1444,9 +1455,11 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         retry.Told = true;
         var title = camera ? "Guide camera not back yet — still trying, sequence stays paused"
             : "Guiding not back yet — still trying, sequence stays paused";
+        var resumes = WaitsForTheSky(paused) == SkyHold.WaitsForThePerson ? $"Ara keeps checking. {SkyText}"
+            : "Ara keeps checking and resumes them once the guide camera is back. You can also Resume them yourself.";
         await NotifyFaultQuietlyAsync(DeviceType.Guider, NotificationSeverity.Warning, title, why + (camera
             ? $"'{label}' sends no guide frames yet, so {paused.Count} run(s) stay paused. "
-              + "Ara keeps checking and resumes them once the guide camera is back. You can also Resume them yourself."
+              + resumes
             : $"'{label}' did not {(guided ? "restart guiding and settle" : "send guide frames")} yet, so {paused.Count} run(s) stay paused "
               + "and no unguided frame is taken. Ara keeps trying and resumes them once guiding is back. You can also Resume them yourself."))
             .ConfigureAwait(false);
@@ -1638,15 +1651,15 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // The device is back, and so are its runs: info, which takes the fault's earlier warning back. A run that did
     // not resume keeps a warning up.
     private async Task NotifyBackQuietlyAsync(DeviceType device, string title, string message, IReadOnlyList<Guid> pausedRuns, int resumed) {
-        var (stillPaused, others) = resumed < pausedRuns.Count ? await StillPausedAsync(pausedRuns).ConfigureAwait(false) : (false, false);
-        if (others) {
-            await NotifyFaultQuietlyAsync(device, NotificationSeverity.Info, title, $"{message}. {WaitsForOthersText}").ConfigureAwait(false);
+        var (why, needsThePerson) = resumed < pausedRuns.Count ? await StillPausedAsync(pausedRuns).ConfigureAwait(false) : (null, false);
+        if (why is not null && !needsThePerson) {
+            await NotifyFaultQuietlyAsync(device, NotificationSeverity.Info, title, $"{message}. {why}").ConfigureAwait(false);
             return;
         }
-        await NotifyFaultQuietlyAsync(device, stillPaused ? NotificationSeverity.Warning : NotificationSeverity.Info,
-            stillPaused ? $"{title}, sequence still paused" : title,
+        await NotifyFaultQuietlyAsync(device, needsThePerson ? NotificationSeverity.Warning : NotificationSeverity.Info,
+            needsThePerson ? $"{title}, sequence still paused" : title,
             $"{message}{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}."
-            + (stillPaused ? $" {StillPausedText}" : "")).ConfigureAwait(false);
+            + (why is not null ? $" {why}" : "")).ConfigureAwait(false);
     }
 
     // A run left paused waits for the user, so the notice stays up.
