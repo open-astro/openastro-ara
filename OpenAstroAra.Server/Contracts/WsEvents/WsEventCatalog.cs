@@ -93,8 +93,8 @@ public static class WsEventCatalog {
     // §57.8 — slew lifecycle, published from observed IsSlewing transitions in the telescope
     // status poll (every slew source: REST, sequencer, flip, recovery, park/home). started
     // payload { target_ra_hours?, target_dec_degrees?, ra_hours?, dec_degrees? } (targets only
-    // for coordinate slews); complete payload { final_ra_hours?, final_dec_degrees?,
-    // duration_seconds }; aborted payload { halted_ra_hours?, halted_dec_degrees?, reason }
+    // for coordinate slews, in the mount's own frame like the position, #2367); complete payload
+    // { final_ra_hours?, final_dec_degrees?, duration_seconds }; aborted payload { halted_ra_hours?, halted_dec_degrees?, reason }
     // published immediately from the §57.4 panic-stop path (which suppresses that episode's
     // complete event).
     public static readonly WsEvent TelescopeSlewStarted = new("telescope.slew_started");

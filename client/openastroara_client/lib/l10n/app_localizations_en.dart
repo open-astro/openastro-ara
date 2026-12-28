@@ -5988,10 +5988,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mountPanelSlewing => 'Slewing…';
 
   @override
-  String get mountPanelRaField => 'RA (h)';
+  String get mountPanelRaField => 'RA (h, JNow)';
 
   @override
-  String get mountPanelDecField => 'Dec (°)';
+  String get mountPanelDecField => 'Dec (°, JNow)';
 
   @override
   String get mountPanelGoTo => 'GoTo';
@@ -10548,6 +10548,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get refusalFirstFlipNotCompleted =>
       'No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.';
+
+  @override
+  String get refusalMountFrameUnknown =>
+      'The mount has not said which coordinates it uses (J2000 or JNow), so nothing was sent to it. Check the mount\'s connection and try again.';
 
   @override
   String get refusalMountClockNotVerified =>

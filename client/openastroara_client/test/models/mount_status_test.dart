@@ -128,6 +128,17 @@ void main() {
     expect(formatDecDegrees(120), '+90° 00′ 00″'); // clamped to [-90, 90]
   });
 
+  // #2367 — an older rig, and one that has not read it yet, say nothing.
+  test('reads which frame the mount counts its coordinates in', () {
+    MountStatus read(String? epoch) => MountStatus.fromJson({
+      'state': 'connected',
+      'runtime': {'state': 'idle', 'mount_epoch': ?epoch},
+    });
+    expect(read('J2000').mountEpoch, 'J2000');
+    expect(read(null).mountEpoch, isNull);
+    expect(read('J2000'), isNot(read('JNOW')));
+  });
+
   // Item L — where the mount points on the sky, and its pier side.
   test("reads the mount's Alt/Az, pier side and the decoded reason", () {
     final m = MountStatus.fromJson(const {

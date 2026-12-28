@@ -6,7 +6,7 @@ import 'site_location_state.dart';
 
 /// What the planetarium has selected, as its page reports it in Simple Mode
 /// (`?bare=1` hides the page's own info panel and posts a `selection` event).
-/// [raHours]/[decDeg] are JNOW, ready to slew to; [raJ2000Hours]/
+/// [raHours]/[decDeg] are JNOW, as the rig takes a GoTo; [raJ2000Hours]/
 /// [decJ2000Deg] are what plate-solve centring takes.
 class PlanetariumSelection {
   final String name;

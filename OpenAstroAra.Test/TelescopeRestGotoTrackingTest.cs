@@ -55,6 +55,7 @@ namespace OpenAstroAra.Test {
             : path.EndsWith("/tracking", StringComparison.Ordinal) ? (tracking ? "true" : "false")
             : path.EndsWith("/atpark", StringComparison.Ordinal) ? "false"
             : path.EndsWith("/athome", StringComparison.Ordinal) ? "false"
+            : path.EndsWith("/equatorialsystem", StringComparison.Ordinal) ? "1" // JNOW: a GoTo to a mount that does not say is declined (#2367)
             : path.EndsWith("/rightascension", StringComparison.Ordinal) ? "6.0"
             : path.EndsWith("/declination", StringComparison.Ordinal) ? "6.0"
             : null;
@@ -555,13 +556,13 @@ namespace OpenAstroAra.Test {
             private int _gotos;
             private int _holding;
 
-            public static async Task<HeldChecksRace> StartAsync(Func<TelescopeService, Task<bool>> startB, bool systemReads = true) {
+            public static async Task<HeldChecksRace> StartAsync(Func<TelescopeService, Task<bool>> startB) {
                 var race = new HeldChecksRace();
                 var mount = Mount(tracking: true);
                 race.Box = ScriptedAlpacaDevice.Start(
                     path => {
                         if (path.EndsWith("/equatorialsystem", StringComparison.Ordinal)) {
-                            return systemReads ? "1" : ScriptedAlpacaDevice.Error("EquatorialSystem unreadable"); // "1" = JNOW
+                            return "1"; // JNOW
                         }
                         if (path.EndsWith("/declination", StringComparison.Ordinal) && Volatile.Read(ref race._holding) == 1) {
                             race.Gate.Wait(TimeSpan.FromSeconds(15)); // B's position read, held until A has decided
@@ -611,6 +612,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly Coordinates SlewBTarget = new(Angle.ByHours(6.0), Angle.ByDegree(6.0), Epoch.JNOW);
+        private static readonly Coordinates PastThePole = new(Angle.ByHours(6.0), Angle.ByDegree(95.0), Epoch.JNOW);
 
         // #2066 — the raced GoTo's second abort, and B's PUT after it: A's abort lies between A's GoTo and B's, and A said it
         // aborted the mount again (not that it kept the abort back for B).
@@ -748,16 +750,16 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        // #2066 — the sequencer slew A's second abort was kept back for is then refused by its own checks (the mount's
-        // coordinate system cannot be read): it moves nothing, so the abort A kept back goes out, or the mount slews to A after
-        // the user's stop.
+        // #2066 — the sequencer slew A's second abort was kept back for is then refused by its own checks (its target is past
+        // the pole; the mount's frame is known by then, since GoTo A needs it too, #2367): it moves nothing, so the abort A
+        // kept back goes out, or the mount slews to A after the user's stop.
         [Test]
         public async Task A_sequencer_slew_its_checks_refuse_still_leaves_the_raced_GoTo_aborted() {
-            await using var race = await HeldChecksRace.StartAsync(svc => svc.SlewToCoordinatesAsync(SlewBTarget, MoveAsker.Session, CancellationToken.None), systemReads: false);
+            await using var race = await HeldChecksRace.StartAsync(svc => svc.SlewToCoordinatesAsync(PastThePole, MoveAsker.Session, CancellationToken.None));
 
             var slewB = await race.RunAsync();
 
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => slewB.WaitAsync(TimeSpan.FromSeconds(15)), "the unknown system refuses the slew");
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => slewB.WaitAsync(TimeSpan.FromSeconds(15)), "the target refuses the slew");
             await WaitForAsync(() => PutIndex(race.Box, "abortslew") >= 0, "the raced GoTo was left slewing after the sequencer slew was refused");
             Assert.Multiple(() => {
                 Assert.That(PutIndex(race.Box, "abortslew"), Is.GreaterThan(PutIndex(race.Box, GotoVerb)), "the abort follows the GoTo");

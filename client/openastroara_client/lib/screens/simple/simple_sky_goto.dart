@@ -112,12 +112,7 @@ class _PhoneSkyPickState extends ConsumerState<PhoneSkyPick> {
     final mount = ref.watch(mountProvider).value;
     final off = skyGoToDegrees(
       mount,
-      SkyGoTo(
-        name: selection.name,
-        raHours: selection.raHours,
-        decDeg: selection.decDeg,
-        phase: SkyGoToPhase.going,
-      ),
+      SkyGoTo.of(selection, SkyGoToPhase.going),
     );
     // Something else moved it: the object is one to go to again.
     if (off != null && off >= _near) _there = null;

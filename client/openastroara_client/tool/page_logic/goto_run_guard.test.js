@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadPageFunctions } = require('./load_page.js');
 
-function page({ sequences, slewStatus = 202 }) {
+function page({ sequences, slewStatus = 202, problem = {} }) {
   const posts = [];
   const sandbox = loadPageFunctions(['runInProgress', 'unparkFor', 'slewMount', 'waitForSlewEnd'], {
     JSON,
@@ -17,7 +17,7 @@ function page({ sequences, slewStatus = 202 }) {
     fetch: (url, init) => {
       if (init && init.method === 'POST') {
         posts.push({ url, body: init.body ? JSON.parse(init.body) : null });
-        if (url.endsWith('/slew')) return Promise.resolve({ ok: slewStatus < 300, status: slewStatus });
+        if (url.endsWith('/slew')) return Promise.resolve({ ok: slewStatus < 300, status: slewStatus, json: async () => problem });
         return Promise.resolve({ ok: true, status: 202 });
       }
       if (url.indexOf('/api/v1/sequences') >= 0) {
@@ -49,7 +49,7 @@ test('an aborting, finished or idle run is not, and neither is no daemon answer'
 });
 
 test('the daemon\'s own 409 is reported as a run refusal, and force rides only when asked', async () => {
-  const refused = page({ sequences: [], slewStatus: 409 });
+  const refused = page({ sequences: [], slewStatus: 409, problem: { title: 'run_in_progress', detail: 'A sequence is running.' } });
   const outcome = await new Promise((resolve) => refused.sandbox.slewMount({ api: 'http://daemon', raHours: 5.5, decDeg: -5.4 }, (text, done, forRun) => resolve({ text, done, forRun })));
   assert.deepEqual(outcome, { text: 'Run in progress', done: true, forRun: true });
   const slew = refused.posts.find((p) => p.url.endsWith('/slew'));

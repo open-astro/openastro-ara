@@ -14,6 +14,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_goto_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
@@ -32,6 +33,18 @@ const _polaris = PlanetariumSelection(
   decJ2000Deg: 89.26,
   altDeg: 41,
   maxAltDeg: 41.7,
+);
+
+/// The two frames in 2026, a third of a degree apart. Never sets at the test site.
+const _deltaAurigae = PlanetariumSelection(
+  name: 'δ Aurigae',
+  kind: 'Star',
+  raHours: 6.0324,
+  decDeg: 54.2845,
+  raJ2000Hours: 5.9954,
+  decJ2000Deg: 54.2847,
+  altDeg: 40,
+  maxAltDeg: 76.7,
 );
 
 class _Servers implements SavedServerService {
@@ -67,6 +80,10 @@ class _Mount implements EquipmentDeviceClient<MountStatus> {
   _Mount({this.parked = false, this.refuse, this.refusals});
   final bool parked;
 
+  /// Where it stands, and the frame it says that in (null: an older rig).
+  (double, double) at = (5.5, 22);
+  String? epoch;
+
   /// How many slews [refuse] answers; null: every unforced one.
   int? refusals;
 
@@ -89,8 +106,9 @@ class _Mount implements EquipmentDeviceClient<MountStatus> {
       canMoveAxis: false,
     ),
     runtimeState: parked ? 'parked' : 'tracking',
-    rightAscensionHours: 5.5,
-    declinationDegrees: 22,
+    rightAscensionHours: at.$1,
+    declinationDegrees: at.$2,
+    mountEpoch: epoch,
     tracking: true,
     parked: parked,
     atHome: false,
@@ -258,6 +276,33 @@ void main() {
     );
     expect(before, _en.skyGoToBelowHorizon('M 42'));
   });
+
+  // #2367 — the rig puts the GoTo in the mount's frame, so a mount that counts
+  // in J2000 arrives at the J2000 numbers: a third of a degree from the ones
+  // sent, on a slew too short for the app to see it slewing.
+  for (final (epoch, place, there) in [
+    ('J2000', (_deltaAurigae.raJ2000Hours, _deltaAurigae.decJ2000Deg), true),
+    ('J2000', (_deltaAurigae.raHours, _deltaAurigae.decDeg), false),
+    ('JNOW', (_deltaAurigae.raHours, _deltaAurigae.decDeg), true),
+    ('JNOW', (_deltaAurigae.raJ2000Hours, _deltaAurigae.decJ2000Deg), false),
+    (null, (_deltaAurigae.raHours, _deltaAurigae.decDeg), true),
+  ]) {
+    final numbers = place.$1 == _deltaAurigae.raHours ? 'JNow' : 'J2000';
+    test('a mount that counts in $epoch has arrived at the numbers of its own frame only: $numbers', () async {
+      final mount = _Mount()..epoch = epoch;
+      final c = await _rig(mount);
+      final messages = c.listen(simpleMessagesProvider, (_, _) {});
+      c.read(planetariumSelectionProvider.notifier).set(_deltaAurigae);
+      final goTo = c.read(skyGoToProvider.notifier);
+      await goTo.ask();
+      await goTo.go();
+      expect(c.read(skyGoToProvider)?.phase, SkyGoToPhase.going);
+      mount.at = place;
+      await c.read(mountProvider.notifier).refresh();
+      expect(c.read(skyGoToProvider)?.phase, there ? null : SkyGoToPhase.going);
+      expect(messages.read(), there ? isNotEmpty : isEmpty);
+    });
+  }
 
   test('Stop the mount aborts the move and ends the card', () async {
     final mount = _Mount();

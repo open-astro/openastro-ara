@@ -51,9 +51,10 @@ public static class GuidingTuneSpot {
         var poleward = site.LatitudeDeg >= 0 ? 1.0 : -1.0;
         for (var step = 0.0; step <= MaxDistanceFromEquatorDeg; step += 1.0) {
             var dec = poleward * step;
-            var target = new Coordinates(raHours, dec, Epoch.J2000, Coordinates.RAType.Hours);
+            // Of date: the RA is made from the sidereal time, and the step's GoTo names no epoch (#2367).
+            var target = new Coordinates(raHours, dec, Epoch.JNOW, Coordinates.RAType.Hours);
             // On the hour circle a lower Dec (away from the pole) is lower in the sky by about as much.
-            var lower = new Coordinates(raHours, Math.Clamp(dec - poleward * MarginDeg, -90, 90), Epoch.J2000, Coordinates.RAType.Hours);
+            var lower = new Coordinates(raHours, Math.Clamp(dec - poleward * MarginDeg, -90, 90), Epoch.JNOW, Coordinates.RAType.Hours);
             if (!admitted(target) || !clearsHorizon(lower)) {
                 continue;
             }

@@ -248,7 +248,7 @@ void main() {
     await settle(tester);
     await settle(tester);
     final goTo = shell.read(skyGoToProvider.notifier);
-    goTo.state = SkyGoTo(name: _crab.name, raHours: _crab.raHours, decDeg: _crab.decDeg, phase: SkyGoToPhase.going);
+    goTo.state = SkyGoTo(name: _crab.name, raHours: _crab.raHours, decDeg: _crab.decDeg, raJ2000Hours: _crab.raJ2000Hours, decJ2000Deg: _crab.decJ2000Deg, phase: SkyGoToPhase.going);
     await settle(tester);
     goTo.state = null;
     await settle(tester);

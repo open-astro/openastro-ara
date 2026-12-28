@@ -5988,10 +5988,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get mountPanelSlewing => 'Slewing…';
 
   @override
-  String get mountPanelRaField => 'RA (h)';
+  String get mountPanelRaField => 'RA (h, JNow)';
 
   @override
-  String get mountPanelDecField => 'Dec (°)';
+  String get mountPanelDecField => 'Dec (°, JNow)';
 
   @override
   String get mountPanelGoTo => 'GoTo';
@@ -10548,6 +10548,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get refusalFirstFlipNotCompleted =>
       'No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.';
+
+  @override
+  String get refusalMountFrameUnknown =>
+      'The mount has not said which coordinates it uses (J2000 or JNow), so nothing was sent to it. Check the mount\'s connection and try again.';
 
   @override
   String get refusalMountClockNotVerified =>
@@ -20978,10 +20982,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get mountPanelSlewing => 'Movendo…';
 
   @override
-  String get mountPanelRaField => 'AR (h)';
+  String get mountPanelRaField => 'AR (h, JNow)';
 
   @override
-  String get mountPanelDecField => 'Dec (°)';
+  String get mountPanelDecField => 'Dec (°, JNow)';
 
   @override
   String get mountPanelGoTo => 'Ir até';
@@ -25581,6 +25585,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalFirstFlipNotCompleted =>
       'Nenhuma virada de meridiano terminou neste perfil ainda. Acompanhe uma virada do início ao fim e depois confirme.';
+
+  @override
+  String get refusalMountFrameUnknown =>
+      'A montagem não informou quais coordenadas usa (J2000 ou JNow), então nada foi enviado a ela. Verifique a conexão da montagem e tente de novo.';
 
   @override
   String get refusalMountClockNotVerified =>

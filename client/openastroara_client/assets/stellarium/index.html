@@ -1252,6 +1252,7 @@ function unparkFor(m) {
 // move dropped meanwhile ends there, with no word. Daemon JSON is snake_case
 // (SnakeCaseLower policy). `force` repeats a slew the daemon refused with 409
 // run_in_progress after the user said yes (the GoTo button armed as "Slew anyway").
+// It passes nothing else, so any other refusal says the daemon's reason.
 function slewMount(m, cb, force) {
   unparkFor(m)
     .then(function (yes) {
@@ -1263,7 +1264,16 @@ function slewMount(m, cb, force) {
       });
     }).then(function (r) {
       if (!r) return;
-      if (r.status === 409) { m.sent = false; cb('Run in progress', true, true); return; }
+      if (r.status === 409) {
+        return r.json().catch(function () { return {}; }).then(function (no) {
+          if (no.title !== 'run_in_progress' && no.detail) {
+            if (m === move) showSearchMsg('⚠ ' + no.detail, 10000);
+            cb('Not sent', true);
+            return;
+          }
+          m.sent = false; cb('Run in progress', true, true);
+        });
+      }
       if (!r.ok) { cb(r.status === 500 ? 'No mount' : 'Slew failed', true); return; }
       // The daemon answers 202 the moment the slew is QUEUED (TelescopeService
       // runs it in the background), so "✓" here would claim a slew that hasn't

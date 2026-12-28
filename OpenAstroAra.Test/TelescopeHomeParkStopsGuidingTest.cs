@@ -50,6 +50,7 @@ namespace OpenAstroAra.Test {
             : path.EndsWith("/athome", StringComparison.Ordinal) ? "false"
             : path.EndsWith("/canfindhome", StringComparison.Ordinal) ? "true"
             : path.EndsWith("/canpark", StringComparison.Ordinal) ? "true"
+            : path.EndsWith("/equatorialsystem", StringComparison.Ordinal) ? "1" // JNOW: a GoTo to a mount that does not say is declined (#2367)
             : path.EndsWith("/rightascension", StringComparison.Ordinal) ? "6.0"
             : path.EndsWith("/declination", StringComparison.Ordinal) ? "6.0"
             : null;

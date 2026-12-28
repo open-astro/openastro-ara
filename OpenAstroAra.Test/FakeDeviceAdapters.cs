@@ -550,7 +550,10 @@ namespace OpenAstroAra.Test {
         public PointingState SideOfPier { get { OnRead?.Invoke("pier"); return Side; } set { Interlocked.Increment(ref _pierSideWrites); OnSideOfPierWrite?.Invoke(); } }
         /// <summary>#2173 — the pier side the mount reports (Normal = pierEast unless a test turns it).</summary>
         public volatile PointingState Side = PointingState.Normal;
-        public EquatorialCoordinateType EquatorialSystem => CoordinateSystem;
+        public EquatorialCoordinateType EquatorialSystem => FrameRead?.Invoke() ?? CoordinateSystem;
+        /// <summary>#2367 — answers each EquatorialSystem read instead of <see cref="CoordinateSystem"/>: a test holds the answer back,
+        /// or throws.</summary>
+        public volatile Func<EquatorialCoordinateType>? FrameRead;
         /// <summary>#2173 — the coordinate system the mount reports (topocentric, JNOW, unless a test sets another before connect).</summary>
         public volatile EquatorialCoordinateType CoordinateSystem = EquatorialCoordinateType.Topocentric;
         /// <summary>#2073 — the mount type; null makes the read throw, as a driver that does not implement it.</summary>

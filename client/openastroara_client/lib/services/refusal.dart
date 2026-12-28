@@ -56,7 +56,8 @@ enum RefusalCause {
   manualWheelNoFilters('manual-wheel-no-filters'),
   guideCameraInUse('guide-camera-in-use'),
   domeNotOpen('dome-not-open'),
-  guideBinningUnknown('guide-binning-unknown');
+  guideBinningUnknown('guide-binning-unknown'),
+  mountFrameUnknown('mount-frame-unknown');
 
   const RefusalCause(this.token);
 

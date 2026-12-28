@@ -589,8 +589,8 @@ void main() {
       tester,
       _status(canMoveAxis: true, axisRates: const [4.0]),
     );
-    await tester.enterText(find.widgetWithText(TextField, 'RA (h)'), '5.5');
-    await tester.enterText(find.widgetWithText(TextField, 'Dec (°)'), '-12.25');
+    await tester.enterText(find.widgetWithText(TextField, 'RA (h, JNow)'), '5.5');
+    await tester.enterText(find.widgetWithText(TextField, 'Dec (°, JNow)'), '-12.25');
     await tester.tap(find.widgetWithText(FilledButton, 'GoTo'));
     await tester.pumpAndSettle();
     expect(api.calls.any((c) => c.startsWith('command:slew')), isTrue);
@@ -601,8 +601,8 @@ void main() {
       tester,
       _status(canMoveAxis: true, axisRates: const [4.0]),
     );
-    await tester.enterText(find.widgetWithText(TextField, 'RA (h)'), '5,125');
-    await tester.enterText(find.widgetWithText(TextField, 'Dec (°)'), '-12,250');
+    await tester.enterText(find.widgetWithText(TextField, 'RA (h, JNow)'), '5,125');
+    await tester.enterText(find.widgetWithText(TextField, 'Dec (°, JNow)'), '-12,250');
     await tester.tap(find.widgetWithText(FilledButton, 'GoTo'));
     await tester.pumpAndSettle();
     expect(api.calls.any((c) => c.startsWith('command:slew')), isTrue);
@@ -618,8 +618,8 @@ void main() {
       _status(canMoveAxis: true, axisRates: const [4.0]),
     );
     api.refuseSlewDuringRun = true;
-    await tester.enterText(find.widgetWithText(TextField, 'RA (h)'), '5.5');
-    await tester.enterText(find.widgetWithText(TextField, 'Dec (°)'), '-12.25');
+    await tester.enterText(find.widgetWithText(TextField, 'RA (h, JNow)'), '5.5');
+    await tester.enterText(find.widgetWithText(TextField, 'Dec (°, JNow)'), '-12.25');
     await tester.tap(find.widgetWithText(FilledButton, 'GoTo'));
     await tester.pumpAndSettle();
     expect(find.text('A run is in progress'), findsOneWidget);
@@ -641,8 +641,8 @@ void main() {
       _status(canMoveAxis: true, axisRates: const [4.0]),
     );
     api.refuseSlewDuringRun = true;
-    await tester.enterText(find.widgetWithText(TextField, 'RA (h)'), '5.5');
-    await tester.enterText(find.widgetWithText(TextField, 'Dec (°)'), '-12.25');
+    await tester.enterText(find.widgetWithText(TextField, 'RA (h, JNow)'), '5.5');
+    await tester.enterText(find.widgetWithText(TextField, 'Dec (°, JNow)'), '-12.25');
     await tester.tap(find.widgetWithText(FilledButton, 'GoTo'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Leave the run'));

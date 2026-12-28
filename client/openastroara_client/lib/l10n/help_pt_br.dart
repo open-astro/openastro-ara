@@ -806,6 +806,26 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   ),
 
   // ── Guiagem ─────────────────────────────────────────────────────────────
+  'eq.mount.goto': HelpWords(
+    title: 'Coordenadas do GoTo',
+    body:
+        'Move a montagem até a ascensão reta (em horas, 0–24) e a declinação (em graus, −90 a +90) digitadas. As duas '
+        'são JNow: as coordenadas do céu de hoje. Um catálogo em geral dá J2000, e esses números caem cerca de um terço '
+        'de grau fora do alvo aqui; digite-os em ${w.appShellTabPlanning}. O Ara converte o alvo para as coordenadas '
+        'que a sua montagem usa, então a posição mostrada acima pode ser um pouco diferente do que você digitou.\n\n'
+        'É um movimento direto por coordenadas, sem plate solve para conferir depois: a precisão é só a do seu '
+        'alinhamento. Para enquadrar um alvo que vai fotografar, prefira ${w.appShellTabPlanning}, que move a montagem '
+        'E centraliza com plate solve. Nunca use o GoTo às cegas com obstáculos perto do telescópio.',
+    driverNotes: {
+      'ZWO':
+          'As montagens harmônicas da série AM se movem rápido e com força: antes de um GoTo grande, confira com '
+          'cuidado se o conjunto de imagem passa livre pelo tripé ou pilar, porque não há contrapeso para lembrar '
+          'você do espaço que ela ocupa ao girar.',
+      'Sky-Watcher':
+          'Pelo SynScan, a precisão do GoTo depende do alinhamento feito no controle de mão ou no aplicativo; é muito '
+          'recomendável centralizar com plate solve depois do movimento.',
+    },
+  ),
   'eq.guider.host': const HelpWords(
     title: 'Host do guia',
     body:

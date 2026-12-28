@@ -9930,16 +9930,16 @@ abstract class AppLocalizations {
   /// **'Slewing…'**
   String get mountPanelSlewing;
 
-  /// Standard, the mount page: field, right ascension in hours
+  /// Standard, the mount page: field, right ascension in hours, in JNow: coordinates of today's sky
   ///
   /// In en, this message translates to:
-  /// **'RA (h)'**
+  /// **'RA (h, JNow)'**
   String get mountPanelRaField;
 
-  /// Standard, the mount page: field, declination in degrees
+  /// Standard, the mount page: field, declination in degrees, in JNow: coordinates of today's sky
   ///
   /// In en, this message translates to:
-  /// **'Dec (°)'**
+  /// **'Dec (°, JNow)'**
   String get mountPanelDecField;
 
   /// Standard, the mount page: button, the mount goes to the numbers in the fields
@@ -17108,6 +17108,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No meridian flip has completed on this profile yet. Watch one flip from start to end, then confirm it.'**
   String get refusalFirstFlipNotCompleted;
+
+  /// Refusal (mount-frame-unknown, #2367): a GoTo, or a Sync that names its epoch, while the mount's coordinate system cannot be read
+  ///
+  /// In en, this message translates to:
+  /// **'The mount has not said which coordinates it uses (J2000 or JNow), so nothing was sent to it. Check the mount\'s connection and try again.'**
+  String get refusalMountFrameUnknown;
 
   /// Refusal (mount-clock-not-verified): a GoTo, Sync, Center or polar alignment before the mount's clock was set from the synced rig clock and checked
   ///

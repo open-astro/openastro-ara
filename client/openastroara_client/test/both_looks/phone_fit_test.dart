@@ -821,7 +821,7 @@ void main() {
     const pick = PlanetariumSelection(
         name: 'M31', kind: 'Galaxy', raHours: 0.73, decDeg: 41.4, raJ2000Hours: 0.71, decJ2000Deg: 41.27,
         altDeg: 62.4, maxAltDeg: 74.2);
-    SkyGoTo at(SkyGoToPhase phase) => SkyGoTo(name: 'M31', raHours: 0.73, decDeg: 41.4, phase: phase);
+    SkyGoTo at(SkyGoToPhase phase) => SkyGoTo(name: 'M31', raHours: 0.73, decDeg: 41.4, raJ2000Hours: 0.71, decJ2000Deg: 41.27, phase: phase);
     shell.read(planetariumSelectionProvider.notifier).set(pick);
     final goTo = shell.read(skyGoToProvider.notifier)..state = at(SkyGoToPhase.going);
     shell.read(planFramingProvider.notifier).set(const PlanFraming(on: true, raDeg: 10.7, decDeg: 41.3));

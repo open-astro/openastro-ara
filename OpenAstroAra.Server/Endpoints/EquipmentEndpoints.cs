@@ -39,10 +39,14 @@ public static partial class EquipmentEndpoints {
     /// (#1589, when the profile's clearance limit is on) and <c>counterweight-limit</c> Refusals, and the 409 <c>run_in_progress</c> (a sequence) or <c>mount_held</c> (any other holder) Problem while
     /// something holds the mount (#2140: Rig Occupancy; its text names the holder) unless the request is a sync, or forced past a sequence (rig night 2026-10-18: a Planning GoTo
     /// mid-dither was accepted without a word, the guider stopped and the run parked); otherwise the 202 the service answers.
-    /// <c>force</c> bypasses only a sequence's <c>run_in_progress</c>.</summary>
+    /// <c>force</c> bypasses only a sequence's <c>run_in_progress</c>. #2367 — an <c>epoch</c> that is neither <c>J2000</c> nor
+    /// <c>JNOW</c> is a 400.</summary>
     internal static async Task<IResult> SlewAsync(SlewRequestDto request, string? idempotencyKey, ITelescopeService telescope, CancellationToken ct, IPolarAlignService? polarAlign = null) {
         ArgumentNullException.ThrowIfNull(telescope);
         ArgumentNullException.ThrowIfNull(request);
+        if (!TelescopeService.TryReadEpoch(request.Epoch, out _)) {
+            return Results.Problem(TelescopeService.UnknownEpochMessage, statusCode: StatusCodes.Status400BadRequest, title: "Unknown epoch");
+        }
         if (request.Sync == true) {
             // #2066 — a sync is not a move (Move Admission leaves it out), but it shifts the RA reading Polar Align steers
             // its turns by: refused while Polar Align runs, as before.
@@ -409,8 +413,13 @@ public static partial class EquipmentEndpoints {
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         telescope.MapPost("/slew", ([FromBody] SlewRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ITelescopeService svc, IPolarAlignService polarAlign, CancellationToken ct) =>
                 SlewAsync(request, key, svc, ct, polarAlign))
+            .WithDescription("Without `epoch`, the coordinates of a GoTo are in JNOW, and those of a sync (`sync: true`) are in the frame the mount reports " +
+                "(`runtime.mount_epoch`) and go to it unchanged. `epoch` says otherwise: `J2000` or `JNOW`; any other value is a 400. The rig puts a GoTo, " +
+                "and a sync that names its epoch, in the frame the mount reports. While that frame cannot be read, the 409 problem carries the `reason` " +
+                "`mount-frame-unknown` (ADR 0022), and nothing is sent.")
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
-            .ProducesProblem(StatusCodes.Status409Conflict); // run_in_progress (a slew during a run that was neither a sync nor forced), mount_held (#2140), or the below-horizon-limit, above-clearance-limit, counterweight-limit or polar-align-moving-mount Refusal
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict); // run_in_progress (a slew during a run that was neither a sync nor forced), mount_held (#2140), or the below-horizon-limit, above-clearance-limit, counterweight-limit, polar-align-moving-mount or mount-frame-unknown Refusal
         // Park's body (an optional Reason) is nullable so a bodyless POST works — the panel's
         // Park button sends no body, and a required [FromBody] would 400/415 it (the bug where
         // "Park does nothing"). Reason defaults to null when absent.

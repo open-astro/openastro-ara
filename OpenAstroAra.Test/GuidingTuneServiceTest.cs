@@ -679,6 +679,14 @@ namespace OpenAstroAra.Test {
             Assert.That(spot!.DecDeg, Is.EqualTo(7));
         }
 
+        // #2367 — its RA is made from the sidereal time, and the step's GoTo is sent as JNOW.
+        [Test]
+        public void The_spot_is_held_against_the_limits_as_a_place_of_date() {
+            var epochs = new List<Epoch>();
+            GuidingTuneSpot.Pick(Site(35), Now, c => { epochs.Add(c.Epoch); return true; }, c => { epochs.Add(c.Epoch); return true; });
+            Assert.That(epochs, Is.EqualTo(new[] { Epoch.JNOW, Epoch.JNOW }));
+        }
+
         [Test]
         public void The_spot_stays_within_20_degrees_of_the_equator() {
             // PHD2: calibrate within 20° of Dec 0. At latitude 35 with a 70° horizon only Dec 30 and up would clear.

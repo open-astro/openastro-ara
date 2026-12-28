@@ -555,6 +555,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'Without `epoch`, the coordinates of a GoTo are in JNOW, and those of a sync (`sync: true`) are in the frame the mount reports (`runtime.mount_epoch`) and go to it unchanged. `epoch` says otherwise: `J2000` or `JNOW`; any other value is a 400. The rig puts a GoTo, and a sync that names its epoch, in the frame the mount reports. While that frame cannot be read, the 409 problem carries the `reason` `mount-frame-unknown` (ADR 0022), and nothing is sent.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -573,6 +574,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: Conflict
           content:
@@ -16955,6 +16962,7 @@ components:
         - guide-camera-in-use
         - dome-not-open
         - guide-binning-unknown
+        - mount-frame-unknown
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:
@@ -18713,6 +18721,10 @@ components:
             - 'null'
             - boolean
           default: false
+        epoch:
+          type:
+            - 'null'
+            - string
     SolverDatabasePickDto:
       required:
         - role

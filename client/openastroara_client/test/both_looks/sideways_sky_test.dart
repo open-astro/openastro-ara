@@ -32,7 +32,7 @@ const _far = PlanetariumSelection(
   altDeg: 41, maxAltDeg: 41.7);
 
 SkyGoTo _to(PlanetariumSelection sel, SkyGoToPhase phase, {bool plan = false}) =>
-    SkyGoTo(name: sel.name, raHours: sel.raHours, decDeg: sel.decDeg, phase: phase, planRuns: plan);
+    SkyGoTo(name: sel.name, raHours: sel.raHours, decDeg: sel.decDeg, raJ2000Hours: sel.raJ2000Hours, decJ2000Deg: sel.decJ2000Deg, phase: phase, planRuns: plan);
 
 /// The column of the page's own buttons, with the gap beside it.
 const _column = 68.0;

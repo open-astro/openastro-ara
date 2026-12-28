@@ -12,7 +12,7 @@ const M31 = 10.685 / 15, M42 = 83.822 / 15;
 
 // The full UI with M 31 picked, on a rig whose answers wait for [let_] to let
 // them through: `let_('sequences')`. [run]: the state of the run in progress.
-async function open({ run, slew = 202, waits = ['sequences', 'unpark', 'home'], app } = {}) {
+async function open({ run, slew = 202, problem = {}, waits = ['sequences', 'unpark', 'home'], app } = {}) {
   const sent = [], held = [];
   const p = await openPage({ api: A, optics: JSON.stringify(OPTICS), noAnswer: '{what}: no answer' }, {
     app,
@@ -21,7 +21,7 @@ async function open({ run, slew = 202, waits = ['sequences', 'unpark', 'home'], 
       if (method === 'POST') sent.push(`${url.slice(0, A.length)} ${what}` + (body ? ` ${body.right_ascension_hours.toFixed(3)} ${body.force}` : ''));
       const a = what === 'sequences' ? { items: run ? [{ current_run_state: run }] : [] }
         : what === 'telescope' ? { runtime: { state: 'tracking' } }
-        : what === 'slew' ? { status: slew } : what === 'optics' || what === 'site' ? undefined : {};
+        : what === 'slew' ? { status: slew, ...problem } : what === 'optics' || what === 'site' ? undefined : {};
       if (!waits.includes(what)) return a;
       return new Promise((r) => held.push({ what, go: () => r(a) }));
     },
@@ -195,6 +195,18 @@ test('the daemon refuses with 409: Slew anyway sends the same object', async () 
   assert.equal(p.el('i-goto').textContent, 'Slew anyway');
   await p.pass(10000);
   assert.equal(p.el('i-goto').textContent, 'GoTo', 'for ten seconds');
+});
+
+test("the daemon refuses for another reason: the page says it, and offers no Slew anyway, which would not help", async () => {
+  const why = 'The mount has not said which coordinates it uses (J2000 or JNow), so the GoTo was not sent.';
+  const p = await open({ slew: 409, problem: { title: "The mount's coordinate system is not known", detail: why }, waits: [] });
+  await p.click('i-goto');
+  assert.equal(p.el('i-goto').textContent, 'Not sent');
+  assert.equal(message(p), '⚠ ' + why);
+  await p.pass(2200);
+  assert.equal(p.el('i-goto').textContent, 'GoTo');
+  await p.click('i-goto');
+  assert.deepEqual(slews(p).map((s) => s.split(' ').at(-1)), ['false', 'false']);
 });
 
 test('a page that lost its graphics moves nothing any more; the app, which knows of the move, tells', async () => {

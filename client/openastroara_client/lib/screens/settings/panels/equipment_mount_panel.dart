@@ -507,7 +507,7 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SizedBox(
-          width: 110,
+          width: 140,
           child: TextField(
             controller: _ra,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -518,7 +518,7 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
           ),
         ),
         SizedBox(
-          width: 110,
+          width: 140,
           child: TextField(
             controller: _dec,
             keyboardType: const TextInputType.numberWithOptions(
