@@ -1920,15 +1920,17 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog, Has.Member("Flip").And.Member("StartGuiding"));
         }
 
-        [TestCase(false, "The guider is stopped, ")]
-        [TestCase(true, "The guider could NOT be stopped, ")]
-        public async Task The_alert_of_a_failed_flip_says_the_guider_is_stopped_only_when_it_is(bool stopFails, string says) {
+        [TestCase("stops", "The guider is stopped, ")]
+        [TestCase("fails", "The guider could NOT be stopped, ")]
+        [TestCase("not connected", "The guider is not connected, ")]
+        public async Task The_alert_of_a_failed_flip_says_the_guider_is_stopped_only_when_it_is(string stop, string says) {
             SetupProfile(recenter: false);
             SetupSafety(Safety());
             SetupAFlipThatFails();
-            if (stopFails) {
+            if (stop != "stops") {
                 guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
-                    .ThrowsAsync(new SequenceEntityFailedException("the guider did not stop: no answer"));
+                    .ThrowsAsync(stop == "fails" ? new SequenceEntityFailedException("the guider did not stop: no answer")
+                        : new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "the guider is not connected"));
             }
 
             Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);

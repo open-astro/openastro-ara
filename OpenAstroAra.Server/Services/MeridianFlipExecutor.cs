@@ -647,6 +647,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
     private const string GuiderStopped = "The guider is stopped";
     private const string GuiderNotStopped = "The guider could NOT be stopped";
+    private const string GuiderNotConnected = "The guider is not connected"; // it may guide on by itself
     // What an alert of this flip says of the guider: how the last stop ended.
     private string guiderLine = GuiderStopped;
 
@@ -657,7 +658,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         try {
             return await guider.StopGuidingAsync(token);
         } catch (EquipmentRefusedException ex) {
-            guiderLine = ex.Cause == EquipmentRefusalCause.NotConnected ? GuiderStopped : GuiderNotStopped;
+            guiderLine = ex.Cause == EquipmentRefusalCause.NotConnected ? GuiderNotConnected : GuiderNotStopped;
             Logger.Warning($"Meridian Flip - The guider was not stopped: {ex.Message}.");
             return false;
         } catch (SequenceEntityFailedException ex) {
