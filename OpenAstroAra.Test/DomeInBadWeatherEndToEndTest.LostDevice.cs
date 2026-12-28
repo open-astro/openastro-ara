@@ -313,9 +313,13 @@ namespace OpenAstroAra.Test {
             FrameInHand.Ends.SetResult();
             await PausedAsync();
             NotificationDto? said = null;
+            // The mount reads parked until the camera is back: else the weather can bring the run back first.
+            rig.Safety.UnparkTimeout = TimeSpan.FromSeconds(10);
+            gear.Driver.StaysParked = true;
             gear.Driver.OnUnpark = () => {
                 IsBackAsync(DeviceType.Camera).Wait(TimeSpan.FromSeconds(5));
                 said = LastFaultNotice();
+                gear.Driver.IsUnparked();
             };
 
             await rig.WeatherAsync(safe: true);
