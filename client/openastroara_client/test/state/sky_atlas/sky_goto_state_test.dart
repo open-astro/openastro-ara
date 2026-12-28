@@ -35,7 +35,7 @@ const _polaris = PlanetariumSelection(
   maxAltDeg: 41.7,
 );
 
-/// The two frames in 2026, a third of a degree apart. Up all night at 41° north.
+/// The two frames in 2026, a third of a degree apart. Never sets at the test site.
 const _deltaAurigae = PlanetariumSelection(
   name: 'δ Aurigae',
   kind: 'Star',
