@@ -56,24 +56,24 @@ public sealed class MainCameraPointingSolver : IPolarAlignMainCameraSolver {
     private readonly IProfileService _profileService;
     private readonly IProfileStore? _profileStore;
     private readonly IPlateSolverFactory _plateSolverFactory;
-    private readonly IImagingMediator _imagingMediator;
+    private readonly IPlateSolveCamera _solveCamera;
     private readonly ITelescopeMediator _telescopeMediator;
-    private readonly IFilterWheelMediator _filterWheelMediator;
+    private readonly IPlateSolveFilterWheel _filterWheel;
     private readonly ICameraService? _camera;
 
     public MainCameraPointingSolver(
             IProfileService profileService,
             IPlateSolverFactory plateSolverFactory,
-            IImagingMediator imagingMediator,
+            IPlateSolveCamera solveCamera,
             ITelescopeMediator telescopeMediator,
-            IFilterWheelMediator filterWheelMediator,
+            IPlateSolveFilterWheel filterWheel,
             IProfileStore? profileStore = null,
             ICameraService? camera = null) {
         _profileService = profileService;
         _plateSolverFactory = plateSolverFactory;
-        _imagingMediator = imagingMediator;
+        _solveCamera = solveCamera;
         _telescopeMediator = telescopeMediator;
-        _filterWheelMediator = filterWheelMediator;
+        _filterWheel = filterWheel;
         _profileStore = profileStore;
         _camera = camera;
     }
@@ -157,7 +157,7 @@ public sealed class MainCameraPointingSolver : IPolarAlignMainCameraSolver {
         }
 
         var captureSolver = _plateSolverFactory.GetCaptureSolver(
-            _plateSolverFactory.GetPlateSolver(settings), _plateSolverFactory.GetBlindSolver(settings), _imagingMediator, _filterWheelMediator);
+            _plateSolverFactory.GetPlateSolver(settings), _plateSolverFactory.GetBlindSolver(settings), _solveCamera, _filterWheel);
         // SNAPSHOT: never catalogued, like the centering exposures.
         var sequence = new CaptureSequence(exposureSeconds, ImageTypes.SNAPSHOT, filterType: null,
             binning: new BinningMode(settings.Binning, settings.Binning), exposureCount: 1) { Gain = settings.Gain };

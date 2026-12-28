@@ -298,6 +298,20 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Router_tells_the_plate_solvers_the_filter_of_the_selected_wheel() {
+            using var alpaca = new FilterWheelService();
+            using var manual = NewWheel();
+            using var router = new FilterWheelRouter(alpaca, manual);
+            var solvers = (OpenAstroAra.PlateSolving.Interfaces.IPlateSolveFilterWheel)router;
+            Assert.That(solvers.SelectedFilter, Is.Null, "no wheel is connected");
+
+            await router.ConnectAsync(Manual(), null, CancellationToken.None);
+            await manual.ReportInstalledAsync(4, CancellationToken.None);
+
+            Assert.That(solvers.SelectedFilter?.Name, Is.EqualTo("Ha"));
+        }
+
+        [Test]
         public async Task Router_switching_away_fails_a_waiting_manual_change() {
             using var alpaca = new FilterWheelService();
             using var manual = NewWheel();

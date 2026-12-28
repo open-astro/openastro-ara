@@ -39,7 +39,7 @@ namespace OpenAstroAra.Test {
         private readonly TaskCompletionSource _nextAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Task? _run;
 
-        public Mock<ITelescopeMediator> Mediator { get; } = new();
+        public Mock<IPlateSolveMount> Mediator { get; } = new();
         public CenteringService Service { get; }
 
         private RunningCenter() {
@@ -66,11 +66,11 @@ namespace OpenAstroAra.Test {
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(),
-                    It.IsAny<IImagingMediator>(), It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(),
-                    It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
+                    It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(),
+                    It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                 .Returns(solver.Object);
-            Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IImagingMediator>(), Mediator.Object,
-                Mock.Of<IFilterWheelMediator>(), Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>());
+            Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IPlateSolveCamera>(), Mediator.Object,
+                Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>());
         }
 
         /// <summary>Starts a Center (as the REST batch job does: no token the ladders know) and waits until it is under way.</summary>
@@ -101,7 +101,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>Whether the Center slewed the mount after it started.</summary>
         public bool Slewed() =>
-            Mediator.Invocations.Any(i => i.Method.Name == nameof(ITelescopeMediator.SlewToCoordinatesAsync));
+            Mediator.Invocations.Any(i => i.Method.Name == nameof(IPlateSolveMount.SlewToCoordinatesAsync));
 
         public void Dispose() {
             ReleaseNextAttemptAsync().GetAwaiter().GetResult();

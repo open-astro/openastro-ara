@@ -40,9 +40,9 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class CenteringServiceTest {
 
-        private static CenteringService CreateSUT(IProfileService profileService, IPlateSolverFactory factory, ITelescopeMediator? mount = null) =>
-            new(profileService, factory, Mock.Of<IImagingMediator>(), mount ?? Mock.Of<ITelescopeMediator>(),
-                Mock.Of<IFilterWheelMediator>(), Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>());
+        private static CenteringService CreateSUT(IProfileService profileService, IPlateSolverFactory factory, IPlateSolveMount? mount = null) =>
+            new(profileService, factory, Mock.Of<IPlateSolveCamera>(), mount ?? Mock.Of<IPlateSolveMount>(),
+                Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>());
 
         [Test]
         public async Task CenterOnTarget_builds_param_from_profile_and_delegates_to_the_centering_solver() {
@@ -79,8 +79,8 @@ namespace OpenAstroAra.Test {
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(),
-                    It.IsAny<IImagingMediator>(), It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(),
-                    It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
+                    It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(),
+                    It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                 .Returns(centeringSolver.Object);
 
             using var sut = CreateSUT(profileService.Object, factory.Object);
@@ -110,7 +110,7 @@ namespace OpenAstroAra.Test {
         // A centre over mocked equipment: the settings start from a usable profile, configure() changes them,
         // and Seen() is the CenterSolveParameter the centering solver was handed.
         private static (CenteringService Sut, Func<CenterSolveParameter?> Seen) CentreWith(Action<Mock<IPlateSolveSettings>> configure,
-                ITelescopeMediator? mount = null) {
+                IPlateSolveMount? mount = null) {
             var settings = new Mock<IPlateSolveSettings>();
             settings.SetupGet(s => s.ExposureTime).Returns(5);
             settings.SetupGet(s => s.Binning).Returns((short)1);
@@ -135,8 +135,8 @@ namespace OpenAstroAra.Test {
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(),
-                    It.IsAny<IImagingMediator>(), It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(),
-                    It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
+                    It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(),
+                    It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                 .Returns(centeringSolver.Object);
             return (CreateSUT(profileService.Object, factory.Object, mount), () => seen);
         }
@@ -144,7 +144,7 @@ namespace OpenAstroAra.Test {
         // #2067 — a stop while a picture is taken or solved, the mount standing still, holds the re-slew that follows it.
         [Test]
         public async Task A_stop_of_the_mount_since_the_centre_began_holds_its_next_re_slew([Values] bool forAPlan, [Values] bool byPerson) {
-            var mount = new Mock<ITelescopeMediator>();
+            var mount = new Mock<IPlateSolveMount>();
             mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             var stops = 3L; // from earlier: they hold nothing
             mount.As<IMountMotionControl>().SetupGet(m => m.AbortEpoch).Returns(() => stops);
@@ -234,7 +234,7 @@ namespace OpenAstroAra.Test {
             public Mock<ICaptureSolver> CaptureSolver { get; } = new();
             public Mock<ICenteringSolver> CenteringSolver { get; } = new();
             public Mock<IRotatorMediator> Rotator { get; } = new();
-            public Mock<ITelescopeMediator> Telescope { get; } = new();
+            public Mock<IPlateSolveMount> Telescope { get; } = new();
             public List<string> Calls { get; } = new();
 
             // solvedAngles yields each rotation solve's PositionAngle in turn (the last repeats).
@@ -271,17 +271,17 @@ namespace OpenAstroAra.Test {
                 Factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
                 Factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
                 Factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(),
-                        It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+                        It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
                     .Returns(CaptureSolver.Object);
                 Factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(),
-                        It.IsAny<IImagingMediator>(), It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(),
-                        It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
+                        It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(),
+                        It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()))
                     .Returns(CenteringSolver.Object);
             }
 
             public CenteringService CreateSUT(IProfileStore? profileStore = null, IRotatorMediator? rotator = null) =>
-                new(ProfileService.Object, Factory.Object, Mock.Of<IImagingMediator>(), Telescope.Object,
-                    Mock.Of<IFilterWheelMediator>(), Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>(), rotator ?? Rotator.Object,
+                new(ProfileService.Object, Factory.Object, Mock.Of<IPlateSolveCamera>(), Telescope.Object,
+                    Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>(), rotator ?? Rotator.Object,
                     profileStore: profileStore);
         }
 

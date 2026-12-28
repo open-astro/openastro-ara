@@ -228,7 +228,7 @@ namespace OpenAstroAra.Test {
         /// <summary>Answers (or throws) each CanSetShutter read.</summary>
         public Func<bool> CanSetShutterScript { get; init; } = () => true;
         public bool CanSetShutter => CanSetShutterScript();
-        public bool CanSetAzimuth => true;
+        public bool CanSetAzimuth { get; init; } = true;
         public bool CanSyncAzimuth => true;
         public bool CanPark => true;
         public bool CanFindHome => true;

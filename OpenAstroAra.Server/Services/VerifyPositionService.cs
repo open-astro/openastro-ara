@@ -54,13 +54,13 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
     public VerifyPositionService(
             IProfileService profileService,
             IPlateSolverFactory plateSolverFactory,
-            IImagingMediator imagingMediator,
+            IPlateSolveCamera solveCamera,
             ITelescopeMediator telescopeMediator,
-            IFilterWheelMediator filterWheelMediator,
+            IPlateSolveFilterWheel filterWheel,
             IProfileStore? profileStore = null,
             ICameraService? camera = null)
-        : this(new MainCameraPointingSolver(profileService, plateSolverFactory, imagingMediator, telescopeMediator,
-            filterWheelMediator, profileStore, camera)) {
+        : this(new MainCameraPointingSolver(profileService, plateSolverFactory, solveCamera, telescopeMediator,
+            filterWheel, profileStore, camera)) {
     }
 
     public VerifyPositionService(MainCameraPointingSolver solver, Func<IRotatorMediator?>? rotator = null) {

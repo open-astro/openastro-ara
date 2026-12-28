@@ -155,10 +155,10 @@ namespace OpenAstroAra.Test {
             var factory = new Mock<IPlateSolverFactory>();
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
-            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
                 .Returns(captureSolver.Object);
 
-            using var svc = new VerifyPositionService(profileService.Object, factory.Object, Mock.Of<IImagingMediator>(), telescope.Object, Mock.Of<IFilterWheelMediator>());
+            using var svc = new VerifyPositionService(profileService.Object, factory.Object, Mock.Of<IPlateSolveCamera>(), telescope.Object, Mock.Of<IPlateSolveFilterWheel>());
             var dto = await svc.VerifyAsync(null, CancellationToken.None);
 
             Assert.That(seq!.ExposureTime, Is.EqualTo(2.0), "the quick 2 s look, not the profile's 5 s solve exposure");
@@ -171,8 +171,8 @@ namespace OpenAstroAra.Test {
             Assert.That(dto.Success, Is.True);
             Assert.That(dto.SolvedToMountArcmin, Is.EqualTo(30).Within(0.05));
             Assert.That(dto.SolvedToIntendedArcmin, Is.EqualTo(0).Within(0.05));
-            factory.Verify(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(),
-                It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(), It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()), Times.Never,
+            factory.Verify(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(),
+                It.IsAny<IPlateSolveMount>(), It.IsAny<IPlateSolveFilterWheel>(), It.IsAny<IPlateSolveDome>(), It.IsAny<IDomeFollower>()), Times.Never,
                 "verify only looks: no centering, no sync, no slew");
         }
 
@@ -187,8 +187,8 @@ namespace OpenAstroAra.Test {
             var camera = new Mock<ICameraService>();
             camera.Setup(c => c.IsFreeToCapture(It.IsAny<object>())).Returns(false);
             var factory = new Mock<IPlateSolverFactory>(MockBehavior.Strict);
-            using var svc = new VerifyPositionService(profileService.Object, factory.Object, Mock.Of<IImagingMediator>(),
-                Mock.Of<ITelescopeMediator>(), Mock.Of<IFilterWheelMediator>(), camera: camera.Object);
+            using var svc = new VerifyPositionService(profileService.Object, factory.Object, Mock.Of<IPlateSolveCamera>(),
+                Mock.Of<ITelescopeMediator>(), Mock.Of<IPlateSolveFilterWheel>(), camera: camera.Object);
 
             await Assert.ThatAsync(() => svc.VerifyAsync(2, CancellationToken.None),
                 Throws.TypeOf<RefusalException>().With.Property(nameof(RefusalException.Cause)).EqualTo(RefusalCatalog.CameraBusy)
@@ -202,8 +202,8 @@ namespace OpenAstroAra.Test {
             profileService.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(Mock.Of<IPlateSolveSettings>());
             profileService.SetupGet(p => p.ActiveProfile.TelescopeSettings.FocalLength).Returns(0);
             profileService.SetupGet(p => p.ActiveProfile.CameraSettings.PixelSize).Returns(3.8);
-            using var svc = new VerifyPositionService(profileService.Object, Mock.Of<IPlateSolverFactory>(), Mock.Of<IImagingMediator>(),
-                Mock.Of<ITelescopeMediator>(), Mock.Of<IFilterWheelMediator>());
+            using var svc = new VerifyPositionService(profileService.Object, Mock.Of<IPlateSolverFactory>(), Mock.Of<IPlateSolveCamera>(),
+                Mock.Of<ITelescopeMediator>(), Mock.Of<IPlateSolveFilterWheel>());
             await Assert.ThatAsync(() => svc.VerifyAsync(2, CancellationToken.None),
                 Throws.TypeOf<RefusalException>().With.Property(nameof(RefusalException.Cause)).EqualTo(RefusalCatalog.OpticsNotSet));
         }

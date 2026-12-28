@@ -18,8 +18,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Equipment.MyDome;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -42,10 +40,10 @@ namespace OpenAstroAra.Test {
         private static readonly FilterInfo Lum = new("L", 0, 0);
         private static readonly FilterInfo Red = new("R", 0, 1);
 
-        private Mock<ITelescopeMediator> _mount = null!;
-        private Mock<IFilterWheelMediator> _wheel = null!;
-        private Mock<IDomeMediator> _dome = null!;
-        private Mock<IImagingMediator> _camera = null!;
+        private Mock<IPlateSolveMount> _mount = null!;
+        private Mock<IPlateSolveFilterWheel> _wheel = null!;
+        private Mock<IPlateSolveDome> _dome = null!;
+        private Mock<IPlateSolveCamera> _camera = null!;
         private Mock<IDomeFollower> _follower = null!;
         private List<Coordinates> _slews = null!;
         private List<string> _steps = null!;
@@ -67,12 +65,9 @@ namespace OpenAstroAra.Test {
             _follower = new();
             _follower.Setup(f => f.TriggerTelescopeSync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             WheelHas(null);
-            DomeIs(connected: false, canTurn: false);
         }
 
-        private void WheelHas(FilterInfo? filter) => _wheel.Setup(w => w.GetInfo()).Returns(new FilterWheelInfo { SelectedFilter = filter! });
-
-        private void DomeIs(bool connected, bool canTurn) => _dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = connected, CanSetAzimuth = canTurn });
+        private void WheelHas(FilterInfo? filter) => _wheel.Setup(w => w.SelectedFilter).Returns(filter);
 
         // One solve per entry; null is a frame that does not solve.
         private Task<PlateSolveResult> CenterAsync(FilterInfo? filter, params Coordinates?[] solves) {
@@ -100,12 +95,11 @@ namespace OpenAstroAra.Test {
             return solver.Solve(new CaptureSequence(), new CaptureSolverParameter { FocalLength = 448, PixelSize = 3.76, Binning = 1, Attempts = 1 }, null, null, CancellationToken.None);
         }
 
-        [TestCase(true, true, false, 1)]
-        [TestCase(true, true, true, 0)]
-        [TestCase(true, false, false, 0)]
-        [TestCase(false, true, false, 0)]
-        public async Task A_dome_that_can_turn_and_does_not_follow_is_turned_after_the_re_slew(bool connected, bool canTurn, bool following, int turns) {
-            DomeIs(connected, canTurn);
+        [TestCase(true, false, 1)]
+        [TestCase(true, true, 0)]
+        [TestCase(false, false, 0)]
+        public async Task A_dome_that_can_turn_and_does_not_follow_is_turned_after_the_re_slew(bool canTurn, bool following, int turns) {
+            _dome.Setup(d => d.CanTurn).Returns(canTurn);
             _follower.Setup(f => f.IsFollowing).Returns(following);
 
             await CenterAsync(null, OneDegreeLow, Target);

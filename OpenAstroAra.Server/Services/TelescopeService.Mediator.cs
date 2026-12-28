@@ -26,6 +26,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -58,7 +59,7 @@ namespace OpenAstroAra.Server.Services;
 /// altitude and azimuth. Members no registered consumer reaches (MoveAxis, PulseGuide, custom tracking
 /// rates, snap port) stay no-op stubs — each is documented at its declaration.
 /// </summary>
-public sealed partial class TelescopeService : ITelescopeMediator {
+public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMount {
 
     // ADR 0011 rule 5: the mount commands' timeout values. Hard timeout = wall-clock ceiling for a single
     // blocking mount call (Park/Unpark/FindHome/the slew kickoff/Sync): a silent device must not park a

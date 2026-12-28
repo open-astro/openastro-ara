@@ -18,7 +18,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
@@ -530,13 +529,12 @@ namespace OpenAstroAra.Test {
             int frames = 0, slews = 0;
             var solver = new SolvesOnlyFocused(() => focused);
             var blurred = DrawnSky.Image(DrawnSky.Frame(discRadius: 24));
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IPlateSolveCamera>();
             imaging.Setup(i => i.CaptureAndPrepareImage(It.IsAny<CaptureSequence>(), It.IsAny<PrepareImageParameters>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>()))
                 .ReturnsAsync(() => { frames++; return Mock.Of<IRenderedImage>(i => i.RawImageData == blurred); });
-            night.Mount.Setup(m => m.GetCurrentPosition()).Returns(Somewhere().Coordinates);
-            var dome = Mock.Of<IDomeMediator>(d => d.GetInfo() == new DomeInfo { Connected = false });
+            var mount = Mock.Of<IPlateSolveMount>(m => m.GetCurrentPosition() == Somewhere().Coordinates);
             async Task<CenteringResult> Center(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
-                var centering = new CenteringSolver(solver, solver, imaging.Object, night.Mount.Object, Mock.Of<IFilterWheelMediator>(), dome, Mock.Of<IDomeFollower>());
+                var centering = new CenteringSolver(solver, solver, imaging.Object, mount, Mock.Of<IPlateSolveFilterWheel>(), Mock.Of<IPlateSolveDome>(), Mock.Of<IDomeFollower>());
                 var result = await centering.Center(new CaptureSequence(), new CenterSolveParameter {
                     Asker = MoveAsker.Center, Coordinates = target, Threshold = 1, Attempts = 5, SearchRadius = 30, FocalLength = 544, PixelSize = 3.76, Binning = 1,
                     StarCheck = StarCheck.StopWhenBlurred,

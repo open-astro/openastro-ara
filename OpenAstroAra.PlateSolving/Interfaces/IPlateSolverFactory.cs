@@ -13,7 +13,6 @@
 #endregion "copyright"
 
 using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 
 namespace OpenAstroAra.PlateSolving.Interfaces {
@@ -26,8 +25,8 @@ namespace OpenAstroAra.PlateSolving.Interfaces {
 
         IImageSolver GetImageSolver(IPlateSolver plateSolver, IPlateSolver blindSolver);
 
-        ICaptureSolver GetCaptureSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IImagingMediator imagingMediator, IFilterWheelMediator filterWheelMediator);
+        ICaptureSolver GetCaptureSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IPlateSolveCamera camera, IPlateSolveFilterWheel filterWheel);
 
-        ICenteringSolver GetCenteringSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IImagingMediator imagingMediator, ITelescopeMediator telescopeMediator, IFilterWheelMediator filterWheelMediator, IDomeMediator domeMediator, IDomeFollower domeFollower);
+        ICenteringSolver GetCenteringSolver(IPlateSolver plateSolver, IPlateSolver blindSolver, IPlateSolveCamera camera, IPlateSolveMount mount, IPlateSolveFilterWheel filterWheel, IPlateSolveDome dome, IDomeFollower domeFollower);
     }
 }

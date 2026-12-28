@@ -705,9 +705,9 @@ namespace OpenAstroAra.Test {
                 Func<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator?>? rotator = null) {
             var profile = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
             var main = new MainCameraPointingSolver(profile.Object, new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory>().Object,
-                new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>().Object,
+                new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveCamera>().Object,
                 new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>().Object,
-                new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>().Object);
+                new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveFilterWheel>().Object);
             var camera = new Mock<ICameraService>();
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(mainCamera is { } state
                 ? new CameraDto("cam-1", "Main", state, null, null!)
@@ -855,12 +855,12 @@ namespace OpenAstroAra.Test {
                 });
             var factory = new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolverFactory> { DefaultValue = DefaultValue.Mock };
             factory.Setup(f => f.GetCaptureSolver(It.IsAny<OpenAstroAra.PlateSolving.Interfaces.IPlateSolver>(), It.IsAny<OpenAstroAra.PlateSolving.Interfaces.IPlateSolver>(),
-                It.IsAny<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(), It.IsAny<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>()))
+                It.IsAny<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveCamera>(), It.IsAny<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveFilterWheel>()))
                 .Returns(captureSolver.Object);
             var main = new MainCameraPointingSolver(profiles.Object, factory.Object,
-                new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>().Object,
+                new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveCamera>().Object,
                 new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>().Object,
-                new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>().Object);
+                new Mock<OpenAstroAra.PlateSolving.Interfaces.IPlateSolveFilterWheel>().Object);
             var camera = new PoseSolveCamera(main, null, new FakeGuider(), new Mock<IPolarAlignFrameSolver>().Object,
                 new Mock<IPolarAlignFrameFetcher>().Object, new Mock<IProfileStore>().Object, () => null) { SolverReady = () => true };
 

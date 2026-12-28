@@ -21,6 +21,7 @@ using System.Threading;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
 using System;
@@ -568,6 +569,10 @@ namespace OpenAstroAra.Test {
 
         [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
         [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
+        [Test] public void PlateSolve_camera_is_the_live_service() => AssertLive<IPlateSolveCamera, CameraService>();
+        [Test] public void PlateSolve_filter_wheel_is_the_live_service() => AssertLive<IPlateSolveFilterWheel, FilterWheelRouter>();
+        [Test] public void PlateSolve_mount_is_the_live_service() => AssertLive<IPlateSolveMount, TelescopeService>();
+        [Test] public void PlateSolve_dome_is_the_live_service() => AssertLive<IPlateSolveDome, DomeService>();
 
         [Test]
         public void The_REST_services_and_their_mediator_aliases_are_one_singleton() {

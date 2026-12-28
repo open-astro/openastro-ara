@@ -242,5 +242,15 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await RuntimeStateAsync(svc), Is.EqualTo("error"));
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_plate_solvers_see_a_dome_that_can_turn_only_when_it_can(bool canTurn) {
+            using var dome = new FakeDomeDevice { CanSetAzimuth = canTurn };
+            using var svc = await ConnectedAsync(dome, Policy());
+            await RuntimeStateAsync(svc); // the capabilities are read by then
+
+            Assert.That(((OpenAstroAra.PlateSolving.Interfaces.IPlateSolveDome)svc).CanTurn, Is.EqualTo(canTurn));
+        }
     }
 }

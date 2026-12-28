@@ -59,10 +59,10 @@ namespace OpenAstroAra.Test {
             var factory = new Mock<IPlateSolverFactory>();
             factory.Setup(f => f.GetPlateSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
             factory.Setup(f => f.GetBlindSolver(It.IsAny<IPlateSolveSettings>())).Returns(Mock.Of<IPlateSolver>());
-            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(), It.IsAny<IFilterWheelMediator>()))
+            factory.Setup(f => f.GetCaptureSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolveCamera>(), It.IsAny<IPlateSolveFilterWheel>()))
                 .Returns(captureSolver.Object);
-            return new VerifyPositionService(Profile(focalLength, pixelSize).Object, factory.Object, Mock.Of<IImagingMediator>(),
-                Mock.Of<ITelescopeMediator>(), Mock.Of<IFilterWheelMediator>(), camera: camera);
+            return new VerifyPositionService(Profile(focalLength, pixelSize).Object, factory.Object, Mock.Of<IPlateSolveCamera>(),
+                Mock.Of<ITelescopeMediator>(), Mock.Of<IPlateSolveFilterWheel>(), camera: camera);
         }
 
         private static readonly string[] FocalLength = { "focal_length" };
