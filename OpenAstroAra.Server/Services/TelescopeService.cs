@@ -287,9 +287,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public long AcceptedMotionFrom { get; set; } = -1;
         /// <summary>A GoTo, park or Find Home went out to the mount since Ara started: it may run, answered or not.</summary>
         public bool MoveSent { get; set; }
-        /// <summary>Done when the stops on their way are: a second abort, also a lease's stop and the flip watchdog's
+        /// <summary>Done when the stops on their way are: every AbortSlew, also a lease's stop and the flip watchdog's
         /// (<see cref="TakeDueStops"/>). What a GoTo, a park, a Find Home or a routine's motor start waits for.</summary>
         public Task OnTheirWay { get; set; } = Task.CompletedTask;
+        /// <summary>How many AbortSlews went out to the mount, and which of them the mount took last: it settles those before it,
+        /// also one that is still on its way.</summary>
+        public long AbortsSent { get; set; }
+        public long AbortTaken { get; set; }
     }
 
     private readonly Dictionary<string, MountStops> _stopsByMount = new(StringComparer.Ordinal); // under the gate
@@ -1046,7 +1050,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         _ = Task.Run(CheckLeases, CancellationToken.None);
     }
 
-    /// <summary>#2066 — a raced GoTo's second abort, or the flip watchdog's stop (#2067), is going out: a command that starts its call from now on waits for it
+    /// <summary>#2066 — an AbortSlew or a lease's stop (#2067) is going out: a command that starts its call from now on waits for it
     /// (<see cref="SendMotion"/>). Under _abortReasonsGate, in the same step that decides the abort.</summary>
     private static TaskCompletionSource ReAbortOnItsWayLocked(MountStops stops) {
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1074,8 +1078,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         if (!AbortedSince(asked)) {
             stops.Lease.StopAll();
             SendDueStops(stops);
+            WaitForReAbort(stops);
         }
-        WaitForReAbort(stops);
         var trackingTurnedOn = false;
         if (tracks) {
             if (!TryEnableTrackingUnlessAborted(client, asked, out trackingTurnedOn)) {
@@ -1100,6 +1104,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             NoteMotionFailed(token);
             if (AlpacaTelescopeDevice.IsNoAnswer(ex)) {
                 StopAgainIfOvertaken(stops, what, asked); // the mount may have taken it
+            } else if (ex.GetType() == typeof(OperationCanceledException)) {
+                TurnTrackingOffAgain(client, trackingTurnedOn); // whoever asked for it does not want it any more: it was not sent
             }
             throw;
         }
@@ -1764,15 +1770,37 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// <summary>The shared §57 abort flow — the user panic stop (<c>user_request</c>, throwing)
     /// and the flip watchdog's internal abort (<c>watchdog</c>, fire-and-forget) both run it, so
     /// every abort source gets the same watch-noting races and lifecycle guarantees.</summary>
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Fire-and-forget abort boundary (rethrow=false): the watchdog's StopSlew must never throw into the flip-recovery path; the failure is logged. The throwing path (rethrow=true) re-raises after the lifecycle bookkeeping. CA1031's log-and-recover boundary applies.")]
     private async Task AbortSlewCoreAsync(ITelescopeDevice client, string reason, bool rethrow, bool counted = false) {
         // Before the lease goes: a routine's renewal must see the abort first. A renewal landing between the two only
         // extends a lease that is cancelled on the next line, and makes no driver call, so the order is safe. A stop that
-        // is already counted (a move's abort again, StopAgainIfOvertaken) is not counted twice.
-        long? stopEpoch = counted ? null : BumpAbortEpoch(reason);
+        // is already counted (a move's abort again, StopAgainIfOvertaken) is not counted twice, and is on its way already.
         var stops = StopsOf(client);
-        var owed = stops.Abort; // #2066 — once the mount took this AbortSlew, it settles one that was owed before it
+        if (counted) {
+            await SendAbortSlewAsync(client, stops, reason, rethrow, stopEpoch: null, sent: null).ConfigureAwait(false);
+            return;
+        }
+        long stopEpoch;
+        TaskCompletionSource sent;
+        lock (_abortReasonsGate) { // #2067 — in one step: a move asked for after this stop goes out behind it (SendMotion)
+            (stopEpoch, sent) = (BumpAbortEpoch(reason), ReAbortOnItsWayLocked(stops));
+        }
+        try {
+            await SendAbortSlewAsync(client, stops, reason, rethrow, stopEpoch, sent).ConfigureAwait(false);
+        } finally {
+            sent.TrySetResult(); // whatever went wrong: the moves wait for it
+        }
+    }
+
+    /// <summary>Sends the AbortSlew of <see cref="AbortSlewCoreAsync"/>. <paramref name="sent"/> ends as soon as the mount took it or
+    /// did not, and what it is owed then is settled.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Fire-and-forget abort boundary (rethrow=false): the watchdog's StopSlew must never throw into the flip-recovery path; the failure is logged. The throwing path (rethrow=true) re-raises after the lifecycle bookkeeping. CA1031's log-and-recover boundary applies.")]
+    private async Task SendAbortSlewAsync(ITelescopeDevice client, MountStops stops, string reason, bool rethrow, long? stopEpoch, TaskCompletionSource? sent) {
+        long number;
+        OwedAbort? owed;
+        lock (_abortReasonsGate) {
+            (number, owed) = (++stops.AbortsSent, stops.Abort); // #2066 — once the mount took this AbortSlew, it settles one that was owed before it
+        }
         var axes = stops.Lease.BeginAll();
         // Some mounts stop tracking on an abort: the stop is the user's, not a tracking loss.
         NoteMountCommand(w => w.NoteStopCommanded());
@@ -1798,7 +1826,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             foreach (var axis in axes) {
                 stops.Lease.Stopped(axis);
             }
+            NoteAbortTaken(stops, number);
             SettleOwedAbort(stops, owed, again: false);
+            sent?.TrySetResult();
         } catch (Exception ex) {
             var motorStopOwed = false;
             foreach (var axis in axes) {
@@ -1808,8 +1838,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             SettleOwedAbort(stops, owed, again);
             // Polar Align looks whether the mount stands and sends its stop again itself.
             if (again && stopEpoch is { } epoch && reason != MountStopReasons.PolarAlign && !IsSuperseded(ex)) {
-                OweLostStop(stops, epoch, reason, motorStopOwed);
+                OweLostStop(stops, epoch, number, reason, motorStopOwed);
             }
+            sent?.TrySetResult();
             bool noteStillLatched;
             lock (_gate) {
                 noteStillLatched = SlewWatch.ClearAbortNote();
@@ -1841,6 +1872,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         RefreshCacheOnce();
     }
 
+    private void NoteAbortTaken(MountStops stops, long number) {
+        lock (_abortReasonsGate) {
+            stops.AbortTaken = Math.Max(stops.AbortTaken, number);
+        }
+    }
+
     /// <summary>#2067 — an AbortSlew that was sent while <paramref name="owed"/> was owed is over: it is owed no more, or, when the
     /// mount did not take it, due <paramref name="again"/> soon.</summary>
     private void SettleOwedAbort(MountStops stops, OwedAbort? owed, bool again) {
@@ -1864,9 +1901,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// for Home on by itself, so the stop is sent again until the mount takes one, a newer move, or is read standing still
     /// (<see cref="ForgetLostStop"/>). A motor's own stop (<paramref name="motorStopOwed"/>) stands in for it only while Ara has
     /// sent the mount no such move: on most mounts a MoveAxis 0 ends that motor and not the move.</summary>
-    private void OweLostStop(MountStops stops, long epoch, string reason, bool motorStopOwed) {
+    private void OweLostStop(MountStops stops, long epoch, long number, string reason, bool motorStopOwed) {
         lock (_abortReasonsGate) {
-            if (stops.Abort is not null || (motorStopOwed && !stops.MoveSent) || NewerMotion(stops, epoch) == NewerMotionState.Sent) {
+            if (stops.Abort is not null || stops.AbortTaken > number || (motorStopOwed && !stops.MoveSent) || NewerMotion(stops, epoch) == NewerMotionState.Sent) {
                 return;
             }
             stops.Abort = new OwedAbort(epoch, reason, what: null) { UntilStill = true, At = LeaseClock.GetUtcNow() + OwedStopRetry };

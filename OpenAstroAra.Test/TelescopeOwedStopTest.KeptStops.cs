@@ -57,6 +57,80 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // ── a move nobody wants any more, and one that would overtake a stop ─────────────────
+
+        private static Task<bool> PlanMoveAsync(TelescopeService svc, string move, CancellationToken ct) => move switch {
+            "park" => svc.ParkTelescope(new Progress<ApplicationStatus>(), MoveAsker.Session, ct),
+            "home" => svc.FindHome(new Progress<ApplicationStatus>(), MoveAsker.Session, ct),
+            _ => svc.SlewToCoordinatesAsync(new Coordinates(Angle.ByHours(6.0), Angle.ByDegree(40.0), Epoch.JNOW), MoveAsker.Session, ct),
+        };
+
+        // A plan is canceled while its GoTo, park or Find Home waits for a motor's stop: it does not go out behind that, and the
+        // tracking that Ara turned on for it goes off again.
+        [Test]
+        public async Task A_plans_move_that_is_canceled_while_it_waits_for_a_motors_stop_is_not_sent([Values("goto", "park", "home")] string move) {
+            using var device = new FakeTelescopeDevice { TrackingOn = false };
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var (checking, answer, _) = await HangTheFirstOfTwoLeaseStopsAsync(svc, device, clock);
+            using var __ = answer;
+            var canceled = new CancellationTokenSource();
+
+            var plan = PlanMoveAsync(svc, move, canceled.Token);
+            await Task.Delay(300); // the move's own checks; it waits for the stop by then
+            await canceled.CancelAsync();
+            await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<OperationCanceledException>());
+            canceled.Dispose();
+            answer.Set();
+            await checking.WaitAsync(Limit);
+            await Task.Delay(300);
+
+            Assert.That(device.Parks + device.Homes + device.Slews, Is.Zero);
+            Assert.That(device.TrackingOn, Is.False);
+        }
+
+        // The AbortSlew of a Stop Mount hangs on the link, and the user presses Resume, GoTo, Park or Find Home meanwhile: the
+        // stop reaches the mount first, and no second one follows, also when the mount never took it.
+        [Test]
+        public async Task A_move_asked_for_after_a_stop_waits_for_the_AbortSlew_on_its_way(
+                [Values("goto", "park", "home", "plan's goto")] string move, [Values] bool taken) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            var order = Record(device);
+            using var answer = new ManualResetEventSlim();
+            device.OnAbort = () => {
+                answer.Wait(Limit);
+                order.Enqueue("abort");
+                if (!taken) {
+                    throw new TimeoutException("no answer");
+                }
+            };
+            var stop = svc.AbortSlewAsync(CancellationToken.None);
+            await WaitForAsync(() => device.Aborts == 1, "no stop");
+
+            var plan = await AskForAsync(svc, move);
+            await Task.Delay(300);
+            answer.Set();
+            if (taken) {
+                await stop.WaitAsync(Limit);
+            } else {
+                await Assert.ThatAsync(() => stop.WaitAsync(Limit), Throws.InstanceOf<TimeoutException>());
+            }
+            await WaitForAsync(() => device.Parks + device.Homes + device.Slews == 1, "the move never went out");
+            await WaitForAsync(() => svc.OwedAbortDue is null, "the newer move stands in for the lost stop");
+            for (var i = 0; i < 5; i++) {
+                clock.Advance(TimeSpan.FromSeconds(2));
+                svc.CheckLeases();
+            }
+
+            Assert.That(string.Join(" ", order), Is.EqualTo("abort " + move.Split(' ')[^1]));
+            await svc.DisconnectAsync(null, CancellationToken.None); // ends the plan's wait for the mount to arrive
+            if (plan is not null) {
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>());
+            }
+        }
+
         // ── the motors ───────────────────────────────────────────────────────────────────────
 
         // A bridge also reports a lost answer of the mount as a driver error. The start and the arrow's release both end so: the
