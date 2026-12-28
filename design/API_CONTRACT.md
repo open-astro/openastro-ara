@@ -3673,3 +3673,25 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/MountStopHandler.cs`, `Services/MountStopWatch.cs`, `Services/SequencerService.cs` (`HoldRunsAfterMountStopAsync`), `Services/SequencerService.ResumeRefinement.cs`, `Services/TargetRecenter.cs`, `Services/SafetyReactionService.cs`, `Services/GuiderService.StarLostRecovery.cs`, `Services/GuiderService.GuidingRestore.cs`, `Services/MeridianFlipExecutor.cs`, `Utility/PauseGate.cs`.
 
 **Related:** #2067, #2107; tests `StopMountAndTheRunTest`, `MountStopHandlerTest`, `TargetRecenterTest`, `DomeInBadWeatherEndToEndTest`, `GuiderStarLostWatchTest`.
+
+---
+
+## 2026-12-27 — A person's GoTo is put in the frame the mount reports (#2367)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/telescope/slew`, `runtime` of `GET /api/v1/equipment/telescope`, the event `telescope.slew_started`.
+
+**Decision:**
+- The body takes an optional `epoch`: `J2000` or `JNOW`, the frame of its two coordinates. Any other value is a 400, and nothing is sent.
+- A GoTo without `epoch` is in JNOW. The daemon puts every GoTo in the frame the mount reports, with the code a plan's GoTo uses. Before, the numbers went to the mount unchanged, so a mount that reports J2000 stopped about a third of a degree off the target.
+- A sync (`sync: true`) without `epoch` is in the mount's own frame already and goes to it unchanged, as before. The app converts its solve before it syncs. A sync that names its `epoch` is converted like a GoTo.
+- While the mount's frame cannot be read, a GoTo, and a sync that names its `epoch`, is refused with 409 and the `reason` `mount-frame-unknown`. The daemon reads the frame itself before it refuses, for up to 10 s, and never guesses. The guider is not stopped and tracking is not turned on.
+- The GoTo counts as asked from the request, not from its send. An `abort` that comes while the frame is read drops it.
+- `runtime.mount_epoch` says the frame the mount reports, `J2000` or `JNOW`. The position, the target and the targets of `telescope.slew_started` are in that frame. It is null until the frame was read.
+
+**Reasoning:** the planetarium gives JNOW, and only the daemon knows what the mount counts in. One place that converts keeps the app, the Guiding step and a script the same.
+
+**Compatibility:** an older app sends no `epoch` and gets the right place. On a mount that reports J2000 its "Go to" card can stay open for up to 3 minutes after a short slew: it compares the position with the JNOW numbers. A newer app with an older daemon reads no `mount_epoch` and compares in JNOW, which that daemon sent. A script that sent J2000 numbers to a mount that reports J2000 must now add `"epoch": "J2000"`.
+
+**Spec ref:** `Services/TelescopeService.cs` (`SlewAdmittedAsync`, `InMountFrameAsync`), `Services/TelescopeService.Mediator.cs` (`ResolveEquatorialSystemAsync`, `MapSlewEpoch`, `TransformBestEffort`), `Contracts/EquipmentDtos.cs`, `Contracts/Refusals/RefusalCatalog.cs`.
+
+**Related:** #2367, #1124, ADR 0022, ADR 0026; tests `TelescopePersonGotoFrameTest`, client `test/state/sky_atlas/sky_goto_state_test.dart`, `tool/page_logic/mount_moves.test.js`.
