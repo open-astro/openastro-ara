@@ -745,6 +745,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // #2067 — a GoTo that a stop ended never arrives: it fails at once, not after the whole settle bound, and as the stop
         // that it is, so nobody sends the mount off again. No op fault either (below).
         bool GoToStopped() => op == "telescope.slew" && AbortedSince(abortEpoch);
+        MountStoppedException Stopped(Exception? inner = null) {
+            var byPerson = !AbortedSince(abortEpoch) || MountStopWatch.MadeByPerson(this, abortEpoch);
+            return inner is null ? new() { ByPerson = byPerson } : new("The mount was stopped.", inner) { ByPerson = byPerson };
+        }
         var arrived = false;
         try {
             var request = MountRequest(client, op, () => {
@@ -752,12 +756,12 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     action(client);
                 } else if (!SendMotion(token, client, op, () => action(client), tracks: op != "telescope.findhome")) {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
-                    throw new MountStoppedException();
+                    throw Stopped();
                 }
             }, isDone, LeftStop);
             var terminal = request.Terminal!;
             await Command(policy).RunAsync(request with {
-                Terminal = () => GoToStopped() ? throw new MountStoppedException() : terminal(),
+                Terminal = () => GoToStopped() ? throw Stopped() : terminal(),
                 FaultWhen = _ => !GoToStopped(),
             }, ct).ConfigureAwait(false);
             arrived = true;
@@ -767,7 +771,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 }
             }
         } catch (SequenceEntityFailedException ex) when (ex is not MountStoppedException && GoToStopped()) {
-            throw new MountStoppedException("The mount was stopped.", ex);
+            throw Stopped(ex);
         } finally {
             // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
             EndPoseMove(poseMove, arrived);

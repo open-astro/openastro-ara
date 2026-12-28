@@ -363,11 +363,16 @@ namespace OpenAstroAra.Test {
             using var mount = new FakeTelescopeDevice { ArrivesAtTarget = true };
             using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
 
+            var before = svc.AbortEpoch;
             await MountStopHandler.ExecuteAsync(() => svc.AbortSlewAsync(CancellationToken.None),
-                () => Assert.ThatAsync(() => svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15)),
-                    Throws.InstanceOf<MountStoppedException>()),
+                () => {
+                    Assert.That((svc.PlanAbortEpoch, svc.AbortEpoch), Is.EqualTo((before, before + 1)), "a routine that begins now ends with the stop");
+                    return Assert.ThatAsync(() => svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15)),
+                        Throws.InstanceOf<MountStoppedException>());
+                },
                 svc.HoldPlanMovesWhileRunsAreTold);
             Assert.That(mount.Gotos, Is.Zero);
+            Assert.That(svc.PlanAbortEpoch, Is.EqualTo(svc.AbortEpoch));
 
             Assert.That(await svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None), Is.True, "a plan that was resumed goes on");
             using (svc.HoldPlanMovesWhileRunsAreTold()) {

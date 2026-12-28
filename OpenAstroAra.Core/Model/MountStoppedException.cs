@@ -28,5 +28,9 @@ namespace OpenAstroAra.Core.Model {
 
         public MountStoppedException(string message, Exception inner) : base(message, inner) {
         }
+
+        /// <summary>A person stopped the mount, and is there. False: Ara parked or stopped it (the weather, a fault, a shutdown).
+        /// True when nobody can tell: no clock then parks the mount, and Ara does not move it by itself.</summary>
+        public bool ByPerson { get; init; } = true;
     }
 }

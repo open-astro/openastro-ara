@@ -355,7 +355,7 @@ namespace OpenAstroAra.Test {
 
         // #2067 — a failed re-center still restarts guiding; a stopped mount does not: the guider would push a mount somebody stopped.
         [Test]
-        public async Task A_mount_stopped_during_the_re_center_starts_no_guiding() {
+        public async Task A_mount_stopped_during_the_re_center_starts_no_guiding([Values] bool byPerson) {
             var (guider, dithers) = Guider(connected: true, "refused", null);
             guider.SetupGet(g => g.GuidingStoppedUtc).Returns(DateTimeOffset.UtcNow.AddMinutes(-20));
             var (item, _, calls) = TargetRig(guider);
@@ -363,14 +363,15 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).Returns(() => {
-                    stop(MountStopReasons.UserRequest);
+                    stop(byPerson ? MountStopReasons.UserRequest : MountStopReasons.Park);
                     throw new MountStoppedException();
                 });
             var stopped = new Dither(guider.Object, Mock.Of<IProfileService>(),
                 new GuidingRestartRecenter(new TargetRecenter(() => centering.Object, mount: () => mount)));
             stopped.AttachNewParent(item.Parent);
 
-            await Assert.ThatAsync(() => stopped.Execute(NoProgress, CancellationToken.None), Throws.InstanceOf<MountStoppedException>(),
+            await Assert.ThatAsync(() => stopped.Execute(NoProgress, CancellationToken.None),
+                Throws.InstanceOf<MountStoppedException>().With.Property(nameof(MountStoppedException.ByPerson)).EqualTo(byPerson),
                 "the step pauses the run and dithers again after Resume");
             Assert.That(calls, Is.Empty);
             Assert.That(dithers, Has.Count.EqualTo(1));

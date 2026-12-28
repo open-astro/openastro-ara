@@ -122,8 +122,8 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         var stops = telescopeMediator as IMountMotionControl;
         var since = stops?.AbortEpoch;
         return () => {
-            if (stops?.AbortEpoch != since) {
-                throw new MountStoppedException();
+            if (stops is not null && since is long from && stops.AbortEpoch != from) {
+                throw new MountStoppedException { ByPerson = MountStopWatch.MadeByPerson(stops, from) };
             }
         };
     }

@@ -72,6 +72,10 @@ public interface IMountMotionControl {
     /// itself a GoTo looks for a stop only from its own start on.</summary>
     IDisposable HoldGoTosAfterStopSince(long abortEpoch) => MotionHold.None;
 
+    /// <summary>#2067 — the <see cref="AbortEpoch"/> that a routine of a plan begins with. While the runs are told of a stop
+    /// (<see cref="HoldPlanMovesWhileRunsAreTold"/>) it is the count before that stop, so a routine that begins just then ends with it.</summary>
+    long PlanAbortEpoch => AbortEpoch;
+
     /// <summary>#2067 — a person presses Stop Mount, and the runs hear of it only after the stop was counted. Until the returned
     /// scope is disposed, a GoTo, park or Find Home of a plan that begins in between counts as asked for before the stop, so the
     /// stop drops it. A person's own GoTo is not held.</summary>
