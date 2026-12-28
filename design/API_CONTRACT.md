@@ -3642,6 +3642,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - With a rotator that is connected now and was connected as the guider calibrated, only the rotator's own angle counts, as before. A separate guide scope is not looked at, and its profile gets no `camera_angle`.
 - A calibration that the daemon only saw complete (a guider without one calibrates at a plain start) is now kept in the profile too, once the guider guides.
 - A start that needs a new calibration stops a guider that already guides. Before, it answered "guiding" with nothing calibrated, and the daemon noted the old calibration as made now, at the new angle. A calibration that completed while the start waited for its turn counts as the new one.
+- A plan's step or a flip that asks for a new calibration leaves a guider alone that guides on a calibration of tonight that fits, as NINA does. So a run that was paused while the guider calibrated does not calibrate twice. **Calibrate again** always calibrates.
 
 **Reasoning:** the user guide asked the person to remember **Calibrate again**. An extra calibration takes some minutes; a missed turn sends the corrections the wrong way and costs frames.
 

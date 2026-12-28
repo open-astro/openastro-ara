@@ -88,8 +88,9 @@ public sealed partial class GuiderService : IGuiderMediator {
 
     /// <summary>The guider's own start: no reuse rule.</summary>
     /// <param name="asked"><see cref="StartAskedNow"/> from when the start was asked for.</param>
+    /// <param name="leaveGuidingAlone"><see cref="LeavesGuidingAlone"/>.</param>
     private async Task<bool> StartGuidingCore(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
+            IProgress<ApplicationStatus> progress, CancellationToken token, bool leaveGuidingAlone = false) {
         var guider = MediatorGuider();
         if (guider is null) {
             return false;
@@ -99,12 +100,17 @@ public sealed partial class GuiderService : IGuiderMediator {
         ThrowIfOutOfStep("A run's Start Guiding");
         NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
-        if (await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token).ConfigureAwait(false)) {
+        if (await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token, leaveGuidingAlone).ConfigureAwait(false)) {
             return true;
         }
         await DropCalibrationThatNoLongerFitsAsync().ConfigureAwait(false);
         return false;
     }
+
+    /// <summary>NINA's rule: a plan or a flip that asks for a new calibration leaves a guider alone that guides. A run that was
+    /// paused while the guider calibrated asks again after Resume. Ara keeps it to a calibration of tonight that still fits
+    /// (#2361).</summary>
+    private bool LeavesGuidingAlone() => CalibrationTonightStale() is null;
 
     private (PHD2Guider Guider, int StartsEnded)? StartAskedNow() => MediatorGuider() is { } guider ? (guider, guider.StartsEnded) : null;
 
@@ -146,8 +152,12 @@ public sealed partial class GuiderService : IGuiderMediator {
                 || (!LastStartEndedForGood && !token.IsCancellationRequested
                     && await StartGuidingOnThisPierSide(forceCalibration: false, asked, progress, token).ConfigureAwait(false));
         }
-        if (await StartGuidingCore(forceCalibration: true, asked, progress, token).ConfigureAwait(false)) {
-            RecordCalibratedTonight();
+        if (await StartGuidingCore(forceCalibration: true, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
+            if (MediatorGuider()?.LastStartFoundItGuiding == true) {
+                KeepTonightsCalibration(); // nothing was calibrated now
+            } else {
+                RecordCalibratedTonight();
+            }
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
         }
@@ -250,7 +260,7 @@ public sealed partial class GuiderService : IGuiderMediator {
 
     private async Task<bool> StartGuidingAndKeepCalibrationAsync(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (!await StartGuidingCore(forceCalibration, asked, progress, token).ConfigureAwait(false)) {
+        if (!await StartGuidingCore(forceCalibration, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
             return false;
         }
         KeepTonightsCalibration();

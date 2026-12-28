@@ -3216,6 +3216,35 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.CalibrationTonightStale(), Is.Null);
         }
 
+        [TestCase("the plan's step", true, "True")]
+        [TestCase("the flip", true, "True")]
+        [TestCase("the plan's step", false, "True,True")]
+        [TestCase("the flip", false, "True,True")]
+        public async Task A_guider_that_guides_is_left_alone_only_on_a_calibration_of_tonight(string who, bool sameNight, string commands) {
+            // #2361 — a run that was paused while the guider calibrated asks for a new calibration again after Resume.
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            fake.OnRpc("stop_capture", _ => {
+                stop();
+                return JsonValue.Create(0);
+            });
+            using var svc = StoreBackedService(new InMemoryProfileStore());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            var before = svc.CalibrationTonight();
+            svc.CalibrationNightClock = () => DateTimeOffset.UtcNow.AddDays(sameNight ? 0 : 1);
+
+            Assert.That(await SettlingAsync(fake, who == "the flip"
+                ? svc.RecalibrateAndGuide(NoStatus, CancellationToken.None)
+                : svc.StartGuidingOnThisPierSide(true, NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo(commands));
+            if (sameNight) {
+                Assert.That(svc.CalibrationTonight(), Is.EqualTo(before), "not noted as a new one");
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task A_calibration_that_Ara_only_saw_complete_is_kept_in_the_profile_once_the_guider_guides(bool forced) {
