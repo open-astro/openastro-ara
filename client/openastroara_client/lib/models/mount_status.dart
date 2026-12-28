@@ -168,6 +168,10 @@ class MountStatus extends EquipmentDeviceStatus {
   /// no target has been commanded yet).
   final double? targetRightAscensionHours;
   final double? targetDeclinationDegrees;
+
+  /// The frame of these coordinates: the mount's own, 'J2000' or 'JNOW'
+  /// (#2367). Null while the rig has not read it, and from an older rig.
+  final String? mountEpoch;
   final bool tracking;
   final bool parked;
   final bool atHome;
@@ -222,6 +226,7 @@ class MountStatus extends EquipmentDeviceStatus {
     required this.declinationDegrees,
     this.targetRightAscensionHours,
     this.targetDeclinationDegrees,
+    this.mountEpoch,
     required this.tracking,
     required this.parked,
     required this.atHome,
@@ -254,6 +259,7 @@ class MountStatus extends EquipmentDeviceStatus {
           (r['target_right_ascension_hours'] as num?)?.toDouble(),
       targetDeclinationDegrees:
           (r['target_declination_degrees'] as num?)?.toDouble(),
+      mountEpoch: r['mount_epoch'] as String?,
       tracking: r['tracking'] as bool? ?? false,
       parked: r['parked'] as bool? ?? false,
       atHome: r['at_home'] as bool? ?? false,
@@ -279,6 +285,7 @@ class MountStatus extends EquipmentDeviceStatus {
           other.declinationDegrees == declinationDegrees &&
           other.targetRightAscensionHours == targetRightAscensionHours &&
           other.targetDeclinationDegrees == targetDeclinationDegrees &&
+          other.mountEpoch == mountEpoch &&
           other.tracking == tracking &&
           other.parked == parked &&
           other.atHome == atHome &&
@@ -292,8 +299,8 @@ class MountStatus extends EquipmentDeviceStatus {
   @override
   int get hashCode => Object.hash(deviceId, name, connectionState, capabilities,
       runtimeState, rightAscensionHours, declinationDegrees,
-      targetRightAscensionHours, targetDeclinationDegrees, tracking, parked,
-      atHome, trackingRate, positionUnverified, positionUnverifiedReason,
+      targetRightAscensionHours, targetDeclinationDegrees, mountEpoch,
+      tracking, parked, atHome, trackingRate, positionUnverified, positionUnverifiedReason,
       altitudeDegrees, azimuthDegrees, sideOfPier);
 }
 

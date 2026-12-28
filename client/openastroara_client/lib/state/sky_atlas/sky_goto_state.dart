@@ -32,21 +32,36 @@ enum SkyGoToPhase {
 }
 
 /// One Go to, of the object it was pressed on: [raHours] and [decDeg] are
-/// JNOW, as the mount takes them.
+/// JNOW, as the rig takes a GoTo; it puts them in the mount's frame (#2367).
+/// [raJ2000Hours] and [decJ2000Deg] are the same place in J2000.
 @immutable
 class SkyGoTo {
   const SkyGoTo({
     required this.name,
     required this.raHours,
     required this.decDeg,
+    required this.raJ2000Hours,
+    required this.decJ2000Deg,
     required this.phase,
     this.planRuns = false,
     this.why,
   });
 
+  SkyGoTo.of(PlanetariumSelection sel, SkyGoToPhase phase)
+    : this(
+        name: sel.name,
+        raHours: sel.raHours,
+        decDeg: sel.decDeg,
+        raJ2000Hours: sel.raJ2000Hours,
+        decJ2000Deg: sel.decJ2000Deg,
+        phase: phase,
+      );
+
   final String name;
   final double raHours;
   final double decDeg;
+  final double raJ2000Hours;
+  final double decJ2000Deg;
   final SkyGoToPhase phase;
 
   /// A plan runs on the rig: the question says it pauses, and the move is
@@ -60,6 +75,8 @@ class SkyGoTo {
     name: name,
     raHours: raHours,
     decDeg: decDeg,
+    raJ2000Hours: raJ2000Hours,
+    decJ2000Deg: decJ2000Deg,
     phase: phase,
     planRuns: planRuns ?? this.planRuns,
     why: why,
@@ -67,11 +84,15 @@ class SkyGoTo {
 }
 
 /// How far the mount has to turn to [to], in degrees; null while its place is
-/// not known.
+/// not known. Counted in the mount's own frame: the two are a third of a degree
+/// apart, more than [SkyGoToNotifier] allows for "it is there".
 double? skyGoToDegrees(MountStatus? mount, SkyGoTo to) {
   final ra = mount?.rightAscensionHours, dec = mount?.declinationDegrees;
   if (ra == null || dec == null) return null;
-  return angularSeparationDeg(ra * 15, dec, to.raHours * 15, to.decDeg);
+  final (toRa, toDec) = mount?.mountEpoch == 'J2000'
+      ? (to.raJ2000Hours, to.decJ2000Deg)
+      : (to.raHours, to.decDeg);
+  return angularSeparationDeg(ra * 15, dec, toRa * 15, toDec);
 }
 
 /// Why the mount cannot go to [sel] now, or null when it may: the full UI's
@@ -153,12 +174,7 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
   Future<void> ask() async {
     final sel = ref.read(planetariumSelectionProvider);
     if (sel == null || state?.phase == SkyGoToPhase.going) return;
-    final to = SkyGoTo(
-      name: sel.name,
-      raHours: sel.raHours,
-      decDeg: sel.decDeg,
-      phase: SkyGoToPhase.asking,
-    );
+    final to = SkyGoTo.of(sel, SkyGoToPhase.asking);
     final why = ref.read(skyGoToRefusalProvider);
     if (why != null) {
       state = to.to(SkyGoToPhase.refused, why: why);
