@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Model.Equipment;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Server.Services.Equipment;
@@ -32,7 +33,7 @@ namespace OpenAstroAra.Test {
     public class TakeExposureTest {
 
         private static TakeExposure NewPrototype() =>
-            new(new HeadlessCameraMediator(), new HeadlessImagingMediator());
+            new(Moq.Mock.Of<ICameraRole>(), new HeadlessImagingMediator());
 
         [Test]
         public void Validate_fails_when_camera_not_connected() {

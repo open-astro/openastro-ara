@@ -81,7 +81,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     private readonly IProfileStore? profileStore;
     private readonly INotificationService? notifications;
     private readonly IEquipmentReconnector? reconnector;
-    private readonly ICameraMediator? cameraMediator;
+    private readonly ICameraRole? camera;
     private readonly IFocuserRole? focuser;
 
     // §58.9 timing knobs — spec values by default; internal so the unit tests can shrink them
@@ -154,7 +154,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             IProfileStore? profileStore,
             INotificationService? notifications,
             IEquipmentReconnector? reconnector,
-            ICameraMediator? cameraMediator,
+            ICameraRole? camera,
             IFocuserRole? focuser,
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor? autofocusExecutor = null,
             OpenAstroAra.Sequencer.Interfaces.IImageHistory? imageHistory = null) {
@@ -167,7 +167,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         this.profileStore = profileStore;
         this.notifications = notifications;
         this.reconnector = reconnector;
-        this.cameraMediator = cameraMediator;
+        this.camera = camera;
         this.focuser = focuser;
         this.autofocusExecutor = autofocusExecutor;
         this.imageHistory = imageHistory;
@@ -1175,7 +1175,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // the #1138 mode alone decides; the legacy bool is only its wire mirror); the focuser only when
         // the policy insists on a re-focus.
         var recalGuider = MeridianFlipPolicy.GuiderPlan(safety).Required;
-        if (await EnsureConnected(DeviceType.Camera, () => cameraMediator?.GetInfo().Connected ?? false, token) is { } cameraFail) {
+        if (await EnsureConnected(DeviceType.Camera, () => camera?.GetReading().Connected ?? false, token) is { } cameraFail) {
             return cameraFail;
         }
         if (recalGuider && await EnsureConnected(DeviceType.Guider, () => guiderMediator.GetInfo().Connected, token) is { } guiderFail) {

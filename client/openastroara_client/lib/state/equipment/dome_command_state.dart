@@ -134,7 +134,7 @@ class DomeCommandNotifier
   @override
   Duration firstStall(DomeTarget target) => const Duration(seconds: 3);
 
-  // DomeService.Sequencer.cs MovePolicy HardTimeout, 5 min.
+  // DomeService.Sequencer.cs DomePolicy HardTimeout, 5 min.
   @override
   Duration backstop(DomeTarget target) => const Duration(seconds: 300);
 

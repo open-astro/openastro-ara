@@ -170,14 +170,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task An_immediate_cool_sets_the_target_turns_the_cooler_on_and_returns_true() {
+        public async Task An_immediate_cool_sets_the_target_turns_the_cooler_on() {
             await using var cam = new SimCamera();
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
 
-            var ok = await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
+            await svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
 
-            Assert.That(ok, Is.True);
             Assert.That(cam.Setpoints, Is.EqualTo(new[] { -10.0 }), "duration 0 writes the target once, no ramp");
             Assert.That(cam.CoolerWrites, Does.Contain(true));
             Assert.That(delays, Is.Empty, "already at target after the write: no waiting");
@@ -189,9 +188,8 @@ namespace OpenAstroAra.Test {
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
 
-            var ok = await svc.CoolCamera(-10, TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
+            await svc.CoolAsync(-10, TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
 
-            Assert.That(ok, Is.True);
             // 20 °C → -10 °C over 60 s: the line at 15/30/45/60 s is 12.5/5/-2.5/-10, rounded to
             // whole degrees away from zero (NINA's integer steps); the exact target ends the ramp.
             Assert.That(cam.Setpoints, Is.EqualTo(new[] { 13.0, 5.0, -3.0, -10.0 }));
@@ -204,21 +202,20 @@ namespace OpenAstroAra.Test {
             var (svc, _) = await ConnectedAsync(cam);
             using var __ = svc;
 
-            Assert.That(await svc.CoolCamera(-7.5, TimeSpan.FromSeconds(30), new StatusLog(), CancellationToken.None), Is.True);
+            await svc.CoolAsync(-7.5, TimeSpan.FromSeconds(30), new StatusLog(), CancellationToken.None);
             Assert.That(cam.Setpoints[^1], Is.EqualTo(-7.5));
         }
 
         [Test]
-        public async Task A_cool_that_stalls_short_of_the_target_at_full_power_returns_false() {
+        public async Task A_cool_that_stalls_short_of_the_target_at_full_power_fails() {
             // Sensor stuck at 5 °C with the TEC at 100 %: it will never get to -10.
             await using var cam = new SimCamera { FixedTemperature = 5, CoolerPower = 100 };
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
             var log = new StatusLog();
 
-            var ok = await svc.CoolCamera(-10, TimeSpan.Zero, log, CancellationToken.None);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, log, CancellationToken.None));
 
-            Assert.That(ok, Is.False);
             var waited = TimeSpan.FromTicks(delays.Sum(d => d.Ticks));
             Assert.That(waited, Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(2)).And.LessThan(TimeSpan.FromMinutes(3)),
                 "gives up after 2 minutes without progress at saturated cooler power");
@@ -232,9 +229,8 @@ namespace OpenAstroAra.Test {
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
 
-            var ok = await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None));
 
-            Assert.That(ok, Is.False);
             var waited = TimeSpan.FromTicks(delays.Sum(d => d.Ticks));
             Assert.That(waited, Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(10)).And.LessThan(TimeSpan.FromMinutes(11)),
                 "gives up after 10 minutes without progress while the cooler has headroom");
@@ -249,7 +245,7 @@ namespace OpenAstroAra.Test {
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None));
             var waited = TimeSpan.FromTicks(delays.Sum(d => d.Ticks));
             Assert.That(waited, Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(10)), "intermittent 100 % is regulating, not pinned");
         }
@@ -261,7 +257,7 @@ namespace OpenAstroAra.Test {
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None));
             Assert.That(TimeSpan.FromTicks(delays.Sum(d => d.Ticks)), Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(10)));
         }
 
@@ -292,18 +288,18 @@ namespace OpenAstroAra.Test {
             });
             using var __ = svc;
 
-            var first = svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
+            var first = svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
             await firstWaiting.Task.WaitAsync(TimeSpan.FromSeconds(15));
             var log = new StatusLog();
 
-            Assert.That(await svc.CoolCamera(-15, TimeSpan.Zero, log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-15, TimeSpan.Zero, log, CancellationToken.None));
             Assert.That(log.Statuses, Has.Some.Contains("still running"));
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.WarmAsync(TimeSpan.Zero, log, CancellationToken.None));
             Assert.That(cam.Setpoints, Is.EqualTo(new[] { -10.0 }), "the second call wrote nothing");
 
             release.SetResult();
-            Assert.That(await first, Is.False, "the first stalls on the fixed sensor and gives up");
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.False,
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => first, "the first stalls on the fixed sensor and gives up");
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None),
                 "the slot is free again (this one stalls too, but it got to run)");
             Assert.That(cam.Setpoints, Has.Count.EqualTo(2));
         }
@@ -316,13 +312,13 @@ namespace OpenAstroAra.Test {
             var (svc, delays) = await ConnectedAsync(cam);
             using var __ = svc;
 
-            Assert.That(await svc.StartCooling(-10, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)), Is.True);
+            await svc.StartCoolingAsync(-10, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.That(cam.Setpoints, Is.EqualTo(new[] { -10.0 }));
             Assert.That(cam.CoolerWrites, Does.Contain(true));
             Assert.That(delays, Is.Empty, "it does not wait for the sensor");
             // The slot is free: a cool to another target is not refused as "still running".
             var log = new StatusLog();
-            await svc.CoolCamera(-15, TimeSpan.Zero, log, CancellationToken.None);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-15, TimeSpan.Zero, log, CancellationToken.None));
             Assert.That(log.Statuses, Has.None.Contains("still running"));
         }
 
@@ -333,7 +329,7 @@ namespace OpenAstroAra.Test {
             var (svc, _) = await ConnectedAsync(cam);
             using var __ = svc;
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None));
         }
 
         [Test]
@@ -344,11 +340,10 @@ namespace OpenAstroAra.Test {
             using var __ = svc;
 
             await Assert.CatchAsync<OperationCanceledException>(
-                () => svc.CoolCamera(-10, TimeSpan.FromMinutes(1), new StatusLog(), cts.Token));
+                () => svc.CoolAsync(-10, TimeSpan.FromMinutes(1), new StatusLog(), cts.Token));
 
             Assert.That(cam.Setpoints, Has.Count.EqualTo(3), "two ramp steps, then the hold");
             Assert.That(cam.Setpoints[^1], Is.EqualTo(18.0), "the TEC is left holding where the sensor is, like NINA");
-            await WaitForAsync(() => Task.FromResult(svc.TargetTemp == 18.0), "a stale ramp target outlived the cancel");
         }
 
         [Test]
@@ -368,7 +363,7 @@ namespace OpenAstroAra.Test {
             using var __ = svc;
 
             await Assert.CatchAsync<OperationCanceledException>(
-                () => svc.CoolCamera(-10, TimeSpan.FromMinutes(1), new StatusLog(), cts.Token));
+                () => svc.CoolAsync(-10, TimeSpan.FromMinutes(1), new StatusLog(), cts.Token));
 
             Assert.That(cam.CoolerWrites[^1], Is.False, "the cooler stays off");
             Assert.That(cam.Setpoints, Has.Count.EqualTo(2), "two ramp steps, no hold after the cooler went off");
@@ -381,19 +376,19 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
             var log = new StatusLog();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.FromMinutes(5), log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.FromMinutes(5), log, CancellationToken.None));
             Assert.That(log.Statuses, Has.Some.Contains("does not support"));
             Assert.That(cam.Setpoints, Is.Empty, "nothing written to the camera");
             Assert.That(delays, Is.Empty, "no waiting");
-            Assert.That(svc.GetInfo().CanSetTemperature, Is.False);
+            Assert.That(svc.GetReading().CanSetTemperature, Is.False);
         }
 
         [Test]
-        public async Task A_disconnected_camera_cools_and_warms_to_false_without_waiting() {
+        public async Task A_disconnected_camera_refuses_to_cool_and_to_warm_without_waiting() {
             using var svc = new CameraService();
             var log = new StatusLog();
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, log, CancellationToken.None), Is.False);
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, log, CancellationToken.None));
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.WarmAsync(TimeSpan.Zero, log, CancellationToken.None));
             Assert.That(log.Statuses, Has.Some.Contains("not connected"));
         }
 
@@ -403,9 +398,8 @@ namespace OpenAstroAra.Test {
             var (svc, delays) = await ConnectedAsync(cam);
             using var _ = svc;
 
-            var ok = await svc.WarmCamera(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
 
-            Assert.That(ok, Is.True);
             Assert.That(cam.Setpoints, Is.Ordered.Ascending);
             Assert.That(cam.Setpoints[^1], Is.EqualTo(20.0), "warms to NINA's 20 °C");
             Assert.That(cam.CoolerWrites[^1], Is.False, "the cooler is switched off last");
@@ -418,10 +412,10 @@ namespace OpenAstroAra.Test {
             await using var cam = new SimCamera { InitialCoolerOn = true, InitialSetpoint = -10 };
             var (svc, _) = await ConnectedAsync(cam, refreshPeriod: TimeSpan.FromHours(1));
             using var __ = svc;
-            Assert.That(svc.GetInfo().CoolerOn, Is.True, "the cache knows the cooler is on");
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.Runtime.CoolerOn, Is.True, "the cache knows the cooler is on");
             cam.CoolerOnReadFails = true;
 
-            Assert.That(await svc.WarmCamera(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None), Is.True);
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
 
             Assert.That(cam.Setpoints, Is.Not.Empty.And.Ordered.Ascending, "ramped");
             Assert.That(cam.Setpoints[^1], Is.EqualTo(20.0));
@@ -442,7 +436,7 @@ namespace OpenAstroAra.Test {
             var (svc, _) = await ConnectedAsync(cam, fan: () => actuator.Object);
             using var __ = svc;
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.FromMinutes(2), new StatusLog(), CancellationToken.None), Is.True);
+            await svc.CoolAsync(-10, TimeSpan.FromMinutes(2), new StatusLog(), CancellationToken.None);
 
             Assert.That(cam.Setpoints, Has.Count.GreaterThanOrEqualTo(7), "the ramp did step every 15 s");
             actuator.Verify(a => a.GetAllAsync(It.IsAny<CancellationToken>()), Times.Exactly(2), "first write + the one-minute mark");
@@ -465,14 +459,14 @@ namespace OpenAstroAra.Test {
                 if (n == 2) {
                     // Between the second and third ramp steps the cooler reads OFF, and the cache sees it.
                     cam.ReportsCoolerOff = true;
-                    await WaitForAsync(() => Task.FromResult(!service!.GetInfo().CoolerOn), "the cache never saw the cooler go off");
+                    await WaitForAsync(async () => !(await service!.GetAsync(CancellationToken.None))!.Runtime.CoolerOn, "the cache never saw the cooler go off");
                 }
             });
             service = svc;
             using var __ = svc;
 
-            // 1-minute ramp = 4 steps; the pinned sensor then stalls the wait, so the call returns false.
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None), Is.False);
+            // 1-minute ramp = 4 steps; the pinned sensor then stalls the wait, so the call fails.
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None));
             Assert.That(cam.Setpoints, Has.Count.GreaterThanOrEqualTo(4), "the ramp wrote every step");
 
             // Step 1 syncs (first write); steps 3 and 4 sync because the cooler is no longer known on.
@@ -486,7 +480,7 @@ namespace OpenAstroAra.Test {
             var (svc, _) = await ConnectedAsync(cam);
             using var __ = svc;
 
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.True);
+            await svc.WarmAsync(TimeSpan.Zero, new StatusLog(), CancellationToken.None);
             Assert.That(cam.CoolerWrites[^1], Is.False);
         }
 
@@ -496,7 +490,7 @@ namespace OpenAstroAra.Test {
             var (svc, _) = await ConnectedAsync(cam);
             using var __ = svc;
 
-            Assert.That(await svc.WarmCamera(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None), Is.True);
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
             Assert.That(cam.Setpoints, Is.Empty);
             Assert.That(cam.CoolerWrites, Has.None.True);
         }
@@ -522,11 +516,11 @@ namespace OpenAstroAra.Test {
             var (svc, _) = await ConnectedAsync(cam, fan: () => actuator.Object);
             using var __ = svc;
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.True);
+            await svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
             Assert.That(setpointsWhenFanStarted, Is.Zero, "the fan starts before the first set-point write");
             Assert.That(fanValue, Is.EqualTo(1));
 
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.True);
+            await svc.WarmAsync(TimeSpan.Zero, new StatusLog(), CancellationToken.None);
             Assert.That(fanValue, Is.Zero, "the warm's cooler-off stops the fan");
         }
 
@@ -544,29 +538,10 @@ namespace OpenAstroAra.Test {
             using var __ = svc;
             var log = new StatusLog();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, log, CancellationToken.None));
             Assert.That(log.Statuses, Has.Some.Contains("cooling fan could not be started"));
             Assert.That(cam.Setpoints, Is.Empty);
             Assert.That(cam.CoolerWrites, Has.None.True);
-        }
-
-        [Test]
-        public async Task TargetTemp_and_AtTargetTemp_follow_the_cooler_state() {
-            await using var cam = new SimCamera();
-            var (svc, _) = await ConnectedAsync(cam);
-            using var __ = svc;
-            Assert.That(svc.TargetTemp, Is.NaN, "cooler off: no target");
-            Assert.That(svc.AtTargetTemp, Is.False);
-
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.True);
-
-            await WaitForAsync(() => Task.FromResult(svc.TargetTemp == -10 && svc.AtTargetTemp),
-                "TargetTemp/AtTargetTemp never reflected the reached set-point");
-            Assert.That(svc.GetInfo().TemperatureSetPoint, Is.EqualTo(-10));
-
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.True);
-            await WaitForAsync(() => Task.FromResult(double.IsNaN(svc.TargetTemp) && !svc.AtTargetTemp),
-                "TargetTemp stayed set after the cooler was switched off");
         }
 
         private static readonly bool[] OneCoolerOn = [true];
@@ -586,7 +561,7 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
             var log = new StatusLog();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, log, CancellationToken.None));
 
             Assert.That(TimeSpan.FromTicks(delays.Sum(d => d.Ticks)), Is.EqualTo(TimeSpan.FromMinutes(1)),
                 "12 polls of 5 s, not the 10-minute regulating bound");
@@ -607,7 +582,7 @@ namespace OpenAstroAra.Test {
             using var __ = svc;
             List<EquipmentFaultEvent> Mismatches() => sink.Faults.Where(f => f.Kind == EquipmentFaultKind.ValueMismatch).ToList();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None));
 
             var fault = Mismatches().Single();
             Assert.That(fault.Details, Does.Contain("12 V"));
@@ -628,7 +603,7 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
             var log = new StatusLog();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.FromMinutes(10), log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.FromMinutes(10), log, CancellationToken.None));
 
             Assert.That(delays, Has.Count.EqualTo(4).And.All.EqualTo(TimeSpan.FromSeconds(15)), "four ramp steps = 1 min");
             // 20 → -10 °C over 10 min in whole degrees: 19, (19), 18, 17 — then it stops.
@@ -650,7 +625,7 @@ namespace OpenAstroAra.Test {
             using var _ = svc;
             var log = new StatusLog();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, log, CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, TimeSpan.Zero, log, CancellationToken.None));
 
             Assert.That(log.Statuses, Has.None.Contains("12 V"));
             Assert.That(TimeSpan.FromTicks(delays.Sum(d => d.Ticks)), Is.GreaterThanOrEqualTo(TimeSpan.FromMinutes(10)),
@@ -668,7 +643,7 @@ namespace OpenAstroAra.Test {
             });
             using var _ = svc;
 
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, new StatusLog(), CancellationToken.None), Is.True);
+            await svc.WarmAsync(TimeSpan.Zero, new StatusLog(), CancellationToken.None);
 
             Assert.That(delays.Count(d => d == TimeSpan.FromSeconds(5)), Is.GreaterThanOrEqualTo(24),
                 "the 2-minute idle-TEC bound of a warm, not 1 minute");

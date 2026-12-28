@@ -20,12 +20,12 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Contracts;
@@ -185,12 +185,12 @@ namespace OpenAstroAra.Test {
         /// ended.</summary>
         private async Task<string> RunAsync(string body) {
             var done = new ConcurrentQueue<string>();
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true, CanSetTemperature = true });
-            camera.Setup(c => c.StartCooling(It.IsAny<double>(), It.IsAny<CancellationToken>()))
-                .Callback((double temperature, CancellationToken _) => done.Enqueue($"cool to {temperature}")).ReturnsAsync(true);
-            camera.Setup(c => c.WarmCamera(It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback(() => done.Enqueue("warm")).ReturnsAsync(true);
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(true, CanSetTemperature: true));
+            camera.Setup(c => c.StartCoolingAsync(It.IsAny<double>(), It.IsAny<CancellationToken>()))
+                .Callback((double temperature, CancellationToken _) => done.Enqueue($"cool to {temperature}")).Returns(Task.CompletedTask);
+            camera.Setup(c => c.WarmAsync(It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => done.Enqueue("warm")).Returns(Task.CompletedTask);
             var mount = new Mock<ITelescopeMediator>();
             mount.Setup(m => m.GetInfo()).Returns(new TelescopeInfo { Connected = true });
             mount.Setup(m => m.UnparkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
@@ -214,7 +214,7 @@ namespace OpenAstroAra.Test {
                 .Callback((CaptureSequence shot, CancellationToken _, IProgress<ApplicationStatus>? _, string target) =>
                     done.Enqueue($"{shot.ExposureTime} s {shot.Binning.X}x{shot.Binning.Y} {shot.ImageType} of {target}"))
                 .ReturnsAsync(Mock.Of<IExposureData>());
-            var factory = HeadlessSequencerFactory.WithDefaults(cameraMediator: camera.Object, telescopeMediator: mount.Object,
+            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, telescopeMediator: mount.Object,
                 filterWheelMediator: wheel.Object, imagingMediator: imaging.Object, profileService: profile);
             var id = await UploadAsync(body);
             var sequencer = new SequencerService(new SequenceBodyDeserializer(factory), sequencesResolver: () => sequences);

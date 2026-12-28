@@ -22,7 +22,6 @@ using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
@@ -123,7 +122,7 @@ namespace OpenAstroAra.Test {
         private Mock<IProfileStore> profileStore = null!;
         private Mock<INotificationService> notifications = null!;
         private Mock<IEquipmentReconnector> reconnector = null!;
-        private Mock<ICameraMediator> camera = null!;
+        private Mock<ICameraRole> camera = null!;
         private Mock<IFocuserRole> focuser = null!;
         private List<NotificationDto> published = null!;
 
@@ -181,8 +180,8 @@ namespace OpenAstroAra.Test {
                 .Returns(Task.CompletedTask);
 
             reconnector = new Mock<IEquipmentReconnector>();
-            camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
+            camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(true));
             focuser = new Mock<IFocuserRole>();
             focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, null));
         }
@@ -620,7 +619,7 @@ namespace OpenAstroAra.Test {
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
             var connected = false;
-            camera.Setup(c => c.GetInfo()).Returns(() => new CameraInfo { Connected = connected });
+            camera.Setup(c => c.GetReading()).Returns(() => new CameraReading(connected));
             reconnector.Setup(r => r.ReconnectAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))
                 .Callback(() => connected = true)   // the background reconnect "lands" immediately
                 .ReturnsAsync(new ReconnectOutcome(1, 1));
@@ -637,7 +636,7 @@ namespace OpenAstroAra.Test {
             SetupProfile();
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = false });
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(false));
             reconnector.Setup(r => r.ReconnectAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ReconnectOutcome(1, 1));
             var sut = CreateSafetySUT();
@@ -972,7 +971,7 @@ namespace OpenAstroAra.Test {
             SetupProfile();
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = false });
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(false));
             reconnector.Setup(r => r.ReconnectAsync(It.IsAny<DeviceType>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
 
             var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
