@@ -193,7 +193,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // checks the mount's clock from the synced rig clock (#2071).
         _lifecycle = new DeviceLifecycle<ITelescopeDevice>(this, DeviceType.Telescope, "telescope",
             CreateDevice, ReadTick, ResetSessionLocked, DeviceHealthTracker.DefaultThreshold, _logger, events, faults,
-            onConnected: OnMountConnected);
+            onConnected: OnMountConnected, letGoLocked: () => LetGoOf(CurrentStops), teardownStop: StopForTeardown);
         _leaseTimer = new Timer(_ => CheckLeases(), state: null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -267,8 +267,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Device);
         if (_lifecycle.Device is { } before && before.UniqueId != request.Device.UniqueId) {
-            ForgetOwedStops(); // #2067 — the user takes another mount: a disconnect of this one
+            LetGoOf(CurrentStops); // #2067 — the user takes another mount: a disconnect of this one
         }
+        TakeBack(StopsOfMount(request.Device.UniqueId));
         return _lifecycle.ConnectAsync(request.Device, idempotencyKey);
     }
 
@@ -277,10 +278,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// one changes nothing here.</summary>
     private sealed class MountStops {
         public MoveAxisLease Lease { get; } = new();
-        /// <summary>The device whose start ended last behind a stop, and how long stops go out to it once the user
-        /// disconnected it. Under the gate.</summary>
+        /// <summary>The device whose start ended last behind a stop, or that did not take the stop of the user's disconnect, and how
+        /// long stops go out to it once the user disconnected it. Under the gate.</summary>
         public (ITelescopeDevice Device, DateTimeOffset Until) LateStart { get; set; }
-        /// <summary>Written under _abortReasonsGate, as the three below.</summary>
+        /// <summary>When the user let go of the mount (LeaseClock's time stamp); null once they connect it again. Under the gate, as the
+        /// two below.</summary>
+        public long? LeftAt { get; set; }
+        /// <summary>The newest device built for the mount, and the one that the user let go of last.</summary>
+        public ITelescopeDevice? Newest { get; set; }
+        public ITelescopeDevice? LetGo { get; set; }
+        /// <summary>Written under _abortReasonsGate, as all below.</summary>
         public OwedAbort? Abort { get => _abort; set => _abort = value; }
         private volatile OwedAbort? _abort;
         /// <summary>The abort-count reading of the newest move the mount took.</summary>
@@ -321,27 +328,87 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     private ITelescopeDevice CreateDevice(DiscoveredDeviceDto record) {
         var device = _createDevice(record);
-        _stopsByDevice.AddOrUpdate(device, StopsOfMount(record.UniqueId));
+        var stops = StopsOfMount(record.UniqueId);
+        _stopsByDevice.AddOrUpdate(device, stops);
+        lock (_gate) {
+            stops.Newest = device;
+        }
         return device;
     }
 
-    public Task<bool> ForgetAsync(CancellationToken ct) {
-        ForgetOwedStops(); // #2067 — a lease waits for its mount to come back: this one will not
-        return _lifecycle.ForgetAsync();
+    public Task<bool> ForgetAsync(CancellationToken ct) => _lifecycle.ForgetAsync();
+
+    public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) => _lifecycle.DisconnectAsync(idempotencyKey);
+
+    /// <summary>#2067 — how long the stops a mount is owed are kept once the user let go of it. A GoTo, a park or a Find Home is over
+    /// by then, and whatever moves the mount is somebody's newer move.</summary>
+    private static readonly TimeSpan KeptOnceLetGo = TimeSpan.FromMinutes(5);
+
+    /// <summary>#2067 — the user lets go of the mount: a disconnect, a removal or a connect to another one (a §42.3 trip is none, and
+    /// keeps the leases as they are). It ends the leases, and a held arrow stays stopped once the mount is back. Each motor that may
+    /// run is due its stop now, until the mount took one: the teardown's (<see cref="StopForTeardown"/>), or a later one.</summary>
+    private void LetGoOf(MountStops stops) {
+        lock (_gate) {
+            stops.Lease.StopAll();
+            (stops.LeftAt, stops.LetGo) = (stops.LeftAt ?? LeaseClock.GetTimestamp(), stops.Newest);
+        }
+        ArmLeaseTimer(true);
     }
 
-    public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) {
-        ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
-        ForgetOwedStops(); // a user disconnect ends the leases; a §42.3 trip keeps them (an expiry stops the reconnected mount)
-        return _lifecycle.DisconnectAsync(idempotencyKey);
+    /// <summary>#2067 — the user connects the mount again: what it is still owed goes out then, unless they let go of it long ago.</summary>
+    private void TakeBack(MountStops stops) {
+        lock (_gate) {
+            DropOnceLongGoneLocked(stops);
+            stops.LeftAt = null;
+        }
     }
 
-    private void ForgetOwedStops() {
-        var stops = CurrentStops;
-        stops.Lease.StopAll(); // a held arrow stays stopped once the mount is back
-        stops.Lease.BeginAll(); // the disconnect sends an AbortSlew: a start that lands behind it is stopped (StartEndedAsync)
-        lock (_abortReasonsGate) {
-            stops.Abort = null;
+    private void DropOnceLongGoneLocked(MountStops stops) {
+        if (stops.LeftAt is { } left && LeaseClock.GetElapsedTime(left) > KeptOnceLetGo && (stops.Lease.Any || stops.Abort is not null)) {
+            stops.Lease.BeginAll();
+            lock (_abortReasonsGate) {
+                stops.Abort = null;
+            }
+            LogOwedStopsDropped((int)KeptOnceLetGo.TotalMinutes);
+        }
+    }
+
+    /// <summary>#2067 — the AbortSlew before Ara leaves a mount. A move of the next connection waits for it, as for any stop on its way.
+    /// When the user let go of the mount, one it took settles what it was owed. One it did not take leaves that owed, and a motor
+    /// gets its own stop from here on, at first on <paramref name="client"/>.</summary>
+    private void StopForTeardown(ITelescopeDevice client) {
+        var stops = StopsOf(client);
+        IReadOnlyList<AxisCommand> axes = [];
+        OwedAbort? owed = null;
+        TaskCompletionSource sent;
+        long number;
+        lock (_gate) {
+            lock (_abortReasonsGate) {
+                if (stops.LetGo == client) {
+                    (axes, owed) = (stops.Lease.BeginAll(), stops.Abort);
+                }
+                (sent, number) = (ReAbortOnItsWayLocked(stops), ++stops.AbortsSent);
+            }
+        }
+        try {
+            client.Stop();
+            foreach (var axis in axes) {
+                stops.Lease.Stopped(axis);
+            }
+            NoteAbortTaken(stops, number);
+            SettleOwedAbort(stops, owed, again: false);
+        } catch (Exception ex) {
+            if (axes.Any(axis => axis.MayHaveRun)) {
+                lock (_gate) {
+                    stops.LateStart = (client, LeaseClock.GetUtcNow() + LateStartStopsFor);
+                }
+            }
+            foreach (var axis in axes) {
+                OweStop(client, axis, ex);
+            }
+            throw;
+        } finally {
+            sent.TrySetResult();
         }
     }
 
@@ -1400,7 +1467,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     /// <summary>#2067 — long enough for a few stops that each get no answer (8 s). Not for good: the mount may be somebody else's
-    /// by then, and the next connection sends what is still owed.</summary>
+    /// by then, and the next connection sends what is still owed (<see cref="KeptOnceLetGo"/>).</summary>
     private static readonly TimeSpan LateStartStopsFor = TimeSpan.FromSeconds(30);
 
     /// <summary>#2067 — how soon a stop the mount did not take is sent again (after the failed one ended).</summary>
@@ -1493,6 +1560,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 if (axes.Count > 0) {
                     return (client, axes, null, ReAbortOnItsWayLocked(stops));
                 }
+            }
+        } else {
+            lock (_gate) {
+                DropOnceLongGoneLocked(stops);
             }
         }
         ArmLeaseTimer(false);
@@ -1673,6 +1744,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
         Message = "The mount did not take the stop of axis {Axis}, which may still turn: the stop is sent again in {Seconds:F1} s, until the mount takes one or the axis is started again (#2067).")]
     private static partial void LogMoveAxisStopOwed(ILogger logger, int axis, double seconds);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "The mount never took a stop it was owed. The user let go of it more than {Minutes} minutes ago, so that stop is not sent any more (#2067).")]
+    private partial void LogOwedStopsDropped(int minutes);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error,
         Message = "The mount did not take the stop of axis {Axis}, which may still turn, and Ara is not connected to it: the stop is sent once the mount is connected again (#2067).")]

@@ -57,6 +57,275 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // ── a removal that is refused, and a disconnect ──────────────────────────────────────
+
+        // The app offers Remove on a card that is out of date. The refusal changes nothing at all: a held arrow goes on and its
+        // lease still runs out, and what the mount is owed still goes out.
+        [TestCase("a held arrow")]
+        [TestCase("a stop owed to a mount that connects again")]
+        [TestCase("a lost Stop Mount")]
+        public async Task A_refused_removal_leaves_the_lease_and_the_owed_stops_alone(string what) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            using var back = new ManualResetEventSlim();
+            switch (what) {
+                case "a held arrow":
+                    await AskAsync(svc, 0);
+                    break;
+                case "a lost Stop Mount":
+                    await LoseAStopWhileItMovesAsync(svc, device, "goto", "abort");
+                    break;
+                default:
+                    await AskAsync(svc, 0);
+                    device.Answers = false;
+                    await WaitForAsync(() => StateOf(svc) == EquipmentConnectionState.Error, "the mount never dropped off");
+                    device.Answers = true;
+                    device.Trace = call => { if (call == "connect") { back.Wait(Limit); } };
+                    await ConnectAsync(svc);
+                    break;
+            }
+
+            await Assert.ThatAsync(() => svc.ForgetAsync(CancellationToken.None), Throws.InvalidOperationException);
+            back.Set();
+            await ConnectedAgainAsync(svc);
+            device.OnAbort = null;
+            var aborts = device.Aborts;
+            if (what == "a held arrow") {
+                await Assert.ThatAsync(() => AskAsync(svc, 0), Throws.Nothing);
+            }
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+
+            Assert.That((device.MoveAxisStops, device.Aborts - aborts), Is.EqualTo(what == "a lost Stop Mount" ? (0, 1) : (1, 0)));
+        }
+
+        // The link is bad: the motor's stop is lost, and so is the AbortSlew of the disconnect that the user tries next. The
+        // motor may run on: its stop goes to the driver for a while, or to the mount once it is connected again.
+        [Test]
+        public async Task A_motors_stop_that_was_never_taken_outlives_the_users_disconnect(
+                [Values("the release", "the lease", "Stop Mount")] string lost, [Values] bool linkIsBackAtOnce) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await AskAsync(svc, 0);
+            LoseEveryStop(device);
+            switch (lost) {
+                case "the release":
+                    await Assert.ThatAsync(() => LetGoAsync(svc, 0), Throws.InstanceOf<TimeoutException>());
+                    break;
+                case "Stop Mount":
+                    await Assert.ThatAsync(() => svc.AbortSlewAsync(CancellationToken.None), Throws.InstanceOf<TimeoutException>());
+                    break;
+                default:
+                    clock.Advance(TimeSpan.FromSeconds(1.1));
+                    svc.CheckLeases();
+                    break;
+            }
+
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            if (!linkIsBackAtOnce) {
+                clock.Advance(TimeSpan.FromSeconds(60)); // somebody else may have the mount by now
+            }
+            (device.OnMoveAxis, device.OnAbort) = (null, null);
+            var (stops, aborts) = (device.MoveAxisStops, device.Aborts);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            Assert.That(device.MoveAxisStops, Is.EqualTo(linkIsBackAtOnce ? stops + 1 : stops));
+
+            await ConnectAsync(svc);
+            await ConnectedAgainAsync(svc);
+            svc.CheckLeases();
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+            Assert.That((device.MoveAxisStops, device.Aborts), Is.EqualTo((stops + 1, aborts)), "it gets its stop, once");
+        }
+
+        // A Stop Mount in the middle of a GoTo, lost like the disconnect's own AbortSlew: it goes out once the mount is back.
+        // A GoTo that the user sends then takes its place, and is not stopped by it.
+        [Test]
+        public async Task A_lost_Stop_Mount_outlives_the_users_disconnect_and_stops_no_later_GoTo([Values] bool newGoTo) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await LoseAStopWhileItMovesAsync(svc, device, "goto", "abort");
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            clock.Advance(TimeSpan.FromSeconds(60));
+            var order = Record(device);
+
+            await ConnectAsync(svc);
+            await ConnectedAgainAsync(svc);
+            if (newGoTo) {
+                await WaitForAsync(() => svc.PositionUnverifiedReasonAsync(CancellationToken.None).Result is null, "the position is never trusted");
+                await svc.SlewAsync(new SlewRequestDto(7.0, 40.0), null, CancellationToken.None);
+                await WaitForAsync(() => device.Slews == 2, "no GoTo");
+            }
+            for (var i = 0; i < 10; i++) {
+                svc.CheckLeases();
+                clock.Advance(TimeSpan.FromSeconds(2));
+            }
+
+            Assert.That(string.Join(" ", order), Is.EqualTo(newGoTo ? "goto" : "abort"), "a newer GoTo stands in for it");
+        }
+
+        // Not for good: minutes after the user let go of the mount, whatever moves it then is somebody's newer move.
+        [Test]
+        public async Task A_stop_owed_to_a_mount_the_user_let_go_of_long_ago_is_not_sent([Values] bool motor, [Values] bool removed) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            if (motor) {
+                await AskAsync(svc, 0);
+                LoseEveryStop(device);
+                await Assert.ThatAsync(() => LetGoAsync(svc, 0), Throws.InstanceOf<TimeoutException>());
+            } else {
+                await LoseAStopWhileItMovesAsync(svc, device, "goto", "abort");
+            }
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            clock.Advance(TimeSpan.FromMinutes(3));
+            await svc.DisconnectAsync(null, CancellationToken.None); // once more: nothing new
+            if (removed) {
+                Assert.That(await svc.ForgetAsync(CancellationToken.None), Is.True);
+            }
+            clock.Advance(TimeSpan.FromMinutes(3));
+            var order = Record(device);
+
+            await ConnectAsync(svc);
+            await ConnectedAgainAsync(svc);
+            for (var i = 0; i < 10; i++) {
+                svc.CheckLeases();
+                clock.Advance(TimeSpan.FromSeconds(2));
+            }
+
+            Assert.That(order, Is.Empty);
+        }
+
+        // The disconnect's own AbortSlew hangs on the link while the user connects again and sends a GoTo.
+        [Test]
+        public async Task A_GoTo_after_a_new_connect_waits_for_the_AbortSlew_of_the_disconnect_before_it() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device);
+            using var __ = svc;
+            using var answer = new ManualResetEventSlim();
+            device.OnAbort = () => answer.Wait(Limit);
+            await svc.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(() => device.Aborts == 1, "the mount is stopped before it is let go");
+
+            await ConnectAsync(svc);
+            await ConnectedAgainAsync(svc);
+            await WaitForAsync(() => svc.PositionUnverifiedReasonAsync(CancellationToken.None).Result is null, "the position is never trusted");
+            await svc.SlewAsync(new SlewRequestDto(7.0, 40.0), null, CancellationToken.None);
+            await Task.Delay(300);
+            var early = device.Slews;
+            answer.Set();
+            await WaitForAsync(() => device.Slews == 1, "no GoTo");
+
+            Assert.That(early, Is.Zero, "the stop on its way would end it");
+        }
+
+        // ── a lost Stop Mount, and a mount that only seems to stand ──────────────────────────
+
+        // "Does not slew" is no proof by itself: a driver may say so before a slew starts, in the pause between the two parts of a
+        // Find Home, for as long as it answers with the position it connected with, or always.
+        [Test]
+        public async Task A_lost_stop_stays_owed_to_a_mount_that_only_seems_to_stand(
+                [Values("the slew has not begun", "a pause of Find Home", "it moves and does not say so", "it connected just now")] string seems) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            if (seems != "it connected just now") {
+                clock.Advance(TimeSpan.FromMinutes(1));
+            }
+            if (seems == "the slew has not begun") {
+                await SendAsync(svc, device, "goto");
+                device.OnAbort = () => throw new TimeoutException("no answer");
+                await Assert.ThatAsync(() => svc.AbortSlewAsync(CancellationToken.None), Throws.InstanceOf<TimeoutException>());
+            } else {
+                await LoseAStopWhileItMovesAsync(svc, device, seems == "a pause of Find Home" ? "home" : "goto", "abort");
+            }
+
+            device.IsSlewing = false;
+            if (seems == "it moves and does not say so") {
+                for (var i = 0; i < 15; i++) {
+                    device.Dec += 0.2;
+                    await WatchForAsync(device, clock, 2);
+                }
+            } else {
+                await WatchForAsync(device, clock, seems == "it connected just now" ? 30 : 10);
+            }
+            device.OnAbort = null;
+            device.IsSlewing = true;
+            var aborts = device.Aborts;
+            svc.CheckLeases();
+
+            Assert.That(device.Aborts, Is.EqualTo(aborts + 1), "it moves on, and is stopped");
+        }
+
+        // Each slewing reading starts the count again; a reading that fails takes nothing back.
+        [Test]
+        public async Task A_lost_stop_is_forgotten_only_after_the_mount_stood_for_a_while_without_a_break([Values] bool aReadingFails) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await LoseAStopWhileItMovesAsync(svc, device, "goto", "abort");
+            device.IsSlewing = false;
+            await WatchForAsync(device, clock, 8);
+            if (aReadingFails) {
+                device.SlewingReadFails = true;
+                await WatchForAsync(device, clock, 2);
+                device.SlewingReadFails = false;
+            } else {
+                device.IsSlewing = true;
+                await WatchForAsync(device, clock, 2);
+                device.IsSlewing = false;
+            }
+
+            await WatchForAsync(device, clock, 6);
+            Assert.That(svc.OwedAbortDue is null, Is.EqualTo(aReadingFails), "16 s in all, 6 s since it slewed");
+            await WatchForAsync(device, clock, 10);
+            Assert.That(svc.OwedAbortDue, Is.Null, "it stands");
+        }
+
+        // The user presses Stop Mount again because the first one hangs, or disconnects: the mount took that AbortSlew, so nothing is
+        // owed for the first one, which fails later.
+        [Test]
+        public async Task A_stop_that_fails_after_the_mount_took_a_newer_one_is_not_sent_again([Values] bool disconnected) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            device.IsSlewing = true;
+            await SendAsync(svc, device, "goto");
+            using var hangs = new ManualResetEventSlim();
+            using var answer = new ManualResetEventSlim();
+            device.OnAbort = () => {
+                device.OnAbort = null;
+                hangs.Set();
+                answer.Wait(Limit);
+                throw new TimeoutException("no answer");
+            };
+            var first = svc.AbortSlewAsync(CancellationToken.None);
+            await WaitForAsync(() => hangs.IsSet, "no stop");
+
+            if (disconnected) {
+                await svc.DisconnectAsync(null, CancellationToken.None);
+                await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            } else {
+                await svc.AbortSlewAsync(CancellationToken.None).WaitAsync(Limit);
+            }
+            answer.Set();
+            await Assert.ThatAsync(() => first.WaitAsync(Limit), Throws.InstanceOf<TimeoutException>());
+            await ConnectAsync(svc);
+            await ConnectedAgainAsync(svc);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+
+            Assert.That(device.Aborts, Is.EqualTo(2));
+        }
+
         // ── a move nobody wants any more, and one that would overtake a stop ─────────────────
 
         private static Task<bool> PlanMoveAsync(TelescopeService svc, string move, CancellationToken ct) => move switch {

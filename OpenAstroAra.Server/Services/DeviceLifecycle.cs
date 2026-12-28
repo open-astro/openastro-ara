@@ -108,6 +108,8 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     private readonly bool _failedReadTrips;
     private readonly Func<bool>? _skipTick;
     private readonly Func<bool>? _stopOnTeardown;
+    private readonly Action? _letGoLocked;
+    private readonly Action<TDevice>? _teardownStop;
     private readonly ILogger _logger;
     private readonly EquipmentEventPublisher? _events;
     private readonly IEquipmentFaultSink? _faults;
@@ -146,6 +148,10 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     /// its blocking image download this way, since a serializing Alpaca bridge queues every request behind it.</param>
     /// <param name="stopOnTeardown">Optional: false makes a teardown skip <see cref="IDeviceAdapter.Stop"/>. The Camera
     /// aborts its exposure only while a capture is in flight (ZWO and QHY drivers throw from AbortExposure when idle).</param>
+    /// <param name="letGoLocked">Optional, under the gate: a person lets go of the device (a disconnect, or a removal that goes
+    /// ahead), before its teardown.</param>
+    /// <param name="teardownStop">Optional: what a teardown calls in place of <see cref="IDeviceAdapter.Stop"/>. A throw is ignored
+    /// like one of that.</param>
     /// <param name="clock">Times the failed reads (monotonic); tests hand in their own.</param>
     /// <param name="failedReadTrips">A failed essential read or a failed connection probe is a lost connection:
     /// the device goes to Error with a Disconnected fault on that read or probe, instead of a degraded episode
@@ -155,9 +161,12 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
             Action resetSessionLocked, int failedReadThreshold, ILogger logger,
             EquipmentEventPublisher? events, IEquipmentFaultSink? faults,
             Func<TDevice, Action>? prepareSession = null, Action? onConnected = null, bool failedReadTrips = false,
-            Func<bool>? skipTick = null, Func<bool>? stopOnTeardown = null, TimeProvider? clock = null) {
+            Func<bool>? skipTick = null, Func<bool>? stopOnTeardown = null, TimeProvider? clock = null,
+            Action? letGoLocked = null, Action<TDevice>? teardownStop = null) {
         _skipTick = skipTick;
         _stopOnTeardown = stopOnTeardown;
+        _letGoLocked = letGoLocked;
+        _teardownStop = teardownStop;
         _owner = owner;
         _type = type;
         _noun = noun;
@@ -340,6 +349,7 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
             ObjectDisposedException.ThrowIf(_disposed, _owner);
             _connectGeneration++;
             _bootWait = false;
+            _letGoLocked?.Invoke();
             client = _client;
             _client = null;
             _health.Reset(); // a standing degraded episode ends with the session (resolved, not left to seed)
@@ -565,7 +575,11 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
             // Interrupt any in-flight motion so a disconnect mid-move fails fast rather than waiting
             // out the full ASCOM timeout.
             if (_stopOnTeardown?.Invoke() != false) {
-                client.Stop();
+                if (_teardownStop is { } stop) {
+                    stop(client);
+                } else {
+                    client.Stop();
+                }
             }
         } catch (Exception ex) {
             DeviceLifecycleLog.TeardownIgnored(_logger, ex, _type);
