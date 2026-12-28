@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -49,7 +50,7 @@ namespace OpenAstroAra.Test {
                 var read = await PollUntilAsync(svc, d => d.Capabilities is not null).ConfigureAwait(false);
                 Assert.That(read!.Capabilities, Is.Not.Null, "capabilities should be populated once connected");
                 Assert.That(read.Runtime.State, Is.Not.Empty, "the dome's runtime state is read");
-                Assert.That(svc.GetInfo().Connected, Is.True, "the mediator should report connected");
+                Assert.That(svc.GetReading().Connected, Is.True, "the mediator should report connected");
             } finally {
                 await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             }
@@ -93,10 +94,10 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>
-        /// §14e — the same <see cref="DomeService"/> also serves <see cref="IDomeMediator"/>: the dome
-        /// instructions call <c>GetInfo()</c> (Validate → Connected/CanSetAzimuth) and the blocking
+        /// §14e — the same <see cref="DomeService"/> also serves <see cref="IDomeRole"/>: the dome
+        /// instructions call <c>GetReading()</c> (Validate → Connected/CanSetAzimuth) and the blocking
         /// control ops (Execute). This exercises the live mediator OpenShutter + SlewToAzimuth path —
-        /// each blocks until its terminal condition and returns true, leaving GetInfo accurate.
+        /// each blocks until its terminal condition and returns, leaving the reading accurate.
         /// </summary>
         [Test]
         public async Task Mediator_OpenShutter_and_SlewToAzimuth_drive_the_live_device() {
@@ -105,8 +106,8 @@ namespace OpenAstroAra.Test {
             Assert.That(device, Is.Not.Null, "no Dome discovered from the running OmniSim");
 
             using var svc = new DomeService();
-            // DomeService implements IDomeMediator; GetInfo()/OpenShutter/SlewToAzimuth below are the
-            // mediator surface the dome instructions drive (called on the concrete type to satisfy
+            // DomeService implements IDomeRole; the calls below are the
+            // surface the dome instructions drive (called on the concrete type to satisfy
             // CA1859 — interface conformance is covered by the unit test).
 
             await svc.ConnectAsync(new ConnectRequestDto(device!), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
@@ -115,8 +116,8 @@ namespace OpenAstroAra.Test {
             // Connected flips true the instant ConnectInBackground adopts the client, BEFORE the first
             // refresh seeds the capability flags — so poll on a cap (CanSetAzimuth, true for a slewing
             // dome) to wait for the real ready-state an instruction's Validate() would see.
-            await PollUntilAsync(svc, _ => svc.GetInfo().CanSetAzimuth || svc.GetInfo().CanSetShutter).ConfigureAwait(false);
-            Assert.That(svc.GetInfo().Connected, Is.True, "the mediator should report connected once the REST connect lands");
+            await PollUntilAsync(svc, _ => svc.GetStatus() is { CanSetAzimuth: true } or { CanSetShutter: true }).ConfigureAwait(false);
+            Assert.That(svc.GetReading().Connected, Is.True, "the mediator should report connected once the REST connect lands");
 
             // Drive the dome through the live mediator. NOTE: the OmniSim dome's shutter/slew ops
             // are state-dependent (it starts parked, and shutter support varies), so a blocking op
@@ -127,21 +128,21 @@ namespace OpenAstroAra.Test {
             // assert *consistency on success* (a completed op must be backed by the device
             // actually reaching the state). The deterministic contracts are covered by the
             // sim-free unit tests; the focuser/rotator integration tests cover the move-settle path.
-            var openOk = await TryOpAsync(() => svc.OpenShutter(CancellationToken.None)).ConfigureAwait(false);
+            var openOk = await TryOpAsync(() => svc.OpenShutterAsync(CancellationToken.None)).ConfigureAwait(false);
             if (openOk) {
-                Assert.That(svc.GetInfo().ShutterStatus,
-                    Is.EqualTo(OpenAstroAra.Equipment.Interfaces.ShutterState.ShutterOpen),
-                    "a completed OpenShutter must be backed by ShutterStatus == ShutterOpen");
+                Assert.That(svc.GetReading().Shutter,
+                    Is.EqualTo(DomeShutter.Open),
+                    "a completed OpenShutter must be backed by an open shutter");
             }
 
-            var slewOk = await TryOpAsync(() => svc.SlewToAzimuth(120.0, CancellationToken.None)).ConfigureAwait(false);
+            var slewOk = await TryOpAsync(() => svc.SlewToAzimuthAsync(120.0, CancellationToken.None)).ConfigureAwait(false);
             if (slewOk) {
-                Assert.That(svc.GetInfo().Azimuth, Is.EqualTo(120.0).Within(2.0),
+                Assert.That(svc.GetStatus().AzimuthDeg, Is.EqualTo(120.0).Within(2.0),
                     "a completed SlewToAzimuth must leave the dome near the requested azimuth");
             }
 
             // Leave tidy (best-effort — a state-dependent rejection here is fine).
-            await TryOpAsync(() => svc.CloseShutter(CancellationToken.None)).ConfigureAwait(false);
+            await TryOpAsync(() => svc.CloseShutterAsync(CancellationToken.None)).ConfigureAwait(false);
 
             await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             var disconnected = await PollUntilAsync(svc, d => d.State == EquipmentConnectionState.Disconnected).ConfigureAwait(false);
@@ -151,9 +152,10 @@ namespace OpenAstroAra.Test {
         // §42.2 — a state-dependent rejection from the sim (e.g. "Shutter failed to open" while
         // parked) now surfaces as SequenceEntityFailedException; for this consistency-on-success
         // test that's the legitimate "device declined" path, not a failure.
-        private static async Task<bool> TryOpAsync(Func<Task<bool>> op) {
+        private static async Task<bool> TryOpAsync(Func<Task> op) {
             try {
-                return await op().ConfigureAwait(false);
+                await op().ConfigureAwait(false);
+                return true;
             } catch (SequenceEntityFailedException) {
                 return false;
             }

@@ -102,7 +102,7 @@ namespace OpenAstroAra.Test {
             await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("cam", "ATR2600M", DeviceType.Camera, "sim", "127.0.0.1", 1, 0, false)),
                 null, CancellationToken.None);
             await UntilAsync(async () => (await svc.GetAsync(CancellationToken.None)) is { State: EquipmentConnectionState.Connected, Capabilities: not null });
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new Statuses([]), CancellationToken.None), Is.True, "cold before the drop");
+            await svc.CoolAsync(-10, TimeSpan.Zero, new Statuses([]), CancellationToken.None);
             await PassAsync(TimeSpan.Zero);
             camera.CoolerWrites.Clear();
         }
@@ -522,7 +522,7 @@ namespace OpenAstroAra.Test {
             };
             camera.CoolerWrites.Clear();
 
-            Assert.That(await svc.CoolCamera(-10, TimeSpan.Zero, new Statuses(statuses), CancellationToken.None), Is.True, string.Join("; ", statuses.TakeLast(1)));
+            await svc.CoolAsync(-10, TimeSpan.Zero, new Statuses(statuses), CancellationToken.None);
 
             Assert.That(camera.SensorC, Is.EqualTo(-9).Within(0.21));
         }
@@ -608,7 +608,7 @@ namespace OpenAstroAra.Test {
             camera.PowerPct = 0;
             camera.SensorC = 20;
             camera.No12V = true;
-            Assert.That(await svc.CoolCamera(-10, ramp, new Statuses([]), CancellationToken.None), Is.False);
+            await Assert.CatchAsync<SequenceEntityFailedException>(() => svc.CoolAsync(-10, ramp, new Statuses([]), CancellationToken.None));
             Assert.That(Warnings(), Has.Count.EqualTo(1));
             camera.CoolerWrites.Clear();
             waited = TimeSpan.Zero;
@@ -849,7 +849,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_cooler_that_stops_during_a_warm_up_is_left_alone() {
             onDelay = () => { camera.Cooling = false; camera.PowerPct = 0; }; // the camera drops it by itself
-            Assert.That(await svc.WarmCamera(TimeSpan.Zero, new Statuses([]), CancellationToken.None), Is.True);
+            await svc.WarmAsync(TimeSpan.Zero, new Statuses([]), CancellationToken.None);
 
             Assert.That(Writes, Is.EqualTo("on,off"), "the warm-up's set-point, then its cooler-off");
             Assert.That(Warnings(), Is.Empty, "nothing pauses the end of the night");

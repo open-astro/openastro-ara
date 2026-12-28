@@ -16,8 +16,8 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
@@ -70,13 +70,12 @@ namespace OpenAstroAra.Test {
             public string? Said { get; private set; }
             public ISequenceItem[] Steps { get; }
             public bool DawnIsOver => _root.DawnIsOver;
-            public Mock<ICameraMediator> Camera { get; } = new();
+            public Mock<ICameraRole> Camera { get; } = new();
 
             private Night(FakeMountRig rig, double sunAltitude, double sunSetting, string[]? onlySteps, bool startedByAra, bool evening) {
                 Rig = rig;
                 (_profile.ActiveProfile.AstrometrySettings.Latitude, _profile.ActiveProfile.AstrometrySettings.Longitude) = WhereTheSunIsAt(sunAltitude, evening);
-                Camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true, CanSetTemperature = true });
-                Camera.Setup(c => c.CoolCamera(It.IsAny<double>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+                Camera.Setup(c => c.GetReading()).Returns(new CameraReading(true, CanSetTemperature: true));
                 var flats = new Mock<IFlatCaptureExecutor>();
                 flats.Setup(f => f.CaptureSkyFlatSetAsync(It.IsAny<SkyFlatSetRequest>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => {
@@ -94,7 +93,7 @@ namespace OpenAstroAra.Test {
                         .Select(i => i!.DeepClone()).ToArray());
                     body = JsonSerializer.SerializeToElement(tree);
                 }
-                var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service, profileService: _profile, flatCaptureExecutor: flats.Object, cameraMediator: Camera.Object);
+                var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service, profileService: _profile, flatCaptureExecutor: flats.Object, camera: Camera.Object);
                 Assert.That(new SequenceBodyDeserializer(factory, logger: null).TryDeserialize(body, out var plan, out var error), Is.True, error);
                 Steps = plan!.GetItemsSnapshot().ToArray();
                 _root = new SequenceRootContainer { PauseGate = _gate, NextDawnOnly = startedByAra };
@@ -249,7 +248,7 @@ namespace OpenAstroAra.Test {
                 Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount by day");
                 Assert.That(night.Sets, Is.Zero);
                 Assert.That(night.Steps.OfType<ParkScope>().Single().Status, Is.EqualTo(SequenceEntityStatus.SKIPPED), "a park moves the mount too");
-                Assert.That(night.Camera.Invocations.Select(i => i.Method.Name), Does.Not.Contain(nameof(ICameraMediator.CoolCamera)).And.Not.Contain(nameof(ICameraMediator.WarmCamera)));
+                Assert.That(night.Camera.Invocations.Select(i => i.Method.Name), Does.Not.Contain(nameof(ICameraRole.CoolAsync)).And.Not.Contain(nameof(ICameraRole.WarmAsync)));
             });
         }
 
@@ -273,7 +272,7 @@ namespace OpenAstroAra.Test {
                 Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount by day");
                 Assert.That(night.Sets, Is.Zero);
                 Assert.That(night.Steps.OfType<ParkScope>().Single().Status, Is.EqualTo(SequenceEntityStatus.SKIPPED), "a park moves the mount too");
-                Assert.That(night.Camera.Invocations.Count(i => i.Method.Name == nameof(ICameraMediator.WarmCamera)), Is.EqualTo(1), "this run cooled it");
+                Assert.That(night.Camera.Invocations.Count(i => i.Method.Name == nameof(ICameraRole.WarmAsync)), Is.EqualTo(1), "this run cooled it");
             });
         }
 

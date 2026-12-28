@@ -18,12 +18,10 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
@@ -53,7 +51,7 @@ namespace OpenAstroAra.Test {
         private Mock<ITelescopeMediator> telescope = null!;
         private Mock<IGuiderMediator> guider = null!;
         private Mock<ICenteringService> centering = null!;
-        private Mock<IDomeMediator> dome = null!;
+        private Mock<IDomeRole> dome = null!;
         private Mock<IDomeFollower> domeFollower = null!;
         private List<string> callLog = null!;
 
@@ -109,8 +107,8 @@ namespace OpenAstroAra.Test {
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("Recenter")).ReturnsAsync(new PlateSolveResult { Success = true, Coordinates = SafeTarget });
 
-            dome = new Mock<IDomeMediator>();
-            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
+            dome = new Mock<IDomeRole>();
+            dome.Setup(d => d.GetReading()).Returns(default(DomeReading));
             domeFollower = new Mock<IDomeFollower>();
         }
 
@@ -124,7 +122,7 @@ namespace OpenAstroAra.Test {
         private Mock<IProfileStore> profileStore = null!;
         private Mock<INotificationService> notifications = null!;
         private Mock<IEquipmentReconnector> reconnector = null!;
-        private Mock<ICameraMediator> camera = null!;
+        private Mock<ICameraRole> camera = null!;
         private Mock<IFocuserRole> focuser = null!;
         private List<NotificationDto> published = null!;
 
@@ -182,8 +180,8 @@ namespace OpenAstroAra.Test {
                 .Returns(Task.CompletedTask);
 
             reconnector = new Mock<IEquipmentReconnector>();
-            camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
+            camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(true));
             focuser = new Mock<IFocuserRole>();
             focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, null));
         }
@@ -532,7 +530,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task MeridianFlip_synchronizes_a_connected_following_dome_after_the_flip() {
             SetupProfile(recenter: false);
-            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = true, CanSetAzimuth = true });
+            dome.Setup(d => d.GetReading()).Returns(new DomeReading(true, CanSetAzimuth: true));
             domeFollower.SetupGet(d => d.IsFollowing).Returns(true);
             domeFollower.Setup(d => d.WaitForDomeSynchronization(It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask).Verifiable();
@@ -621,7 +619,7 @@ namespace OpenAstroAra.Test {
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
             var connected = false;
-            camera.Setup(c => c.GetInfo()).Returns(() => new CameraInfo { Connected = connected });
+            camera.Setup(c => c.GetReading()).Returns(() => new CameraReading(connected));
             reconnector.Setup(r => r.ReconnectAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))
                 .Callback(() => connected = true)   // the background reconnect "lands" immediately
                 .ReturnsAsync(new ReconnectOutcome(1, 1));
@@ -638,7 +636,7 @@ namespace OpenAstroAra.Test {
             SetupProfile();
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = false });
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(false));
             reconnector.Setup(r => r.ReconnectAsync(DeviceType.Camera, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ReconnectOutcome(1, 1));
             var sut = CreateSafetySUT();
@@ -958,7 +956,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_dome_sync_that_times_out_does_not_end_the_flip() {
             SetupProfile(recenter: false);
-            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = true, CanSetAzimuth = true });
+            dome.Setup(d => d.GetReading()).Returns(new DomeReading(true, CanSetAzimuth: true));
             domeFollower.SetupGet(d => d.IsFollowing).Returns(true);
             domeFollower.Setup(d => d.WaitForDomeSynchronization(It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
 
@@ -973,7 +971,7 @@ namespace OpenAstroAra.Test {
             SetupProfile();
             SetupSafety(Safety());
             SetupHealthyTrackingMount();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = false });
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(false));
             reconnector.Setup(r => r.ReconnectAsync(It.IsAny<DeviceType>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException());
 
             var ok = await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);

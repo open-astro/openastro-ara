@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -27,11 +27,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
     [JsonObject(MemberSerialization.OptIn)]
     public class DewHeater : SequenceItem, IValidatable {
 
-        public DewHeater(ICameraMediator cameraMediator) {
-            this.cameraMediator = cameraMediator;
+        public DewHeater(ICameraRole camera) {
+            this.camera = camera;
         }
 
-        private DewHeater(DewHeater cloneMe) : this(cloneMe.cameraMediator) {
+        private DewHeater(DewHeater cloneMe) : this(cloneMe.camera) {
             CopyMetaData(cloneMe);
         }
 
@@ -41,7 +41,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             };
         }
 
-        private ICameraMediator cameraMediator;
+        private readonly ICameraRole camera;
 
         private bool onOff;
 
@@ -65,12 +65,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            return cameraMediator.SetDewHeater(OnOff, token);
+            return camera.SetDewHeaterAsync(OnOff, token);
         }
 
         public bool Validate() {
             var i = new List<string>();
-            var info = cameraMediator.GetInfo();
+            var info = camera.GetReading();
             if (!info.Connected) {
                 i.Add(Loc.Instance["LblCameraNotConnected"]);
             } else if (!info.HasDewHeater) {

@@ -16,7 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -31,11 +31,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
     [JsonObject(MemberSerialization.OptIn)]
     public class CoolCamera : SequenceItem, IValidatable, IEstimatesOwnDuration {
 
-        public CoolCamera(ICameraMediator cameraMediator) {
-            this.cameraMediator = cameraMediator;
+        public CoolCamera(ICameraRole camera) {
+            this.camera = camera;
         }
 
-        private CoolCamera(CoolCamera cloneMe) : this(cloneMe.cameraMediator) {
+        private CoolCamera(CoolCamera cloneMe) : this(cloneMe.camera) {
             CopyMetaData(cloneMe);
         }
 
@@ -47,7 +47,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             };
         }
 
-        private ICameraMediator cameraMediator;
+        private readonly ICameraRole camera;
 
         private double temperature;
 
@@ -82,25 +82,28 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             if (!WaitForTemperature) {
                 // Start it and move on; nothing runs past this step (Stop has nothing to cancel).
                 // A later Cool Camera waits for the sensor.
-                if (!await cameraMediator.StartCooling(Temperature, token)) {
-                    Logger.Warning($"Cool Camera: the cooler could not be started at {Temperature} °C; the plan goes on");
+                try {
+                    await camera.StartCoolingAsync(Temperature, token);
+                } catch (SequenceEntityFailedException ex) {
+                    Logger.Warning($"Cool Camera: {ex.Message} The plan goes on");
                 }
                 return;
             }
-            var success = await cameraMediator.CoolCamera(Temperature, TimeSpan.FromMinutes(Duration), progress, token);
-
-            if (!success) {
-                throw new SequenceEntityFailedException(Loc.Instance["LblCouldNotReachTargetTemperature"]);
-            }
+            await camera.CoolAsync(Temperature, TimeSpan.FromMinutes(Duration), progress, token);
         }
+
+        /// <summary>Why the camera cannot be set to a temperature now, or null.</summary>
+        internal static string? WhyNoTemperature(CameraReading reading) => reading switch {
+            { Connected: false } => Loc.Instance["LblCameraNotConnected"],
+            { CanSetTemperature: false } => Loc.Instance["Lbl_SequenceItem_Validation_CameraCannotSetTemperature"],
+            { CanSetTemperature: null } => "The camera has not said yet whether its cooler takes a temperature",
+            _ => null,
+        };
 
         public bool Validate() {
             var i = new List<string>();
-            var info = cameraMediator.GetInfo();
-            if (!info.Connected) {
-                i.Add(Loc.Instance["LblCameraNotConnected"]);
-            } else if (!info.CanSetTemperature) {
-                i.Add(Loc.Instance["Lbl_SequenceItem_Validation_CameraCannotSetTemperature"]);
+            if (WhyNoTemperature(camera.GetReading()) is { } reason) {
+                i.Add(reason);
             }
 
             Issues = i;

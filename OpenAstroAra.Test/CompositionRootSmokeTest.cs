@@ -536,7 +536,7 @@ namespace OpenAstroAra.Test {
 
         [Test] public void The_focuser_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IFocuserRole, FocuserService>();
         [Test] public void The_focuser_of_autofocus_is_the_live_service() => AssertLive<IFocuserPort, FocuserService>();
-        [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
+        [Test] public void The_camera_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ICameraRole, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
 
         [Test]
@@ -621,7 +621,7 @@ namespace OpenAstroAra.Test {
         }
 
         [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
-        [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
+        [Test] public void The_dome_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IDomeRole, DomeService>();
         [Test] public void PlateSolve_camera_is_the_live_service() => AssertLive<IPlateSolveCamera, CameraService>();
         [Test] public void PlateSolve_filter_wheel_is_the_live_service() => AssertLive<IPlateSolveFilterWheel, FilterWheelRouter>();
         [Test] public void PlateSolve_mount_is_the_live_service() => AssertLive<IPlateSolveMount, TelescopeService>();
@@ -637,13 +637,14 @@ namespace OpenAstroAra.Test {
             AssertSame<IGuiderService, IGuiderMediator>();
             AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
             AssertSame<IFocuserService, IFocuserPort>();
-            AssertSame<ICameraService, ICameraMediator>();
+            AssertSame<ICameraService, OpenAstroAra.Sequencer.Connections.ICameraRole>();
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
             AssertSame<IRotatorService, OpenAstroAra.Sequencer.Connections.IRotatorRole>();
             AssertSame<IRotatorService, IRotatorPort>();
             AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
-            AssertSame<IDomeService, IDomeMediator>();
+            AssertSame<IDomeService, OpenAstroAra.Sequencer.Connections.IDomeRole>();
+            AssertSame<IDomeService, IDomePort>();
         }
     }
 }
