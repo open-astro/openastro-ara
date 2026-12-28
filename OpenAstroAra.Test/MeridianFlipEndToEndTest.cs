@@ -173,6 +173,10 @@ namespace OpenAstroAra.Test {
 
         public TimeSpan StallUntil { get; init; }
 
+        /// <summary>With a target block: the run stands still after the target's go-to (a cooling, an autofocus) until then,
+        /// before its first frame. Null = no stall.</summary>
+        public TimeSpan? StallAfterGoToUntil { get; init; }
+
         /// <summary>How far past the meridian a GoTo target must be for the mount to change its mechanical side.</summary>
         public TimeSpan MountOwnFlipLimit { get; init; }
 
@@ -491,8 +495,17 @@ namespace OpenAstroAra.Test {
             // The plan's own go-to of its target (Simple Mode's "Slew to RA/Dec", centred).
             var planCentering = new Mock<ICenteringExecutor>();
             planCentering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns(async (Coordinates target, IProgress<ApplicationStatus> _, CancellationToken token) =>
-                    await CentreAsync("centre on target", target, token) ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Slew));
+                .Returns(async (Coordinates target, IProgress<ApplicationStatus> _, CancellationToken token) => {
+                    if (!await CentreAsync("centre on target", target, token)) {
+                        return CenteringResult.Failed(CenteringStep.Slew);
+                    }
+                    if (plan.StallAfterGoToUntil is { } until) {
+                        await _telescope!.WaitForSlew(token); // stands in for the background read while the run stands still
+                        Clock.AdvanceTo(Meridian + until);
+                        await _telescope.WaitForSlew(token);
+                    }
+                    return CenteringResult.Ok;
+                });
 
             // The filter wheel: a change takes no time and is on record. The profile knows the plan's filters,
             // as it does once a wheel has connected.
