@@ -3673,3 +3673,25 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/MountStopHandler.cs`, `Services/MountStopWatch.cs`, `Services/SequencerService.cs` (`HoldRunsAfterMountStopAsync`), `Services/SequencerService.ResumeRefinement.cs`, `Services/TargetRecenter.cs`, `Services/SafetyReactionService.cs`, `Services/GuiderService.StarLostRecovery.cs`, `Services/GuiderService.GuidingRestore.cs`, `Services/MeridianFlipExecutor.cs`, `Utility/PauseGate.cs`.
 
 **Related:** #2067, #2107; tests `StopMountAndTheRunTest`, `MountStopHandlerTest`, `TargetRecenterTest`, `DomeInBadWeatherEndToEndTest`, `GuiderStarLostWatchTest`.
+
+---
+
+## 2026-12-27 — A failed calibration does not go back to one that no longer fits (#2360)
+
+**Endpoint(s) or area:** a plan's Start Guiding and the guider step of a meridian flip; the text of a paused run and of the notifications "Guiding did not come back after the flip" and "Guiding did not start again"; the diagnostic `guider.calibration.failed`. No new route, field or event; `openapi.yaml` does not change.
+
+**Decision:** amends the 2026-11-10 entry on the calibration of each night and the 2026-12-02 entry on the start after a flip.
+- The daemon knows that tonight's calibration is wrong when the guide camera, the guide optics or the guider's mount changed, when an off-axis guider turned with its rotator, or when it turned with a camera that a person turned. When a new calibration fails then, `restore_calibration` is not called and nothing guides on the earlier one. The start fails and the run pauses as `paused_awaiting_user`.
+- Start Guiding asks the guider a second time before it pauses, as before. After a flip a plan with `RecalibrateGuider` asks for a new calibration two times. A calibration that ran and failed is not asked for again.
+- After such a failed start the daemon sends the guider `clear_calibration`. A guider that found no star had not erased the earlier calibration, and would guide on it later. Guiding that runs keeps its calibration.
+- `guider.calibration.failed` says that the guider guides on its earlier calibration, so it is cleared then too.
+- The reason in the texts gets a second half: `the guider found no guide star; the old calibration no longer fits, because the rotator turned`.
+- With no calibration of tonight, and after a flip while tonight's still fits, the way back to the earlier calibration stays.
+
+**Reasoning:** after a rotator turn the corrections go the wrong way by the angle of the turn. A paused run loses less than a night of frames guided like that.
+
+**Compatibility:** an older client shows the longer reason as it shows any other.
+
+**Spec ref:** `Services/GuiderService.Mediator.cs` (`RecalibrateAndGuide`, `StartGuidingCalibratedTonight`), `Services/GuiderService.TonightCalibration.cs` (`WhyCalibrationNoLongerFits`, `DropCalibrationThatNoLongerFitsAsync`), `Services/MeridianFlipExecutor.cs`, `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`PlainReason`).
+
+**Related:** #2360, #1716, #1589, #2344; tests `GuiderFakeIntegrationTest`, `GuiderCalibrationFailureTest`, `StartGuidingPauseTest`, `MeridianFlipExecutorTest`, `MeridianFlipGuiderEndToEndTest`.

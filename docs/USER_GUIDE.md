@@ -800,8 +800,16 @@ Ara assumes you're asleep while it works:
   setting and watch the next flip.
 - **Flip timer:** the Live screen counts down to when imaging stops for the flip, then to when the
   mount moves.
+- **If the guider cannot calibrate:** a Simple Mode plan, at its first guiding start of the night or after
+  a flip, goes back to the earlier calibration, guides on it and says so. No plan does that when Ara knows
+  that the earlier one is wrong: with an off-axis guider after the rotator or the camera turned, and on
+  every rig after a change of the guide camera, the guide scope or the mount. Then guiding does not start.
+  Ara tries once more when that can help, and the run pauses and says why, for example "the old calibration
+  no longer fits, because the rotator turned". Check the guide star and the sky, then press **Resume**: the
+  guider calibrates again.
 - **If guiding does not start again after a flip**, Ara asks the guider a second time (a Simple
-  Mode plan asks for a new calibration first and for the earlier one second). If the guider's link
+  Mode plan asks for a new calibration first and for the earlier one second, or for a new one again
+  when the earlier one no longer fits). If the guider's link
   dropped during the flip, Ara first waits for the guider to reconnect by itself, for up to the
   **Guider retry timeout** (60 s unless you changed it). If guiding still does not start, Ara
   takes no more frames, leaves the mount tracking on the new side (it does not park: the flip
