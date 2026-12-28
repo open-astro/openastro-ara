@@ -62,6 +62,21 @@ namespace OpenAstroAra.Test {
             AssertFlippedOnceBeforeTheNextFrame(night, framesBefore: 2);
         }
 
+        // #2356: no pier side to go by. The switch is off (a driver that goes by the hour angle), or the driver reports none.
+        [TestCase(false, 20)]
+        [TestCase(false, 150)]
+        [TestCase(true, 20)]
+        [TestCase(true, 150)]
+        public async Task A_run_held_across_the_meridian_with_no_pier_side_to_go_by_flips_once_before_the_next_frame(bool noSideReported, double untilMinutes) {
+            await using var night = await FlipNightRig.ConnectAsync(Held(hourAngleSide: true, untilMinutes) with {
+                Mount = noSideReported ? FakeGemBehaviour.Unknown : FakeGemBehaviour.HourAngle, UseSideOfPier = noSideReported,
+            });
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(5));
+            AssertFlippedOnceBeforeTheNextFrame(night, framesBefore: 2);
+        }
+
         [TestCase(true, false)]
         [TestCase(true, true)]
         [TestCase(false, false)]
