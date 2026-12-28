@@ -178,7 +178,9 @@ says since when the monitor reads unsafe. Wind past its limit makes the rig unsa
 monitor reads Safe.
 
 If a device drops mid-session, the daemon attempts hot-reconnects and raises a diagnostic; the
-health pill (see §9) turns amber/red until it clears.
+health pill (see §9) turns amber/red until it clears. A plan that Ara paused for the lost device
+goes on by itself when the device is back. If the sky turned unsafe during that pause, it stays
+paused, also when it is safe again: see "Safety monitor reactions" in §7.
 
 ### Smart Focus (Checklist → Smart Focus)
 
@@ -663,7 +665,9 @@ Ara assumes you're asleep while it works:
   **auto-resume when safe** is on, the daemon waits your configured delay after conditions clear,
   unparks, restores tracking, and resumes the paused run — verify pointing afterwards unless your
   sequence re-centers its target. A run that is paused *awaiting you* (e.g. after a failed flip)
-  is never auto-resumed.
+  is never auto-resumed. The same goes for a run that Ara paused for a lost device before or while
+  the sky was unsafe: the mount is parked, so Ara tells you when it is safe again and waits. Get the
+  rig ready (dome open, mount unparked), then press **Resume**.
 - **The dome in bad weather**: with "Pause + park + close dome", Ara closes the dome only when the
   mount reports that it is parked. If the mount does not park, or the shutter does not close, the
   dome stays as it is and a critical alert tells you to go to the rig. A close that fails within a

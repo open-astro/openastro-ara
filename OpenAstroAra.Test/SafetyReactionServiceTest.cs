@@ -83,7 +83,7 @@ namespace OpenAstroAra.Test {
                     new TelescopeStateDto("tracking", null, null, Tracking: true, Parked: false, AtHome: false)));
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<Guid>());
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
             sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
             // Default: any tracked run still reads back Paused, so the countdown's
@@ -389,8 +389,8 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<Guid> { runId });
             IReadOnlyCollection<Guid>? resumedIds = null;
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .Callback<IReadOnlyCollection<Guid>, CancellationToken>((ids, _) => resumedIds = ids)
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .Callback<IReadOnlyCollection<Guid>, bool, CancellationToken>((ids, _, _) => resumedIds = ids)
                 .ReturnsAsync(1);
             SetMonitor(safe: false);
             await service.TickAsync();
@@ -417,8 +417,8 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => ++pauseCalls == 1 ? new List<Guid> { runId } : new List<Guid>());
             IReadOnlyCollection<Guid>? resumedIds = null;
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .Callback<IReadOnlyCollection<Guid>, CancellationToken>((ids, _) => resumedIds = ids)
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .Callback<IReadOnlyCollection<Guid>, bool, CancellationToken>((ids, _, _) => resumedIds = ids)
                 .ReturnsAsync(1);
             service.ResumeDelayFromMinutes = _ => TimeSpan.FromMinutes(10); // long — must never fire during the flap
 
@@ -432,7 +432,7 @@ namespace OpenAstroAra.Test {
             // The second unsafe reacts again (its own pause/park) and kills the countdown.
             sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
             await Task.Delay(100);
-            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()), Times.Never);
 
             // Conditions clear durably: the resume must fire with the ORIGINAL run
             // id — the flap's empty bulk-pause result must not have orphaned it.
@@ -455,8 +455,8 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => ++pauseCalls == 1 ? new List<Guid> { runId } : new List<Guid>());
             IReadOnlyCollection<Guid>? resumedIds = null;
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .Callback<IReadOnlyCollection<Guid>, CancellationToken>((ids, _) => resumedIds = ids)
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .Callback<IReadOnlyCollection<Guid>, bool, CancellationToken>((ids, _, _) => resumedIds = ids)
                 .ReturnsAsync(1);
             var stillParked = true;
             telescope.Setup(t => t.GetAsync(It.IsAny<CancellationToken>()))
@@ -478,7 +478,7 @@ namespace OpenAstroAra.Test {
             SetMonitor(safe: false);
             await service.TickAsync();
             await Task.Delay(150);
-            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()), Times.Never);
 
             // Durable safe window afterwards: the retained id resumes for real.
             stillParked = false;
@@ -508,7 +508,7 @@ namespace OpenAstroAra.Test {
             await Task.Delay(200);
             telescope.Verify(t => t.UnparkAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
             telescope.Verify(t => t.SetTrackingAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
-            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(postedNotifications, Has.Count.EqualTo(1), "only the original unsafe notification — no spurious resume message");
         }
 
@@ -524,7 +524,7 @@ namespace OpenAstroAra.Test {
             await service.TickAsync();
 
             await Task.Delay(120);
-            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()), Times.Never);
             telescope.Verify(t => t.UnparkAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(publishedEvents, Does.Contain("safety.safe"));
         }
@@ -690,7 +690,7 @@ namespace OpenAstroAra.Test {
                     OpenAstroAra.Astrometry.Angle.ByHours(5.5),
                     OpenAstroAra.Astrometry.Angle.ByDegree(20.0),
                     OpenAstroAra.Astrometry.Epoch.JNOW));
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .Callback(() => { lock (calls) { calls.Add("resume"); } })
                 .ReturnsAsync(1);
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
@@ -729,7 +729,7 @@ namespace OpenAstroAra.Test {
             var resumed = false;
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<Guid> { runId });
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .Callback(() => resumed = true)
                 .ReturnsAsync(1);
             service.ResumeDelayFromMinutes = _ => TimeSpan.FromSeconds(2);
@@ -762,7 +762,7 @@ namespace OpenAstroAra.Test {
                     OpenAstroAra.Astrometry.Angle.ByHours(5.5),
                     OpenAstroAra.Astrometry.Angle.ByDegree(20.0),
                     OpenAstroAra.Astrometry.Epoch.JNOW));
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .Callback(() => resumed = true)
                 .ReturnsAsync(1);
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
@@ -805,7 +805,7 @@ namespace OpenAstroAra.Test {
                     OpenAstroAra.Astrometry.Angle.ByHours(5.5),
                     OpenAstroAra.Astrometry.Angle.ByDegree(20.0),
                     OpenAstroAra.Astrometry.Epoch.JNOW));
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .Callback(() => resumed = true)
                 .ReturnsAsync(1);
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
@@ -853,8 +853,8 @@ namespace OpenAstroAra.Test {
                     return (OpenAstroAra.Astrometry.Coordinates?)null;
                 });
             IReadOnlyCollection<Guid>? resumedIds = null;
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .Callback<IReadOnlyCollection<Guid>, CancellationToken>((ids, _) => resumedIds = ids)
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
+                .Callback<IReadOnlyCollection<Guid>, bool, CancellationToken>((ids, _, _) => resumedIds = ids)
                 .ReturnsAsync(1);
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             RebuildServiceWithCentering(centering);
@@ -869,7 +869,7 @@ namespace OpenAstroAra.Test {
             SetMonitor(safe: false);
             await service.TickAsync();
             await Task.Delay(150);
-            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+            sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()), Times.Never);
             centering.Verify(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
                     It.IsAny<CenterOptions>(),
@@ -894,7 +894,7 @@ namespace OpenAstroAra.Test {
                 .ReturnsAsync(new List<Guid> { runId });
             sequencer.Setup(s => s.GetActiveTargetCoordinatesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((OpenAstroAra.Astrometry.Coordinates?)null);
-            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .Callback(() => resumed = true)
                 .ReturnsAsync(1);
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();

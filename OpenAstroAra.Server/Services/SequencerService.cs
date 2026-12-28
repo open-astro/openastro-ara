@@ -444,6 +444,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (_runs.TryGetValue(id, out var run)) {
             Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
+            run.LeftToThePersonByTheSky = false;
             run.DaemonPaused = false;
             run.AdoptablePause = false;
             // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
@@ -833,6 +834,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // gate-arm semantics as PauseAsync: the work in progress stops (a frame finishes
         // first) and the engine suspends; the state flip + sequence.paused event fire in OnPauseEntered.
         var paused = new System.Collections.Generic.List<Guid>();
+        var goodSky = GoodSkyNow();
         foreach (var id in _runs.Keys) {
             ct.ThrowIfCancellationRequested();
             if (only is not null && !only.Contains(id)) {
@@ -859,6 +861,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // An adoptable pause is the star-lost watch's, and a guided link loss asks for the same (#2169):
             // a light in flight without guiding is stopped (not saved) and taken again on Resume. Every
             // other pause lets the frame finish.
+            if (!run.DaemonPaused) {
+                run.GoodSkyAtPause = goodSky; // a second daemon pause before the first one lands keeps the first one's sky
+            }
             run.RequestDaemonPause(interruptFrames: adoptable || interruptFrames); // kept through a Resume's re-centre (#1589)
             run.DaemonPaused = true;
             run.AdoptablePause = adoptable;
@@ -873,7 +878,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     /// <summary>Whether the run's pending pause also stops a dark or bias in progress (tests).</summary>
     internal bool PauseInterruptsEveryExposure(Guid id) => _runs.TryGetValue(id, out var run) && run.Gate.ExposureInterruptToken.IsCancellationRequested;
 
-    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) {
+    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => ResumeRunsAsync(ids, bySafety: false, ct);
+
+    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, bool bySafety, CancellationToken ct) {
         // §35 safety auto-resume — daemon-automated (no NotifyUserActivity), and it
         // deliberately does NOT clear PausedAwaitingUser: that state is a debt to the
         // user (§58.12) that only an explicit command settles. Mirrors ResumeAsync's
@@ -892,12 +899,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // never releases a pause it does not own.
                 continue;
             }
+            if (!bySafety && !SkyWasSafeAllThePause(run)) {
+                KeepPausedForTheSky(id, run);
+                continue;
+            }
             if (run.PausedBehindDome && _safetyReactionResolver?.Invoke()?.DomeInTheWay() is not null) {
                 continue; // #1901 — the person opens the dome and presses Resume
             }
             run.PausedBehindDome = false;
             var released = false;
             var takenOn = false;
+            var goodSky = run.GoodSkyAtPause;
             run.DaemonPaused = false; // custody ends with the release, whoever releases
             run.AdoptablePause = false;
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.Running)) {
@@ -923,6 +935,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 }
                 continue;
             }
+            if (released && !bySafety && GoodSkyNow() != goodSky) {
+                // #2368 — the sky turned while the gate opened. The safety engine saw the run still paused, or its own pause
+                // went with the gate: the run is paused again here.
+                run.RequestDaemonPause(interruptFrames: true);
+                run.DaemonPaused = true;
+                KeepPausedForTheSky(id, run);
+                continue;
+            }
             if (released) {
                 resumed++;
             }
@@ -941,7 +961,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // keeps the run Running with the gate armed for minutes. That pending pause is still
             // the daemon's — counting it as "the user acted" would drop the episode and the relock
             // resume with it (review round 2).
-            if (run.State == SequenceRunState.Paused || (run.State == SequenceRunState.Running && run.Gate.IsPauseRequested)) {
+            if (PauseStands(run)) {
                 held.Add(id);
             }
         }
@@ -2174,6 +2194,18 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
         /// <summary>The pause is the daemon's to release.</summary>
         public bool IsTheDaemons => DaemonPaused && !HeldByMountStop;
+
+        /// <summary>#2368 — the sky when the daemon paused this run (<see cref="SafetyReactionService.GoodSky"/>); null = it read
+        /// unsafe then.</summary>
+        public long? GoodSkyAtPause {
+            get { lock (_gate) { return _goodSkyAtPause; } }
+            set { lock (_gate) { _goodSkyAtPause = value; } }
+        }
+        private long? _goodSkyAtPause;
+
+        /// <summary>#2368 — the sky was unsafe during a daemon pause, and the reaction that made it wanted to let go: only the
+        /// person's Resume takes the run on.</summary>
+        public volatile bool LeftToThePersonByTheSky;
 
         /// <summary>#2067 — the mount's stop count when the person last pressed Resume; null when the mount service gives none. A stop
         /// of theirs after it holds the run again, whatever Resume was doing.</summary>

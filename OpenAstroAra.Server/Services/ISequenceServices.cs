@@ -103,6 +103,16 @@ public sealed record TrackingRuns(IReadOnlyList<Guid> Holdable, IReadOnlyList<Gu
     public static readonly TrackingRuns None = new([], [], 0);
 }
 
+/// <summary>#2368 — see <see cref="ISequencerService.WaitsForTheSky"/>.</summary>
+public enum SkyHold {
+    /// <summary>The sky does not hold it.</summary>
+    None,
+    /// <summary>The safety engine takes it on by itself when it is safe again.</summary>
+    GoesOnByItself,
+    /// <summary>Only a person's Resume takes it on.</summary>
+    WaitsForThePerson,
+}
+
 /// <summary>
 /// Runtime control. Wraps the legacy <c>ISequencer</c> with a thread-safe
 /// async API; emits §60.9 WS events for every state transition.
@@ -208,8 +218,18 @@ public interface ISequencerService {
     /// CAS + gate-release semantics as <see cref="ResumeAsync"/> but daemon-automated (no §58.12 user-activity
     /// signal), and it never resurrects a <c>PausedAwaitingUser</c> run — that state means a human is owed and
     /// only an explicit user command clears it. Returns the count of runs whose gate was released.
+    /// <para>#2368 — this one is for every reaction but the safety engine. It leaves a run paused when the sky reads unsafe or
+    /// turned unsafe during the pause (<see cref="WaitsForTheSky"/>): the mount may be in the weather's park.</para>
     /// </summary>
     Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
+    /// <summary>#2368 — the same. <paramref name="bySafety"/>: the safety engine lets its own runs go on. It has judged the sky
+    /// and unparked the mount, so the sky does not hold them.</summary>
+    Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, bool bySafety, CancellationToken ct);
+
+    /// <summary>#2368 — whether run <paramref name="id"/>, which Ara paused, stays paused because the sky was unsafe during the
+    /// pause, and who takes it on then.</summary>
+    SkyHold WaitsForTheSky(Guid id) => SkyHold.None;
 
     /// <summary>
     /// #1901 — the bad weather paused the given runs on a rig with a dome, or on one where nothing watches the weather any

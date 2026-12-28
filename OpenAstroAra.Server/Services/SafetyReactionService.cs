@@ -290,6 +290,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     transition = Transition.None; // the reaction in hand ends first, and turns to it then
                 }
                 _lastReadSafe = nowSafe ?? _lastReadSafe;
+                if (nowSafe == false && _lastSafe != false && ParseAction(tickPolicy?.OnUnsafe) is not UnsafeAction.Ignore) {
+                    _badSkies++; // before the reaction looks at the runs: one that is let go on meanwhile is paused again
+                }
                 _lastSafe = nowSafe;
                 if (nowSafe is null && TheirWordCountsLocked()) {
                     theirWord = [.. _pausedRunIds];
@@ -321,6 +324,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                         LogUnsafeDebounced();
                     } else {
                         _reacting = true;
+                        _takesRuns = ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark;
                         _unsafeReactionLatched = true;
                         _behindDome = dome is not (DomeReads.None or DomeReads.NoShutter);
                     }
@@ -336,6 +340,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     } finally {
                         lock (_lock) {
                             _reacting = false;
+                            _takesRuns = false;
                             safeMeanwhile = _lastSafe == true;
                             if (_lastReadSafe) {
                                 _unsafeReactionLatched = false; // the next bad weather gets its reaction, also if the source is lost since
@@ -439,6 +444,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                         _pausedRunIds.Add(id);
                     }
                 }
+                _takesRuns = false;
             }
         } else if (action is UnsafeAction.AbortAndPark) {
             abortedRuns = await AbortActiveRunsAsync().ConfigureAwait(false);
@@ -562,6 +568,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     return;
                 }
                 ids = new List<Guid>(_pausedRunIds);
+                _bringsBack = [.. ids];
                 _pausedRunIds.Clear();
             }
             if (ids.Count == 0) {
@@ -692,6 +699,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         } finally {
             bool safeSince;
             lock (_lock) {
+                _bringsBack = [];
                 if (ReferenceEquals(_resumeCountdown, cts)) {
                     _resumeCountdown = null;
                 }
@@ -705,6 +713,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         }
     }
 
+    internal const string PlanStaysPausedTitle = "Safe again — the plan stays paused";
+
     /// <summary>#2067 — a person stopped the mount: the plan is theirs, and Ara moves nothing by itself.</summary>
     private bool PersonStoppedMount(IReadOnlyList<Guid> ids, long? since) =>
         MountStopWatch.PersonStoppedSince(_telescope, since) || ids.Any(WaitsAfterMountStop);
@@ -713,7 +723,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
     private Task TellThatThePlanWaitsAfterAMountStopAsync() {
         LogResumeLeftAfterMountStop();
-        return NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — the plan stays paused",
+        return NotifyQuietlyAsync(NotificationSeverity.Warning, PlanStaysPausedTitle,
             "You stopped the mount, so Ara does not move it by itself. Check the mount, then press Resume.", NotificationConditions.Unsafe);
     }
 
@@ -931,7 +941,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             if (sequencer is null) {
                 return 0;
             }
-            return await sequencer.ResumeRunsAsync(ids, CancellationToken.None).ConfigureAwait(false);
+            return await sequencer.ResumeRunsAsync(ids, bySafety: true, CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("resume", ex);
             return 0;
