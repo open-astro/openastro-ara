@@ -36,7 +36,7 @@ public sealed partial class GuiderService {
     // The in-flight recovery pass's CTS, or null when idle. All access is under _gate.
     private CancellationTokenSource? _recoveryPassCts;
     private bool _recovering; // true while a pass is running; guarded by _gate (single-flight)
-    // The most recent pass's task (#1123): the sequencer mediator's Connect() awaits it rather than
+    // The most recent pass's task (#1123): the sequencer's ConnectAsync awaits it rather than
     // starting a second pass. Only meaningful while _recovering; guarded by _gate.
     private Task _recoveryPassTask = Task.CompletedTask;
     // #1185: the connection of a drop that came while a pass was running, or null. The running pass takes the
@@ -366,7 +366,7 @@ public sealed partial class GuiderService {
     private partial void LogDiagnosticRecordFailed(Exception exception);
 
     // The profile's guider_retry_timeout_sec and the grace window it maps to. Shared by the §63.3
-    // auto-reconnect and the sequencer mediator's Connect() (#1123) so both honour the same bound.
+    // auto-reconnect and the sequencer's ConnectAsync (#1123) so both honour the same bound.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store read failure must not break a reconnect; fall back to the 60 s default and log.")]
     private (int Seconds, TimeSpan Window) ReconnectGraceWindow() {

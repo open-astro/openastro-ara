@@ -85,7 +85,7 @@ public partial class Program {
     /// Everything <see cref="Main"/> does before <c>app.Run()</c>: the §8.1 service graph, the
     /// middleware and endpoint maps, the startup reconciliation and the boot probes. Split out
     /// (#1128) so a test can build the REAL composition root — the one the daemon boots with — and
-    /// resolve from it without listening on a port: #1089 found <c>IGuiderMediator</c> had silently
+    /// resolve from it without listening on a port: #1089 found the Sequencer's guider had silently
     /// reverted to the headless stub because nothing ever built this graph outside <c>Main</c>.
     /// Kestrel binds only in <c>Run</c>, so building is side-effect-free on the network; the profile
     /// directory (<c>OPENASTROARA_PROFILE_DIR</c>) is created and the catalog opened, as at boot.
@@ -440,7 +440,7 @@ public partial class Program {
             // A REST park / home stops guiding first; the guider is registered after the mount, so it is
             // resolved lazily (and the factory lambda bypasses constructor activation: every optional
             // parameter is passed by hand, #711).
-            () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+            () => sp.GetService<IGuiderPort>(),
             sp.GetService<IProfileStore>(),
             // #2070 — registered below, once profileDir is known.
             sp.GetService<IMountPoseStore>(),
@@ -528,7 +528,7 @@ public partial class Program {
         builder.Services.AddSingleton<GuiderRecoveryCoordinator>();
         builder.Services.AddSingleton<GuideCameraCustody>();
         // §63 — one GuiderService singleton backs both the REST IGuiderService and the Sequencer's
-        // IGuiderMediator (§8.1; the mediator alias is registered below, replacing HeadlessGuiderMediator).
+        // IGuiderRole (§8.1; registered below).
         builder.Services.AddSingleton<GuiderService>(sp => {
             var guider = new GuiderService(
                 sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>(),
@@ -1083,7 +1083,7 @@ public partial class Program {
             new UnattendedShutdownService(
                 sp.GetService<IProfileStore>(),
                 () => sp.GetService<ISequencerService>(),
-                sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+                sp.GetService<OpenAstroAra.Sequencer.Connections.IGuiderRole>(),
                 sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 sp.GetService<ICameraService>(),
                 sp.GetService<IFilterWheelService>(),
@@ -1100,7 +1100,7 @@ public partial class Program {
         // asks systemd to start the unit) and the action itself.
         builder.Services.AddSingleton(sp => new ShutdownLadder(
             sp.GetService<IProfileStore>(),
-            sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+            sp.GetService<OpenAstroAra.Sequencer.Connections.IGuiderRole>(),
             sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
             sp.GetService<ICameraService>(),
             sp.GetService<IFilterWheelService>(),
@@ -1191,7 +1191,7 @@ public partial class Program {
                 // back on after a hold for a tracking stop.
                 () => sp.GetService<ITelescopeService>(),
                 // #1589 — a Resume waits for a calibration started from the guider panel.
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+                () => sp.GetService<IGuiderPort>(),
                 // #2344 — a Resume ends the by-hand rotation readout before the plan takes pictures again.
                 () => sp.GetService<IRotationAssistService>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
@@ -1381,12 +1381,9 @@ public partial class Program {
         // SlewScopeToRaDec drive the live Alpaca mount.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(
             sp => sp.GetRequiredService<TelescopeService>());
-        // §63 guider-c — the real GuiderService backs IGuiderMediator too (replaces
-        // HeadlessGuiderMediator), so StartGuiding / StopGuiding / Dither and the flip
-        // executor's guide pause/resume drive the live PHD2 link instead of no-op stubs
-        // that reported success while nothing guided.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(
-            sp => sp.GetRequiredService<GuiderService>());
+        // #1545 — the GuiderService is the Sequencer's guider too, and the port the flip, Resume and the go-to use.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IGuiderRole>(sp => sp.GetRequiredService<GuiderService>());
+        builder.Services.AddSingleton<IGuiderPort>(sp => sp.GetRequiredService<GuiderService>());
         // #1545 — the FocuserService is the Sequencer's focuser too, and the port autofocus uses.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IFocuserRole>(sp => sp.GetRequiredService<FocuserService>());
         builder.Services.AddSingleton<IFocuserPort>(sp => sp.GetRequiredService<FocuserService>());
@@ -1451,7 +1448,7 @@ public partial class Program {
             HeadlessSequencerFactory.WithDefaults(
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IGuiderRole>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),

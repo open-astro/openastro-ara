@@ -74,20 +74,20 @@ namespace OpenAstroAra.Test {
 
         private static async Task ConnectAndDropAsync(GuiderService svc, FakeGuider fake) {
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
             Assert.That(fake.DropConnections(), Is.GreaterThan(0), "expected a live connection to drop");
-            Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
+            Assert.That(await WaitUntilAsync(() => !svc.GetReading().Connected), Is.True, "the drop never surfaced");
         }
 
         // Connect, then take PHD2 away for good BEFORE the drop surfaces, so the recovery pass's very
         // first attempt already finds a closed port (a fake left listening is reconnected at once).
         private static async Task ConnectThenLoseForGoodAsync(GuiderService svc, FakeGuider fake) {
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
             await fake.GoAwayAsync().ConfigureAwait(false); // drops the live connection
-            Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
+            Assert.That(await WaitUntilAsync(() => !svc.GetReading().Connected), Is.True, "the drop never surfaced");
         }
 
         private static FakeGuider StartFake() {
@@ -123,14 +123,14 @@ namespace OpenAstroAra.Test {
 
             Assert.That(fakeB.ConnectionCount, Is.Zero, "recovery of profile A's guider connected to profile B's host");
             Assert.That(fakeA.ConnectionCount, Is.Zero, "a switched-away profile's guider must not be reconnected either");
-            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(svc.GetReading().Connected, Is.False);
             Assert.That(await StateAsync(svc).ConfigureAwait(false), Is.EqualTo(EquipmentConnectionState.Error),
                 "an abandoned recovery leaves the guider in Error for the new profile's own connect");
             Assert.That(profile.ActiveProfile.GuiderSettings.PHD2ServerPort, Is.EqualTo(fakeB.Port),
                 "the abandoned reconnect must not write profile A's target into profile B");
 
             // The pass is over, so the sequencer's connect falls through to B's target (a clean restart).
-            Assert.That(await svc.Connect().ConfigureAwait(false), Is.True, "profile B's own connect must work after the abandoned pass");
+            await svc.ConnectAsync(CancellationToken.None).ConfigureAwait(false); // it throws when it does not work
             Assert.That(await WaitUntilAsync(() => fakeB.ConnectionCount >= 1), Is.True);
             Assert.That(fakeA.ConnectionCount, Is.Zero);
         }
@@ -146,7 +146,7 @@ namespace OpenAstroAra.Test {
             await ConnectAndDropAsync(svc, fake).ConfigureAwait(false);
 
             gate.SetResult();
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "same profile, same host: recovery must reconnect");
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True, "same profile, same host: recovery must reconnect");
             Assert.That(fake.ConnectionCount, Is.GreaterThanOrEqualTo(1));
         }
 
@@ -186,7 +186,7 @@ namespace OpenAstroAra.Test {
 
             profile.ActiveProfile.GuiderSettings.PHD2ServerPort = fake.Port;
             Assert.That(svc.TryBootConnect(record), Is.True);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "the next try connects");
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True, "the next try connects");
             Assert.That((await svc.GetAsync(CancellationToken.None))!.WaitingForDevice, Is.False);
             Assert.That(svc.BootWaitState, Is.Null);
         }
@@ -271,7 +271,7 @@ namespace OpenAstroAra.Test {
             goesOn.Release();
             Assert.That(await svc.GetAsync(CancellationToken.None), Is.Null, "let go, not failed");
             await Task.Delay(300);
-            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(svc.GetReading().Connected, Is.False);
             Assert.That(fake.ConnectionCount, Is.Zero);
         }
 
@@ -302,7 +302,7 @@ namespace OpenAstroAra.Test {
             using var svc = NewService(new HeadlessProfileService(), GatedRecovery(Task.CompletedTask, supervisor, host), supervisor, () => ProfileA, notifications.Object);
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected && fake.ConnectionCount >= 1), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected && fake.ConnectionCount >= 1), Is.True);
 
             host.Commit();
             fake.DropConnections();
@@ -311,7 +311,7 @@ namespace OpenAstroAra.Test {
             Assert.That(fake.ConnectionCount, Is.Zero, "no reconnect");
 
             host.CallOff();
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True);
             notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider connection lost"), It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -395,7 +395,7 @@ namespace OpenAstroAra.Test {
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // the profile names another machine
 
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", closed.Port), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected == false && StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True,
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected == false && StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True,
                 "an unreachable remote guider must settle into Error");
             supervisor.Verify(s => s.RequestStartAsync(It.IsAny<CancellationToken>()), Times.Never, "a remote guider host must not start the LOCAL systemd unit");
         }
@@ -423,7 +423,7 @@ namespace OpenAstroAra.Test {
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
             await ConnectAndDropAsync(svc, fake).ConfigureAwait(false);
 
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True,
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True,
                 "a remote guider that comes back must be reconnected within the grace window");
             supervisor.Verify(s => s.QueryStatusAsync(It.IsAny<CancellationToken>()), Times.Never,
                 "a remote guider has no local unit to supervise");
@@ -507,11 +507,11 @@ namespace OpenAstroAra.Test {
             var decisions = 0;
             svc.IsLocalGuiderHostDecision = (_, _) => { Interlocked.Increment(ref decisions); return Task.FromResult(false); };
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
             Volatile.Write(ref decisions, 0); // count only what the recovery pass decides, whatever the user connect asked
             await fake.GoAwayAsync().ConfigureAwait(false); // drops the live connection
-            Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
+            Assert.That(await WaitUntilAsync(() => !svc.GetReading().Connected), Is.True, "the drop never surfaced");
 
             Assert.That(await Task.WhenAny(gaveUp.Task, Task.Delay(TimeSpan.FromSeconds(15))).ConfigureAwait(false), Is.SameAs(gaveUp.Task),
                 "the pass must give up once the window passes");

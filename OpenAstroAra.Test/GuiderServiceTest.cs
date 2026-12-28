@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -114,10 +115,10 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void Mediator_GetInfo_reports_disconnected_before_connect() {
+        public void The_reading_and_the_status_say_not_connected_before_a_connect() {
             using var svc = NewService();
-            // GuiderService also serves IGuiderMediator (§63 guider-c); GetInfo is the mediator member.
-            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(svc.GetReading(), Is.EqualTo(new GuiderReading(false)));
+            Assert.That(svc.GetStatus().Connected, Is.False);
         }
 
         [Test]
@@ -126,7 +127,7 @@ namespace OpenAstroAra.Test {
             using var svc = NewService();
             var stopped = 0;
             await svc.Custody.TakeAsync(CameraUse.LiveView, svc, _ => { stopped++; return System.Threading.Tasks.Task.CompletedTask; }, CancellationToken.None);
-            Assert.That(await svc.StartGuiding(false, null!, CancellationToken.None), Is.False);
+            Assert.That(await svc.StartGuidingAsync(false, null!, CancellationToken.None).Guides(), Is.False);
             Assert.That(stopped, Is.Zero);
         }
 
@@ -167,13 +168,23 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async System.Threading.Tasks.Task Mediator_guide_ops_are_noop_false_when_not_connected() {
+        public async System.Threading.Tasks.Task Every_command_of_the_role_is_refused_with_the_cause_when_the_guider_is_not_connected() {
             using var svc = NewService();
-            // Unlike the REST StartGuidingAsync (which throws), the mediator path returns false so the
-            // sequencer's attempt policy handles a not-connected guider gracefully.
-            Assert.That(await svc.StartGuiding(false, null!, CancellationToken.None), Is.False);
-            Assert.That(await svc.StopGuiding(CancellationToken.None), Is.False);
-            Assert.That(await svc.Dither(CancellationToken.None), Is.False);
+            var progress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+            foreach (var command in new Func<Task>[] {
+                () => svc.StartGuidingAsync(false, progress, CancellationToken.None),
+                () => svc.StartGuidingAsync(true, progress, CancellationToken.None),
+                () => svc.StartGuidingCalibratedTonightAsync(progress, CancellationToken.None),
+                () => svc.RecalibrateAndGuideAsync(progress, CancellationToken.None),
+                () => svc.StopGuidingAsync(CancellationToken.None),
+                () => svc.DitherAsync(CancellationToken.None),
+                () => svc.AutoSelectGuideStarAsync(CancellationToken.None),
+                () => svc.SetFlipReversesDecAsync(true, CancellationToken.None),
+            }) {
+                await Assert.ThatAsync(command, Throws.InstanceOf<EquipmentRefusedException>()
+                    .With.Property(nameof(EquipmentRefusedException.Cause)).EqualTo(EquipmentRefusalCause.NotConnected)
+                    .And.Message.EqualTo("the guider is not connected"));
+            }
         }
 
         [Test]

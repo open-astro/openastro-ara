@@ -20,6 +20,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -71,7 +72,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static SlewScopeToRaDec Slew(Func<Task<bool>> slew, bool connected = true) =>
-            new(Mount(slew, connected).Object, Mock.Of<IGuiderMediator>()) { Coordinates = Carina() };
+            new(Mount(slew, connected).Object, Mock.Of<IGuiderRole>()) { Coordinates = Carina() };
 
         private sealed record Plan(SequenceRootContainer Root, PauseGate Gate, Exposure Frame, Exposure NextTargetsFrame) {
             public Task Run() => Root.Run(NoProgress, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));

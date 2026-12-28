@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
@@ -38,10 +39,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
     [JsonObject(MemberSerialization.OptIn)]
     public class SlewScopeToAltAz : SequenceItem, IValidatable, IGoToTargetStep {
 
-        public SlewScopeToAltAz(IProfileService profileService, ITelescopeMediator telescopeMediator, IGuiderMediator guiderMediator) {
+        public SlewScopeToAltAz(IProfileService profileService, ITelescopeMediator telescopeMediator, IGuiderRole guider) {
             this.profileService = profileService;
             this.telescopeMediator = telescopeMediator;
-            this.guiderMediator = guiderMediator;
+            this.guider = guider;
             Coordinates = new InputTopocentricCoordinates(Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Latitude), Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Longitude), profileService.ActiveProfile.AstrometrySettings.Elevation);
             // WeakEventManager dropped per playbook line 1533 — direct subscribe.
             profileService.LocationChanged += ProfileService_LocationChanged;
@@ -53,7 +54,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             Coordinates?.SetPosition(Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Latitude), Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Longitude), profileService.ActiveProfile.AstrometrySettings.Elevation);
         }
 
-        private SlewScopeToAltAz(SlewScopeToAltAz cloneMe) : this(cloneMe.profileService, cloneMe.telescopeMediator, cloneMe.guiderMediator) {
+        private SlewScopeToAltAz(SlewScopeToAltAz cloneMe) : this(cloneMe.profileService, cloneMe.telescopeMediator, cloneMe.guider) {
             CopyMetaData(cloneMe);
         }
 
@@ -65,7 +66,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
         private IProfileService profileService;
         private ITelescopeMediator telescopeMediator;
-        private IGuiderMediator guiderMediator;
+        private IGuiderRole guider;
 
         [JsonProperty]
         public InputTopocentricCoordinates Coordinates { get; set; }
@@ -107,7 +108,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 if (info.AtPark) {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
-                stoppedGuiding |= await guiderMediator.StopGuiding(token);
+                stoppedGuiding |= await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
                 if (!await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, MoveAsker.Session, token)) {
                     throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
                 }
@@ -116,7 +117,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 NextDawnOnly.End(this);
             }
             if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
+                await Guider.StartGuiding.RestartAfterSlew(guider, Parent, progress, token);
             }
         }
 

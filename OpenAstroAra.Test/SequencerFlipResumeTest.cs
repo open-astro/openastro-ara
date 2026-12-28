@@ -424,7 +424,7 @@ namespace OpenAstroAra.Test {
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
                     telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object,
                     safetyReactionResolver: () => Safety, telescopeServiceResolver: () => TrackingService.Object,
-                    guiderResolver: () => Mock.Of<IGuiderMediator>(g => g.IsStartingGuiding == GuiderIsStarting)) {
+                    guiderResolver: () => Mock.Of<IGuiderPort>(g => g.IsStartingGuiding == GuiderIsStarting)) {
                     UtcNow = () => Crossing + TimeSpan.FromMinutes(30), // long past any pause around the meridian
                 };
             }
@@ -1635,7 +1635,7 @@ namespace OpenAstroAra.Test {
         public void Resume_goes_back_only_to_the_target_the_run_paused_on_while_the_plan_is_still_on_it() {
             SequentialContainer Block(string name, double raHours) {
                 var block = new SequentialContainer { Name = name };
-                block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderMediator>()) {
+                block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()) {
                     Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(10), Epoch.J2000)),
                 });
                 return block;

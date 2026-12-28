@@ -267,7 +267,7 @@ public sealed partial class GuiderService {
         Justification = "The start failed already and its reason is what the caller needs: a guider that does not answer here is logged.")]
     private async Task DropCalibrationThatNoLongerFitsAsync() {
         try {
-            if (WhyCalibrationNoLongerFits is not { } why || GetInfo().Guiding) { // guiding that runs all the same is not cut off
+            if (WhyCalibrationNoLongerFits is not { } why || GetStatus().Guiding == true) { // guiding that runs all the same is not cut off
                 return;
             }
             // Not on the start's token: a run that was stopped leaves the same calibration behind.

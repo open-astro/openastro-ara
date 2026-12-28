@@ -59,7 +59,7 @@ public interface IEquipmentConnections {
 }
 
 /// <summary>Why a command was refused before it touched a device.</summary>
-public enum EquipmentRefusalCause { NotKnown, NotConnected, NotSupported, Busy, Parked, DisconnectedByUser }
+public enum EquipmentRefusalCause { NotKnown, NotConnected, NotSupported, Busy, Parked, DisconnectedByUser, NotGuiding }
 
 /// <summary>A command the rig refused (nothing was sent to a device), as against one that ran and failed.</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors",

@@ -96,7 +96,7 @@ namespace OpenAstroAra.Test {
             public GuiderService? Guider { get; init; }
             public required EquipmentReconnector Reconnector { get; init; }
 
-            public IGuiderMediator GuiderOrNone => (IGuiderMediator?)Guider ?? new HeadlessGuiderMediator();
+            public IGuiderPort GuiderOrNone => (IGuiderPort?)Guider ?? Mock.Of<IGuiderPort>();
         }
 
         // A rig with no guider: Connect All dials the guider the profile names (PHD2 by default), so these
@@ -426,7 +426,7 @@ namespace OpenAstroAra.Test {
 
             await ConnectAllItem(rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.Guider!.GetInfo().Connected, Is.True, "the profile names PHD2, so Connect All connects the guider");
+            Assert.That(rig.Guider!.GetReading().Connected, Is.True, "the profile names PHD2, so Connect All connects the guider");
             Assert.That(phd2.ConnectionCount, Is.GreaterThanOrEqualTo(1), "the connect must reach PHD2");
         }
 
@@ -445,7 +445,7 @@ namespace OpenAstroAra.Test {
             await ConnectAllItem(rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
             await Task.Delay(300);
 
-            Assert.That(rig.Guider!.GetInfo().Connected, Is.False);
+            Assert.That(rig.Guider!.GetReading().Connected, Is.False);
             Assert.That(phd2.ConnectionCount, Is.EqualTo(0), "No_Guider means no guider: PHD2 is never dialled");
         }
 
@@ -461,7 +461,7 @@ namespace OpenAstroAra.Test {
             var rig = BuildRig(SafetyMonitorOver(Track(new FakeSafetyMonitorDevice())), RotatorOver(Track(new FakeRotatorDevice())),
                 profile, GuiderOver(profile));
             await rig.Guider!.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
-            await WaitForAsync(() => rig.Guider.GetInfo().Connected, "the guider never connected");
+            await WaitForAsync(() => rig.Guider.GetReading().Connected, "the guider never connected");
 
             await DisconnectItem("Guider", rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
             await WaitForAsync(() => phd2.ConnectionCount == 0, "the guider never dropped its PHD2 socket");
@@ -469,7 +469,7 @@ namespace OpenAstroAra.Test {
             Assert.That(trigger.ShouldTrigger(null, null), Is.True);
             await trigger.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.Guider.GetInfo().Connected, Is.True, "known gap: recovery redials a guider the sequence disconnected");
+            Assert.That(rig.Guider.GetReading().Connected, Is.True, "known gap: recovery redials a guider the sequence disconnected");
             Assert.That(phd2.ConnectionCount, Is.GreaterThanOrEqualTo(1));
         }
 

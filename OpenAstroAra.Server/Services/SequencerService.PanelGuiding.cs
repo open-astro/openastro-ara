@@ -13,7 +13,6 @@
 #endregion "copyright"
 
 using Microsoft.Extensions.Logging;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
@@ -27,10 +26,10 @@ namespace OpenAstroAra.Server.Services;
 
 public sealed partial class SequencerService {
 
-    private readonly Func<IGuiderMediator?>? _guiderResolver;
+    private readonly Func<IGuiderPort?>? _guiderResolver;
 
     /// <summary>The guider a Resume asks, as the daemon wired it (tests).</summary>
-    internal IGuiderMediator? GuiderForResume => _guiderResolver?.Invoke();
+    internal IGuiderPort? GuiderForResume => _guiderResolver?.Invoke();
 
     internal const string WaitsForGuiderDescription = "Resumed — waiting for the guider to finish starting";
     internal const string GuiderStartingLine = "The guider is still starting or calibrating, so Ara does not move the mount. Press Resume when it guides";

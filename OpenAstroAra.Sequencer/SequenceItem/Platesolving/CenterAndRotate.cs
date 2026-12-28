@@ -45,12 +45,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     public class CenterAndRotate : SequenceItem, IGoToTargetStep {
 
         public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null, IAutofocusExecutor? autofocusExecutor = null,
-                IEquipmentConnections? connections = null, IGuiderMediator? guiderMediator = null) {
+                IEquipmentConnections? connections = null, IGuiderRole? guider = null) {
             this.centeringExecutor = centeringExecutor;
             this.rotatorMediator = rotatorMediator;
             this.autofocusExecutor = autofocusExecutor;
             this.connections = connections;
-            this.guiderMediator = guiderMediator;
+            this.guider = guider;
             Coordinates = new InputCoordinates();
         }
 
@@ -58,7 +58,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         private readonly IRotatorMediator? rotatorMediator;
         private readonly IAutofocusExecutor? autofocusExecutor;
         private readonly IEquipmentConnections? connections;
-        private readonly IGuiderMediator? guiderMediator;
+        private readonly IGuiderRole? guider;
 
         private bool inherited;
 
@@ -116,14 +116,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                         || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
                     break;
                 }
-                if (guiderMediator?.GetInfo()?.Connected == true) {
-                    stoppedGuiding |= await guiderMediator.StopGuiding(token);
+                if (guider is not null) {
+                    stoppedGuiding |= await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
                 }
-                guiderMediator?.CameraTurnAsked(angle.PositionAngleDeg);
+                guider?.CameraTurnAsked(angle.PositionAngleDeg);
                 await WaitForTheCameraTurn(gate, turn, progress, token);
             }
             if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guiderMediator!, Parent, progress, token);
+                await Guider.StartGuiding.RestartAfterSlew(guider!, Parent, progress, token);
             }
         }
 
@@ -176,7 +176,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         public override object Clone() {
-            return new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor, connections, guiderMediator) {
+            return new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor, connections, guider) {
                 Icon = Icon,
                 Name = Name,
                 Category = Category,

@@ -601,6 +601,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             // Every dither starts with a clean verdict: a refusal below must not inherit the
             // previous dither's settle error (#1156 r1).
             _lastSettleError = null;
+            LastDitherFailure = GuiderDitherFailure.None;
             if (Connected) {
                 var state = await GetAppState();
                 if (state == PhdAppState.LOSTLOCK) {
@@ -624,6 +625,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     } else if (state == PhdAppState.PAUSED) {
                         _lastSettleError = "the guider is paused";
                     }
+                    LastDitherFailure = _lastSettleError is not null ? GuiderDitherFailure.Busy
+                        : string.IsNullOrEmpty(state) ? GuiderDitherFailure.StateNotKnown : GuiderDitherFailure.NotGuiding;
                     return false;
                 }
 
@@ -657,7 +660,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     Logger.Info($"Phd2 - {ditherMsgResponse.error!.message}; dithering when it has settled");
                     await WaitForSettling(progress, ct);
                     if (ct.IsCancellationRequested || await GetAppState() != PhdAppState.GUIDING) {
-                        return false; // stopped meanwhile: nothing to dither
+                        // Stopped meanwhile: nothing to dither. A verdict here is the one of the request before.
+                        LastDitherFailure = _lastSettleError is null ? GuiderDitherFailure.NotGuiding : GuiderDitherFailure.Rejected;
+                        return false;
                     }
                     _lastSettleError = null; // that request's verdict, not this dither's
                     Settling = true;
@@ -671,11 +676,14 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     _lastSettleError = string.IsNullOrWhiteSpace(ditherMsgResponse.error.message)
                         ? $"dither refused by the guider (code {ditherMsgResponse.error.code})"
                         : ditherMsgResponse.error.message;
+                    LastDitherFailure = GuiderDitherFailure.Rejected;
                     return false;
                 }
                 await WaitForSettling(progress, ct);
+                return true;
             }
-            return true;
+            LastDitherFailure = GuiderDitherFailure.NotConnected;
+            return false;
         }
 
         /// <summary>The guiding RMS (arc-seconds) just before a dither, set by the daemon's guider service; a
@@ -795,7 +803,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
         }
 
-        public async Task<bool> AutoSelectGuideStar() {
+        public async Task<bool> AutoSelectGuideStar() => await PickGuideStarAsync() is null;
+
+        /// <summary>The guider picks a guide star itself. Null = it did; otherwise why it did not.</summary>
+        public async Task<string?> PickGuideStarAsync() {
             if (Connected) {
                 var state = await GetAppState();
                 if (state != PhdAppState.LOOPING) {
@@ -815,11 +826,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     }
                 };
 
-                await SendMessage(findStarMsg);
-
-                return true;
+                return ReasonOf(await SendMessage(findStarMsg));
             }
-            return false;
+            return NotConnectedText;
         }
 
         private async Task<int[]> GetROI() {
@@ -1009,8 +1018,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// <param name="stopGuidingToCalibrate">A guider that guides is stopped for the new calibration.</param>
         /// <param name="calibrations"><see cref="_calibrationsCompleted"/> from when the start was asked for.</param>
         private async Task<bool> StartGuidingCore(bool stopGuidingToCalibrate, bool forceCalibration, int calibrations, bool waitForSettle, IProgress<ApplicationStatus> progress, CancellationToken ct) {
-            if (!Connected)
+            if (!Connected) {
+                _runStartError ??= NotConnectedText;
                 return false;
+            }
 
             string state = await GetAppState();
             if (state == PhdAppState.GUIDING) {
@@ -1240,27 +1251,38 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
         }
 
-        public async Task<bool> StopGuiding(CancellationToken ct) {
+        public async Task<bool> StopGuiding(CancellationToken ct) => (await StopGuidingAsync(ct)).Outcome == GuiderStopOutcome.Stopped;
+
+        /// <summary><see cref="StopGuiding"/>, and why it did not stop anything. A cancel ends the wait only: the stop was sent.</summary>
+        public async Task<GuiderStop> StopGuidingAsync(CancellationToken ct) {
             if (!Connected) {
-                return false;
+                return new(GuiderStopOutcome.NotConnected, NotConnectedText);
             }
             try {
                 string state = await GetAppState(3000);
                 if (state != PhdAppState.GUIDING && state != PhdAppState.CALIBRATING && state != PhdAppState.LOSTLOCK) {
+                    if (string.IsNullOrEmpty(state)) {
+                        Logger.Warning("Phd2 - Stop Guiding skipped, as the guider did not say its state");
+                        return new(GuiderStopOutcome.StateNotKnown, "the guider did not say whether it is guiding");
+                    }
                     Logger.Info($"Phd2 - Stop Guiding skipped, as the app is already in state {state}");
-                    return false;
+                    return new(GuiderStopOutcome.WasNotGuiding);
                 }
-                return await StopCapture(ct);
+                return await StopCaptureForReason(ct) is { } reason ? new(GuiderStopOutcome.Failed, reason) : new(GuiderStopOutcome.Stopped);
             } catch (IOException ee) // communication error with phd2
               {
                 Logger.Error(ee);
-                return false;
+                return new(GuiderStopOutcome.Failed, ee.Message);
             }
         }
 
-        private async Task<bool> StopCapture(CancellationToken token, bool notifyOnError = true) {
+        private async Task<bool> StopCapture(CancellationToken token, bool notifyOnError = true) =>
+            await StopCaptureForReason(token, notifyOnError) is null;
+
+        /// <summary>Null = the guider says that it stopped; otherwise why not.</summary>
+        private async Task<string?> StopCaptureForReason(CancellationToken token, bool notifyOnError = true) {
             if (!Connected) {
-                return false;
+                return NotConnectedText;
             }
             _stoppedByAra = true;
             var stopCapture = new Phd2StopCapture();
@@ -1269,13 +1291,14 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 10000, notifyOnError); // triage: reported deadlock hanging of phd2+nina - 10s timeout
 
             if (stopCaptureResult == null || stopCaptureResult.error != null) {
-                return false;
+                return ReasonOf(stopCaptureResult);
             }
 
             return await WaitForAppState(
                 PhdAppState.STOPPED,
                 token,
-                10000);  // triage: reported deadlock hanging of phd2+nina - 10s timeout
+                10000)  // triage: reported deadlock hanging of phd2+nina - 10s timeout
+                ? null : "the guider did not say in 10 s that it stopped";
         }
 
         public bool CanClearCalibration => true;
@@ -1325,8 +1348,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 }
 
                 await Task.Delay(100, ct); // give time for PHD2 to clear the guidance
+                return true;
             }
-            return true;
+            return false;
         }
 
         /// <summary>#1156 — connect-time and equipment RPCs wait this long, not the 60 s default:
@@ -1965,6 +1989,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 // No rethrow: this runs on a discarded fire-and-forget Task, so a rethrow becomes an
                 // unobserved exception. The finally below fires PHD2ConnectionLost for §63.3 recovery.
             } finally {
+                if (Settling) {
+                    // No SettleDone can come any more: whoever waits for this settle must not read it as settled.
+                    _lastSettleError = LinkLostWhileSettlingError;
+                }
                 Settling = false;
                 // A calibration in progress when the link dropped is over as far as this client knows.
                 Calibration = null;

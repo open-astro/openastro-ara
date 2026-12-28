@@ -18,6 +18,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Camera;
@@ -155,7 +156,7 @@ namespace OpenAstroAra.Test {
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service);
             factory.Items.Add(new ScriptedItem(steps));
             var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5), factory: factory,
-                body: BuildBody(c => c.Items.Add(new ParkScope(rig.Service, Mock.Of<IGuiderMediator>())), factory),
+                body: BuildBody(c => c.Items.Add(new ParkScope(rig.Service, Mock.Of<IGuiderRole>())), factory),
                 otherPlan: BuildBody(c => c.Items.Add(new ScriptedItem(steps) { Key = "first" }), factory));
             await night.TheNightEnds();
             // A plan that starts while the call is still open gives one more stop.
@@ -499,7 +500,7 @@ namespace OpenAstroAra.Test {
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service);
             var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5), factory: factory, otherPlanSeconds: 0, body: BuildBody(c => {
                 c.Items.Add(new Annotation { Name = "the frames" });
-                c.Items.Add(new ParkScope(rig.Service, Mock.Of<IGuiderMediator>()));
+                c.Items.Add(new ParkScope(rig.Service, Mock.Of<IGuiderRole>()));
                 c.Items.Add(new WarmCamera(Mock.Of<ICameraMediator>()));
             }, factory));
             await night.TheNightEnds();

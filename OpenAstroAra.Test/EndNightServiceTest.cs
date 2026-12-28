@@ -17,9 +17,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -76,7 +76,7 @@ namespace OpenAstroAra.Test {
         private List<string> calls = null!;
         private Mock<IProfileStore> profiles = null!;
         private Mock<ISequencerService> sequencer = null!;
-        private Mock<IGuiderMediator> guider = null!;
+        private Mock<IGuiderRole> guider = null!;
         private Mock<ITelescopeMediator> telescope = null!;
         private Mock<ICameraService> camera = null!;
         private Mock<IFilterWheelService> filterWheel = null!;
@@ -123,9 +123,9 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.UnfinishedRunIdsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<Guid>());
 
-            guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+            guider = new Mock<IGuiderRole>();
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => Log("stop-guiding")).ReturnsAsync(true);
 
             telescope = new Mock<ITelescopeMediator>();
@@ -450,7 +450,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_step_that_fails_is_reported_and_the_next_safe_step_still_runs() {
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("guider is gone"));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("guider is gone"));
             focuser.Setup(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("focuser is gone"));
             var sut = CreateSUT();
             sut.Start(shutDownHost: true);

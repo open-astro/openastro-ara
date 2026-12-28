@@ -45,7 +45,7 @@ public sealed partial class GuiderService : IGuidingTuningRig {
     bool IGuidingTuningRig.Enabled => ReadQuietly(() => _profileStore?.GetGuiderAdvancedSettings())?.AraTunesGuiding != false;
 
     GuidingTuningValues? IGuidingTuningRig.Current() {
-        if (MediatorGuider() is null) {
+        if (ConnectedGuiderOrNull() is null) {
             return null;
         }
         var g = _profileService.ActiveProfile.GuiderSettings;
@@ -88,7 +88,7 @@ public sealed partial class GuiderService : IGuidingTuningRig {
     public Func<int, int, CancellationToken, Task<bool>>? GuideSwitchAllowed { get; set; }
 
     async Task<bool> IGuidingTuningRig.ApplyAsync(GuidingTuningValues values, CancellationToken ct) {
-        var guider = MediatorGuider();
+        var guider = ConnectedGuiderOrNull();
         if (guider is null) {
             return false;
         }

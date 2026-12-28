@@ -316,7 +316,7 @@ namespace OpenAstroAra.Test {
         public void ExposureCountTrigger_waits_for_the_next_light_frame_so_it_never_focuses_right_before_the_final_park() {
             var sut = new AutofocusAfterExposures { AfterExposures = 1 };
 
-            Assert.That(sut.ShouldTrigger(LightExposure(), new ParkScope(new Mock<ITelescopeMediator>().Object, new Mock<IGuiderMediator>().Object)), Is.False,
+            Assert.That(sut.ShouldTrigger(LightExposure(), new ParkScope(new Mock<ITelescopeMediator>().Object, new Mock<IGuiderRole>().Object)), Is.False,
                 "the plan parks next: nobody needs that focus");
             Assert.That(sut.ShouldTrigger(new Mock<ISequenceItem>().Object, LightExposure()), Is.True, "another light frame came after all: still owed");
         }

@@ -971,13 +971,13 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         _telescope.PositionUnverifiedRefusalAsync(ct);
 
     public async Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct) {
-        var ok = await _guider.CalibrateForTonightAsync(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), ct).ConfigureAwait(false);
-        return (ok, ok ? null : _guider.LastStartError);
+        var start = await _guider.CalibrateForTonightAsync(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), ct).ConfigureAwait(false);
+        return (start.Started, start.Reason);
     }
 
     public async Task PrepareAssistantAsync(CancellationToken ct) {
         // The assistant measures the star drifting freely: guiding must stop, the camera keep looping on a star.
-        await _guider.StopGuiding(ct).ConfigureAwait(false);
+        await StopGuidingAndGoOnAsync(ct).ConfigureAwait(false);
         await _live.LoopAsync(ct).ConfigureAwait(false);
         Exception? last = null;
         for (var attempt = 0; attempt < 5; attempt++) {
@@ -999,7 +999,16 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     public Task StopAssistantAsync() => _live.StopGuidingAssistantAsync(CancellationToken.None);
 
-    public Task StopGuidingAsync() => _guider.StopGuiding(CancellationToken.None);
+    public Task StopGuidingAsync() => _guider.StopGuidingAsync(CancellationToken.None);
+
+    /// <summary>What comes next does not wait for the stop to work: only the reason is kept.</summary>
+    private async Task StopGuidingAndGoOnAsync(CancellationToken ct) {
+        try {
+            await _guider.StopGuidingAsync(ct).ConfigureAwait(false);
+        } catch (OpenAstroAra.Core.Model.SequenceEntityFailedException ex) {
+            OpenAstroAra.Core.Utility.Logger.Warning($"Guiding step: guiding was not stopped: {ex.Message}");
+        }
+    }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A read for a tuning check: a guider that cannot say its binning leaves the binning as it is.")]
@@ -1044,8 +1053,9 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
             }
         });
         // Tonight's calibration, reused: the guided check never calibrates again.
-        if (!await _guider.StartGuidingCalibratedTonight(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), ct).ConfigureAwait(false)) {
-            throw new InvalidOperationException(StartGuidingPlainReason(_guider.LastStartError));
+        var start = await _guider.TryStartCalibratedTonightAsync(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), ct).ConfigureAwait(false);
+        if (!start.Started) {
+            throw new InvalidOperationException(StartGuidingPlainReason(start.Reason));
         }
         try {
             lock (gate) {
@@ -1053,7 +1063,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
             }
             await Task.Delay(duration, ct).ConfigureAwait(false);
         } finally {
-            await _guider.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            await StopGuidingAndGoOnAsync(CancellationToken.None).ConfigureAwait(false);
         }
         lock (gate) {
             return new GuidedCheckSample(ra.ToList(), dec.ToList(), raPulse.ToList(), decPulse.ToList(), _guider.MainImageScaleArcsec());

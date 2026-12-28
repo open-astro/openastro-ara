@@ -20,6 +20,7 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
@@ -145,7 +146,7 @@ namespace OpenAstroAra.Test {
                 profile.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(settings.Object);
                 var mount = new Mock<ITelescopeMediator>();
                 mount.Setup(m => m.GetInfo()).Returns(new TelescopeInfo { Connected = true });
-                var slew = new Slew(mount.Object, Mock.Of<IGuiderMediator>(), profile.Object) { Center = center };
+                var slew = new Slew(mount.Object, Mock.Of<IGuiderRole>(), profile.Object) { Center = center };
                 var target = new SequentialContainer { Name = "NGC 7000" };
                 target.Add((AboveHorizonCondition)HeadlessSequencerFactory.WithDefaults().GetCondition<AboveHorizonCondition>().Clone());
                 target.Add(slew);

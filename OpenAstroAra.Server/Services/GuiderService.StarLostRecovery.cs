@@ -76,7 +76,7 @@ public sealed partial class GuiderService {
     public TargetRecenter? Recenter { get; set; }
 
     /// <summary>The restart after a successful re-center, and after a reconnect that ended a guided link
-    /// loss (#2169): the mediator's StartGuiding (stored calibration, the guider's own star pick, settle
+    /// loss (#2169): every start of guiding (stored calibration, the guider's own star pick, settle
     /// wait). Internal so tests can stand in for the guider's multi-RPC start flow.</summary>
     internal Func<CancellationToken, Task<bool>>? RestartGuidingOverride { get; set; }
 
@@ -370,7 +370,7 @@ public sealed partial class GuiderService {
         // 3. Guiding again on the guider's own star pick and its stored calibration.
         var guiding = RestartGuidingOverride is { } restart
             ? await restart(ct).ConfigureAwait(false)
-            : await StartGuiding(forceCalibration: false, _noProgress, ct).ConfigureAwait(false);
+            : (await TryStartGuidingAsync(forceCalibration: false, _noProgress, ct).ConfigureAwait(false)).Started;
         ct.ThrowIfCancellationRequested();
         stop.ThrowIfStopped();
         if (!guiding) {
@@ -491,7 +491,7 @@ public sealed partial class GuiderService {
                 try {
                     started = RestartGuidingOverride is { } seam
                         ? await seam(stop.Token).ConfigureAwait(false)
-                        : await StartGuiding(forceCalibration: false, _noProgress, stop.Token).ConfigureAwait(false);
+                        : (await TryStartGuidingAsync(forceCalibration: false, _noProgress, stop.Token).ConfigureAwait(false)).Started;
                 } catch (OperationCanceledException) when (stop.Stopped) {
                     started = false;
                 }

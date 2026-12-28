@@ -16,9 +16,9 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -56,24 +56,29 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A guider whose successive Dither calls play out the given verdicts: null = settled,
-        /// "refused" = the guider was not guiding (Dither returns false), anything else = a settle error.</summary>
-        private static (Mock<IGuiderMediator> Guider, List<int> Calls) Guider(bool connected, params string?[] verdicts) {
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = connected });
+        /// "refused" = the guider is not guiding, "refused: …" = it rejected the dither with that text, anything else = a
+        /// settle error.</summary>
+        private static (Mock<IGuiderRole> Guider, List<int> Calls) Guider(bool connected, params string?[] verdicts) {
+            var guider = new Mock<IGuiderRole>();
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(connected));
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => GuiderMocks.Start(false));
             var calls = new List<int>();
-            string? last = null;
-            guider.Setup(g => g.Dither(It.IsAny<CancellationToken>())).Returns(() => {
+            guider.Setup(g => g.DitherAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 var verdict = calls.Count < verdicts.Length ? verdicts[calls.Count] : null;
                 calls.Add(calls.Count + 1);
-                last = verdict;
-                // "refused" = not guiding; "refused: …" = the guider rejected the dither RPC with that text.
-                return Task.FromResult(!(verdict?.StartsWith("refused", StringComparison.Ordinal) ?? false));
+                return verdict switch {
+                    "refused" when !guider.Object.GetReading().Connected =>
+                        throw new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "the guider is not connected"),
+                    "refused" => throw new EquipmentRefusedException(EquipmentRefusalCause.NotGuiding, "the guider is not guiding"),
+                    not null when verdict.StartsWith("refused: ", StringComparison.Ordinal) => throw new SequenceEntityFailedException(verdict["refused: ".Length..]),
+                    _ => Task.FromResult(new DitherResult(verdict)),
+                };
             });
-            guider.SetupGet(g => g.LastDitherError).Returns(() => last);
             return (guider, calls);
         }
 
-        private static (Dither Item, PauseGate Gate) Rig(IGuiderMediator guider) {
+        private static (Dither Item, PauseGate Gate) Rig(IGuiderRole guider) {
             var gate = new PauseGate();
             var root = new SequenceRootContainer { PauseGate = gate };
             var item = new Dither(guider, Mock.Of<IProfileService>());
@@ -144,8 +149,8 @@ namespace OpenAstroAra.Test {
             // Ara now restarts guiding itself (stored calibration, auto-selected star) and carries on.
             var (guider, calls) = Guider(connected: true, "refused", null);
             var starts = 0;
-            guider.Setup(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => { starts++; return true; });
+            guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => { starts++; return Task.CompletedTask; });
             var (item, gate) = Rig(guider.Object);
             string? status = null;
 
@@ -162,8 +167,8 @@ namespace OpenAstroAra.Test {
             // failing (no star, guider refused) the run parks; Resume restarts guiding itself before dithering.
             var (guider, calls) = Guider(connected: true, "refused", "refused", null);
             var starts = 0;
-            guider.Setup(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => ++starts > 1);
+            guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => GuiderMocks.Start(++starts > 1));
             var (item, gate) = Rig(guider.Object);
             string? status = null;
 
@@ -183,7 +188,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_restart_that_throws_parks_the_run_with_the_guiders_message() {
             var (guider, calls) = Guider(connected: true, "refused", null);
-            guider.Setup(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("no star selected"));
             var (item, gate) = Rig(guider.Object);
             string? status = null;
@@ -197,12 +202,69 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_restart_the_guider_refuses_parks_the_run_with_the_guiders_reason_in_plain_words() {
+            var (guider, _) = Guider(connected: true, "refused", null);
+            var refused = true;
+            guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => GuiderMocks.Start(!refused, "RA Calibration Failed: star did not move enough", endedForGood: true));
+            var (item, gate) = Rig(guider.Object);
+            string? status = null;
+
+            var execute = item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
+            Assert.That(await PauseRequested(gate), Is.True);
+            Assert.That(status, Does.Contain("restarting it failed: the calibration failed: the guide star did not move enough in RA"));
+
+            refused = false;
+            gate.Resume();
+            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        [Test]
+        public async Task A_guider_that_did_not_say_whether_it_guides_is_asked_to_guide_and_then_dithers() {
+            var (guider, _) = Guider(connected: true);
+            var calls = new List<string>();
+            guider.Setup(g => g.DitherAsync(It.IsAny<CancellationToken>())).Returns(() => {
+                calls.Add("dither");
+                return calls.Count > 1 ? Task.FromResult(new DitherResult())
+                    : throw new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, "the guider did not say whether it is guiding");
+            });
+            guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => { calls.Add("start"); return Task.CompletedTask; });
+            var (item, gate) = Rig(guider.Object);
+
+            await item.Execute(NoProgress, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.That(string.Join(' ', calls), Is.EqualTo("dither start dither"));
+            Assert.That(gate.IsPauseRequested, Is.False);
+        }
+
+        [Test]
+        public async Task A_guider_that_is_busy_is_not_started_over_it_and_the_run_waits() {
+            var (guider, _) = Guider(connected: true);
+            var busy = true;
+            guider.Setup(g => g.DitherAsync(It.IsAny<CancellationToken>())).Returns(() => busy
+                ? throw new EquipmentRefusedException(EquipmentRefusalCause.Busy, "the guider is paused")
+                : Task.FromResult(new DitherResult()));
+            var (item, gate) = Rig(guider.Object);
+            string? status = null;
+
+            var execute = item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
+            Assert.That(await PauseRequested(gate), Is.True);
+            Assert.That(status, Does.Contain("Dither failed (the guider is paused)"));
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+            busy = false;
+            gate.Resume();
+            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        [Test]
         public async Task A_guider_that_disconnects_while_the_run_is_parked_keeps_it_parked_on_resume() {
             // The CHANGELOG promise: Resume with the guider gone pauses again, named as "not connected",
             // and never lets the frame start.
             var (guider, calls) = Guider(connected: true, "refused", "refused");
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = Volatile.Read(ref connected) });
+            guider.Setup(g => g.GetReading()).Returns(() => new GuiderReading(Volatile.Read(ref connected)));
             var (item, gate) = Rig(guider.Object);
             string? status = null;
 
@@ -293,14 +355,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_rig_without_a_connected_guider_keeps_the_old_fire_and_forget_dither() {
+        public async Task A_rig_without_a_connected_guider_goes_on_without_a_dither_and_says_so() {
             var (guider, calls) = Guider(connected: false, "refused", "refused");
             var (item, gate) = Rig(guider.Object);
+            string? status = null;
 
-            await item.Execute(NoProgress, CancellationToken.None);
+            await item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
 
-            Assert.That(calls, Has.Count.EqualTo(1));
+            Assert.That(calls, Is.Empty);
             Assert.That(gate.IsPauseRequested, Is.False);
+            Assert.That(status, Is.EqualTo("The guider is not connected — carrying on without a dither"));
         }
 
         [Test]
@@ -334,14 +398,14 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A Dither inside a real target container (RetrieveContextCoordinates walks up to it),
         /// with a restart re-center that records its calls.</summary>
-        private static (Dither Item, PauseGate Gate, List<string> Calls) TargetRig(Mock<IGuiderMediator> guider, bool recenterSucceeds = true) {
+        private static (Dither Item, PauseGate Gate, List<string> Calls) TargetRig(Mock<IGuiderRole> guider, bool recenterSucceeds = true) {
             var calls = new List<string>();
             var recenter = new Mock<IGuidingRestartRecenter>();
             recenter.SetupGet(r => r.LongGap).Returns(TimeSpan.FromMinutes(3));
             recenter.Setup(r => r.RecenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => { calls.Add("recenter"); return recenterSucceeds; });
-            guider.Setup(g => g.StartGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => { calls.Add("start"); return true; });
+            guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => { calls.Add("start"); return Task.CompletedTask; });
             var gate = new PauseGate();
             var root = new SequenceRootContainer { PauseGate = gate };
             var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target" };
@@ -357,7 +421,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_mount_stopped_during_the_re_center_starts_no_guiding([Values] bool byPerson) {
             var (guider, dithers) = Guider(connected: true, "refused", null);
-            guider.SetupGet(g => g.GuidingStoppedUtc).Returns(DateTimeOffset.UtcNow.AddMinutes(-20));
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, DateTimeOffset.UtcNow.AddMinutes(-20)));
             var (item, _, calls) = TargetRig(guider);
             var (mount, stop) = TargetRecenterTest.StoppableMount();
             var centering = new Mock<ICenteringService>();
@@ -380,7 +444,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_restart_after_a_long_guiding_gap_re_centers_the_target_first() {
             var (guider, dithers) = Guider(connected: true, "refused", null);
-            guider.SetupGet(g => g.GuidingStoppedUtc).Returns(DateTimeOffset.UtcNow.AddMinutes(-20));
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, DateTimeOffset.UtcNow.AddMinutes(-20)));
             var (item, gate, calls) = TargetRig(guider);
             string? status = null;
 
@@ -394,7 +458,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_restart_after_a_short_gap_keeps_the_plain_restart() {
             var (guider, dithers) = Guider(connected: true, "refused", null);
-            guider.SetupGet(g => g.GuidingStoppedUtc).Returns(DateTimeOffset.UtcNow.AddSeconds(-40));
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, DateTimeOffset.UtcNow.AddSeconds(-40)));
             var (item, _, calls) = TargetRig(guider);
 
             await item.Execute(new SyncProgress(_ => { }), CancellationToken.None);
@@ -406,7 +470,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_re_center_that_fails_still_restarts_guiding_and_carries_on() {
             var (guider, dithers) = Guider(connected: true, "refused", null);
-            guider.SetupGet(g => g.GuidingStoppedUtc).Returns(DateTimeOffset.UtcNow.AddMinutes(-20));
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, DateTimeOffset.UtcNow.AddMinutes(-20)));
             var (item, gate, calls) = TargetRig(guider, recenterSucceeds: false);
 
             await item.Execute(new SyncProgress(_ => { }), CancellationToken.None);
@@ -419,7 +483,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Without_a_guiding_stopped_time_no_re_center_runs() {
             var (guider, dithers) = Guider(connected: true, "refused", null);
-            guider.SetupGet(g => g.GuidingStoppedUtc).Returns((DateTimeOffset?)null);
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, null));
             var (item, _, calls) = TargetRig(guider);
 
             await item.Execute(new SyncProgress(_ => { }), CancellationToken.None);

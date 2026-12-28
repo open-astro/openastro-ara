@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -62,7 +63,7 @@ namespace OpenAstroAra.Test {
                     NullLogger<GuiderRecoveryCoordinator>.Instance),
                 NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), sequencerResolver: () => sequencer.Object);
             await _svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", _guider.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
-            await Until(() => _svc.GetInfo().Connected, "the guider to connect").ConfigureAwait(false);
+            await Until(() => _svc.GetReading().Connected, "the guider to connect").ConfigureAwait(false);
         }
 
         [TearDown]
@@ -81,7 +82,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>One tap on Guide, to its end; the guide messages it sent.</summary>
         private async Task<string> TapGuideAsync() {
-            await _svc.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            await _svc.StopGuidingAsync(CancellationToken.None).ConfigureAwait(false);
             _guider.ClearCommands();
             var before = _toldTheRun.Count;
             await _svc.StartGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
@@ -163,20 +164,19 @@ namespace OpenAstroAra.Test {
             await Until(() => _guider.State == FakeNightGuider.Calibrating, "the calibration").ConfigureAwait(false);
             asked.Reset();
             answer.Reset();
-            var second = _svc.StartGuiding(false, new Progress<ApplicationStatus>(), CancellationToken.None);
+            var second = _svc.StartGuidingAsync(false, new Progress<ApplicationStatus>(), CancellationToken.None).Refusal();
             Assert.That(asked.Wait(TimeSpan.FromSeconds(15)), Is.True, "the second start never asked for the calibration");
 
             _svc.EndStartAfterMountStop(); // while the second start still waits for that answer
             await Task.Delay(200).ConfigureAwait(false);
             answer.Set();
 
-            Assert.That(await second.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false), Is.False);
+            Assert.That(await second.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false), Is.InstanceOf<GuidingNotStartedException>().With.Property(nameof(GuidingNotStartedException.EndedForGood)).True, "nobody asks a second time");
             await Until(() => !_svc.IsStartingGuiding && _guider.State == FakeNightGuider.Stopped, "the guider to stop").ConfigureAwait(false);
-            Assert.That(_svc.LastStartEndedForGood, Is.True, "nobody asks a second time");
             Assert.That(_guider.Commands.Count(c => c.StartsWith("guide", StringComparison.Ordinal)), Is.EqualTo(1));
 
             _guider.HoldCalibration = false;
-            Assert.That(await _svc.StartGuiding(false, new Progress<ApplicationStatus>(), CancellationToken.None).ConfigureAwait(false), Is.True, "a later start works");
+            Assert.That(await _svc.StartGuidingAsync(false, new Progress<ApplicationStatus>(), CancellationToken.None).Guides().ConfigureAwait(false), Is.True, "a later start works");
             _guider.ClearCommands();
             _svc.EndStartAfterMountStop();
             await Task.Delay(500).ConfigureAwait(false);

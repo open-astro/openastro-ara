@@ -17,6 +17,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Alpaca;
@@ -71,18 +72,18 @@ namespace OpenAstroAra.Test {
         private static bool PutSeen(ScriptedAlpacaDevice box, string verb) =>
             box.Puts.Any(p => p.Path.EndsWith("/" + verb, StringComparison.Ordinal));
 
-        private static (Mock<IGuiderMediator> Guider, List<string> Order) GuidingGuider(bool connected = true) {
+        private static (Mock<IGuiderPort> Guider, List<string> Order) GuidingGuider(bool connected = true) {
             var order = new List<string>();
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = connected });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(connected, Guiding: connected));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 lock (order) { order.Add("stop_guiding"); }
                 return Task.FromResult(true);
             });
             return (guider, order);
         }
 
-        private static async Task<TelescopeService> ConnectedAsync(ScriptedAlpacaDevice box, Func<IGuiderMediator?>? guider) {
+        private static async Task<TelescopeService> ConnectedAsync(ScriptedAlpacaDevice box, Func<IGuiderPort?>? guider) {
             var svc = new TelescopeService(guiderResolver: guider);
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected, "never connected");
@@ -101,7 +102,7 @@ namespace OpenAstroAra.Test {
             // record the moment the device sees the PUT.
             lock (order) { Assert.That(order, Is.EqualTo(StopOnly)); }
             await WaitForAsync(() => PutSeen(box, "findhome"), "the mount never received findhome");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
@@ -114,7 +115,7 @@ namespace OpenAstroAra.Test {
 
             lock (order) { Assert.That(order, Is.EqualTo(StopOnly)); }
             await WaitForAsync(() => PutSeen(box, "park"), "the mount never received park");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
@@ -126,15 +127,15 @@ namespace OpenAstroAra.Test {
             await svc.FindHomeAsync(idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, "findhome"), "the mount never received findhome");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
         public async Task A_guider_that_will_not_stop_does_not_block_the_move() {
             await using var box = ScriptedAlpacaDevice.Start(Mount);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("guider busy"));
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("guider busy"));
             using var svc = await ConnectedAsync(box, () => guider.Object);
 
             await svc.ParkAsync(new ParkRequestDto(), idempotencyKey: null, CancellationToken.None);
@@ -147,10 +148,10 @@ namespace OpenAstroAra.Test {
             // PHD2Guider.StopGuiding largely ignores its token (about 13 s on a hung guider); the bound
             // lives in the telescope service so the emergency stop's 10 s park rung still succeeds.
             await using var box = ScriptedAlpacaDevice.Start(Mount);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: true));
             var never = new TaskCompletionSource<bool>();
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(never.Task); // ignores the token
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(never.Task); // ignores the token
             using var svc = await ConnectedAsync(box, () => guider.Object);
             svc.StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(200);
 
@@ -166,17 +167,14 @@ namespace OpenAstroAra.Test {
         public async Task A_guider_that_is_connected_but_not_guiding_is_not_asked_to_stop() {
             // The safety and emergency parks stop guiding themselves first; an idle guider costs nothing.
             await using var box = ScriptedAlpacaDevice.Start(Mount);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.As<IGuiderService>().Setup(g => g.GetAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new GuiderDto("phd2", "PHD2", EquipmentConnectionState.Connected,
-                    new GuiderStateDto(State: "stopped", RmsTotal: null, RmsRa: null, RmsDec: null, CurrentProfile: null)));
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: false));
             using var svc = await ConnectedAsync(box, () => guider.Object);
 
             await svc.FindHomeAsync(idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, "findhome"), "the mount never received findhome");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
@@ -195,10 +193,10 @@ namespace OpenAstroAra.Test {
         public async Task A_goto_stops_guiding_before_the_mount_moves() {
             // #1749: a Planning-tab GoTo across the meridian left the guider correcting with the old pier side.
             await using var box = ScriptedAlpacaDevice.Start(Mount);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: true));
             var movedBeforeStop = false;
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 movedBeforeStop = PutSeen(box, GotoVerb);
                 return Task.FromResult(true);
             });
@@ -207,7 +205,7 @@ namespace OpenAstroAra.Test {
             await svc.SlewAsync(new SlewRequestDto(6.0, 6.0), idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, GotoVerb), "the mount never received the goto");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(movedBeforeStop, Is.False, "guiding stops before the mount moves");
         }
 
@@ -220,7 +218,7 @@ namespace OpenAstroAra.Test {
             await svc.SlewAsync(new SlewRequestDto(6.0, 6.0, Force: true), idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, GotoVerb), "the mount never received the goto");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
@@ -232,7 +230,7 @@ namespace OpenAstroAra.Test {
             await svc.SlewAsync(new SlewRequestDto(6.0, 6.0, Sync: true), idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, "synctocoordinates"), "the mount never received the sync");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
@@ -245,16 +243,16 @@ namespace OpenAstroAra.Test {
 
             using var disconnected = new TelescopeService(guiderResolver: () => guider.Object);
             Assert.Throws<InvalidOperationException>(() => disconnected.SlewAsync(new SlewRequestDto(6.0, 6.0), null, CancellationToken.None));
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
         public async Task A_guider_that_hangs_on_stop_delays_the_goto_only_by_the_bound() {
             await using var box = ScriptedAlpacaDevice.Start(Mount);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: true));
             var never = new TaskCompletionSource<bool>();
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(never.Task);
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(never.Task);
             using var svc = await ConnectedAsync(box, () => guider.Object);
             svc.StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(200);
 
@@ -275,23 +273,33 @@ namespace OpenAstroAra.Test {
             await svc.SlewAsync(new SlewRequestDto(6.0, 6.0), idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, GotoVerb), "the mount never received the goto");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
-        public async Task A_goto_leaves_a_looping_guider_alone() {
+        public async Task A_guider_that_did_not_say_what_it_does_is_asked_to_stop_before_a_goto() {
             await using var box = ScriptedAlpacaDevice.Start(Mount);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.As<IGuiderService>().Setup(g => g.GetAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new GuiderDto("phd2", "PHD2", EquipmentConnectionState.Connected,
-                    new GuiderStateDto(State: "looping", RmsTotal: null, RmsRa: null, RmsDec: null, CurrentProfile: null)));
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: null));
             using var svc = await ConnectedAsync(box, () => guider.Object);
 
             await svc.SlewAsync(new SlewRequestDto(6.0, 6.0), idempotencyKey: null, CancellationToken.None);
 
             await WaitForAsync(() => PutSeen(box, GotoVerb), "the mount never received the goto");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_goto_leaves_a_looping_guider_alone() {
+            await using var box = ScriptedAlpacaDevice.Start(Mount);
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: false));
+            using var svc = await ConnectedAsync(box, () => guider.Object);
+
+            await svc.SlewAsync(new SlewRequestDto(6.0, 6.0), idempotencyKey: null, CancellationToken.None);
+
+            await WaitForAsync(() => PutSeen(box, GotoVerb), "the mount never received the goto");
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
     }
 }

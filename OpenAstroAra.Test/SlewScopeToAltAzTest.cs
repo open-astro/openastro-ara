@@ -20,6 +20,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
@@ -95,8 +96,8 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private static SlewScopeToAltAz Step(Mount mount, IGuiderMediator? guider = null, HeadlessProfileService? profile = null) =>
-            new(profile ?? new HeadlessProfileService(), mount.Mediator.Object, guider ?? Mock.Of<IGuiderMediator>()) {
+        private static SlewScopeToAltAz Step(Mount mount, IGuiderRole? guider = null, HeadlessProfileService? profile = null) =>
+            new(profile ?? new HeadlessProfileService(), mount.Mediator.Object, guider ?? Mock.Of<IGuiderRole>()) {
                 Coordinates = { AzDegrees = 90, AltDegrees = 75 },
             };
 
@@ -211,14 +212,14 @@ namespace OpenAstroAra.Test {
         [TestCase(true)]
         [TestCase(false)]
         public async Task Guiding_comes_back_only_when_this_step_stopped_it(bool wasGuiding) {
-            var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ReturnsAsync(wasGuiding);
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var guider = new Mock<IGuiderRole>();
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(wasGuiding);
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
             var plan = SkyFlats(Step(new Mount(), guider.Object));
 
             await plan.Run();
 
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(wasGuiding ? 1 : 0));
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(wasGuiding ? 1 : 0));
             Assert.That(plan.Flat.Taken, Is.EqualTo(1));
         }
 

@@ -21,6 +21,7 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
@@ -69,7 +70,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         private MeridianFlipTrigger NewTrigger() => new(profile.Object, telescope.Object, executor.Object);
 
         private SlewScopeToRaDec GoTo(Coordinates to) =>
-            new(telescope.Object, Mock.Of<IGuiderMediator>()) { Coordinates = new InputCoordinates(to) };
+            new(telescope.Object, Mock.Of<IGuiderRole>()) { Coordinates = new InputCoordinates(to) };
 
         private AboveHorizonCondition Horizon(Coordinates of) {
             var condition = new AboveHorizonCondition(profile.Object);
@@ -197,7 +198,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             return imaging;
         }
 
-        private SlewScopeToAltAz ToThePanel() => new(profile.Object, telescope.Object, Mock.Of<IGuiderMediator>());
+        private SlewScopeToAltAz ToThePanel() => new(profile.Object, telescope.Object, Mock.Of<IGuiderRole>());
 
         [Test]
         public async Task An_edited_go_to_wins_over_the_horizon_condition_that_kept_the_old_target() {
@@ -270,8 +271,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             root.Add(Imaging(out _));
             root.Add(move switch {
                 "alt/az" => ToThePanel(),
-                "park" => new ParkScope(telescope.Object, Mock.Of<IGuiderMediator>()),
-                _ => new FindHome(telescope.Object, Mock.Of<IGuiderMediator>()),
+                "park" => new ParkScope(telescope.Object, Mock.Of<IGuiderRole>()),
+                _ => new FindHome(telescope.Object, Mock.Of<IGuiderRole>()),
             });
             var flats = Imaging(out var flip);
             root.Add(flats);

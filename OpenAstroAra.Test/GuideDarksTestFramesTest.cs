@@ -135,7 +135,7 @@ namespace OpenAstroAra.Test {
             };
             await guider.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            while (!(guider.GetInfo().PixelScale > 0)) {
+            while (!(guider.ConnectedGuiderOrNull()?.PixelScale > 0)) {
                 await Task.Delay(20, limit.Token).ConfigureAwait(false);
             }
             using var stop = new CancellationTokenSource();

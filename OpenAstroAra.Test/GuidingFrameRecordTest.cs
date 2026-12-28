@@ -97,22 +97,5 @@ namespace OpenAstroAra.Test {
             Assert.That(rec.Stop(frame), Is.Null);
             Assert.That(rec.Stop(frame), Is.Null, "a stopped handle is gone");
         }
-
-        [Test]
-        public void The_sequencer_rms_recording_follows_guide_steps() {
-            using var svc = NewService();
-            var handle = svc.StartRMSRecording();
-            Assert.That(handle, Is.Not.EqualTo(System.Guid.Empty));
-            foreach (var (ra, dec) in new[] { (1.0, 0.0), (-1.0, 0.0) }) {
-                var step = new Mock<OpenAstroAra.Core.Interfaces.IGuideStep>();
-                step.SetupGet(s => s.RADistanceRaw).Returns(ra);
-                step.SetupGet(s => s.DECDistanceRaw).Returns(dec);
-                svc.FeedFrameRecordings(step.Object, 1.5);
-            }
-            Assert.That(svc.GetRMSRecording(handle).DataPoints, Is.EqualTo(2));
-            var rms = svc.StopRMSRecording(handle);
-            Assert.That(rms.RA, Is.EqualTo(1.0).Within(1e-9));
-            Assert.That(svc.GetRMSRecording(handle).DataPoints, Is.EqualTo(0), "a stopped recording is gone");
-        }
     }
 }

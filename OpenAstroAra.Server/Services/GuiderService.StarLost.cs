@@ -50,7 +50,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
     private bool _starLostReacted;                 // the reaction ran for the current lost-star episode
     private EquipmentFaultEvent? _starLostFault;   // the published star-lost fault, recovered when the star is back
     private IReadOnlyList<Guid> _starLostPausedRuns = []; // the runs the shared reaction paused for that fault
-    // IGuiderMediator.GuidingStoppedUtc — the Dither's long-gap read. Deliberately NOT cleared by
+    // GuiderReading.GuidingStoppedUtc — the Dither's long-gap read. Deliberately NOT cleared by
     // ResetStarLostWatchLocked: guiding stays off across a guider disconnect and reconnect, so a
     // restart after one measures the gap from the real stop, not from the reconnect.
     private DateTimeOffset? _guidingStoppedUtc;

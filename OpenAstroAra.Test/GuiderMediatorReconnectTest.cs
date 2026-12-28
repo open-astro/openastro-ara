@@ -34,7 +34,7 @@ namespace OpenAstroAra.Test {
     /// <summary>
     /// #1123 — the sequencer's <see cref="ReconnectTrigger"/> fires while the guider sits in Error after
     /// a PHD2 socket drop. The §63.3 recovery pass is already reconnecting in the background, so the
-    /// mediator's <c>Connect()</c> must wait on that pass (bounded by the retry timeout) instead of
+    /// port's <c>ConnectAsync</c> must wait on that pass (bounded by the retry timeout) instead of
     /// failing the run, fall back to a plain reconnect when no pass will do it (non-systemd host), and
     /// fail cleanly when nothing reconnects in time. Driven against the bench <see cref="FakeGuider"/>.
     /// </summary>
@@ -90,10 +90,10 @@ namespace OpenAstroAra.Test {
 
         private static async Task ConnectAndDropAsync(GuiderService svc, FakeGuider fake) {
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
             Assert.That(fake.DropConnections(), Is.GreaterThan(0), "expected a live connection to drop");
-            Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
+            Assert.That(await WaitUntilAsync(() => !svc.GetReading().Connected), Is.True, "the drop never surfaced");
         }
 
         private static FakeGuider StartFake() {
@@ -122,7 +122,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(20))).ConfigureAwait(false), Is.SameAs(run),
                 "the trigger never returned after recovery reconnected");
             await Assert.DoesNotThrowAsync(() => run, "a recovery that lands within the retry timeout must not fail the run");
-            Assert.That(svc.GetInfo().Connected, Is.True);
+            Assert.That(svc.GetReading().Connected, Is.True);
         }
 
         [Test]
@@ -143,10 +143,23 @@ namespace OpenAstroAra.Test {
             Assert.That(sw.Elapsed, Is.GreaterThanOrEqualTo(grace - TimeSpan.FromMilliseconds(250)),
                 "the trigger failed before waiting out the retry timeout");
 
-            // The mediator never superseded the recovery pass: releasing it still reconnects.
+            // The port never superseded the recovery pass: releasing it still reconnects.
             gate.SetResult();
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True,
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True,
                 "the in-flight recovery pass was cancelled by the trigger's give-up");
+        }
+
+        [Test]
+        public async Task A_connect_that_does_not_work_says_why() {
+            await using var fake = StartFake();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var svc = NewService(new HeadlessProfileService(), GatedRecovery(gate.Task), grace: TimeSpan.FromSeconds(1));
+            await ConnectAndDropAsync(svc, fake).ConfigureAwait(false);
+
+            await Assert.ThatAsync(() => svc.ConnectAsync(CancellationToken.None), Throws.InstanceOf<SequenceEntityFailedException>()
+                .With.Message.EqualTo("Failed to connect to Guider: it did not come back in 60 s"), "the profile's retry time");
+
+            gate.SetResult();
         }
 
         [Test]
@@ -162,7 +175,7 @@ namespace OpenAstroAra.Test {
             var run = trigger.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None);
             Assert.That(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(20))).ConfigureAwait(false), Is.SameAs(run));
             await Assert.DoesNotThrowAsync(() => run, "on a non-systemd host the trigger must reconnect the guider itself");
-            Assert.That(svc.GetInfo().Connected, Is.True);
+            Assert.That(svc.GetReading().Connected, Is.True);
             supervisor.Verify(s => s.QueryStatusAsync(It.IsAny<CancellationToken>()), Times.Once,
                 "the reconnect must not start a second coordinator pass");
         }
@@ -182,45 +195,25 @@ namespace OpenAstroAra.Test {
             Assert.That(await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(15))).ConfigureAwait(false), Is.SameAs(run),
                 "the plain reconnect must be bounded by the retry timeout");
             await Assert.ThrowsAsync<SequenceEntityFailedException>(() => run);
-            Assert.That(svc.GetInfo().Connected, Is.False);
+            Assert.That(svc.GetReading().Connected, Is.False);
         }
 
         [Test]
-        public async Task Mediator_connect_and_disconnect_drive_the_live_guider() {
+        public async Task The_ports_connect_drives_the_live_guider() {
             await using var fake = StartFake();
             var profile = new HeadlessProfileService();
             profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
             profile.ActiveProfile.GuiderSettings.PHD2ServerPort = fake.Port;
             using var svc = NewService(profile, UnsupervisedRecovery(new Mock<IGuiderProcessSupervisor>()), grace: TimeSpan.FromSeconds(20));
 
-            Assert.That(await svc.Rescan().ConfigureAwait(false), Does.Contain(profile.ActiveProfile.GuiderSettings.GuiderName),
-                "Rescan lists the profile's guider id");
-            Assert.That(await svc.Connect().ConfigureAwait(false), Is.True);
-            Assert.That(svc.GetInfo().Connected, Is.True);
+            await svc.ConnectAsync(CancellationToken.None).ConfigureAwait(false);
+            Assert.That(svc.GetReading().Connected, Is.True);
 
-            await svc.Disconnect().ConfigureAwait(false);
-            Assert.That(svc.GetInfo().Connected, Is.False);
+            await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => !svc.GetReading().Connected), Is.True);
             var dto = await svc.GetAsync(CancellationToken.None).ConfigureAwait(false);
             Assert.That(dto?.State ?? EquipmentConnectionState.Disconnected, Is.EqualTo(EquipmentConnectionState.Disconnected));
         }
-
-        [Test]
-        public async Task GetInfo_reports_that_PHD2_can_clear_calibration_while_connected() {
-            await using var fake = StartFake();
-            var profile = new HeadlessProfileService();
-            using var svc = NewService(profile, UnsupervisedRecovery(new Mock<IGuiderProcessSupervisor>()), grace: TimeSpan.FromSeconds(20));
-            Assert.That(svc.GetInfo().CanClearCalibration, Is.False, "nothing connected, nothing to clear");
-
-            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True);
-            Assert.That(svc.GetInfo().CanClearCalibration, Is.True,
-                "StartGuiding(ForceCalibration) validation flags a bogus issue when this stays false");
-            Assert.That(svc.GetInfo().CanSetShiftRate, Is.True, "#1228 — PHD2 reports it can shift the lock position");
-            var startGuiding = new OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding(svc) { ForceCalibration = true };
-            Assert.That(startGuiding.Validate(), Is.True);
-            Assert.That(startGuiding.Issues, Is.Empty);
-        }
-
 
         // #1228 — a Stop/Abort while the trigger waits on recovery cancels the wait instead of sitting out
         // the retry timeout.
@@ -234,14 +227,14 @@ namespace OpenAstroAra.Test {
 
             using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             var sw = Stopwatch.StartNew();
-            var connect = svc.Connect(cts.Token);
+            var connect = svc.ConnectAsync(cts.Token);
             Assert.That(await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(10))).ConfigureAwait(false), Is.SameAs(connect),
                 "the connect must observe the cancelled token, not wait out the 20 s window");
             await Assert.ThatAsync(() => connect, Throws.InstanceOf<OperationCanceledException>());
             Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
 
             gate.SetResult(); // the recovery pass was left in charge and still reconnects
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True);
         }
 
         // #1228 — one deadline for the whole connect: a pass that ends without reconnecting late in the
@@ -269,29 +262,17 @@ namespace OpenAstroAra.Test {
             profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ((System.Net.IPEndPoint)blackHole.LocalEndpoint).Port;
 
             var sw = Stopwatch.StartNew();
-            var connect = svc.Connect();
+            var connect = svc.ConnectAsync(CancellationToken.None);
             await Task.Delay(TimeSpan.FromSeconds(2.5)).ConfigureAwait(false);
             gate.SetResult(); // the pass ends Unsupervised ~2.5 s into a 4 s window
             Assert.That(await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(15))).ConfigureAwait(false), Is.SameAs(connect));
-            Assert.That(await connect.ConfigureAwait(false), Is.False);
+            await Assert.ThatAsync(() => connect, Throws.InstanceOf<SequenceEntityFailedException>().With.Message.StartsWith("Failed to connect to Guider: "));
             Assert.That(sw.Elapsed, Is.LessThan(grace + TimeSpan.FromSeconds(1.5)),
                 "the fallback connect must share the entry deadline, not start a fresh window after the pass");
             Assert.That(sw.Elapsed, Is.GreaterThanOrEqualTo(grace - TimeSpan.FromMilliseconds(250)));
         }
 
-        // #1228 — Dispose() landing between Disconnect()'s disposed check and the disconnect call is the
-        // race the catch covers; the seam puts Dispose exactly there. Without the catch this throws
-        // ObjectDisposedException out of DisconnectAsync.
-        [Test]
-        public async Task Mediator_disconnect_racing_dispose_does_not_throw() {
-            var profile = new HeadlessProfileService();
-            using var svc = NewService(profile, UnsupervisedRecovery(new Mock<IGuiderProcessSupervisor>()), grace: TimeSpan.FromSeconds(1));
-            svc.BeforeMediatorDisconnect = svc.Dispose;
-
-            await Assert.ThatAsync(() => ((IGuiderMediator)svc).Disconnect(), Throws.Nothing);
-        }
-
-        // #1228 — the sequencer's Connect Equipment hands its token to the guider's Connect(CancellationToken)
+        // #1228 — the sequencer's Connect Equipment hands its token to the guider's ConnectAsync(CancellationToken)
         // (the port's guider path), so a Stop/Abort during the reconnect wait cancels it.
         [Test]
         public async Task ConnectEquipment_passes_the_sequencer_token_to_the_guider_connect() {
@@ -311,7 +292,7 @@ namespace OpenAstroAra.Test {
             Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
 
             gate.SetResult();
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True);
+            Assert.That(await WaitUntilAsync(() => svc.GetReading().Connected), Is.True);
         }
 
         // The port skips a dial for a role the service already reads Connected.

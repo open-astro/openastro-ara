@@ -269,7 +269,7 @@ public sealed partial class GuiderService {
         try {
             await WaitForReconcileAsync(reconcileStartsAtLoss, stop.Token).ConfigureAwait(false);
             LogGuidingRestoreStarted();
-            guidedAlready = GetInfo().Guiding; // not this start's to end
+            guidedAlready = GetStatus().Guiding == true; // not this start's to end
             failure = await RestartAndSettleGuidingAsync(stop.Token).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             throw;
@@ -278,7 +278,7 @@ public sealed partial class GuiderService {
         }
         if (stop.Stopped) {
             failure = "the mount was stopped"; // tried again while the runs are still Ara's, so not after a person's stop
-            if (stop.ByPerson && !guidedAlready && MediatorGuider()?.State is not ("Guiding" or "LostLock")) { // guiding that runs goes on
+            if (stop.ByPerson && !guidedAlready && ConnectedGuiderOrNull()?.State is not ("Guiding" or "LostLock")) { // guiding that runs goes on
                 await StopGuiderAfterMountStopAsync().ConfigureAwait(false);
                 await NotifyQuietlyAsync(NotificationSeverity.Warning, GuidingOffTitle,
                     "The mount was stopped while Ara was starting guiding again, so guiding is off. Resume does not start it: "
@@ -297,11 +297,11 @@ public sealed partial class GuiderService {
 
     /// <summary>Null when the guider guides and has settled, else what went wrong.</summary>
     private async Task<string?> RestartAndSettleGuidingAsync(CancellationToken ct) {
-        var started = RestartGuidingOverride is { } restart
-            ? await restart(ct).ConfigureAwait(false)
-            : await StartGuiding(forceCalibration: false, _noProgress, ct).ConfigureAwait(false);
-        if (!started) {
-            return "guiding did not start";
+        var start = RestartGuidingOverride is { } restart
+            ? new GuidingStart(await restart(ct).ConfigureAwait(false))
+            : await TryStartGuidingAsync(forceCalibration: false, _noProgress, ct).ConfigureAwait(false);
+        if (!start.Started) {
+            return start.Reason is { } reason ? $"guiding did not start: {reason}" : "guiding did not start";
         }
         return await WaitForGuidingSettledAsync(GuidingRestoreSettleTimeout, ct).ConfigureAwait(false) ? null : "guiding did not settle";
     }
@@ -310,7 +310,7 @@ public sealed partial class GuiderService {
         Justification = "Stopping the guider is best-effort: the restore is over whatever it answers. Log-and-recover boundary.")]
     private async Task StopGuiderAfterMountStopAsync() {
         try {
-            await StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            await StopGuidingAsync(CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogGuidingRestoreFailed(ex.Message);
         }

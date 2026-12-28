@@ -82,7 +82,7 @@ namespace OpenAstroAra.Test {
             public GuiderService Service { get; }
             public HeadlessProfileService Profile { get; } = new();
             public int Passes => Volatile.Read(ref _passes);
-            public bool Connected => Service.GetInfo().Connected;
+            public bool Connected => Service.GetReading().Connected;
             public int Posted(string title) => _titles.Count(t => t == title);
             public void LetTheRecoveryFinish() => _finish.TrySetResult();
 
@@ -142,11 +142,11 @@ namespace OpenAstroAra.Test {
         public async Task The_sequencers_connect_waits_for_the_second_recovery_as_well() {
             await using var rig = new Rig();
             await rig.DropTwiceAsync();
-            var connect = rig.Service.Connect(CancellationToken.None);
+            var connect = rig.Service.ConnectAsync(CancellationToken.None);
 
             rig.LetTheRecoveryFinish();
 
-            Assert.That(await connect.WaitAsync(TimeSpan.FromSeconds(30)), Is.True, "the run failed while the second recovery was bringing the guider back");
+            await Assert.ThatAsync(() => connect.WaitAsync(TimeSpan.FromSeconds(30)), Throws.Nothing, "the run failed while the second recovery was bringing the guider back");
         }
 
         [Test]

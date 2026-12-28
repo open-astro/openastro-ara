@@ -172,7 +172,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     public TelescopeService(ILogger<TelescopeService>? logger = null, EquipmentEventPublisher? events = null,
             IEquipmentFaultSink? faults = null, IWsBroadcaster? ws = null, IProfileService? profileService = null,
-            Func<IGuiderMediator?>? guiderResolver = null, IProfileStore? profileStore = null, IMountPoseStore? poseStore = null,
+            Func<IGuiderPort?>? guiderResolver = null, IProfileStore? profileStore = null, IMountPoseStore? poseStore = null,
             Func<ITimeSyncService?>? timeSyncResolver = null, Func<RigOccupancy?>? occupancyResolver = null,
             Func<IPolarAlignService?>? polarAlignResolver = null, Func<INotificationService?>? notificationResolver = null) {
         _profileStore = profileStore;
@@ -667,27 +667,24 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // GoTo / Park / Find Home stops guiding first, exactly as the sequencer's Park and Find Home instructions
     // do: on 2026-10-16 the client's Home button moved the mount under a guiding PHD2, which chased a
     // lost star for nine minutes (313 dropped frames) until the daemon was restarted.
-    private readonly Func<IGuiderMediator?>? _guiderResolver;
+    private readonly Func<IGuiderPort?>? _guiderResolver;
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort pre-step: a guider that will not stop must not block a goto, park or home (the mount move is the safety action); logged and the move proceeds.")]
     private async Task StopGuidingBeforeMountMoveAsync(string op) {
         var guider = _guiderResolver?.Invoke();
-        if (guider is null || !guider.GetInfo().Connected) {
+        // A guider that is not guiding (the safety and emergency parks stop guiding themselves first;
+        // an idle guider between targets) is left alone: no RPC, no wait. The read is in-memory. One that did not
+        // say what it does is asked to stop.
+        if (guider?.GetStatus() is not { Connected: true } status || status.Guiding == false) {
             return;
         }
         try {
-            // A guider that is not guiding (the safety and emergency parks stop guiding themselves first;
-            // an idle guider between targets) is left alone: no RPC, no wait. The read is in-memory.
-            if (guider is IGuiderService readable
-                    && (await readable.GetAsync(CancellationToken.None).ConfigureAwait(false))?.Runtime.State is "stopped" or "looping" or "star_selected") {
-                return;
-            }
             // PHD2Guider.StopGuiding largely ignores its token (its RPCs carry their own timeouts, about
             // 13 s on a hung guider), so the bound is enforced here: the move goes ahead when the limit
             // passes, inside the emergency stop's 10 s rung.
             using var cts = new CancellationTokenSource();
-            var stop = guider.StopGuiding(cts.Token);
+            var stop = guider.StopGuidingAsync(cts.Token);
             var finished = await Task.WhenAny(stop, Task.Delay(StopGuidingBeforeMoveTimeout, cts.Token)).ConfigureAwait(false);
             if (!ReferenceEquals(finished, stop)) {
                 LogGuidingStopBeforeMoveTimedOut(op, (int)StopGuidingBeforeMoveTimeout.TotalSeconds);

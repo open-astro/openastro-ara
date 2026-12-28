@@ -20,6 +20,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.SequenceItem.FilterWheel;
@@ -91,7 +92,7 @@ namespace OpenAstroAra.Test {
         /// the target, a SlewScopeToRaDec holding its coordinates, two slow waits.</summary>
         private static SequentialContainer SimpleBlock(string name, double raHours, double decDeg) {
             var block = new SequentialContainer { Name = name };
-            block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderMediator>()) {
+            block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()) {
                 Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(decDeg), Epoch.J2000)),
             });
             block.Items.Add(new WaitForTimeSpan { Time = 1 });
@@ -138,7 +139,7 @@ namespace OpenAstroAra.Test {
                 centeringResolver: wireServices ? () => centering.Object : null,
                 autofocusResolver: wireServices ? () => af : null,
                 unattendedShutdown: shutdown, notifications: notifications,
-                guiderResolver: () => Mock.Of<IGuiderMediator>(g => g.IsStartingGuiding == (guiderIsStarting != null && guiderIsStarting())));
+                guiderResolver: () => Mock.Of<IGuiderPort>(g => g.IsStartingGuiding == (guiderIsStarting != null && guiderIsStarting())));
             return (svc, centering, af);
         }
 
@@ -403,7 +404,7 @@ namespace OpenAstroAra.Test {
             profile.SetupGet(p => p.ActiveProfile.AstrometrySettings).Returns(Mock.Of<OpenAstroAra.Profile.Interfaces.IAstrometrySettings>());
             var block = SimpleBlock("target and flats", 2, 61);
             block.Conditions.Add(HorizonOf(2, 61));
-            block.Items.Add(new SlewScopeToAltAz(profile.Object, Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderMediator>()));
+            block.Items.Add(new SlewScopeToAltAz(profile.Object, Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()));
             block.Items.Add(new WaitForTimeSpan { Time = 1 });
             foreach (var step in block.Items.Take(4)) {
                 step.Status = SequenceEntityStatus.FINISHED;
@@ -641,8 +642,8 @@ namespace OpenAstroAra.Test {
                 }
                 return block;
             }
-            StartGuiding Guide() => new(Mock.Of<IGuiderMediator>(g => g.GetInfo() == new OpenAstroAra.Equipment.Equipment.MyGuider.GuiderInfo()));
-            SlewScopeToRaDec GoTo(SequenceEntityStatus status) => new(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderMediator>()) { Status = status };
+            StartGuiding Guide() => new(Mock.Of<IGuiderRole>());
+            SlewScopeToRaDec GoTo(SequenceEntityStatus status) => new(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()) { Status = status };
             var focus = new RunAutofocus();
 
             Assert.That(SequencerService.NextPlannedAutofocus(Block(GoTo(SequenceEntityStatus.FINISHED), Guide(), focus)), Is.SameAs(focus), "the plan of 2026-12-15");

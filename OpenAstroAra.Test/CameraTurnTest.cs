@@ -16,7 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
@@ -85,7 +84,7 @@ namespace OpenAstroAra.Test {
             public HandTurnedCamera Camera { get; } = new();
             public Mock<IRotatorMediator> Rotator { get; } = new();
             public Mock<IEquipmentConnections> Connections { get; } = new();
-            public Mock<IGuiderMediator> Guider { get; } = new();
+            public Mock<IGuiderRole> Guider { get; } = new();
             public PauseGate Gate { get; } = new();
             public Said Said { get; } = new();
             public List<Exposure> Frames { get; } = [];
@@ -356,10 +355,10 @@ namespace OpenAstroAra.Test {
             var night = new Night();
             night.Camera.Angle = 2;
             var calls = new List<string>();
-            night.Guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            night.Guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ReturnsAsync(true).Callback(() => calls.Add("stop"));
-            night.Guider.Setup(g => g.StartGuidingOnThisPierSide(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(true).Callback(() => calls.Add("start"));
+            night.Guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true));
+            night.Guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true).Callback(() => calls.Add("stop"));
+            night.Guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask).Callback(() => calls.Add("start"));
             night.Target("M 31", 35);
 
             night.Start();

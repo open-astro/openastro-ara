@@ -15,8 +15,8 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
@@ -32,13 +32,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
 
     [JsonObject(MemberSerialization.OptIn)]
     public class StartGuiding : SequenceItem, IValidatable {
-        private IGuiderMediator guiderMediator;
+        private IGuiderRole guider;
 
-        public StartGuiding(IGuiderMediator guiderMediator) {
-            this.guiderMediator = guiderMediator;
+        public StartGuiding(IGuiderRole guider) {
+            this.guider = guider;
         }
 
-        private StartGuiding(StartGuiding cloneMe) : this(cloneMe.guiderMediator) {
+        private StartGuiding(StartGuiding cloneMe) : this(cloneMe.guider) {
             CopyMetaData(cloneMe);
         }
 
@@ -67,24 +67,28 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) =>
-            StartOrPause(guiderMediator, ItemUtility.GetPauseGate(this.Parent), () => CalibrateEachNight
-                ? guiderMediator.StartGuidingCalibratedTonight(progress, token)
-                : guiderMediator.StartGuidingOnThisPierSide(ForceCalibration, progress, token), progress, token);
+            StartOrPause(guider, ItemUtility.GetPauseGate(this.Parent), () => CalibrateEachNight
+                ? guider.StartGuidingCalibratedTonightAsync(progress, token)
+                : guider.StartGuidingAsync(ForceCalibration, progress, token), progress, token);
 
         /// <summary>Guiding comes back after a slew that stopped it, as the Start Guiding step starts it: a run whose guider
         /// does not start pauses instead of going on unguided.</summary>
-        internal static async Task RestartAfterSlew(IGuiderMediator guiderMediator, ISequenceContainer? parent, IProgress<ApplicationStatus> progress, CancellationToken token) {
-            Task<bool> Start() => guiderMediator.StartGuidingOnThisPierSide(false, progress, token);
+        internal static async Task RestartAfterSlew(IGuiderRole guider, ISequenceContainer? parent, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            Task Start() => guider.StartGuidingAsync(false, progress, token);
             if (ItemUtility.GetPauseGate(parent) is { } gate) {
-                await StartOrPause(guiderMediator, gate, Start, progress, token);
-            } else if (!await Start()) {
-                Logger.Warning($"Guiding did not start again after the slew: {PlainReason(guiderMediator, guiderMediator.LastStartError)}");
+                await StartOrPause(guider, gate, Start, progress, token);
+                return;
+            }
+            try {
+                await Start();
+            } catch (SequenceEntityFailedException ex) when (ex is GuidingNotStartedException or EquipmentRefusedException { Cause: EquipmentRefusalCause.NotConnected }) {
+                Logger.Warning($"Guiding did not start again after the slew: {PlainReason(guider, ex.Message)}");
             }
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "A guider fault of any kind is a reason to park the run awaiting the user, with its message, not a reason to image unguided; cancellation is rethrown.")]
-        private static async Task StartOrPause(IGuiderMediator guiderMediator, PauseGate? gate, Func<Task<bool>> start, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private static async Task StartOrPause(IGuiderRole guider, PauseGate? gate, Func<Task> start, IProgress<ApplicationStatus> progress, CancellationToken token) {
             // A rig with a guider does not image unguided by accident: when guiding will not start the
             // run parks awaiting the user (the guider refused, lost its star, is not connected…) and
             // Resume tries again. Only a run with no pause gate (validation, standalone execution)
@@ -96,13 +100,17 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                 attempt++;
                 var pause = gate?.InterruptToken ?? CancellationToken.None;
                 string? reason = null;
-                bool started;
+                var forGood = false;
+                var started = false;
                 try {
-                    started = await start();
+                    await start();
+                    started = true;
                 } catch (OperationCanceledException) {
                     throw;
+                } catch (GuidingNotStartedException ex) {
+                    reason = ex.Reason;
+                    forGood = ex.EndedForGood;
                 } catch (Exception ex) {
-                    started = false;
                     reason = ex.Message;
                 }
                 if (!started) {
@@ -114,12 +122,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                         askedAgain = false;
                         continue;
                     }
-                }
-                // A refused start returns false without throwing; the guider's own reason is kept for the pause.
-                var forGood = false;
-                if (!started && reason is null) {
-                    reason = guiderMediator.LastStartError;
-                    forGood = guiderMediator.LastStartEndedForGood;
                 }
                 // #1875: one quiet retry before the run pauses; the first refusal is often equipment still connecting.
                 // A calibration that failed gets none: the same pulses move the same star as far as they did.
@@ -134,7 +136,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                     }
                     return;
                 }
-                var why = PlainReason(guiderMediator, reason);
+                var why = PlainReason(guider, reason);
                 if (gate is null) {
                     throw new SequenceEntityFailedException($"Failed to start guiding: {why}");
                 }
@@ -150,16 +152,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         }
 
         /// <summary><see cref="PlainReason(string?)"/>, and why Ara did not guide on the calibration it had (#2360).</summary>
-        public static string PlainReason(IGuiderMediator guiderMediator, string? reason) {
+        public static string PlainReason(IGuiderRole guider, string? reason) {
             var plain = PlainReason(reason);
-            return guiderMediator.WhyCalibrationNoLongerFits is { } misfit
+            return guider.WhyCalibrationNoLongerFits is { } misfit
                 ? $"{plain.TrimEnd('.', ' ')}; the old calibration no longer fits, because {misfit}"
                 : plain;
         }
 
         /// <summary>The guider's own refusal text for unconnected equipment is not a sentence for a person at the rig,
         /// and the guider client's text for a guider that did not answer names a program the user does not see
-        /// (#1589). The reason is the text of a thrown error, or the guider's LastStartError after a refused start.</summary>
+        /// (#1589). The reason is the text of a thrown error, or the guider's own words for a start that did not work.</summary>
         public static string PlainReason(string? reason) {
             if (string.IsNullOrWhiteSpace(reason)) {
                 return "the guider did not start guiding";
@@ -180,12 +182,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         public bool Validate() {
             bool validated = true;
             var i = new List<string>();
-            if (!guiderMediator.GetInfo().Connected) {
+            if (!guider.GetReading().Connected) {
                 i.Add(Loc.Instance["LblGuiderNotConnected"]);
                 validated = false;
-            }
-            if (ForceCalibration && !guiderMediator.GetInfo().CanClearCalibration) {
-                i.Add(Loc.Instance["LblGuiderCannotClearCalibration"]);
             }
             Issues = i;
 

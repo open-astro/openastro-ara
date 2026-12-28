@@ -16,6 +16,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -123,7 +124,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     public UnattendedShutdownService(
             IProfileStore? profiles = null,
             Func<ISequencerService?>? sequencerResolver = null,
-            IGuiderMediator? guider = null,
+            IGuiderRole? guider = null,
             ITelescopeMediator? telescope = null,
             ICameraService? camera = null,
             IFilterWheelService? filterWheel = null,

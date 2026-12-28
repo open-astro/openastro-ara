@@ -23,8 +23,7 @@ namespace OpenAstroAra.Server.Services;
 /// <summary>
 /// Guiding per light frame and the live RMS window's lifetime.
 /// <list type="bullet">
-/// <item>Every guide step also feeds the recordings of the frames being exposed (<see cref="IFrameGuidingRecorder"/>)
-/// and the sequencer's handle-based RMS recordings (<see cref="StartRMSRecording"/>).</item>
+/// <item>Every guide step also feeds the recordings of the frames being exposed (<see cref="IFrameGuidingRecorder"/>).</item>
 /// <item>The live RMS window (the last 200 settled steps) starts over when guiding starts on a new target, so the
 /// strip does not mix the last target's guiding into this one's. It also starts over on a reconnect.</item>
 /// </list>
@@ -36,7 +35,6 @@ public sealed partial class GuiderService : IFrameGuidingRecorder {
     internal const double NewTargetSeparationDeg = 0.5;
 
     private readonly GuidingFrameRecorder _frameRecorder = new();
-    private readonly Dictionary<Guid, RMS> _mediatorRms = new();
     private (double RaHours, double DecDeg)? _lastGuidingStartRaDec;
 
     /// <summary>The mount's RA (hours) and Dec (degrees), or null when it is not connected. Program.cs wires it to
@@ -54,32 +52,6 @@ public sealed partial class GuiderService : IFrameGuidingRecorder {
         Interlocked.Exchange(ref _nextFrameStartedUnsettled, unsettled ? 1 : 0);
 
     public bool TakeStartedUnsettled() => Interlocked.Exchange(ref _nextFrameStartedUnsettled, 0) == 1;
-
-    // Mediator-side recordings (NINA's handle API): pixel errors with the guider's scale, measured around the mean.
-    public Guid StartRMSRecording() {
-        var handle = Guid.NewGuid();
-        var rms = new RMS();
-        var scale = MediatorGuider()?.PixelScale ?? 0;
-        if (scale > 0) {
-            rms.SetScale(scale);
-        }
-        lock (_mediatorRms) {
-            _mediatorRms[handle] = rms;
-        }
-        return handle;
-    }
-
-    public RMS GetRMSRecording(Guid handle) {
-        lock (_mediatorRms) {
-            return _mediatorRms.TryGetValue(handle, out var rms) ? rms : new RMS();
-        }
-    }
-
-    public RMS StopRMSRecording(Guid handle) {
-        lock (_mediatorRms) {
-            return _mediatorRms.Remove(handle, out var rms) ? rms : new RMS();
-        }
-    }
 
     private readonly List<Action<double, double, double, double>> _settledStepTaps = new();
 
@@ -130,14 +102,6 @@ public sealed partial class GuiderService : IFrameGuidingRecorder {
     // Called from OnGuideStep outside _gate.
     internal void FeedFrameRecordings(IGuideStep step, double pixelScale) {
         _frameRecorder.Add(step.RADistanceRaw, step.DECDistanceRaw, pixelScale);
-        if (!double.IsFinite(step.RADistanceRaw) || !double.IsFinite(step.DECDistanceRaw)) {
-            return;
-        }
-        lock (_mediatorRms) {
-            foreach (var rms in _mediatorRms.Values) {
-                rms.AddDataPoint(step.RADistanceRaw, step.DECDistanceRaw);
-            }
-        }
     }
 
     /// <summary>True when a guiding start at <paramref name="now"/> is on another target than the one at
