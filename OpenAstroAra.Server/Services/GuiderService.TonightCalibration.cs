@@ -77,6 +77,9 @@ public sealed partial class GuiderService {
     private const double SameLookDeg = 0.1;
     private const double SameFieldDeg = 1;
 
+    // Beyond this declination a look says little (Turned: 6° and more).
+    private const double NearThePoleDeg = 80;
+
     /// <inheritdoc/>
     public void CameraTurnAsked(double positionAngleDeg) {
         lock (_gate) {
@@ -114,17 +117,35 @@ public sealed partial class GuiderService {
                     }
                 }
             }
-            if (_profileStore is null || !IsOffAxisGuider() || (last is not null && last.Mirrored == mirrored
-                    && Math.Abs(last.DecDeg - seen.DecDeg) <= SameFieldDeg
-                    && Math.Abs(CameraTurns.Fold(last.PositionAngleDeg, seen.PositionAngleDeg)) <= SameLookDeg)) {
+            if (_profileStore is null || !IsOffAxisGuider() || (last is not null && SaysNothingNew(last, seen))) {
                 return;
             }
             _profileStore.PutCalibrationState(_profileStore.GetCalibrationState() with { CameraAngle = seen });
             if (CameraTurnedSinceCalibration()) {
                 LogCameraTurned(seen.PositionAngleDeg);
+                ForgetTheCalibrationsAngle();
             }
         } catch (Exception ex) {
             LogCameraAngleNotKept(ex);
+        }
+    }
+
+    // The same look again, or one near the pole that agrees with a better one: that one is kept.
+    private static bool SaysNothingNew(CameraAngleDto last, CameraAngleDto seen) =>
+        (last.Mirrored == seen.Mirrored
+            && Math.Abs(last.DecDeg - seen.DecDeg) <= SameFieldDeg
+            && Math.Abs(CameraTurns.Fold(last.PositionAngleDeg, seen.PositionAngleDeg)) <= SameLookDeg)
+        || (Math.Abs(seen.DecDeg) > NearThePoleDeg && Math.Abs(last.DecDeg) <= NearThePoleDeg && !Turned(last, seen));
+
+    // The calibration has the angle of the last look before it, which can be from another night: the camera may have been
+    // turned between that look and the calibration. So once a look disagrees, nobody knows the calibration's own angle, and
+    // a camera turned back to the old one does not make it fit again.
+    private void ForgetTheCalibrationsAngle() {
+        lock (_gate) {
+            _tonight = _tonight is null ? null : _tonight with { CameraAngle = null };
+        }
+        if (_profileStore?.GetCalibrationState() is { GuiderCalibration: { CameraAngle: not null } kept } state) {
+            _profileStore.PutCalibrationState(state with { GuiderCalibration = kept with { CameraAngle = null } });
         }
     }
 
@@ -139,8 +160,8 @@ public sealed partial class GuiderService {
     }
 
     /// <summary>#2361 — the last look at the camera does not match the calibration the guider made last, tonight's or an
-    /// earlier night's. A calibration made while no angle was known counts as not matching: nobody can say whether the camera
-    /// turned before the first look. That calibrates once, because the new calibration then has an angle. Without any look
+    /// earlier night's. A calibration without a known angle counts as not matching: nobody can say whether the camera turned
+    /// before the first look, or it did not match before. That calibrates once, because the new calibration then has an angle. Without any look
     /// (no plate solver, or no solve that worked) nothing is known and nothing changes. A connected rotator says itself how
     /// far it turned.</summary>
     private bool CameraTurnedSinceCalibration() {

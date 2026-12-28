@@ -153,11 +153,7 @@ public sealed partial class GuiderService : IGuiderMediator {
                     && await StartGuidingOnThisPierSide(forceCalibration: false, asked, progress, token).ConfigureAwait(false));
         }
         if (await StartGuidingCore(forceCalibration: true, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
-            if (MediatorGuider()?.LastStartFoundItGuiding == true) {
-                KeepTonightsCalibration(); // nothing was calibrated now
-            } else {
-                RecordCalibratedTonight();
-            }
+            NoteCalibrationOfTheStart();
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
         }
@@ -229,6 +225,17 @@ public sealed partial class GuiderService : IGuiderMediator {
         return PierSideNotAsTheDriverSays();
     }
 
+    // The guider turns a calibration over when the driver's side changes. One made while the driver named the same wrong side
+    // is right as long as that stands, so a guider that guides on it now guides the right way.
+    private bool CalibratedOnTheSideTheDriverNamesNow() {
+        lock (_gate) {
+            if (!_calibrationUnderTheWrongSide) {
+                return false;
+            }
+        }
+        return PierSideNotAsTheDriverSays();
+    }
+
     /// <summary>#1589 field report (2026-12-12): a park and return left the mount on the East side with a West
     /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
     /// Dec ran away at full pulses. A calibration from the other side is never reused: the guider calibrates
@@ -248,7 +255,8 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
         if (!forceCalibration && CalibrationSideMisleadsTheGuider()) {
             LogCalibrationSideMisleads();
-            return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
+            return await CalibrateForTonightAsync(asked, progress, token,
+                LeavesGuidingAlone() && CalibratedOnTheSideTheDriverNamesNow()).ConfigureAwait(false);
         }
         if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
             && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide && FlipDecDirectionUnknown()) {
@@ -272,13 +280,21 @@ public sealed partial class GuiderService : IGuiderMediator {
         CalibrateForTonightAsync(StartAskedNow(), progress, token);
 
     private async Task<bool> CalibrateForTonightAsync((PHD2Guider Guider, int StartsEnded)? asked, IProgress<ApplicationStatus> progress,
-            CancellationToken token) {
-        if (!await StartGuidingCore(forceCalibration: true, asked, progress, token).ConfigureAwait(false)) {
+            CancellationToken token, bool leaveGuidingAlone = false) {
+        if (!await StartGuidingCore(forceCalibration: true, asked, progress, token, leaveGuidingAlone).ConfigureAwait(false)) {
             return false;
         }
-        RecordCalibratedTonight();
+        NoteCalibrationOfTheStart();
         await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
         return true;
+    }
+
+    private void NoteCalibrationOfTheStart() {
+        if (MediatorGuider()?.LastStartFoundItGuiding == true) {
+            KeepTonightsCalibration(); // nothing was calibrated now
+        } else {
+            RecordCalibratedTonight();
+        }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

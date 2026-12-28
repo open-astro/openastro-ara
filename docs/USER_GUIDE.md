@@ -253,8 +253,9 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   each centering, and in each picture of **Rotate camera**, with the angle it had when the guider calibrated. After a turn
   of more than 1° (more for a target near the pole) it calibrates the guider again at the next start of guiding. You do
   not have to remember it, also after a turn between two plans or a restart of Ara Server. A meridian flip does not
-  count as a turn. The first time Ara sees the camera's angle it may calibrate once more, because it cannot know whether
-  the camera turned before that.
+  count as a turn. Ara needs a centering or a **Rotate camera** picture to see a turn. It may calibrate once more when it
+  cannot know how the camera stood at the calibration: the first time it sees the camera's angle, or when you put the
+  camera on at another angle than last night.
   A frame left at 0° does not ask, except for a mosaic: the target is then imaged at any camera angle.
   Plan (in Standard: the Run window) says before the start which targets need the camera turned.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,

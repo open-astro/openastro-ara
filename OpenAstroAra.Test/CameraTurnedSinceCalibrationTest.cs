@@ -85,14 +85,26 @@ namespace OpenAstroAra.Test {
             Assert.That(_svc.CalibrationTonightStale(), Is.Null, "calibrated at this angle");
         }
 
-        [Test]
-        public void A_camera_that_was_turned_back_fits_the_calibration_again() {
-            Look(10);
+        [TestCase(false)]
+        [TestCase(true)]
+        public void A_camera_that_was_turned_back_does_not_make_the_calibration_fit_again(bool restarted) {
+            // The last look before the calibration can be from last night, and the camera remounted since: then the camera
+            // stood at 75 when the guider calibrated, and 30 is the angle at which the calibration is wrong.
+            Look(30);
             _svc.RecordCalibratedTonight();
-            Look(50);
-            Look(10.2);
+            RestartTheDaemon();
+            _now = Night.AddDays(1);
+            _svc.RecordCalibratedTonight();
+            Look(75);
+            if (restarted) {
+                RestartTheDaemon();
+            }
+            Look(30);
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo("camera"));
 
-            Assert.That(_svc.CalibrationTonightStale(), Is.Null);
+            _svc.RecordCalibratedTonight();
+            Look(30.2);
+            Assert.That(_svc.CalibrationTonightStale(), Is.Null, "calibrated at this angle");
         }
 
         [TestCase(true)]
@@ -203,6 +215,29 @@ namespace OpenAstroAra.Test {
             Look(15, 20);
 
             Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo("camera"), "5° counts at this declination");
+        }
+
+        [TestCase(20, "camera", Description = "10° count at this declination, whatever the look near the pole said")]
+        [TestCase(85, null)]
+        public void A_look_near_the_pole_that_agrees_does_not_replace_a_better_one(double decNow, string? stale) {
+            Look(10, 20);
+            Look(14, 85);
+            _svc.RecordCalibratedTonight();
+            Look(20, decNow);
+
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo(stale));
+        }
+
+        [Test]
+        public void A_large_turn_is_noticed_near_the_pole_too_and_calibrates_once() {
+            Look(10, 20);
+            _svc.RecordCalibratedTonight();
+            Look(55, 85);
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo("camera"));
+
+            _svc.RecordCalibratedTonight();
+            Look(57, 85);
+            Assert.That(_svc.CalibrationTonightStale(), Is.Null);
         }
 
         [Test]

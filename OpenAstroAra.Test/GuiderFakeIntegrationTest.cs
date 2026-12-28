@@ -3505,6 +3505,38 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True,False"), "held, after the flip, and from then on the new one");
         }
 
+        [TestCase(false, "True")]
+        [TestCase(true, "True,True")]
+        public async Task A_guider_that_guides_on_a_calibration_made_beside_the_wrong_side_is_left_alone_until_the_flip(bool flipped, string commands) {
+            // #2361 — a run that was paused while the guider calibrated asks again after Resume.
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            fake.OnRpc("stop_capture", _ => {
+                stop();
+                return JsonValue.Create(0);
+            });
+            using var svc = StoreBackedService(new InMemoryProfileStore());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var mountSide = "West";
+            svc.MountPierSide = () => mountSide;
+            svc.DriverPierSide = () => "East";
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            Assert.That(await SettlingAsync(fake, svc.StartGuiding(false, NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            now = now.AddMinutes(1);
+            await fake.BroadcastAsync(PhdEvents.CalibrationComplete()).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => svc.CalibrationTonight()?.AtUtc == now).ConfigureAwait(false), Is.True, "Ara saw the calibration complete");
+            now = now.AddMinutes(1);
+            if (flipped) {
+                mountSide = "East";
+            }
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuiding(false, NoStatus, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo(commands));
+            Assert.That(svc.CalibrationTonight()?.AtUtc, Is.EqualTo(flipped ? now : now.AddMinutes(-1)), "noted as a new one only when it is one");
+        }
+
         [Test]
         public async Task A_failed_calibration_does_not_fall_back_while_the_driver_names_the_wrong_pier_side() {
             await using var fake = FakeGuider.Start();
