@@ -38,8 +38,8 @@ namespace OpenAstroAra.Test {
 
         private static Task<OperationAcceptedDto> ResumeAsync(FlipNightRig night) => night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
 
-        private static Task<OperationAcceptedDto> RecenterAndRefocusAsync(FlipNightRig night, bool refocus = true) =>
-            night.Sequencer.ResumeAsync(night.SequenceId, new SequenceResumeRequestDto(Recenter: true, Refocus: refocus), null, CancellationToken.None);
+        private static Task<OperationAcceptedDto> RecenterAndRefocusAsync(FlipNightRig night, bool recenter = true, bool refocus = true) =>
+            night.Sequencer.ResumeAsync(night.SequenceId, new SequenceResumeRequestDto(recenter, refocus), null, CancellationToken.None);
 
         private static int Recenters(FlipNightRig night) => night.Timeline.Count(e => e == "resume recentre");
 
@@ -141,7 +141,8 @@ namespace OpenAstroAra.Test {
 
         // An autofocus that is cut short first moves the focuser back. A Resume in those seconds counts as one that comes after them.
         [Test]
-        public async Task A_Resume_right_after_Stop_Mount_centers_again_while_the_refocus_of_the_first_Resume_still_ends([Values] bool refocusAgain) {
+        public async Task A_Resume_right_after_Stop_Mount_centers_again_while_the_refocus_of_the_first_Resume_still_ends(
+                [Values] bool recenterAgain, [Values] bool refocusAgain) {
             await using var night = await FlipNightRig.ConnectAsync(Night(0));
             await night.StartAsync();
             await night.WaitForStateAsync(SequenceRunState.Paused);
@@ -150,16 +151,17 @@ namespace OpenAstroAra.Test {
             night.During = async step => {
                 if (step == "autofocus" && Focuses(night) == 1) {
                     await night.PressStopMountAsync();
-                    await RecenterAndRefocusAsync(night, refocusAgain);
+                    await RecenterAndRefocusAsync(night, recenterAgain, refocusAgain);
                 } else if (step == "resume recentre" && Recenters(night) == 2) {
                     framesAtTheSecond = night.Frames.Count;
                 }
             };
             await RecenterAndRefocusAsync(night);
             await night.WaitForStateAsync(SequenceRunState.Completed);
-            Assert.That(Recenters(night), Is.EqualTo(2));
-            Assert.That(framesAtTheSecond, Is.EqualTo(frames), "no frame before the mount is on the target again");
-            Assert.That(Focuses(night), Is.EqualTo(refocusAgain ? 2 : 1), "the newest Resume says whether to focus");
+            Assert.That((Recenters(night), Focuses(night)), Is.EqualTo((recenterAgain ? 2 : 1, refocusAgain ? 2 : 1)), "the newest Resume says what is done");
+            if (recenterAgain) {
+                Assert.That(framesAtTheSecond, Is.EqualTo(frames), "no frame before the mount is on the target again");
+            }
         }
 
         // The run reads Running a moment before its gate opens. A stop in that moment must not be lost: the plan goes on otherwise.
