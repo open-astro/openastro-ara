@@ -636,7 +636,7 @@ NINA's `CompositionRoot.cs` is deeply WPF-entangled (UI VMs, dispatcher-affinity
 | `IWeatherDataMediator` / `IObservingConditionsMediator` | → `IObservingConditionsService` | Singleton | Reading events + unsafe transitions for §35 safety policy |
 | `ISafetyMonitorMediator` | → `ISafetyMonitorService` | Singleton | Safe/unsafe state |
 | `IFlatDeviceMediator` | → `IFlatDeviceService` | Singleton | Cover + light events for §48 |
-| `IGuiderMediator` | → `IGuiderService` | Singleton | Wraps PHD2 JSON-RPC per §63; calibration + guide-step + dither events |
+| `IGuiderMediator` | → `IGuiderService` | Singleton | Wraps PHD2 JSON-RPC per §63; calibration + guide-step + dither events (interface retired, #1545: `IGuiderRole` and `IGuiderPort`) |
 
 **Domain services — kept (most are already thread-safe):**
 
