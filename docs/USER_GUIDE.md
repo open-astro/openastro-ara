@@ -839,9 +839,16 @@ Ara assumes you're asleep while it works:
     you stopped it, and the run waits for you. The same holds for Stop Mount at any moment
     of the flip, also while Ara waits for the meridian, and during any GoTo of a plan: the mount
     moves again only after you press Resume, and no countdown to a park starts. A countdown that
-    already ran ends. It is the same while Resume centers the target again: the run stays paused,
-    and the next Resume centers it again. When Ara was about to go on by itself (after bad weather,
-    or after a lost guide star), it leaves the mount and waits for your Resume.
+    already ran ends. A meridian flip that comes due at that moment waits for Resume too. If the
+    guider is calibrating, it stops, because a calibration moves the mount; a plan that was
+    starting guiding does it again after Resume. Guiding that already runs goes on. It is the same
+    while Resume centers the target again: the run stays paused, and the next Resume centers it
+    again. When Ara was about to go on by itself (after bad weather, or after a lost guide star or
+    guider connection), it leaves the mount and waits for your Resume.
+  - **If Ara itself parks or stops the mount** (bad weather, a fault) during a GoTo of the plan or
+    during a flip, and the plan was not paused for it, the plan waits for you and says so. The
+    countdown to a park then runs as usual. When the flip was already done, a plan that the weather
+    paused goes on by itself once it is safe again.
   - **A park made after the flip failed** (from the app, by the weather reaction or by the
     unattended shutdown) is not undone: Resume keeps the run waiting until you unpark the mount
     yourself. Ara cannot see a park made with the hand controller.
