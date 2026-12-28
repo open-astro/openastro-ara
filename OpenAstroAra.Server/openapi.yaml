@@ -10326,6 +10326,31 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/GuideDarksRecordDto'
+        camera_angle:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/CameraAngleDto'
+    CameraAngleDto:
+      required:
+        - position_angle_deg
+        - dec_deg
+        - mirrored
+      type: object
+      properties:
+        position_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        dec_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        mirrored:
+          type: boolean
     CameraCoolerRequestDto:
       required:
         - enabled
@@ -14661,6 +14686,10 @@ components:
             - number
             - string
           format: double
+        camera_angle:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/CameraAngleDto'
     GuidingTuneSpotDto:
       required:
         - ra_hours
