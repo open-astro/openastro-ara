@@ -60,7 +60,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         }
 
         /// <summary>The boundary this many minutes after the meridian, asked as the engine asks it.</summary>
-        private bool FlipIsDueAt(double minutesAfterMeridian, bool useSide, PierSide side, double decDeg = 20, double raHours = TargetRa) {
+        private bool FlipIsDueAt(double minutesAfterMeridian, bool useSide, PierSide side, double decDeg = 20, double raHours = TargetRa,
+                PierSide? before = null) {
             var at = new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(decDeg), Epoch.JNOW);
             var lst = Angle.ByHours(raHours + minutesAfterMeridian / 60);
             settings.SetupGet(m => m.UseSideOfPier).Returns(useSide);
@@ -70,6 +71,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 TrackingEnabled = true,
                 SiderealTime = lst.Hours,
                 SideOfPier = side,
+                SideBeforeMeridian = before,
                 Coordinates = at,
                 TimeToMeridianFlip = OpenAstroAra.Astrometry.MeridianFlip.TimeToMeridianFlip(settings.Object, at, lst, side).TotalHours,
             });
@@ -92,6 +94,47 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         public void A_run_that_starts_past_the_meridian_does_not_flip(bool useSide) {
             Assert.That(FlipIsDueAt(20, useSide, PierSide.pierUnknown), Is.False);
             Assert.That(FlipIsDueAt(150, useSide, PierSide.pierUnknown), Is.False);
+        }
+
+        // The first question comes after the meridian: a go-to, a cooling or an autofocus lasted over the whole flip window. The mount
+        // service saw the mount before the meridian, and it was not moved since.
+        [TestCase(false, PierSide.pierWest, PierSide.pierEast, 20)]
+        [TestCase(false, PierSide.pierUnknown, PierSide.pierUnknown, 150)]
+        [TestCase(true, PierSide.pierUnknown, PierSide.pierUnknown, 20)]
+        [TestCase(true, PierSide.pierUnknown, PierSide.pierUnknown, 150)]
+        [TestCase(true, PierSide.pierWest, PierSide.pierUnknown, 20, Description = "one lost read")]
+        [TestCase(true, PierSide.pierWest, PierSide.pierWest, 150, Description = "past the hour in which NINA flips late")]
+        public void A_run_that_reaches_its_first_frame_after_the_flip_window_flips_late(bool useSide, PierSide before, PierSide side, double at) {
+            Assert.That(FlipIsDueAt(at, useSide, side, before: before), Is.True);
+        }
+
+        [TestCase(PierSide.pierUnknown)]
+        [TestCase(PierSide.pierEast)]
+        public void A_mount_that_was_on_the_east_side_before_the_meridian_does_not_flip(PierSide side) {
+            Assert.That(FlipIsDueAt(20, true, side, before: PierSide.pierEast), Is.False);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_trigger_of_an_outer_block_makes_no_second_flip(bool guidingComesBack) {
+            var inner = (MeridianFlipTrigger)trigger.Clone();
+            var root = new SequenceRootContainer { PauseGate = new PauseGate() };
+            var block = new SequentialContainer();
+            root.Add(block);
+            block.Add(trigger);
+            var frames = new SequentialContainer();
+            block.Add(frames);
+            frames.Add(inner);
+            Assert.That(FlipIsDueAt(-10, false, PierSide.pierUnknown), Is.False);
+            Assert.That(inner.ShouldTrigger(null, null), Is.False);
+            Assert.That(FlipIsDueAt(150, false, PierSide.pierUnknown), Is.True, "precondition: both are asked, and one flips");
+            if (!guidingComesBack) {
+                executor.Setup(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(new GuidingNotRestoredException());
+            }
+            await inner.Execute(frames, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That(FlipIsDueAt(155, false, PierSide.pierUnknown), Is.False);
         }
 
         [TestCase(true)]
