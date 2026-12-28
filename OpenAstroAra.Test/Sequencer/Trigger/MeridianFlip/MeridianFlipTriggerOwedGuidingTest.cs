@@ -131,8 +131,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         /// <summary>What the routine answers when asked to bring guiding back. Every call is on record as
         /// <c>guiding</c>, or <c>guiding (recalibrate)</c> on a plan that recalibrates.</summary>
         private void GuidingComesBack(bool answer) =>
-            executor.Setup(x => x.RestoreGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns((bool recalibrate, IProgress<ApplicationStatus> _, CancellationToken _) => {
+            executor.Setup(x => x.RestoreGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()))
+                .Returns((bool recalibrate, IProgress<ApplicationStatus> _, CancellationToken _, Func<bool>? _) => {
                     asked.Add(recalibrate ? "guiding (recalibrate)" : "guiding");
                     return Task.FromResult(answer);
                 });
@@ -272,7 +272,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         [Test]
         public async Task An_error_while_guiding_is_brought_back_holds_the_run_and_says_why() {
             var trigger = await AfterAFailedFlipTheMountIsBackAsync();
-            executor.Setup(x => x.RestoreGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            executor.Setup(x => x.RestoreGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()))
                 .ThrowsAsync(new TimeoutException("The guider did not answer."));
 
             Assert.That(await AskAndRunAsync(trigger), Is.True);
@@ -288,8 +288,8 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         public async Task A_stop_while_guiding_is_brought_back_is_passed_on_and_holds_nothing() {
             var trigger = await AfterAFailedFlipTheMountIsBackAsync();
             using var stop = new CancellationTokenSource();
-            executor.Setup(x => x.RestoreGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns(async (bool _, IProgress<ApplicationStatus> _, CancellationToken token) => {
+            executor.Setup(x => x.RestoreGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()))
+                .Returns(async (bool _, IProgress<ApplicationStatus> _, CancellationToken token, Func<bool>? _) => {
                     await stop.CancelAsync();
                     token.ThrowIfCancellationRequested();
                     return true;

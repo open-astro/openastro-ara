@@ -504,7 +504,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// (<see cref="StopGuidingBeforeMountMove"/>) and gets the whole step here.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Guider boundary: the profile read, the mount read and the start can throw any driver or RPC exception. Every one is guiding that did not come back: the user is told and the run waits again. A Stop is rethrown.")]
-    public async Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    public async Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token, Func<bool>? pauseCame = null) {
         string why;
         var mountAtFault = false;
         var asked = false;
@@ -571,6 +571,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         }
         why = why.TrimEnd('.', ' ');
         Logger.Error($"Meridian Flip - Guiding did not start again after Resume ({why}).");
+        if (pauseCame?.Invoke() == true) {
+            return false; // the weather pauses the run, then stops the guider, then parks: nobody has to come for that
+        }
         var check = mountAtFault ? "the mount" : "the guider";
         await NotifyCritical(GuidingNotRestartedTitle,
             $"This run was guided before the meridian flip, and guiding did not start again ({why}). No frame is taken while the run waits for you. "

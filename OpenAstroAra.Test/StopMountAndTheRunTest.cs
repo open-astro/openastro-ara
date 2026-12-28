@@ -148,8 +148,8 @@ namespace OpenAstroAra.Test {
         // An autofocus that is cut short first moves the focuser back. A Resume in those seconds counts as one that comes after them.
         [Test]
         public async Task A_Resume_right_after_Stop_Mount_centers_again_while_the_refocus_of_the_first_Resume_still_ends(
-                [Values] bool recenterAgain, [Values] bool refocusAgain) {
-            await using var night = await FlipNightRig.ConnectAsync(Night(0));
+                [Values] bool recenterAgain, [Values] bool refocusAgain, [Values] bool skipsTheTarget) {
+            await using var night = await FlipNightRig.ConnectAsync(Night(0) with { MoreTargets = [new(TimeSpan.FromHours(1))] });
             await night.StartAsync();
             await night.WaitForStateAsync(SequenceRunState.Paused);
             var frames = night.Frames.Count;
@@ -157,6 +157,9 @@ namespace OpenAstroAra.Test {
             night.During = async step => {
                 if (step == "autofocus" && Focuses(night) == 1) {
                     await night.PressStopMountAsync();
+                    if (skipsTheTarget) {
+                        await night.Sequencer.SkipTargetAsync(night.SequenceId, null, CancellationToken.None);
+                    }
                     await RecenterAndRefocusAsync(night, recenterAgain, refocusAgain);
                 } else if (step == "resume recentre" && Recenters(night) == 2) {
                     framesAtTheSecond = night.Frames.Count;
@@ -164,6 +167,10 @@ namespace OpenAstroAra.Test {
             };
             await RecenterAndRefocusAsync(night);
             await night.WaitForStateAsync(SequenceRunState.Completed);
+            if (skipsTheTarget) {
+                Assert.That((Recenters(night), Focuses(night)), Is.EqualTo((1, 1)), "not back to the target the person skipped: " + night.TimelineText);
+                return;
+            }
             Assert.That((Recenters(night), Focuses(night)), Is.EqualTo((recenterAgain ? 2 : 1, refocusAgain ? 2 : 1)), "the newest Resume says what is done");
             if (recenterAgain) {
                 Assert.That(framesAtTheSecond, Is.EqualTo(frames), "no frame before the mount is on the target again");
@@ -288,6 +295,31 @@ namespace OpenAstroAra.Test {
             await UntilAsync(() => !night.Shutdown.IsCountingDown, "the countdown to end");
         }
 
+        // Ara holds the run for the user (the mount stopped tracking), and the person presses Stop Mount before that hold lands.
+        [Test]
+        public async Task A_hold_that_lands_after_Stop_Mount_starts_no_countdown([Values("guider dither", "autofocus")] string during, [Values] bool stops) {
+            await using var night = await FlipNightRig.ConnectAsync(Night(0) with { DitherEvery = 1, PauseDuringFrame = during == "autofocus" ? 2 : 0 });
+            var held = false;
+            night.During = async step => {
+                if (step == during && !held) {
+                    held = true;
+                    await night.Sequencer.HoldRunsForUserAsync([night.SequenceId], "tracking_lost", "the mount stopped tracking", CancellationToken.None);
+                    if (stops) {
+                        await night.PressStopMountAsync();
+                    }
+                }
+            };
+            await night.StartAsync();
+            if (during == "autofocus") {
+                await night.WaitForStateAsync(SequenceRunState.Paused);
+                await RecenterAndRefocusAsync(night, recenter: false);
+            }
+
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            await Task.Delay(300);
+            Assert.That(night.Shutdown!.IsCountingDown, Is.EqualTo(!stops), "its end parks the mount");
+        }
+
         // A run that Ara paused itself (weather, a lost guide star) becomes the person's, however late Ara's own resume comes.
         [Test]
         public async Task Aras_own_resume_does_not_take_on_a_run_after_Stop_Mount() {
@@ -369,7 +401,8 @@ namespace OpenAstroAra.Test {
         };
 
         // Guiding is owed from the flip that the first Stop Mount ended. The next one comes while Ara starts it again after Resume.
-        private static async Task ResumeAndStopWhileGuidingComesBackAsync(FlipNightRig night, Func<Task> stop, bool startFails = false) {
+        private static async Task ResumeAndStopWhileGuidingComesBackAsync(FlipNightRig night, Func<Task> stop, bool startFails = false,
+                SequenceRunState then = SequenceRunState.PausedAwaitingUser) {
             night.During = step => step == "autofocus" ? night.PressStopMountAsync() : Task.CompletedTask;
             await night.StartAsync();
             await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
@@ -383,23 +416,33 @@ namespace OpenAstroAra.Test {
             night.GuiderStartFails = startFails;
             await ResumeAsync(night);
             await stopped.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            await night.WaitForStateAsync(then);
         }
 
+        // One Resume is enough, also when it comes before the guider has answered.
         [Test]
-        public async Task Stop_Mount_while_guiding_comes_back_after_Resume_ends_that_start_and_starts_no_countdown([Values] bool startFails) {
+        public async Task Stop_Mount_while_guiding_comes_back_after_Resume_ends_that_start_and_starts_no_countdown(
+                [Values] bool startFails, [Values] bool resumesAtOnce) {
             await using var night = await FlipNightRig.ConnectAsync(FlipNight());
-            await ResumeAndStopWhileGuidingComesBackAsync(night, () => night.PressStopMountAsync(), startFails);
-            await Task.Delay(300); // nothing follows
+            if (resumesAtOnce) {
+                await ResumeAndStopWhileGuidingComesBackAsync(night, async () => {
+                    await night.PressStopMountAsync();
+                    (night.During, night.GuiderStartFails) = (null, false);
+                    await ResumeAsync(night);
+                }, startFails, SequenceRunState.Completed);
+            } else {
+                await ResumeAndStopWhileGuidingComesBackAsync(night, () => night.PressStopMountAsync(), startFails);
+                await Task.Delay(300); // nothing follows
 
-            Assert.That(night.Timeline.Reverse().TakeWhile(e => e != "STOP MOUNT"), Is.EquivalentTo(AbortThenGuiderStop), night.TimelineText);
-            Assert.That(night.Guiding, Is.False);
-            Assert.That(night.Shutdown!.IsCountingDown, Is.False, "its end parks the mount");
+                Assert.That(night.Timeline.Reverse().TakeWhile(e => e != "STOP MOUNT"), Is.EquivalentTo(AbortThenGuiderStop), night.TimelineText);
+                Assert.That(night.Guiding, Is.False);
+                Assert.That(night.Shutdown!.IsCountingDown, Is.False, "its end parks the mount");
+
+                (night.During, night.GuiderStartFails) = (null, false);
+                await ResumeAsync(night);
+                await night.WaitForStateAsync(SequenceRunState.Completed);
+            }
             Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(MeridianFlipExecutor.GuidingNotRestartedTitle));
-
-            (night.During, night.GuiderStartFails) = (null, false);
-            await ResumeAsync(night);
-            await night.WaitForStateAsync(SequenceRunState.Completed);
             Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, "guiding stays owed");
         }
 
@@ -430,30 +473,51 @@ namespace OpenAstroAra.Test {
         }
 
         // The flip and its re-center are done when the weather comes: nothing failed, and the weather's own pause ends by itself.
+        // It can come again while the guiding that the flip owes comes back, and it stops the guider before it parks.
         [Test]
-        public async Task Bad_weather_in_the_autofocus_after_a_flip_keeps_its_own_pause_and_the_run_goes_on_by_itself([Values] bool guided) {
+        public async Task Bad_weather_in_the_autofocus_after_a_flip_keeps_its_own_pause_and_the_run_goes_on_by_itself(
+                [Values] bool guided, [Values("once", "again", "again, guider first")] string weather) {
             await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
                 FirstFlipConfirmed = true, UnattendedShutdown = true, Guiding = guided,
             });
             IReadOnlyList<Guid> paused = [];
-            night.During = async step => {
-                if (step == "autofocus") {
-                    paused = await night.Sequencer.PauseActiveRunsAsync(CancellationToken.None);
+            async Task WeatherAsync(bool parks) {
+                paused = await night.Sequencer.PauseActiveRunsAsync(CancellationToken.None);
+                if (parks) {
                     await night.ParkForSafetyAsync();
                 }
-            };
+            }
+            async Task ItsPauseStaysAsync() {
+                var waits = await night.WaitForAsync(s => s.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to pause");
+                await Task.Delay(300); // nothing follows
+                Assert.That(waits.State, Is.EqualTo(SequenceRunState.Paused));
+                Assert.That(night.Shutdown!.IsCountingDown, Is.False);
+                Assert.That(night.Notifications, Is.Empty);
+            }
+            async Task SafeAgainAsync() {
+                await night.UnparkAndTrackAsync();
+                Assert.That(await night.Sequencer.ResumeRunsAsync(paused, CancellationToken.None), Is.EqualTo(1));
+            }
+            night.During = step => step == "autofocus" ? WeatherAsync(parks: true) : Task.CompletedTask;
 
             await night.StartAsync();
-            var waits = await night.WaitForAsync(s => s.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to pause");
-            await Task.Delay(300); // nothing follows
-            Assert.That(waits.State, Is.EqualTo(SequenceRunState.Paused));
+            await ItsPauseStaysAsync();
             Assert.That(night.Timeline[^1], Is.EqualTo("mount park"), night.TimelineText);
-            Assert.That(night.Shutdown!.IsCountingDown, Is.False);
-            Assert.That(night.Notifications, Is.Empty);
 
             night.During = null;
-            await night.UnparkAndTrackAsync();
-            Assert.That(await night.Sequencer.ResumeRunsAsync(paused, CancellationToken.None), Is.EqualTo(1));
+            if (guided && weather != "once") {
+                var guiderFirst = weather != "again";
+                night.GuiderStartFails = guiderFirst;
+                night.During = step => step == "guider start" ? WeatherAsync(parks: !guiderFirst) : Task.CompletedTask;
+                await SafeAgainAsync();
+                await UntilAsync(() => night.Timeline.Contains("guider start"), "guiding to come back");
+                await ItsPauseStaysAsync();
+                (night.GuiderStartFails, night.During) = (false, null);
+                if (guiderFirst) {
+                    await night.ParkForSafetyAsync();
+                }
+            }
+            await SafeAgainAsync();
             await night.WaitForStateAsync(SequenceRunState.Completed);
             Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), "one flip: " + night.TimelineText);
             Assert.That(night.Frames.Select(f => f.Guiding), Is.All.EqualTo(guided));
@@ -487,21 +551,28 @@ namespace OpenAstroAra.Test {
         };
 
         // A calibration moves the mount with its pulses.
+        // In a parallel block nothing cancels the step: the guider's start answers a second later, also when Resume came already.
         [Test]
-        public async Task Stop_Mount_while_the_plan_starts_guiding_ends_the_calibration_and_Resume_calibrates_again() {
-            await using var night = await FlipNightRig.ConnectAsync(CalibratingNight());
+        public async Task Stop_Mount_while_the_plan_starts_guiding_ends_the_calibration_and_Resume_calibrates_again(
+                [Values] bool inParallel, [Values] bool resumesAtOnce) {
+            await using var night = await FlipNightRig.ConnectAsync(CalibratingNight() with { StartsGuidingInParallel = inParallel });
             night.Guider!.HoldCalibration = true;
             await night.StartAsync();
             await UntilAsync(() => night.Guider.State == FakeNightGuider.Calibrating, "the calibration");
 
             await night.PressStopMountAsync();
 
-            await UntilAsync(() => night.Guider.State == FakeNightGuider.Stopped, "the guider to stop");
-            await night.WaitForStateAsync(SequenceRunState.Paused);
-            Assert.That(night.Shutdown!.IsCountingDown, Is.False, "its end parks the mount");
+            if (!resumesAtOnce) {
+                await UntilAsync(() => night.Guider.State == FakeNightGuider.Stopped, "the guider to stop");
+                var waits = await night.WaitForStateAsync(SequenceRunState.Paused);
+                await Task.Delay(300);
+                Assert.That(night.Shutdown!.IsCountingDown, Is.False, "its end parks the mount");
+                Assert.That(waits.CurrentInstructionDescription, Does.Not.Contain("check the guider"), "it refused nothing");
+            }
             night.Guider.HoldCalibration = false;
             await ResumeAsync(night);
             await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(night.Shutdown!.IsCountingDown, Is.False);
             Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True);
         }
 

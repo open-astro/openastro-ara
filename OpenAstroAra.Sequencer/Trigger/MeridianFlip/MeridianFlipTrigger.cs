@@ -403,8 +403,11 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             Justification = "An error that escaped here would only mark the trigger failed, and the frames would go on unguided. Every fault is guiding that did not come back: the run waits for the user. A Stop is rethrown.")]
         private async Task BringGuidingBack(ISequenceContainer context, IProgress<ApplicationStatus> progress, CancellationToken token) {
             string? line = null;
+            var gate = ItemUtility.GetPauseGate(context);
+            var pause = gate?.InterruptToken ?? CancellationToken.None;
+            bool PauseCame() => pause.IsCancellationRequested || gate?.IsPauseRequested == true; // stays true after its Resume
             try {
-                if (await executor.RestoreGuiding(RecalibrateGuider, progress, token)) {
+                if (await executor.RestoreGuiding(RecalibrateGuider, progress, token, PauseCame)) {
                     _guidingOwed = false;
                     return;
                 }
@@ -414,13 +417,18 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 Logger.Error("Meridian Flip - Starting guiding again threw.", ex);
                 line = $"Guiding did not start ({ex.Message.TrimEnd('.', ' ')}) — check the guider, then press Resume to try again";
             }
+            // No flip is owed here (a failed flip's debt is settled before guiding is asked): the run waits as after
+            // a flip whose guiding did not come back, so a park while it waits holds the next Resume too.
+            _guidingLostAfterFlip = true;
+            if (PauseCame() && !(executor.MountStoppedByPerson && gate?.MountStopped == true)) {
+                // #2067 — the weather paused the run, and takes it on itself; or a person stopped the mount and pressed Resume
+                // already. Guiding stays owed: after the pause this trigger is asked again before the next frame.
+                return;
+            }
             if (executor.MountStoppedByPerson) {
                 line = "The mount was stopped, so guiding did not start. Press Resume to go on";
             }
             Logger.Error("Meridian Flip - Guiding did not start again. Pausing the sequence awaiting user attention again.");
-            // No flip is owed here (a failed flip's debt is settled before guiding is asked): the run waits as after
-            // a flip whose guiding did not come back, so a park while it waits holds the next Resume too.
-            _guidingLostAfterFlip = true;
             if (PauseAwaitingUser(context, progress, line, out var root, noClock: executor.MountStoppedByPerson)) {
                 return;
             }
