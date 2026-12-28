@@ -1221,7 +1221,9 @@ namespace OpenAstroAra.Test {
             switch (by) {
                 case "the mount stands":
                     device.IsSlewing = false;
-                    await WaitForAsync(() => svc.OwedAbortDue is null, "still owed to a mount that stands");
+                    clock.Advance(TimeSpan.FromMinutes(1)); // since the connect
+                    await WatchForAsync(device, clock, 16);
+                    Assert.That(svc.OwedAbortDue, Is.Null, "still owed to a mount that stands");
                     break;
                 case "a newer GoTo":
                     await svc.SlewAsync(new SlewRequestDto(7.0, 40.0), null, CancellationToken.None);

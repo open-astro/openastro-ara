@@ -989,8 +989,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public string Reason => reason;
         /// <summary>The move it stops, for the log; null for the watchdog's.</summary>
         public string? What => what;
-        /// <summary>A stop the mount did not take, wanted only until the mount is read standing still.</summary>
+        /// <summary>A stop the mount did not take, wanted only until the mount is seen standing still.</summary>
         public bool UntilStill { get; init; }
+        /// <summary>What the readings since then say about that. Only the refresh uses it.</summary>
+        public PolarAlignService.StillWatch Still { get; } = new();
         /// <summary>When it is due; <see cref="DateTimeOffset.MaxValue"/> while one is on its way.</summary>
         public DateTimeOffset At { get; set; }
     }
@@ -1898,8 +1900,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     /// <summary>#2067 — the mount did not take a Stop Mount, or another stop that nothing follows up: it may slew, park or look
-    /// for Home on by itself, so the stop is sent again until the mount takes one, a newer move, or is read standing still
-    /// (<see cref="ForgetLostStop"/>). A motor's own stop (<paramref name="motorStopOwed"/>) stands in for it only while Ara has
+    /// for Home on by itself, so the stop is sent again until the mount takes one, a newer move, or is seen standing still
+    /// (<see cref="ForgetLostStopOnceStill"/>). Not when the mount took a newer AbortSlew than this one (<paramref name="number"/>)
+    /// meanwhile. A motor's own stop (<paramref name="motorStopOwed"/>) stands in for it only while Ara has
     /// sent the mount no such move: on most mounts a MoveAxis 0 ends that motor and not the move.</summary>
     private void OweLostStop(MountStops stops, long epoch, long number, string reason, bool motorStopOwed) {
         lock (_abortReasonsGate) {
@@ -1912,8 +1915,26 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         LogAbortOwed(OwedStopRetry.TotalSeconds);
     }
 
-    /// <summary>#2067 — a reading that began after <paramref name="owed"/> was owed says that the mount does not slew.</summary>
-    private void ForgetLostStop(MountStops stops, OwedAbort owed) {
+    /// <summary>#2067 — how long the mount must be seen standing still before a lost stop is forgotten: longer than a driver may need
+    /// to report a slew that it was sent, and than a Find Home pauses between its two parts.</summary>
+    private static readonly TimeSpan LostStopStillFor = PolarAlignHomeWatch.StallAfter;
+
+    /// <summary>#2067 — forgets a lost stop once the mount has stood still for <see cref="LostStopStillFor"/>: at one place, and not
+    /// slewing, as the check of a Polar Align turn's stop sees it (<see cref="PolarAlignService.StillWatch"/>). "Does not slew" once is
+    /// no proof. Nor is anything a driver says in the time for which it may answer with the position it connected with. One look at
+    /// each refresh, and only while a stop is lost. <paramref name="slewing"/>: what the refresh read just now; null when unknown.</summary>
+    private void ForgetLostStopOnceStill(MountStops stops, OwedAbort owed, bool? slewing) {
+        if (ConnectedFor is not { } connected || connected < PolarAlignService.MovesMountConnectedFor) {
+            return;
+        }
+        var askedAt = LeaseClock.GetElapsedTime(0); // not the time of day: that one may be set
+        var r = ReadNowAsync(CancellationToken.None).GetAwaiter().GetResult();
+        PolarAlignService.StillReading? reading =
+            !PolarAlignService.UntrustedForStillness(r, DateTimeOffset.MinValue) && (r.Slewing ?? slewing) is bool slews
+                ? new(r.RaHours * 15.0, r.DecDegrees, slews, r.SampledAtUtc, r.SampledWithin, r.ValuesAlone) : null;
+        if (owed.Still.Note(reading, askedAt, LeaseClock.GetElapsedTime(0)) is not { } still || still < LostStopStillFor) {
+            return;
+        }
         lock (_abortReasonsGate) {
             if (stops.Abort == owed) {
                 stops.Abort = null;
@@ -2210,8 +2231,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 poseReason = PoseTrust.Reason;
             },
             AfterCommit: () => {
-                if (lostStop is not null && !_slewingUnread && runtime.State != "slewing") {
-                    ForgetLostStop(stops, lostStop);
+                if (lostStop is not null) {
+                    ForgetLostStopOnceStill(stops, lostStop, _slewingUnread ? null : runtime.State == "slewing");
                 }
                 if (poseFlagged && poseReason is not null) {
                     AfterPoseFlagged(poseReason);
