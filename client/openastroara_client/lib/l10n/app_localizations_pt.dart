@@ -11183,7 +11183,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarWaitingForMount =>
-      'The mount has just connected. Waiting half a minute before it moves…';
+      'Mount just connected: waiting half a minute…';
 
   @override
   String polarMeasuringPoint(int point, int total) {
@@ -26225,7 +26225,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarWaitingForMount =>
-      'A montagem acabou de se conectar. Aguardando meio minuto antes de movê-la…';
+      'Montagem recém-conectada: espera de meio minuto…';
 
   @override
   String polarMeasuringPoint(int point, int total) {

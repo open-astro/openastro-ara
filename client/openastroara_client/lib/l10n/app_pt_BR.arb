@@ -2996,7 +2996,7 @@
   "polarActionUnpark": "desestacionar a montagem",
   "polarActionReadMount": "ler a montagem",
   "polarMeasuring": "Medindo o eixo da montagem…",
-  "polarWaitingForMount": "A montagem acabou de se conectar. Aguardando meio minuto antes de movê-la…",
+  "polarWaitingForMount": "Montagem recém-conectada: espera de meio minuto…",
   "polarMeasuringPoint": "Medindo — ponto {point} de {total}",
   "polarReturningHome": "Voltando para Home…",
   "polarStoppedLine": "Alinhamento polar interrompido.",

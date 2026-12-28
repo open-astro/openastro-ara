@@ -11183,7 +11183,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get polarWaitingForMount =>
-      'The mount has just connected. Waiting half a minute before it moves…';
+      'Mount just connected: waiting half a minute…';
 
   @override
   String polarMeasuringPoint(int point, int total) {
