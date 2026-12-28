@@ -228,6 +228,42 @@ namespace OpenAstroAra.Test {
             Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo(stale));
         }
 
+        [TestCase(88, 10, 35, 20, "camera", Description = "the calibration's own look alone would allow 28°")]
+        [TestCase(88, 10, 10.8, 20, null)]
+        [TestCase(88, 10, 190.5, 20, null, Description = "a meridian flip")]
+        [TestCase(88, 30, 50, 88, "camera", Description = "a look that is not kept is compared too")]
+        [TestCase(20, 10, 35, 20, "camera")]
+        public void After_a_calibration_near_the_pole_a_turn_between_two_better_looks_is_noticed(
+                double calibrationDec, double first, double second, double secondDec, string? stale) {
+            Look(10, calibrationDec);
+            _svc.RecordCalibratedTonight();
+            Look(first, 20);
+            Assert.That(_svc.CalibrationTonightStale(), Is.Null, "within the limit so far");
+
+            Look(second, secondDec);
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo(stale));
+            RestartTheDaemon();
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo(stale));
+        }
+
+        [TestCase(89.9)]
+        [TestCase(-90)]
+        public void A_look_at_the_pole_itself_counts_as_none(double dec) {
+            // Rotate camera at the home position, before the first target.
+            Look(10, dec);
+            Assert.That(_store.GetCalibrationState().CameraAngle, Is.Null);
+            _svc.RecordCalibratedTonight();
+            Assert.That(_svc.CalibrationTonightStale(), Is.Null);
+
+            Look(10, 20);
+            Assert.That(_svc.CalibrationTonightStale(), Is.EqualTo("camera"), "nobody knows how it stood when the guider calibrated");
+
+            _svc.RecordCalibratedTonight();
+            Look(100, dec);
+            Look(10, 20);
+            Assert.That(_svc.CalibrationTonightStale(), Is.Null, "once");
+        }
+
         [Test]
         public void A_large_turn_is_noticed_near_the_pole_too_and_calibrates_once() {
             Look(10, 20);
