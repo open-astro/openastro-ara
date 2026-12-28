@@ -14,6 +14,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -198,7 +199,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Rain_right_after_a_safe_reading_does_not_wait_for_an_automatic_resume() {
             await rig.CloseForTheWeatherAsync();
-            rig.Shutter = ShutterState.ShutterOpen;
+            rig.Shutter = DomeShutter.Open;
             rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromMinutes(30);
             var sent = new TaskCompletionSource();
             rig.SafeIsSent = () => sent.Task;
@@ -217,7 +218,7 @@ namespace OpenAstroAra.Test {
             var arrived = new TaskCompletionSource();
             rig.Moving = () => arrived.Task;
             await rig.WeatherAsync(safe: false);
-            await DomeRigForSafety.UntilAsync(() => rig.Shutter == ShutterState.ShutterClosing, "the shutter to move");
+            await DomeRigForSafety.UntilAsync(() => rig.Shutter == DomeShutter.Closing, "the shutter to move");
 
             await rig.WeatherAsync(safe: true);
             await AWhileAsync();
@@ -226,13 +227,13 @@ namespace OpenAstroAra.Test {
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
 
             Assert.That(rig.DomeCommands, Is.EqualTo(CloseOnly));
-            Assert.That(rig.Shutter, Is.EqualTo(ShutterState.ShutterClosed));
+            Assert.That(rig.Shutter, Is.EqualTo(DomeShutter.Closed));
             Assert.That(rig.Titles[^2], Is.EqualTo(SafetyReactionService.DomeClosedTitle), "said before \"open the dome\", not after it");
         }
 
         [Test]
         public async Task A_closed_dome_gets_no_command() {
-            rig.Shutter = ShutterState.ShutterClosed;
+            rig.Shutter = DomeShutter.Closed;
             await rig.WeatherAsync(safe: false);
             await AWhileAsync();
 
@@ -309,7 +310,7 @@ namespace OpenAstroAra.Test {
         public async Task An_emergency_stop_while_the_shutter_closes_stops_it_and_nothing_moves_it_again() {
             rig.Moving = () => Task.Delay(Timeout.Infinite);
             await rig.WeatherAsync(safe: false);
-            await DomeRigForSafety.UntilAsync(() => rig.Shutter == ShutterState.ShutterClosing, "the shutter to move");
+            await DomeRigForSafety.UntilAsync(() => rig.Shutter == DomeShutter.Closing, "the shutter to move");
 
             rig.EmergencyStop();
             await rig.ToldAsync(SafetyReactionService.DomeNotClosedTitle);
@@ -396,7 +397,7 @@ namespace OpenAstroAra.Test {
         public async Task A_rig_with_no_dome_to_close_goes_on_by_itself_as_before(string how) {
             rig.DomeConnected = how == "no shutter";
             rig.DomeHasShutter = false;
-            rig.Shutter = how == "no shutter" ? ShutterState.ShutterNone : ShutterState.ShutterClosed; // what a shutterless dome reads
+            rig.Shutter = how == "no shutter" ? DomeShutter.None : DomeShutter.Closed; // what a shutterless dome reads
             if (how == "no dome") {
                 rig.Restart(dome: () => null);
             }
@@ -412,6 +413,28 @@ namespace OpenAstroAra.Test {
             rig.Sequencer.Verify(s => s.MarkPausedBehindDomeAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never, "Resume stays as it was");
         }
 
+        // Taken for "no shutter", the dome stayed open in the rain and nobody heard of it.
+        [Test]
+        public async Task A_dome_that_has_not_said_whether_it_has_a_shutter_is_closed_once_it_says_so() {
+            rig.DomeHasShutter = null;
+            await rig.WeatherAsync(safe: false);
+            await AWhileAsync();
+            Assert.That(rig.Notices[0].Message, Does.Contain("Ara has no contact with the dome: check that it is closed."));
+            Assert.That(rig.DomeCommands, Is.Empty);
+
+            rig.DomeHasShutter = true;
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+            Assert.That(rig.DomeCommands.Single(), Is.EqualTo("close"));
+        }
+
+        [Test]
+        public async Task A_dome_that_goes_away_before_its_close_is_named_as_out_of_contact() {
+            rig.ShutterFails = _ => new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "gone");
+            await rig.WeatherAsync(safe: false);
+            await rig.ToldAsync(SafetyReactionService.DomeNotClosedTitle);
+            Assert.That(Told(SafetyReactionService.DomeNotClosedTitle).Message, Does.Contain("the dome did not close: Ara lost contact with the dome."));
+        }
+
         // ─── safe again ───
 
         [TestCase("closed", SafetyReactionService.DomeClosedLine)]
@@ -419,17 +442,19 @@ namespace OpenAstroAra.Test {
         [TestCase("closing", SafetyReactionService.DomeNotFullyOpenLine)]
         [TestCase("error", SafetyReactionService.DomeNotFullyOpenLine)]
         [TestCase("none", SafetyReactionService.DomeNotFullyOpenLine)]
+        [TestCase("does not say", SafetyReactionService.DomeNotFullyOpenLine)]
         [TestCase("out of reach", SafetyReactionService.DomeNotSeenLine)]
         [TestCase("disconnected since", SafetyReactionService.DomeNotSeenLine)]
         public async Task The_plan_goes_on_by_itself_only_under_a_dome_that_reads_fully_open(string dome, string line) {
             await rig.CloseForTheWeatherAsync();
             var before = rig.Commands.Count;
             rig.Shutter = dome switch {
-                "opening" => ShutterState.ShutterOpening,
-                "closing" => ShutterState.ShutterClosing,
-                "error" => ShutterState.ShutterError,
-                "none" => ShutterState.ShutterNone,
-                _ => ShutterState.ShutterClosed,
+                "opening" => DomeShutter.Opening,
+                "closing" => DomeShutter.Closing,
+                "error" => DomeShutter.Error,
+                "none" => DomeShutter.None,
+                "does not say" => DomeShutter.Unknown,
+                _ => DomeShutter.Closed,
             };
             rig.DomeConnected = dome is not ("out of reach" or "disconnected since");
             rig.DomeLost = dome == "out of reach";
@@ -448,7 +473,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_dome_the_person_opened_in_time_lets_the_plan_go_on_by_itself() {
             await rig.CloseForTheWeatherAsync();
-            rig.Shutter = ShutterState.ShutterOpen;
+            rig.Shutter = DomeShutter.Open;
             var before = rig.Commands.Count;
 
             await rig.WeatherAsync(safe: true);
@@ -464,7 +489,7 @@ namespace OpenAstroAra.Test {
             await rig.ToldAsync(SafetyReactionService.DomeStillOpenTitle);
             rig.ParkThrows = null;
             rig.Note("park");
-            rig.OnUnpark = () => rig.Shutter = ShutterState.ShutterClosing;
+            rig.OnUnpark = () => rig.Shutter = DomeShutter.Closing;
 
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
@@ -515,7 +540,7 @@ namespace OpenAstroAra.Test {
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
 
-            rig.Shutter = ShutterState.ShutterOpen; // the person opens it, and it rains again
+            rig.Shutter = DomeShutter.Open; // the person opens it, and it rains again
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => rig.DomeCommands.Count == 2, "the dome to close again");
         }
@@ -578,14 +603,14 @@ namespace OpenAstroAra.Test {
             var motor = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             rig.Moving = () => motor.Task;
             await rig.WeatherAsync(safe: false);
-            await DomeRigForSafety.UntilAsync(() => rig.Shutter == ShutterState.ShutterClosing, "the shutter to move");
+            await DomeRigForSafety.UntilAsync(() => rig.Shutter == DomeShutter.Closing, "the shutter to move");
             await rig.WeatherAsync(safe: true);
             await AWhileAsync(); // the countdown is over, and waits for the shutter
             await rig.WeatherAsync(safe: false);
             await AWhileAsync();
             await rig.WeatherAsync(safe: true);
 
-            rig.Shutter = ShutterState.ShutterOpen; // it never closed, and the person opened it again
+            rig.Shutter = DomeShutter.Open; // it never closed, and the person opened it again
             motor.SetException(new InvalidOperationException("the motor is blocked"));
             await rig.ToldAsync(Resumed);
         }
@@ -596,7 +621,7 @@ namespace OpenAstroAra.Test {
             rig.Sequencer.Setup(s => s.MarkPausedBehindDomeAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => [rig.Run]);
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => []);
             await rig.CloseForTheWeatherAsync();
-            rig.Shutter = ShutterState.ShutterOpen;
+            rig.Shutter = DomeShutter.Open;
 
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync(Resumed);
@@ -649,7 +674,7 @@ namespace OpenAstroAra.Test {
             await rig.StationAsync(Reads(95));
             if (withDome) {
                 await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
-                rig.Shutter = ShutterState.ShutterOpen;
+                rig.Shutter = DomeShutter.Open;
             }
             var before = rig.Commands.Count;
             rig.WeatherLimits = how != "limits off";
@@ -775,7 +800,7 @@ namespace OpenAstroAra.Test {
             if (dome != "none" && !await SoonAsync(() => rig.Titles.Contains(SafetyReactionService.DomeClosedTitle))) {
                 return Fault("the dome did not close");
             }
-            rig.Shutter = dome == "open" ? ShutterState.ShutterOpen : rig.Shutter;
+            rig.Shutter = dome == "open" ? DomeShutter.Open : rig.Shutter;
 
             // The person does what Ara says until nothing changes any more; or what is lost comes back, and it is dry.
             var done = false;
@@ -808,7 +833,7 @@ namespace OpenAstroAra.Test {
                 if (rig.Safety.ThePersonResumes(out _).Line != SafetyReactionService.DomeClosedLine) {
                     return Fault("Resume does not ask for the dome");
                 }
-                rig.Shutter = ShutterState.ShutterOpen;
+                rig.Shutter = DomeShutter.Open;
             }
             if (rig.Safety.ThePersonResumes(out _) != (null, false)) {
                 return Fault("Resume does not work: " + rig.Safety.ThePersonResumes(out _));

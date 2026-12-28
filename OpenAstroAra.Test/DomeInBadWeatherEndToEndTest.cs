@@ -18,6 +18,7 @@ using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.PlateSolving.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -162,7 +163,7 @@ namespace OpenAstroAra.Test {
             await StartAsync();
             await ItRainsAsync();
             Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedOnTheParkedMount));
-            Assert.That(gear.Reads, Is.EqualTo(ShutterState.ShutterClosed));
+            Assert.That(gear.Reads, Is.EqualTo(DomeShutter.Closed));
 
             await ItIsSafeAgainAsync();
             NothingMoved("the dome is closed");
@@ -175,7 +176,7 @@ namespace OpenAstroAra.Test {
             NothingMoved("the Resume was refused");
             Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
 
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             await ResumeAsync();
             await ResumeAsync(); // a second tap
             await CompletedAsync();
@@ -194,12 +195,12 @@ namespace OpenAstroAra.Test {
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
             switch (dome) {
-                case "opening": await gear.ByHandAsync(AscomShutter.Opening, ShutterState.ShutterOpening); break;
-                case "closing": await gear.ByHandAsync(AscomShutter.Closing, ShutterState.ShutterClosing); break;
-                case "error": await gear.ByHandAsync(AscomShutter.Error, ShutterState.ShutterError); break;
+                case "opening": await gear.ByHandAsync(AscomShutter.Opening, DomeShutter.Opening); break;
+                case "closing": await gear.ByHandAsync(AscomShutter.Closing, DomeShutter.Closing); break;
+                case "error": await gear.ByHandAsync(AscomShutter.Error, DomeShutter.Error); break;
                 default:
                     gear.Shutter.Goes();
-                    await gear.DomeReadsAsync(ShutterState.ShutterNone);
+                    await gear.DomeReadsAsync(null);
                     break;
             }
 
@@ -246,7 +247,7 @@ namespace OpenAstroAra.Test {
             Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.DomeClosedLine));
             NothingMoved("the dome is closed");
 
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             await ResumeAsync();
             await CompletedAsync();
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
@@ -263,7 +264,7 @@ namespace OpenAstroAra.Test {
             Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.StillUnsafeLine), "a lost monitor is no word of the person");
             rig.MonitorLost = false;
             await rig.WeatherAsync(safe: null);
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             await DomeRigForSafety.AWhileAsync();
             NothingMoved("nobody pressed Resume");
 
@@ -342,7 +343,7 @@ namespace OpenAstroAra.Test {
 
             // The dome goes, comes back closed, and it is safe all the time.
             gear.Shutter.Goes();
-            await gear.DomeReadsAsync(ShutterState.ShutterNone);
+            await gear.DomeReadsAsync(null);
             await rig.WeatherAsync(safe: true);
             await RefusedAsync();
             await gear.ConnectTheDomeAsync();
@@ -362,10 +363,10 @@ namespace OpenAstroAra.Test {
             NothingMoved("the dome was closed all the time");
 
             // The person opens it, and the plan goes on by itself after a short shower.
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => gear.Shutter.Commands.Count == 2, "the dome to close again");
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             await rig.WeatherAsync(safe: true);
             await CompletedAsync();
 
@@ -381,7 +382,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await sequencer.ResumeRunsAsync([id], bySafety: true, CancellationToken.None), Is.Zero);
             Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
 
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             Assert.That(await sequencer.ResumeRunsAsync([id], CancellationToken.None), Is.Zero, "#2368: the sky is unsafe, and the mount parked");
             Assert.That(await sequencer.ResumeRunsAsync([id], bySafety: true, CancellationToken.None), Is.EqualTo(1), "it is still the weather reaction's");
         }
@@ -475,7 +476,7 @@ namespace OpenAstroAra.Test {
         public async Task A_Resume_before_the_automatic_one_unparks_the_mount_too() {
             await StartAsync();
             await ItRainsAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromHours(1);
             await rig.WeatherAsync(safe: true);
 
@@ -506,7 +507,7 @@ namespace OpenAstroAra.Test {
             await StartAsync();
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             gear.Mount.Fake.OnCommand = () => throw new InvalidOperationException("the brake is on");
 
             await ResumeAsync();
@@ -527,10 +528,10 @@ namespace OpenAstroAra.Test {
             await StartAsync();
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             gear.Driver.OnUnpark = () => {
                 gear.Shutter.ByHand(AscomShutter.Closing);
-                SpinWait.SpinUntil(() => gear.Reads == ShutterState.ShutterClosing, TimeSpan.FromSeconds(5));
+                SpinWait.SpinUntil(() => gear.Reads == DomeShutter.Closing, TimeSpan.FromSeconds(5));
             };
 
             await ResumeAsync();
@@ -546,7 +547,7 @@ namespace OpenAstroAra.Test {
             await StartAsync();
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             gear.Driver.StaysParked = true; // the unpark is still waited for
             await ResumeAsync();
             await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
@@ -556,7 +557,7 @@ namespace OpenAstroAra.Test {
             await PausedAsync();
 
             Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedTwiceOnTheParkedMount));
-            await gear.DomeReadsAsync(ShutterState.ShutterClosed);
+            await gear.DomeReadsAsync(DomeShutter.Closed);
             await RefusedAsync();
         }
 
@@ -565,7 +566,7 @@ namespace OpenAstroAra.Test {
             await StartAsync();
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             gear.Driver.StaysParked = true;
             await ResumeAsync();
             await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
@@ -606,7 +607,7 @@ namespace OpenAstroAra.Test {
                 });
             var stopAtTheNextLook = false;
             var domeClosed = false;
-            await gear.ByHandAsync(AscomShutter.Closed, ShutterState.ShutterClosed);
+            await gear.ByHandAsync(AscomShutter.Closed, DomeShutter.Closed);
             rig.Restart(sequencer: () => {
                 if (stopAtTheNextLook) {
                     stopAtTheNextLook = false;
@@ -645,7 +646,7 @@ namespace OpenAstroAra.Test {
             gear.Mount.Fake.OnAbort = () => Thread.Sleep(abortTakesMs);
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             gear.Driver.StaysParked = true;
             await ResumeAsync();
             await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
@@ -669,7 +670,7 @@ namespace OpenAstroAra.Test {
             await StartAsync(withFrame: true);
             await rig.CloseForTheWeatherAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
 
             await ResumeAsync();
             await DomeRigForSafety.AWhileAsync();
@@ -685,14 +686,14 @@ namespace OpenAstroAra.Test {
             await StartAsync(withFrame: true);
             await rig.CloseForTheWeatherAsync();
             await ItIsSafeAgainAsync();
-            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
             await ResumeAsync();
 
             if (rain) {
                 await rig.WeatherAsync(safe: false);
                 await DomeRigForSafety.UntilAsync(() => gear.Shutter.Commands.Count == 2, "the dome to close again");
             } else {
-                await gear.ByHandAsync(AscomShutter.Closed, ShutterState.ShutterClosed);
+                await gear.ByHandAsync(AscomShutter.Closed, DomeShutter.Closed);
             }
             FrameInHand.Ends.SetResult();
             await UntilAsync(s => s?.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the pause");
@@ -700,7 +701,7 @@ namespace OpenAstroAra.Test {
 
             NothingMoved("the dome is closed");
             Assert.That(await StateAsync(), Is.EqualTo(rain ? SequenceRunState.Paused : SequenceRunState.PausedAwaitingUser));
-            await gear.DomeReadsAsync(ShutterState.ShutterClosed);
+            await gear.DomeReadsAsync(DomeShutter.Closed);
             await RefusedAsync();
         }
 

@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -29,11 +29,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
     [JsonObject(MemberSerialization.OptIn)]
     public class ParkDome : SequenceItem, IValidatable {
 
-        public ParkDome(IDomeMediator domeMediator) {
-            this.domeMediator = domeMediator;
+        public ParkDome(IDomeRole dome) {
+            this.dome = dome;
         }
 
-        private ParkDome(ParkDome cloneMe) : this(cloneMe.domeMediator) {
+        private ParkDome(ParkDome cloneMe) : this(cloneMe.dome) {
             CopyMetaData(cloneMe);
         }
 
@@ -41,7 +41,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             return new ParkDome(this);
         }
 
-        private IDomeMediator domeMediator;
+        private readonly IDomeRole dome;
         private IList<string> issues = new List<string>();
 
         public IList<string> Issues {
@@ -52,15 +52,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             }
         }
 
-        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (!await domeMediator.Park(token)) {
-                throw new SequenceEntityFailedException("Failed to park dome");
-            }
-        }
+        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => dome.ParkAsync(token);
 
         public bool Validate() {
             var i = new List<string>();
-            if (!domeMediator.GetInfo().Connected) {
+            if (!dome.GetReading().Connected) {
                 i.Add(Loc.Instance["LblDomeNotConnected"]);
             }
             Issues = i;

@@ -134,7 +134,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             RigOccupancy? occupancy = null,
             IPolarAlignerService? polarAligner = null,
             HostGoingDown? goingDown = null,
-            Func<IDomeMediator?>? dome = null,
+            Func<IDomePort?>? dome = null,
             Func<long>? emergencyStops = null,
             Func<bool>? shutdownLadderRuns = null) {
         _goingDown = goingDown;

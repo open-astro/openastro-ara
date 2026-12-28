@@ -73,7 +73,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     private readonly ITelescopeMediator telescopeMediator;
     private readonly IGuiderMediator guiderMediator;
     private readonly ICenteringService centeringService;
-    private readonly IDomeMediator domeMediator;
+    private readonly IDomeRole dome;
     private readonly IDomeFollower domeFollower;
     // §58.9 collaborators — nullable so the pre-§58.9 ctor (kept for the existing tests + any
     // direct construction) still works; DI always supplies them. With any of them absent the
@@ -138,9 +138,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             ITelescopeMediator telescopeMediator,
             IGuiderMediator guiderMediator,
             ICenteringService centeringService,
-            IDomeMediator domeMediator,
+            IDomeRole dome,
             IDomeFollower domeFollower)
-        : this(profileService, telescopeMediator, guiderMediator, centeringService, domeMediator,
+        : this(profileService, telescopeMediator, guiderMediator, centeringService, dome,
             domeFollower, null, null, null, null, null) {
     }
 
@@ -149,7 +149,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             ITelescopeMediator telescopeMediator,
             IGuiderMediator guiderMediator,
             ICenteringService centeringService,
-            IDomeMediator domeMediator,
+            IDomeRole dome,
             IDomeFollower domeFollower,
             IProfileStore? profileStore,
             INotificationService? notifications,
@@ -162,7 +162,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         this.telescopeMediator = telescopeMediator;
         this.guiderMediator = guiderMediator;
         this.centeringService = centeringService;
-        this.domeMediator = domeMediator;
+        this.dome = dome;
         this.domeFollower = domeFollower;
         this.profileStore = profileStore;
         this.notifications = notifications;
@@ -811,8 +811,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort post-flip dome sync: a dome driver fault must degrade to a warning + continue (the imaging payload doesn't depend on the dome being perfectly aligned this instant), not abort the flip. Cancellation is rethrown. CA1031's log-and-recover boundary applies.")]
     private async Task SynchronizeDome(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var domeInfo = domeMediator.GetInfo();
-        if (!domeInfo.Connected || !domeInfo.CanSetAzimuth) {
+        if (dome.GetReading() is not { Connected: true, CanSetAzimuth: true }) {
             return;
         }
 

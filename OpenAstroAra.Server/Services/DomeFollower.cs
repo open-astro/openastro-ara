@@ -24,6 +24,7 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using System;
 using System.ComponentModel;
 using System.Threading;
@@ -83,17 +84,17 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>True while the setting is on and the dome is connected.</summary>
-    public bool IsFollowing => _store.GetDomeSettings().FollowMount && _dome.GetInfo().Connected;
+    public bool IsFollowing => _store.GetDomeSettings().FollowMount && _dome.GetStatus().Connected;
 
     public bool IsSynchronized {
         get {
             try {
-                var dome = _dome.GetInfo();
+                var dome = _dome.GetStatus();
                 var tel = _telescope.GetInfo();
-                if (!IsFollowing || !dome.Connected || !tel.Connected || tel.Coordinates is null || double.IsNaN(dome.Azimuth)) {
+                if (!IsFollowing || !dome.Connected || !tel.Connected || tel.Coordinates is null || dome.AzimuthDeg is not { } azimuth) {
                     return false;
                 }
-                return TryFollowTarget(tel, out var target) && IsDomeWithinTolerance(Angle.ByDegree(dome.Azimuth), target);
+                return TryFollowTarget(tel, out var target) && IsDomeWithinTolerance(Angle.ByDegree(azimuth), target);
             } catch (InvalidOperationException) {
                 return false;
             }
@@ -102,11 +103,14 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
 
     /// <summary>Turn following on. Throws InvalidOperationException with the reason when it cannot.</summary>
     public Task Start() {
-        var dome = _dome.GetInfo();
+        var dome = _dome.GetStatus();
         if (!dome.Connected) {
             throw new InvalidOperationException("The dome is not connected.");
         }
-        if (!dome.CanSetAzimuth) {
+        if (dome.CanSetAzimuth is not { } can) {
+            throw new InvalidOperationException("The dome has not said yet whether it can turn to an azimuth. Try again in a moment.");
+        }
+        if (!can) {
             throw new InvalidOperationException("This dome cannot turn to an azimuth, so it cannot follow the mount.");
         }
         var next = _store.GetDomeSettings() with { FollowMount = true };
@@ -156,15 +160,16 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
         if (_disposed || !_store.GetDomeSettings().FollowMount) {
             return;
         }
-        var dome = _dome.GetInfo();
+        var dome = _dome.GetStatus();
         if (!dome.Connected) {
             return;
         }
-        if (!dome.CanSetAzimuth) {
+        if (dome.CanSetAzimuth == false) {
             TurnOff("the dome cannot set its azimuth");
             return;
         }
-        if (dome.Slewing || dome.ShutterStatus is ShutterState.ShutterOpening or ShutterState.ShutterClosing || double.IsNaN(dome.Azimuth)) {
+        // Not said yet, right after a connect, or not readable now: nothing is sent, and the next tick looks again.
+        if (dome.CanSetAzimuth is null || dome.Slewing != false || dome.Shutter is DomeShutter.Opening or DomeShutter.Closing || dome.AzimuthDeg is not { } azimuth) {
             return;
         }
         var tel = _telescope.GetInfo();
@@ -186,7 +191,7 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
             return;
         }
         var force = !tel.Slewing && (_mountWasSlewing || flipped);
-        if (!force && IsDomeWithinTolerance(Angle.ByDegree(dome.Azimuth), target)) {
+        if (!force && IsDomeWithinTolerance(Angle.ByDegree(azimuth), target)) {
             return;
         }
         CancellationToken token;
@@ -250,6 +255,8 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
             _failureShown = false;
         } catch (OperationCanceledException) {
             // TurnOff() or the daemon shutting down.
+        } catch (EquipmentRefusedException ex) when (ex.Cause == EquipmentRefusalCause.NotConnected) {
+            // The dome went away since the look at it: its own alarm says so.
         } catch (Exception ex) {
             LogSlewFailed(ex);
             if (!_failureShown) {
@@ -278,9 +285,9 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
     }
 
     private bool IsSettled() {
-        var dome = _dome.GetInfo();
+        var dome = _dome.GetStatus();
         var tel = _telescope.GetInfo();
-        return !dome.Slewing && !tel.Slewing && IsSynchronized;
+        return dome.Slewing == false && !tel.Slewing && IsSynchronized;
     }
 
     public async Task<bool> TriggerTelescopeSync(CancellationToken cancellationToken) {
@@ -294,9 +301,9 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
     // Centering and the sequencer's Synchronize dome act only on a false result, so a sync the geometry cannot work
     // out or the dome does not finish is false, not an exception. A cancel still throws.
     public async Task<bool> SyncToScopeCoordinates(Coordinates coordinates, PierSide sideOfPier, CancellationToken cancellationToken) {
-        var dome = _dome.GetInfo();
+        var dome = _dome.GetStatus();
         // No dome radius: the geometry was never set, and its radius check would refuse it with an error pill.
-        if (!dome.Connected || !dome.CanSetAzimuth || _profile.ActiveProfile.DomeSettings.DomeRadiusMm <= 0) {
+        if (!dome.Connected || dome.CanSetAzimuth != true || _profile.ActiveProfile.DomeSettings.DomeRadiusMm <= 0) {
             return false;
         }
         if (PierSideMissing(sideOfPier)) {
@@ -312,7 +319,8 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
         }
         await _moveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try {
-            return await _dome.FollowSlewAsync(target.Azimuth.Degree, cancellationToken).ConfigureAwait(false);
+            await _dome.FollowSlewAsync(target.Azimuth.Degree, cancellationToken).ConfigureAwait(false);
+            return true;
         } catch (SequenceEntityFailedException ex) {
             LogSyncFailed(ex);
             return false;

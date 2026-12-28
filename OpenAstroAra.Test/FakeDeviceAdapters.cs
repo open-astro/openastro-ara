@@ -229,9 +229,11 @@ namespace OpenAstroAra.Test {
         public Func<bool> CanSetShutterScript { get; init; } = () => true;
         public bool CanSetShutter => CanSetShutterScript();
         public bool CanSetAzimuth { get; init; } = true;
+        /// <summary>False: the dome says that it can neither park nor find its home position.</summary>
+        public bool CanRest { get; init; } = true;
         public bool CanSyncAzimuth => true;
-        public bool CanPark => true;
-        public bool CanFindHome => true;
+        public bool CanPark => CanRest;
+        public bool CanFindHome => CanRest;
         public bool CanSetPark => true;
         public void SlewToAzimuth(double azimuth) => OnCommand?.Invoke();
         public void SyncToAzimuth(double azimuth) { }

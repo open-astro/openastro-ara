@@ -173,7 +173,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
             ISwitchRole? switches = null,
-            IDomeMediator? domeMediator = null,
+            IDomeRole? dome = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
             IProfileService? profileService = null,
@@ -190,7 +190,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
         Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, cameraMediator, rotatorMediator,
-            switches, domeMediator, domeFollower, filterWheelMediator,
+            switches, dome, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
             guidingRestartRecenter, equipmentConnections, constructorOverrides: null);
@@ -209,7 +209,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
             ISwitchRole? switches = null,
-            IDomeMediator? domeMediator = null,
+            IDomeRole? dome = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
             IProfileService? profileService = null,
@@ -249,7 +249,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         imagingMediator ??= new HeadlessImagingMediator();
         rotatorMediator ??= new HeadlessRotatorMediator();
         switches ??= new UnwiredSwitches();
-        domeMediator ??= new HeadlessDomeMediator();
+        dome ??= new NoDome();
         // §38k-21 — the one non-mediator dependency a dome instruction needs.
         domeFollower ??= new HeadlessDomeFollower();
         // §38k-22 — the filter wheel (SwitchFilter and the autofocus triggers take it) and the profile stub.
@@ -344,19 +344,19 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // §38k-17 — switch instruction. SetSwitchValue depends only on
             // ISwitchRole.
             [typeof(SetSwitchValue)] = () => new SetSwitchValue(switches),
-            // §38k-18 — dome instructions. Five depend only on IDomeMediator;
+            // §38k-18 — dome instructions. Five depend only on IDomeRole;
             // Enable/DisableDomeSynchronization also take the telescope stub.
             // (SynchronizeDome follows below: it also needs an IDomeFollower.)
-            [typeof(OpenDomeShutter)] = () => new OpenDomeShutter(domeMediator),
-            [typeof(CloseDomeShutter)] = () => new CloseDomeShutter(domeMediator),
-            [typeof(ParkDome)] = () => new ParkDome(domeMediator),
-            [typeof(FindHomeDome)] = () => new FindHomeDome(domeMediator),
-            [typeof(SlewDomeAzimuth)] = () => new SlewDomeAzimuth(domeMediator),
-            [typeof(EnableDomeSynchronization)] = () => new EnableDomeSynchronization(domeMediator, telescopeMediator),
-            [typeof(DisableDomeSynchronization)] = () => new DisableDomeSynchronization(domeMediator, telescopeMediator),
+            [typeof(OpenDomeShutter)] = () => new OpenDomeShutter(dome),
+            [typeof(CloseDomeShutter)] = () => new CloseDomeShutter(dome),
+            [typeof(ParkDome)] = () => new ParkDome(dome),
+            [typeof(FindHomeDome)] = () => new FindHomeDome(dome),
+            [typeof(SlewDomeAzimuth)] = () => new SlewDomeAzimuth(dome),
+            [typeof(EnableDomeSynchronization)] = () => new EnableDomeSynchronization(dome, telescopeMediator),
+            [typeof(DisableDomeSynchronization)] = () => new DisableDomeSynchronization(dome, telescopeMediator),
             // §38k-21 — SynchronizeDome needs an IDomeFollower; the daemon passes the real
             // DomeFollower (#1689), the factory default is the headless stub.
-            [typeof(SynchronizeDome)] = () => new SynchronizeDome(domeMediator, domeFollower, telescopeMediator),
+            [typeof(SynchronizeDome)] = () => new SynchronizeDome(dome, domeFollower, telescopeMediator),
             // §38k-22 — filter-wheel instruction. SwitchFilter needs
             // IProfileService (filter list) + IFilterWheelMediator.
             [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheelMediator),
@@ -480,6 +480,20 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         public Task MoveByAsync(int steps, CancellationToken ct) => throw Unwired();
         private static EquipmentRefusedException Unwired() =>
             new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a focuser");
+    }
+
+    // The default when no dome is handed in: the prototypes construct, and a run refuses.
+    private sealed class NoDome : IDomeRole {
+        public DomeReading GetReading() => default;
+        public Task OpenShutterAsync(CancellationToken ct) => throw Unwired();
+        public Task CloseShutterAsync(CancellationToken ct) => throw Unwired();
+        public Task ParkAsync(CancellationToken ct) => throw Unwired();
+        public Task FindHomeAsync(CancellationToken ct) => throw Unwired();
+        public Task SlewToAzimuthAsync(double azimuthDeg, CancellationToken ct) => throw Unwired();
+        public Task EnableFollowingAsync(CancellationToken ct) => throw Unwired();
+        public Task DisableFollowingAsync(CancellationToken ct) => throw Unwired();
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a dome");
     }
 
     // The default when no connections are handed in: the prototypes construct, and a run refuses.
