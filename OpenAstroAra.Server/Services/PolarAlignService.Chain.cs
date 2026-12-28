@@ -188,8 +188,10 @@ namespace OpenAstroAra.Server.Services {
                 throw new RoutineFailedException(HomeFailed, HomeFailedMessage);
             }
             ThrowIfRunEnded(gen);
-            if (leavesForHome && _motionControl.SessionEpoch == session) {
-                end.MountSession = session; // it was seen to go Home on this connection, as MountPoseTrust.HomeSearchMayTrust asks
+            if (leavesForHome) {
+                // It was seen to go Home on this connection, as MountPoseTrust.HomeSearchMayTrust asks. A connection that is newer
+                // still leaves the position unverified.
+                end.MountSession = session;
             }
             EndMotion();
             CounterweightIsDown();
