@@ -32,7 +32,11 @@ internal sealed class PierSideWatch {
     private const double MovedHours = 1.0 / 15.0;
 
     private string? _deviceId;
-    private bool _westBeforeMeridian;
+
+    /// <summary>What the driver said before the meridian, since the mount last moved: "west" once it said so, else its last
+    /// word, which can be "unknown". Null when the mount was not seen there.</summary>
+    public PierSide? SideBeforeMeridian { get; private set; }
+
     private double _raHours;
     private double _hourAngleHours;
 
@@ -45,17 +49,20 @@ internal sealed class PierSideWatch {
             _deviceId = deviceId;
         }
         if (raHours is double ra && hourAngleHours is double hourAngle && double.IsFinite(ra) && double.IsFinite(hourAngle)) {
-            if (_westBeforeMeridian && Apart(ra, _raHours) > MovedHours && Apart(hourAngle, _hourAngleHours) > MovedHours) {
+            if (SideBeforeMeridian is not null && Apart(ra, _raHours) > MovedHours && Apart(hourAngle, _hourAngleHours) > MovedHours) {
                 NoteMoved();
             }
-            _westBeforeMeridian |= !slewing && reported == PierSide.pierWest && hourAngle < 0;
+            if (!slewing && hourAngle < 0 && SideBeforeMeridian != PierSide.pierWest
+                    && (SideBeforeMeridian is null || reported != PierSide.pierUnknown)) {
+                SideBeforeMeridian = reported;
+            }
             (_raHours, _hourAngleHours) = (ra, hourAngle);
         }
-        return _westBeforeMeridian && reported == PierSide.pierEast ? PierSide.pierWest : reported;
+        return SideBeforeMeridian == PierSide.pierWest && reported == PierSide.pierEast ? PierSide.pierWest : reported;
     }
 
     /// <summary>A go-to arrived: the driver's word counts again.</summary>
-    public void NoteMoved() => _westBeforeMeridian = false;
+    public void NoteMoved() => SideBeforeMeridian = null;
 
     private static double Apart(double a, double b) {
         var d = Math.Abs(a - b) % 24.0;

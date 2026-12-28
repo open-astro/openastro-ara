@@ -77,6 +77,41 @@ namespace OpenAstroAra.Test {
             AssertFlippedOnceBeforeTheNextFrame(night, framesBefore: 2);
         }
 
+        // #2356: the go-to comes 10 minutes before the meridian, and the first frame after the whole flip window. The flip trigger
+        // is on the target's imaging loop, so its first question comes there.
+        [TestCase("switched off", 20)]
+        [TestCase("switched off", 150)]
+        [TestCase("not reported", 20)]
+        [TestCase("not reported", 150)]
+        [TestCase("known", 20)]
+        [TestCase("known", 150)]
+        public async Task A_run_that_crosses_the_meridian_between_its_go_to_and_its_first_frame_flips_before_that_frame(string pierSide, double untilMinutes) {
+            var mount = pierSide switch {
+                "switched off" => FakeGemBehaviour.HourAngle, "not reported" => FakeGemBehaviour.Unknown, _ => FakeGemBehaviour.Physical,
+            };
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(mount, TimeSpan.FromMinutes(-10)) {
+                Frames = 3, TargetBlock = true, UseSideOfPier = pierSide != "switched off", StallAfterGoToUntil = TimeSpan.FromMinutes(untilMinutes),
+            });
+            await night.StartAsync();
+            var done = await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(done.InstructionsCompleted, Is.EqualTo(4));
+            Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), night.TimelineText);
+            Assert.That(night.Timeline.Count(e => e == "recentre"), Is.EqualTo(1), "one flip. " + night.TimelineText);
+            Assert.That(night.Telescope.GetInfo().SideBeforeMeridian, Is.Null, "the flip moved the mount");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_run_whose_go_to_comes_after_the_meridian_does_not_flip(bool noSideReported) {
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(noSideReported ? FakeGemBehaviour.Unknown : FakeGemBehaviour.HourAngle,
+                    TimeSpan.FromMinutes(15)) {
+                Frames = 3, TargetBlock = true, UseSideOfPier = noSideReported, StallAfterGoToUntil = TimeSpan.FromMinutes(30),
+            });
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(night.Timeline, Has.None.EqualTo("recentre"), night.TimelineText);
+        }
+
         [TestCase(true, false)]
         [TestCase(true, true)]
         [TestCase(false, false)]

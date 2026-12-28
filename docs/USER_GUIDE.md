@@ -742,8 +742,8 @@ Ara assumes you're asleep while it works:
   Leave it on for a mount whose driver works the side out from the hour angle: Ara remembers the side
   the mount was on before the meridian. With the switch off, Ara flips by time alone and does
   not check the pier side afterwards, so watch a flip by eye. The other flip checks stay on.
-  When clouds or a pause hold a plan past the whole flip time, Ara flips before the next frame if the plan
-  was on this target before the meridian. If a go-to turned the mount in the meantime, it stays
+  When clouds, a pause or a long wait before the first frame (cooling, autofocus) hold a plan past the whole flip
+  time, Ara flips before the next frame if the mount was on this target before the meridian. If a go-to turned the mount in the meantime, it stays
   on its side and only the flip routine runs once more.
   A mount that reports no side at all needs no change. Ara treats it as if the switch were off:
   it flips once for each target by time alone and cannot check the side afterwards, so watch a
