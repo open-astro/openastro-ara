@@ -57,6 +57,14 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>The user connects the mount, and it does not answer.</summary>
+        private static async Task FailToConnectAsync(TelescopeService svc, FakeTelescopeDevice device) {
+            device.Trace = call => { if (call == "connect") { throw new TimeoutException("no answer"); } };
+            await ConnectAsync(svc);
+            await WaitForAsync(() => StateOf(svc) == EquipmentConnectionState.Error, "the connect never failed");
+            device.Trace = null;
+        }
+
         // ── a removal that is refused, and a disconnect ──────────────────────────────────────
 
         // The app offers Remove on a card that is out of date. The refusal changes nothing at all: a held arrow goes on and its
@@ -145,7 +153,7 @@ namespace OpenAstroAra.Test {
         // A Stop Mount in the middle of a GoTo, lost like the disconnect's own AbortSlew: it goes out once the mount is back.
         // A GoTo that the user sends then takes its place, and is not stopped by it.
         [Test]
-        public async Task A_lost_Stop_Mount_outlives_the_users_disconnect_and_stops_no_later_GoTo([Values] bool newGoTo) {
+        public async Task A_lost_Stop_Mount_outlives_the_users_disconnect_and_stops_no_later_GoTo([Values] bool newGoTo, [Values] bool aConnectFails) {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
@@ -153,6 +161,9 @@ namespace OpenAstroAra.Test {
             await svc.DisconnectAsync(null, CancellationToken.None);
             await WaitForAsync(() => device.Disposed, "the disconnect never ended");
             clock.Advance(TimeSpan.FromSeconds(60));
+            if (aConnectFails) {
+                await FailToConnectAsync(svc, device);
+            }
             var order = Record(device);
 
             await ConnectAsync(svc);
@@ -170,9 +181,10 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(" ", order), Is.EqualTo(newGoTo ? "goto" : "abort"), "a newer GoTo stands in for it");
         }
 
-        // Not for good: minutes after the user let go of the mount, whatever moves it then is somebody's newer move.
+        // Not for good: minutes after the user let go of the mount, whatever moves it then is somebody's newer move. A connect that
+        // fails meanwhile takes nothing back.
         [Test]
-        public async Task A_stop_owed_to_a_mount_the_user_let_go_of_long_ago_is_not_sent([Values] bool motor, [Values] bool removed) {
+        public async Task A_stop_owed_to_a_mount_the_user_let_go_of_long_ago_is_not_sent([Values] bool motor, [Values] bool removed, [Values] bool aConnectFails) {
             using var device = new FakeTelescopeDevice();
             var (svc, clock) = await ConnectedAsync(device);
             using var _ = svc;
@@ -186,6 +198,9 @@ namespace OpenAstroAra.Test {
             await svc.DisconnectAsync(null, CancellationToken.None);
             await WaitForAsync(() => device.Disposed, "the disconnect never ended");
             clock.Advance(TimeSpan.FromMinutes(3));
+            if (aConnectFails) {
+                await FailToConnectAsync(svc, device);
+            }
             await svc.DisconnectAsync(null, CancellationToken.None); // once more: nothing new
             if (removed) {
                 Assert.That(await svc.ForgetAsync(CancellationToken.None), Is.True);

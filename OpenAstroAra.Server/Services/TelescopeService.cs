@@ -193,6 +193,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // checks the mount's clock from the synced rig clock (#2071).
         _lifecycle = new DeviceLifecycle<ITelescopeDevice>(this, DeviceType.Telescope, "telescope",
             CreateDevice, ReadTick, ResetSessionLocked, DeviceHealthTracker.DefaultThreshold, _logger, events, faults,
+            prepareSession: client => () => TakeBack(StopsOf(client)),
             onConnected: OnMountConnected, letGoLocked: () => LetGoOf(CurrentStops), teardownStop: StopForTeardown);
         _leaseTimer = new Timer(_ => CheckLeases(), state: null, Timeout.Infinite, Timeout.Infinite);
     }
@@ -269,7 +270,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         if (_lifecycle.Device is { } before && before.UniqueId != request.Device.UniqueId) {
             LetGoOf(CurrentStops); // #2067 — the user takes another mount: a disconnect of this one
         }
-        TakeBack(StopsOfMount(request.Device.UniqueId));
         return _lifecycle.ConnectAsync(request.Device, idempotencyKey);
     }
 
@@ -281,7 +281,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         /// <summary>The device whose start ended last behind a stop, or that did not take the stop of the user's disconnect, and how
         /// long stops go out to it once the user disconnected it. Under the gate.</summary>
         public (ITelescopeDevice Device, DateTimeOffset Until) LateStart { get; set; }
-        /// <summary>When the user let go of the mount (LeaseClock's time stamp); null once they connect it again. Under the gate, as the
+        /// <summary>When the user let go of the mount (LeaseClock's time stamp); null once it is connected again. Under the gate, as the
         /// two below.</summary>
         public long? LeftAt { get; set; }
         /// <summary>The newest device built for the mount, and the one that the user let go of last.</summary>
@@ -355,7 +355,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         ArmLeaseTimer(true);
     }
 
-    /// <summary>#2067 — the user connects the mount again: what it is still owed goes out then, unless they let go of it long ago.</summary>
+    /// <summary>#2067 — the mount is connected again: what it is still owed goes out now, unless the user let go of it long ago.</summary>
     private void TakeBack(MountStops stops) {
         lock (_gate) {
             DropOnceLongGoneLocked(stops);
