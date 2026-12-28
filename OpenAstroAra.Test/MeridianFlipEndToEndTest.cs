@@ -295,11 +295,14 @@ namespace OpenAstroAra.Test {
 
         private Task DuringAsync(string step) => During?.Invoke(step) ?? Task.CompletedTask;
 
-        /// <summary>The person presses Stop Mount, as <c>POST /telescope/abort</c> does it.</summary>
-        public async Task PressStopMountAsync() {
+        /// <summary>The person presses Stop Mount, as <c>POST /telescope/abort</c> does it. The runs are told after
+        /// <paramref name="runsAreToldAfter"/>, as on a machine that is busy just then.</summary>
+        public async Task PressStopMountAsync(Func<Task>? runsAreToldAfter = null) {
             Note("STOP MOUNT");
-            await MountStopHandler.ExecuteAsync(() => _telescope.AbortSlewAsync(CancellationToken.None),
-                () => Sequencer.HoldRunsAfterMountStopAsync(CancellationToken.None), _telescope.HoldPlanMovesWhileRunsAreTold);
+            await MountStopHandler.ExecuteAsync(() => _telescope.AbortSlewAsync(CancellationToken.None), async () => {
+                await (runsAreToldAfter?.Invoke() ?? Task.CompletedTask);
+                await Sequencer.HoldRunsAfterMountStopAsync(CancellationToken.None);
+            }, _telescope.HoldPlanMovesWhileRunsAreTold);
         }
 
         /// <summary>A reaction of the daemon stops the mount; nobody is there.</summary>
@@ -1562,17 +1565,20 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Shutdown!.IsCountingDown, Is.True);
         }
 
-        // The stop is counted at once and the run is paused only when the mount has answered: the GoTo ends in between.
-        [Test]
-        public async Task Stop_Mount_during_a_plans_GoTo_is_an_ordinary_pause_with_no_shutdown_clock_also_on_a_slow_mount() {
+        // The stop is counted at once, which ends the GoTo. The run is told of the stop right after: before the GoTo has ended, or
+        // after it, and then the GoTo's own end pauses the run.
+        [TestCase(false, TestName = "{m}(the run is told first)")]
+        [TestCase(true, TestName = "{m}(the GoTo ends first)")]
+        public async Task Stop_Mount_during_a_plans_GoTo_is_an_ordinary_pause_with_no_shutdown_clock_also_on_a_slow_mount(bool goToEndsFirst) {
             await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.NeverArrives) with {
                 TargetBlock = true, UnattendedShutdown = true, AbortSlewTakes = TimeSpan.FromSeconds(1),
             });
 
             await night.StartAsync();
             await Poll.UntilAsync(() => Task.FromResult(night.Mount.SlewWasSeen), TimeSpan.FromSeconds(15), "the plan's GoTo to be under way", TimeSpan.FromMilliseconds(5));
-            var pressed = night.PressStopMountAsync();
-            var paused = await night.WaitForAsync(s => s.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to pause");
+            Task<SequenceRunStateDto> PausedAsync() => night.WaitForAsync(s => s.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to pause");
+            var pressed = night.PressStopMountAsync(goToEndsFirst ? PausedAsync : null);
+            var paused = await PausedAsync();
             await pressed.WaitAsync(TimeSpan.FromSeconds(15));
             await Task.Delay(300); // nothing follows
 
