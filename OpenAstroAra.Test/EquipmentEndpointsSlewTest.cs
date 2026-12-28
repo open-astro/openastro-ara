@@ -21,6 +21,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
@@ -183,6 +184,20 @@ namespace OpenAstroAra.Test {
             await rig.SlewedAsync();
             await cts.CancelAsync(); // the wait for the mount to settle is not under test
             await Assert.ThatAsync(() => move, Throws.InstanceOf<OperationCanceledException>());
+        }
+
+        // #2067 — a stopped mount stands still too, but not at the spot: the calibration that follows would push it there.
+        [Test]
+        public async Task The_guiding_steps_goto_ends_as_stopped_after_Stop_Mount([Values(300, 1000)] int abortTakesMs) {
+            using var rig = await FakeMountRig.ConnectAsync(occupancy: HeldBy.Mount(RigOccupancy.GuidingStep), configure: fake => {
+                fake.OnSlew = (_, _) => fake.IsSlewing = true;
+                fake.OnAbort = () => { Thread.Sleep(abortTakesMs); fake.IsSlewing = false; };
+            });
+            using var guider = Guider();
+            var move = new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, CancellationToken.None);
+            await rig.SlewedAsync();
+            await rig.Service.AbortSlewAsync(CancellationToken.None);
+            await Assert.ThatAsync(() => move.WaitAsync(TimeSpan.FromSeconds(20)), Throws.InstanceOf<MountStoppedException>());
         }
 
         [Test]

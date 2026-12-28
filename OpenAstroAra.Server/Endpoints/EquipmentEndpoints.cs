@@ -458,7 +458,8 @@ public static partial class EquipmentEndpoints {
             // abort throws); the ordering contract lives in MountStopHandler where tests pin it.
             await MountStopHandler.ExecuteAsync(
                 () => svc.AbortSlewAsync(ct),
-                () => sequencer.PauseActiveRunsAsync(CancellationToken.None));
+                () => sequencer.HoldRunsAfterMountStopAsync(CancellationToken.None),
+                svc.HoldPlanMovesWhileRunsAreTold);
             return Results.Accepted();
         });
         // Manual nudge (direction pad): start (rate != 0) / stop (rate 0) one axis. /abort halts all axes.

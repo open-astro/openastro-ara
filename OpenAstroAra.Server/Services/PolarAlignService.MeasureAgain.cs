@@ -110,12 +110,7 @@ namespace OpenAstroAra.Server.Services {
         private async Task<RunPlan> PlanMeasureAgainAsync(RunPlan plan, CancellationToken ct) {
             var aligns = plan.Aligns + 1;
             if (IsFromHere(plan.Turning)) {
-                // A positive turn is east and lowers the hour angle: turning it back raises it, by what the photos show it was.
-                var backHours = Volatile.Read(ref _turnedDeg) / 15.0;
-                // One measurement more than a start's two, for the turn back itself.
-                var (from, refusal, risks, _) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours, ReturnRoomDeg,
-                    // A mount that works its pier side out from the hour angle says the other one after a turn past the meridian.
-                    _sweepFrom is [.., var began] ? began.Side : null).ConfigureAwait(false);
+                var (from, refusal, risks, _) = await PlanFromWhereItBeganAsync(plan.Asked, plan.Site, ct).ConfigureAwait(false);
                 return from is null
                     ? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
                         new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) })
@@ -130,6 +125,15 @@ namespace OpenAstroAra.Server.Services {
             var (spreadDeg, note) = SafeTurnSpread(plan.Asked, measurementsFromOneStart: aligns + 1);
             return plan with { Turning = plan.Turning with { TurnSpreadDeg = spreadDeg }, Note = note, Aligns = aligns };
         }
+
+        /// <summary>The next measurement's plan from here: from where the run began, two turns back from where the mount points now.</summary>
+        private Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks, Pointing? From)> PlanFromWhereItBeganAsync(
+                PolarAlignSettingsDto settings, SiteSettingsDto site, CancellationToken ct, int? liveFor = null) =>
+            // A positive turn is east and lowers the hour angle: turning it back raises it, by what the photos show it was. One
+            // measurement more than a start's two, for the turn back itself. A mount that works its pier side out from the hour
+            // angle says the other one after a turn past the meridian.
+            PlanFromHereNowCoreAsync(settings, site, measurements: 3, ct, Volatile.Read(ref _turnedDeg) / 15.0, ReturnRoomDeg,
+                _sweepFrom is [.., var began] ? began.Side : null, liveFor);
 
         /// <summary>The run after the tap, once the mount is stopped and confirmed: back to where the run began, by Find Home or
         /// by the last measurement's own two turns the other way (<see cref="TurnBackAsync"/>), from a photo of its own: the
@@ -147,6 +151,10 @@ namespace OpenAstroAra.Server.Services {
                 return;
             }
             await renewLeaseIfDue().ConfigureAwait(false);
+            // The tap was judged by what the driver said then, which on a mount that had just connected can be an old position.
+            if (IsFromHere(settings) && await PlanFromWhereItBeganAsync(settings, site, ct, liveFor: gen).ConfigureAwait(false) is { Plan: null, Refusal: var why }) {
+                throw new RoutineFailedException(NotSafeHere, why!);
+            }
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
             var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
             var hint = IsFromHere(settings) ? await HintHereAsync(site, ct).ConfigureAwait(false) : PoleHint(site.LatitudeDeg > 0);

@@ -51,5 +51,17 @@ namespace OpenAstroAra.Test {
             Assert.That(ex!.Message, Does.Contain("driver went away"),
                 "the abort failure still surfaces to the caller");
         }
+
+        // #2067 — a slow mount answers its AbortSlew after a second; a run that hears of the stop only then has sent its next move.
+        [Test]
+        public async Task The_sequence_is_paused_before_a_slow_mount_has_answered_the_abort() {
+            var answer = new TaskCompletionSource();
+            var paused = false;
+            var handling = MountStopHandler.ExecuteAsync(() => answer.Task, () => { paused = true; return Task.CompletedTask; });
+            Assert.That(paused, Is.True, "the mount has not answered yet");
+            Assert.That(handling.IsCompleted, Is.False, "the caller still hears what the mount says");
+            answer.SetException(new InvalidOperationException("driver went away"));
+            await Assert.ThatAsync(() => handling, Throws.InvalidOperationException);
+        }
     }
 }

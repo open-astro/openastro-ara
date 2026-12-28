@@ -33,7 +33,8 @@ namespace OpenAstroAra.Sequencer.Interfaces {
 
         /// <summary>Plate solve and re-center on <paramref name="target"/>. False when it could not
         /// (no solver, the target is below the horizon limit, the solve failed): the caller still
-        /// restarts guiding and carries on.</summary>
+        /// restarts guiding and carries on. Throws <see cref="MountStoppedException"/> when somebody stopped the mount:
+        /// the caller then starts no guiding.</summary>
         Task<bool> RecenterAsync(Coordinates target, IProgress<ApplicationStatus>? progress, CancellationToken token);
     }
 }

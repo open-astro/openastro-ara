@@ -309,6 +309,22 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                 throw;
                             } catch (OperationCanceledException) {
                                 throw;
+                            } catch (MountStoppedException ex) when (ItemUtility.GetPauseGate(this.Parent) is not null) {
+                                // #2067 — the step did not fail: the mount was stopped. Whatever the step does on an error (go
+                                // on, or go to the end of the plan with its park) would move it again, so the run pauses, as Stop
+                                // Mount pauses it, and the step runs again on Resume. Nobody is there when Ara stopped the mount
+                                // itself: then the run waits for the user.
+                                Logger.Warning($"{this} - The mount was stopped. Pausing the run; the step runs again on Resume.");
+                                var gate = ItemUtility.GetPauseGate(this.Parent)!;
+                                if (ex.ByPerson) {
+                                    gate.MountStopped = true;
+                                } else {
+                                    localCts.Token.ThrowIfCancellationRequested(); // its own pause came first, and ends by itself
+                                    progress?.Report(new ApplicationStatus { Status = $"{GoToOrPause.StoppedByAra} Check the mount. Press Resume to run this step again" });
+                                }
+                                gate.RequestPause(ex.ByPerson || gate.IsPausedOtherThanByPrompt ? PauseKind.User : PauseKind.AwaitingUser); // in a parallel block a pause cancels nothing
+                                await gate.WaitWhilePausedAsync(localCts.Token);
+                                i--; // no attempt was used up
                             } catch (Exception ex) {
                                 // Per-attempt instruction execution boundary: an Execute() implementation
                                 // may throw any exception. It is logged and surfaced via RaiseFailureEvent,
@@ -317,6 +333,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                 success = false;
                                 lastAttemptException = ex;
                                 root?.RaiseFailureEvent(this, ex);
+                                if (ex is MountStoppedException) {
+                                    break; // #2067 — another attempt would move the mount after the user stopped it
+                                }
                             } finally {
                                 try {
                                     await checkTokenSource.CancelAsync();

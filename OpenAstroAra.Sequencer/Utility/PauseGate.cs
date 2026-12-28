@@ -56,6 +56,7 @@ namespace OpenAstroAra.Sequencer.Utility {
         private bool _frameInterruptHandedOut; // the same gap for a frame-interrupting pause
         private CancellationTokenSource _exposureInterrupt = new();
         private bool _exposureInterruptHandedOut; // the same gap for a pause that stops every exposure
+        private bool _mountStopped;
 
         /// <summary>#2344 — what the run asks about the camera's angle, and what the person settled for.</summary>
         public CameraTurns CameraTurns { get; } = new();
@@ -95,6 +96,12 @@ namespace OpenAstroAra.Sequencer.Utility {
             get { lock (_lock) { return _resume != null; } }
         }
 
+        /// <summary>#2067 — a pause is requested, and not only by a plan's own prompt: that one starts no countdown and does not
+        /// end by itself, so what needs the user beside it still has to say so (#1712).</summary>
+        public bool IsPausedOtherThanByPrompt {
+            get { lock (_lock) { return _resume != null && _kind != PauseKind.Prompt; } }
+        }
+
         private int _pauses;
 
         /// <summary>How many pauses there were so far, the pending one included.</summary>
@@ -121,11 +128,28 @@ namespace OpenAstroAra.Sequencer.Utility {
 
         /// <summary>Arm the gate, saying which frames in progress stop with it (<see cref="FrameInterrupt"/>).
         /// A later request can step a pending pause up (None to Lights to All), never down.</summary>
-        public void RequestPause(FrameInterrupt frames, PauseKind kind = PauseKind.User) {
+        public void RequestPause(FrameInterrupt frames, PauseKind kind = PauseKind.User) => RequestPause(frames, kind, onlyAfterMountStop: false);
+
+        /// <summary>#2067 — a person stopped the mount, and nobody has pressed Resume since. <see cref="Resume"/> clears it.</summary>
+        public bool MountStopped {
+            get { lock (_lock) { return _mountStopped; } }
+            set { lock (_lock) { _mountStopped = value; } }
+        }
+
+        /// <summary>#2067 — asked before a trigger starts, also before one that runs through a pause (the meridian flip moves the
+        /// mount). True after a person's Stop Mount: nothing starts, and the gate is armed as their pause. That cancels
+        /// <see cref="InterruptToken"/>, so the triggers left out are asked again after Resume. Checked and armed in one step: a
+        /// Resume in between is not lost.</summary>
+        public bool HoldsAfterMountStop() => RequestPause(FrameInterrupt.None, PauseKind.User, onlyAfterMountStop: true);
+
+        private bool RequestPause(FrameInterrupt frames, PauseKind kind, bool onlyAfterMountStop) {
             CancellationTokenSource? interrupt = null;
             CancellationTokenSource? frameInterrupt = null;
             CancellationTokenSource? exposureInterrupt = null;
             lock (_lock) {
+                if (onlyAfterMountStop && !_mountStopped) {
+                    return false;
+                }
                 if (frames >= FrameInterrupt.Lights) {
                     frameInterrupt = _frameInterrupt;
                     _frameInterruptHandedOut = true;
@@ -150,6 +174,7 @@ namespace OpenAstroAra.Sequencer.Utility {
             interrupt?.Cancel();
             frameInterrupt?.Cancel();
             exposureInterrupt?.Cancel();
+            return true;
         }
 
         /// <summary>The user settled what asked for this pause, but the gate stays shut for now:
@@ -173,6 +198,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                 }
                 toComplete = _resume;
                 _resume = null;
+                _mountStopped = false;
                 _kind = PauseKind.User;
                 if (_frameInterruptHandedOut || _frameInterrupt.IsCancellationRequested) {
                     _frameInterrupt = new CancellationTokenSource();

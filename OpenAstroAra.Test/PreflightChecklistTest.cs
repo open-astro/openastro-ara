@@ -334,6 +334,9 @@ namespace OpenAstroAra.Test {
             public Task SetTrackingRateAsync(string rate, CancellationToken ct) => throw new NotSupportedException();
             public Task MoveAxisAsync(int axis, double rate, int? leaseMs, CancellationToken ct) => throw new NotSupportedException();
             public Task AbortSlewAsync(CancellationToken ct) => throw new NotSupportedException();
+            public Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) => throw new NotSupportedException();
+            public Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) => throw new NotSupportedException();
+            public TimeSpan? ConnectedFor => throw new NotSupportedException();
             public Task<OpenAstroAra.Server.Contracts.Refusals.RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) => throw new NotSupportedException();
         }
     }

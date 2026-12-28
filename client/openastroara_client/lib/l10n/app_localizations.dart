@@ -16983,6 +16983,42 @@ abstract class AppLocalizations {
   /// **'The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.'**
   String get polarAlignErrorTrackingOff;
 
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause kept_turning: the mount still turned after three stops at the end of a turn; the end of the run then stopped it (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The mount kept turning after Ara told it to stop. Check the mount, send it Home, then start again.'**
+  String get polarAlignErrorKeptTurning;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause not_seen_still: no reading showed within 25 s that the mount had stopped after a turn (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'Ara could not see the mount stand still after a turn. Check the mount and its connection, send it Home, then start again.'**
+  String get polarAlignErrorNotSeenStill;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause connection_lost: the link to the mount dropped as a turn ended (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to the mount was lost while it turned, so it may have turned too far. Check the mount and its connection, send it Home, then start again.'**
+  String get polarAlignErrorConnectionLost;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause motor_no_answer: a motor start or its renewal got no answer within 10 s (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not answer when Ara started its motor, so Ara sent it a stop. Check the mount and its connection, send it Home, then start again.'**
+  String get polarAlignErrorMotorNoAnswer;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_not_answering: an earlier command is still unanswered when the next turn or Find Home is due (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.'**
+  String get polarAlignErrorMountNotAnswering;
+
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_reconnecting: for 2 minutes the mount connected anew before the next turn or Find Home could start (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to the mount dropped again and again, so Ara did not move it. Check the mount and its connection, then start again.'**
+  String get polarAlignErrorMountReconnecting;
+
   /// Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion
   ///
   /// In en, this message translates to:
@@ -18054,6 +18090,12 @@ abstract class AppLocalizations {
   /// **'Measuring the mount\'s axis…'**
   String get polarMeasuring;
 
+  /// Polar Align, instead of the step's line: the mount connected less than 35 s ago and its driver may still answer with an old position, so the run waits before it moves the mount
+  ///
+  /// In en, this message translates to:
+  /// **'Mount just connected: waiting half a minute…'**
+  String get polarWaitingForMount;
+
   /// Polar align: the calm line during the three-point measurement
   ///
   /// In en, this message translates to:
@@ -18156,16 +18198,22 @@ abstract class AppLocalizations {
   /// **'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.'**
   String get polarAlignErrorTurnOffAxis;
 
+  /// polar_align.error reason not_safe_here with cause no_turn_left_from_home (#2067): in a run from Home a turn ran so far that no other turn long enough to measure fits under the counterweight's level
+  ///
+  /// In en, this message translates to:
+  /// **'A turn ran too far, and one more that is long enough to measure would lift the counterweight above level, so Ara stopped. Bring the mount back to its Home position, then start again. If it happens again, check the mount\'s connection.'**
+  String get polarAlignErrorNoTurnLeft;
+
   /// polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again
   ///
   /// In en, this message translates to:
   /// **'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.'**
   String get polarAlignErrorCameraLost;
 
-  /// polar_align.error reason mount_moved: after the wait for the lost guide camera the mount pointed somewhere else, or did not say where; nothing turned
+  /// polar_align.error reason mount_moved: before a turn the mount was not where the run last saw it (at Home at the start, or before a wait for the guide camera or for a mount that had just connected), or did not say where it is; nothing turned
   ///
   /// In en, this message translates to:
-  /// **'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.'**
+  /// **'The mount may have been moved, so Ara did not turn it. Start Polar Align again.'**
   String get polarAlignErrorMountMoved;
 
   /// Live tab flip timer: countdown to the moment imaging stops for the meridian flip; the mount moves later, after the wait at the meridian

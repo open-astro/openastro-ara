@@ -27,7 +27,8 @@ namespace OpenAstroAra.Test {
     /// <summary>
     /// A turn is timed, not read: the RA motor runs at the fastest rate the mount offers at or below 3°/s for the time the
     /// turn takes at that rate, its lease renewed meanwhile (until the lease covers the rest of the turn), then stops. No
-    /// mount reading plays a part, so a reading that hangs, fails, is stale or makes no sense cannot end a measurement;
+    /// mount reading steers it, and the check that the mount stands still afterwards reads again past a reading that hangs or
+    /// fails, so a reading that hangs, fails, is stale or makes no sense cannot end a measurement;
     /// the plate solves say what the mount did, and a fit whose frames show the same field, or a turn under 0.3 or over 3
     /// times the one the motor was told, is refused. Run on the fake GEM mount, on a clock the routine's own timed turns
     /// move.
@@ -134,21 +135,27 @@ namespace OpenAstroAra.Test {
 
         // ── no reading can end a measurement ─────────────────────────────────────────────────
 
+        // The check that the mount stands still after a turn (PolarAlignServiceTest.TurnStop.cs) reads again past a reading
+        // that hangs or fails, and never asks whether a reading makes sense: only whether it changes.
         [TestCase("hang")]
         [TestCase("fail")]
         [TestCase("stale")]
         [TestCase("dec -106")]
         public async Task A_mount_whose_readings_hang_fail_are_stale_or_make_no_sense_still_measures_on_the_solves(string fault) {
-            var mount = PolledGemAt(-4.0);
+            // A hung reading ends on its own limit, in real time, so that mount turns in real time too. It stands under the
+            // sky of now like the others: the error asserted below holds the refraction of that sky.
+            var mount = fault == "hang" ? GemAt(-4.0, 85.0, lstHours: SiteLstHoursNow()) : PolledGemAt(-4.0);
             var hang = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reads = 0;
             switch (fault) {
-                case "hang": mount.HangReads = hang; break;
-                case "fail": mount.FreshReadsFail = int.MaxValue; break;
+                case "hang": mount.OnFreshRead = _ => mount.HangReads = Interlocked.Increment(ref reads) <= 2 ? hang : null; break;
+                case "fail": mount.FreshReadsFail = 5; break;
                 case "stale": mount.FreshReadsStale = int.MaxValue; break;
                 default: mount.ReportedDecOffsetDeg = -191.0; break; // the tube at Dec 85° reads Dec −106°
             }
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
+            svc.TurnReadTimeout = TimeSpan.FromMilliseconds(50);
 
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
             var status = await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
@@ -156,8 +163,10 @@ namespace OpenAstroAra.Test {
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero, "no reading ended the run");
             // The fake's axis is the true pole: only the refraction term is left.
             Assert.That(status.CurrentErrorArcmin, Is.EqualTo(0.98).Within(0.2));
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEast).Within(TrueTurnToleranceDeg), mount.Describe());
-            // The readings come back before the Stop: its confirmation is the one place that needs them.
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg),
+                Is.EqualTo(TwoTurnsEast).Within(fault == "hang" ? 8.0 : TrueTurnToleranceDeg), mount.Describe());
+            // The readings come back before the Stop: its confirmation needs them.
+            mount.OnFreshRead = null;
             mount.HangReads = null;
             hang.TrySetResult();
             mount.FreshReadsFail = 0;

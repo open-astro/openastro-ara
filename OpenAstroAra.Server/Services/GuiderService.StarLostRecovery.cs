@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -251,7 +252,49 @@ public sealed partial class GuiderService {
 
     /// <summary>One recovery attempt. Returns the delay before the next probe, or null when the episode
     /// is over (resumed, handed to the user, or given up).</summary>
+    /// <remarks>#2067 — a stop of the mount ends the attempt, whichever step it is at. After a person's stop the episode is theirs:
+    /// no further go-to, no guiding, no next probe. After any other stop the attempt failed, and the next probe asks again.</remarks>
     private async Task<TimeSpan?> RecoverAsync(PHD2Guider guider, CancellationToken ct) {
+        await using var stop = Recenter?.WatchForMountStop(null, ct) ?? new MountStopWatch(null, ct);
+        TimeSpan? next;
+        try {
+            next = await RecoverUnlessStoppedAsync(guider, stop).ConfigureAwait(false);
+        } catch (Exception ex) when (!ct.IsCancellationRequested && stop.Stopped && ex is OperationCanceledException or MountStoppedException) {
+            if (!stop.ByPerson) {
+                return await OnAttemptFailedAsync(guider, "the mount was stopped").ConfigureAwait(false);
+            }
+            next = null;
+        }
+        if (!stop.StoppedByPerson) {
+            return next;
+        }
+        await LeaveTheEpisodeToThePersonAsync(guider).ConfigureAwait(false);
+        return null;
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Stopping the guider is best-effort: the episode is over whatever it answers. Log-and-recover boundary.")]
+    private async Task LeaveTheEpisodeToThePersonAsync(PHD2Guider guider) {
+        bool stopGuiding;
+        lock (_gate) {
+            stopGuiding = _recoveryStoppedGuiding; // this attempt stopped the guider, so what runs now is its own start
+            _recoveryStoppedGuiding = false;
+            if (_starLostReacted) {
+                EndStarLostEpisodeLocked();
+            }
+        }
+        LogStarLostRecoveryUserActed();
+        if (stopGuiding && guider.AppState?.State != PhdAppState.STOPPED) {
+            try {
+                await guider.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            } catch (Exception ex) {
+                LogStarLostProbeFailed(ex);
+            }
+        }
+    }
+
+    private async Task<TimeSpan?> RecoverUnlessStoppedAsync(PHD2Guider guider, MountStopWatch stop) {
+        var ct = stop.Token;
         var sequencer = _sequencerResolver?.Invoke();
         if (sequencer is null) {
             return null;
@@ -269,7 +312,7 @@ public sealed partial class GuiderService {
             // Nothing to re-center with: say so and leave the guider as it is (no stop has happened,
             // so _recoveryStoppedGuiding is false and GiveUpAsync restarts nothing), so a star that
             // drifts back into the box still relocks and resumes the run once guiding settles.
-            return await GiveUpAsync(guider, "Run stays paused — Ara cannot re-center on this rig",
+            return await GiveUpAsync(guider, stop, "Run stays paused — Ara cannot re-center on this rig",
                 $"The guide star has been lost for {lostMinutes} min and the guider has not found it again. "
                 + "This daemon has no plate solver wired, so Ara cannot re-center the target itself. Check the sky and press Resume.").ConfigureAwait(false);
         }
@@ -300,20 +343,21 @@ public sealed partial class GuiderService {
         }
 
         // 2. Re-center by plate solve: the solve doubles as the clear-sky test for the imaging scope.
-        var result = await Recenter.RecenterActiveTargetAsync(sequencer, still, StarLostRecenterTimeout, ct).ConfigureAwait(false);
+        var result = await Recenter.RecenterActiveTargetAsync(sequencer, still, StarLostRecenterTimeout, ct, stop.Since).ConfigureAwait(false);
+        stop.ThrowIfStopped();
         switch (result.Outcome) {
             case TargetRecenterOutcome.Recentered:
                 break;
             case TargetRecenterOutcome.Cancelled:
                 throw new OperationCanceledException(ct);
             case TargetRecenterOutcome.TargetTooLow:
-                return await GiveUpAsync(guider, "Run stays paused — target is low",
+                return await GiveUpAsync(guider, stop, "Run stays paused — target is low",
                     $"The guide star has been lost for {lostMinutes} min. The target now sits at {result.AltitudeDeg:F0}°, below your "
                     + $"{result.LimitDeg:F0}° horizon limit, so Ara did not re-center on it. The plan's altitude conditions decide what's next, or press Resume.").ConfigureAwait(false);
             case TargetRecenterOutcome.NoCenteringService:
             case TargetRecenterOutcome.Unconfigured:
             case TargetRecenterOutcome.NotAttempted:
-                return await GiveUpAsync(guider, "Run stays paused — Ara cannot re-center on this rig",
+                return await GiveUpAsync(guider, stop, "Run stays paused — Ara cannot re-center on this rig",
                     $"The guide star has been lost for {lostMinutes} min and the guider has not found it again. "
                     + (result.Outcome == TargetRecenterOutcome.NotAttempted
                         ? "The paused run carries no coordinate target to re-center on. "
@@ -328,6 +372,7 @@ public sealed partial class GuiderService {
             ? await restart(ct).ConfigureAwait(false)
             : await StartGuiding(forceCalibration: false, _noProgress, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
+        stop.ThrowIfStopped();
         if (!guiding) {
             return await OnAttemptFailedAsync(guider, "guiding did not restart").ConfigureAwait(false);
         }
@@ -340,6 +385,7 @@ public sealed partial class GuiderService {
         if (!await WaitForGuidingSettledAsync(StarLostRecenterTimeout, ct).ConfigureAwait(false)) {
             return await OnAttemptFailedAsync(guider, "guiding did not settle").ConfigureAwait(false);
         }
+        stop.ThrowIfStopped();
         lock (_gate) {
             if (!_starLostReacted) {
                 return null; // released by another path meanwhile
@@ -428,7 +474,7 @@ public sealed partial class GuiderService {
     /// can still relock and resume the run once guiding settles (a stopped guider never relocks).</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The restart is best-effort: a guider that will not start leaves the run paused for the user, which is the give-up outcome anyway.")]
-    private async Task<TimeSpan?> GiveUpAsync(PHD2Guider guider, string title, string message) {
+    private async Task<TimeSpan?> GiveUpAsync(PHD2Guider guider, MountStopWatch stop, string title, string message) {
         bool restart;
         lock (_gate) {
             _recoveryGaveUp = true;
@@ -437,14 +483,21 @@ public sealed partial class GuiderService {
         }
         LogStarLostRecoveryGaveUp(title);
         await NotifyQuietlyAsync(NotificationSeverity.Warning, title, message, NotificationConditions.Fault(DeviceType.Guider)).ConfigureAwait(false);
-        if (restart) {
+        if (restart && !stop.Stopped) {
             // After the notice: a relock from the restarted guider resumes the run once guiding settles, with
             // its own "Guide star back" notice, and that must read as the later event.
             try {
-                var started = RestartGuidingOverride is { } seam
-                    ? await seam(CancellationToken.None).ConfigureAwait(false)
-                    : await StartGuiding(forceCalibration: false, _noProgress, CancellationToken.None).ConfigureAwait(false);
-                if (!started) {
+                bool started;
+                try {
+                    started = RestartGuidingOverride is { } seam
+                        ? await seam(stop.Token).ConfigureAwait(false)
+                        : await StartGuiding(forceCalibration: false, _noProgress, stop.Token).ConfigureAwait(false);
+                } catch (OperationCanceledException) when (stop.Stopped) {
+                    started = false;
+                }
+                if (stop.StoppedByPerson) {
+                    await guider.StopGuiding(CancellationToken.None).ConfigureAwait(false); // #2067 — the start may have got through
+                } else if (!started) {
                     await guider.LoopAsync(CancellationToken.None).ConfigureAwait(false);
                 }
             } catch (Exception ex) {

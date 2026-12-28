@@ -27,7 +27,8 @@ namespace OpenAstroAra.Server.Services {
     /// the spread plus what tracking adds while it measures. The spread is cut, never refused, so that this stays at or
     /// under level (90°): the widest safe spread is used and the status says so plainly
     /// (<see cref="PolarAlignStateDto.TurnSpreadNote"/>). On a mount that cannot find Home every measurement of a run
-    /// starts where the last one ended, so the tracking of all of them counts.</para>
+    /// starts where the last one ended, so the tracking of all of them counts. That holds for turns of the size told; what they
+    /// really were is checked before each next one (<see cref="NextTurnFromHome"/>).</para>
     /// </summary>
     public sealed partial class PolarAlignService {
 
@@ -56,15 +57,31 @@ namespace OpenAstroAra.Server.Services {
             return (points * MaxPointTries(FramesPerPoint(settings)) * perFrame) + (spreadDeg / SlowTurnRateDegPerSec) + 10.0;
         }
 
+        /// <summary>What tracking may add to the counterweight angle (degrees): the time of
+        /// <paramref name="measurementsFromOneStart"/> measurements, the last one of <paramref name="points"/> points.</summary>
+        internal static double TrackingAllowanceDeg(PolarAlignSettingsDto settings, double spreadDeg, int measurementsFromOneStart, int points = 3) {
+            var before = (Math.Max(1, measurementsFromOneStart) - 1) * MeasurementSecondsEstimate(settings, spreadDeg);
+            return Math.Max(MinTrackingAllowanceDeg, (before + MeasurementSecondsEstimate(settings, spreadDeg, points)) * SiderealDegPerSecond);
+        }
+
+        /// <summary>How many measurements of the run turn from one start, the check to come included: 1 on a mount that goes Home
+        /// before each.</summary>
+        private int MeasurementsFromOneStart(PolarAlignSettingsDto settings) {
+            if (HomeFlow(settings)) {
+                return 1;
+            }
+            lock (_gate) {
+                return _precision?.Count ?? ((_liveRun?.End.Plan?.Aligns ?? 1) + 1);
+            }
+        }
+
         /// <summary>The spread a run turns (degrees, total) and, when it is less than the profile's, the plain sentence that
         /// says so. <paramref name="measurementsFromOneStart"/> is how many measurements run without a Home between them
         /// (1 on a mount that finds Home; on one that cannot, all of the run's): their tracking adds up.</summary>
         internal static (double SpreadDeg, string? Note) SafeTurnSpread(PolarAlignSettingsDto settings, int measurementsFromOneStart) {
             ArgumentNullException.ThrowIfNull(settings);
             var requested = PolarAlignSettingsClamp.Apply(settings).TurnSpreadDeg;
-            var tracking = Math.Max(1, measurementsFromOneStart) * MeasurementSecondsEstimate(settings, requested) * SiderealDegPerSecond;
-            var allowance = Math.Max(MinTrackingAllowanceDeg, tracking);
-            var widest = CounterweightLevelDeg - allowance;
+            var widest = CounterweightLevelDeg - TrackingAllowanceDeg(settings, requested, measurementsFromOneStart);
             if (requested <= widest) {
                 return (requested, null);
             }

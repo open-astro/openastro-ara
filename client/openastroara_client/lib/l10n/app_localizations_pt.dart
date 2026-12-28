@@ -10469,6 +10469,30 @@ class AppLocalizationsPt extends AppLocalizations {
       'The mount is not tracking and did not start tracking when Ara asked. Turn tracking on from the mount controls, then start again.';
 
   @override
+  String get polarAlignErrorKeptTurning =>
+      'The mount kept turning after Ara told it to stop. Check the mount, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorNotSeenStill =>
+      'Ara could not see the mount stand still after a turn. Check the mount and its connection, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorConnectionLost =>
+      'The connection to the mount was lost while it turned, so it may have turned too far. Check the mount and its connection, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorMotorNoAnswer =>
+      'The mount did not answer when Ara started its motor, so Ara sent it a stop. Check the mount and its connection, send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorMountNotAnswering =>
+      'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.';
+
+  @override
+  String get polarAlignErrorMountReconnecting =>
+      'The connection to the mount dropped again and again, so Ara did not move it. Check the mount and its connection, then start again.';
+
+  @override
   String get refusalPolarAlignMountBusy =>
       'The mount is moving or the guider is guiding. Let the slew finish or stop guiding, then start polar alignment again.';
 
@@ -11158,6 +11182,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get polarMeasuring => 'Measuring the mount\'s axis…';
 
   @override
+  String get polarWaitingForMount =>
+      'Mount just connected: waiting half a minute…';
+
+  @override
   String polarMeasuringPoint(int point, int total) {
     return 'Measuring — point $point of $total';
   }
@@ -11226,12 +11254,16 @@ class AppLocalizationsPt extends AppLocalizations {
       'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
 
   @override
+  String get polarAlignErrorNoTurnLeft =>
+      'A turn ran too far, and one more that is long enough to measure would lift the counterweight above level, so Ara stopped. Bring the mount back to its Home position, then start again. If it happens again, check the mount\'s connection.';
+
+  @override
   String get polarAlignErrorCameraLost =>
       'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
 
   @override
   String get polarAlignErrorMountMoved =>
-      'The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.';
+      'The mount may have been moved, so Ara did not turn it. Start Polar Align again.';
 
   @override
   String liveFlipImagingStops(String time) {
@@ -25470,6 +25502,30 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A montagem não está rastreando e não ligou o rastreamento quando o Ara pediu. Ligue o rastreamento pelos controles da montagem e comece de novo.';
 
   @override
+  String get polarAlignErrorKeptTurning =>
+      'A montagem continuou girando depois que o Ara mandou parar. Verifique a montagem, envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorNotSeenStill =>
+      'O Ara não conseguiu confirmar que a montagem ficou parada depois de um giro. Verifique a montagem e a conexão, envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorConnectionLost =>
+      'A conexão com a montagem caiu enquanto ela girava, e ela pode ter girado demais. Verifique a montagem e a conexão, envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorMotorNoAnswer =>
+      'A montagem não respondeu quando o Ara ligou o motor, e o Ara mandou parar. Verifique a montagem e a conexão, envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorMountNotAnswering =>
+      'A montagem não respondeu a um comando anterior, e o Ara não a moveu. Verifique a montagem e a conexão e comece de novo.';
+
+  @override
+  String get polarAlignErrorMountReconnecting =>
+      'A conexão com a montagem caiu várias vezes, e o Ara não a moveu. Verifique a montagem e a conexão e comece de novo.';
+
+  @override
   String get refusalPolarAlignMountBusy =>
       'A montagem está se movendo ou o guia está guiando. Espere o movimento terminar ou pare a guiagem, e inicie o alinhamento polar de novo.';
 
@@ -26168,6 +26224,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get polarMeasuring => 'Medindo o eixo da montagem…';
 
   @override
+  String get polarWaitingForMount =>
+      'Montagem recém-conectada: espera de meio minuto…';
+
+  @override
   String polarMeasuringPoint(int point, int total) {
     return 'Medindo — ponto $point de $total';
   }
@@ -26237,12 +26297,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O telescópio não girou só no eixo RA da montagem, então o Ara parou. Verifique a embreagem de Dec e se a câmera está firme. Depois comece de novo.';
 
   @override
+  String get polarAlignErrorNoTurnLeft =>
+      'Um giro foi longe demais, e mais um giro longo o bastante para medir levantaria o contrapeso acima do nível, então o Ara parou. Leve a montagem de volta à posição Home e comece de novo. Se acontecer outra vez, verifique a conexão da montagem.';
+
+  @override
   String get polarAlignErrorCameraLost =>
       'A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.';
 
   @override
   String get polarAlignErrorMountMoved =>
-      'A montagem pode ter sido movida enquanto o alinhamento polar esperava a câmera de guiagem, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
+      'A montagem pode ter sido movida, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
 
   @override
   String liveFlipImagingStops(String time) {

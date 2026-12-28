@@ -27,6 +27,7 @@ using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Rotator;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.Utility;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -100,12 +101,12 @@ namespace OpenAstroAra.Test {
             return new Plan(root, gate, frame, nextFrame);
         }
 
-        private static async Task UntilPaused(PauseGate gate) {
+        private static async Task UntilPaused(PauseGate gate, PauseKind kind = PauseKind.AwaitingUser) {
             for (var i = 0; i < 250 && !gate.IsPauseRequested; i++) {
                 await Task.Delay(20);
             }
             Assert.That(gate.IsPauseRequested, Is.True, "the run never paused");
-            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(gate.PendingKind, Is.EqualTo(kind));
         }
 
         [TestCase(false)]
@@ -152,6 +153,99 @@ namespace OpenAstroAra.Test {
 
             Assert.That(tries, Is.EqualTo(3));
             Assert.That(plan.Frame.Ran, Is.EqualTo(1));
+        }
+
+        // The user pressed Stop Mount while the go-to waited to go out: a second try at once would move the mount after that stop.
+        [Test]
+        public async Task A_slew_that_a_stop_dropped_is_not_tried_again_before_Resume() {
+            var tries = 0;
+            var plan = TwoTargets(Slew(() => ++tries == 1 ? throw new MountStoppedException() : Task.FromResult(true)));
+            var said = new Said();
+
+            var run = plan.Root.Run(said, CancellationToken.None);
+            await UntilPaused(plan.Gate, PauseKind.User); // whoever stopped the mount is there: no clock of the unattended shutdown
+            Assert.That(tries, Is.EqualTo(1));
+            Assert.That(plan.Frame.Ran, Is.Zero);
+            Assert.That(said.Last, Is.EqualTo("The mount did not reach the target. The mount was stopped. Press Resume to try again"));
+            plan.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((tries, plan.Frame.Ran), Is.EqualTo((2, 1)));
+        }
+
+        // A stop is no failure of the step: to end the run, or to go on to the end of the plan and its park, would move the mount.
+        [TestCase(InstructionErrorBehavior.AbortOnError)]
+        [TestCase(InstructionErrorBehavior.SkipToSequenceEndInstructions)]
+        public async Task A_stopped_slew_pauses_the_run_whatever_the_step_does_on_an_error(InstructionErrorBehavior onError) {
+            var tries = 0;
+            var goTo = Slew(() => ++tries == 1 ? throw new MountStoppedException() : Task.FromResult(true));
+            goTo.ErrorBehavior = onError;
+            var plan = TwoTargets(goTo);
+
+            var run = plan.Run();
+            await UntilPaused(plan.Gate, PauseKind.User);
+            await Task.Delay(100);
+            Assert.That((tries, plan.Frame.Ran), Is.EqualTo((1, 0)));
+            plan.Gate.Resume();
+            await run;
+
+            Assert.That((tries, plan.Frame.Ran, goTo.Status), Is.EqualTo((2, 1, SequenceEntityStatus.FINISHED)));
+        }
+
+        // Ara itself parked or stopped the mount, and nobody is there: the run waits for the user, with the clock of the unattended shutdown.
+        // The weather pauses the run before it parks, and ends that pause itself: it stays as it is, also in a parallel block, where a pause
+        // does not cancel the step.
+        [Test]
+        public async Task A_slew_that_Ara_itself_stopped_waits_for_the_user_and_is_not_tried_again_before_Resume(
+                [Values(InstructionErrorBehavior.ContinueOnError, InstructionErrorBehavior.AbortOnError)] InstructionErrorBehavior onError,
+                [Values] bool inParallel, [Values(null, PauseKind.User, PauseKind.Prompt)] PauseKind? pausedFirst) {
+            var tries = 0;
+            var kind = pausedFirst == PauseKind.User ? PauseKind.User : PauseKind.AwaitingUser; // a prompt starts no countdown and does not end by itself
+            Plan plan = null!;
+            var goTo = Slew(() => {
+                if (++tries > 1) {
+                    return Task.FromResult(true);
+                }
+                if (pausedFirst is { } first) {
+                    plan.Gate.RequestPause(first);
+                }
+                throw new MountStoppedException { ByPerson = false };
+            });
+            goTo.ErrorBehavior = onError;
+            var block = new ParallelContainer();
+            if (inParallel) {
+                block.Add(goTo);
+            }
+            plan = TwoTargets(inParallel ? block : goTo);
+            var said = new Said();
+
+            var run = plan.Root.Run(said, CancellationToken.None);
+            await Poll.UntilAsync(() => Task.FromResult(plan.Gate.IsPauseRequested && plan.Gate.PendingKind == kind), TimeSpan.FromSeconds(10), "the pause", TimeSpan.FromMilliseconds(5));
+            await Task.Delay(100);
+            Assert.That((tries, plan.Frame.Ran), Is.EqualTo((1, 0)));
+            Assert.That(plan.Gate.PendingKind, Is.EqualTo(kind));
+            if (pausedFirst is null) {
+                Assert.That(said.Last, Does.Contain("Ara parked or stopped the mount").And.Contain("Press Resume"));
+            }
+            plan.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((tries, plan.Frame.Ran, goTo.Status), Is.EqualTo((2, 1, SequenceEntityStatus.FINISHED)));
+        }
+
+        // With no pause gate the step can only fail: its own attempts must not move the mount after that stop either.
+        [Test]
+        public async Task A_stopped_slew_is_not_tried_again_by_the_steps_own_attempts() {
+            var tries = 0;
+            var goTo = Slew(() => { tries++; throw new MountStoppedException(); });
+            (goTo.ErrorBehavior, goTo.Attempts) = (InstructionErrorBehavior.AbortOnError, 3);
+            var plan = TwoTargets(goTo);
+            plan.Root.PauseGate = null;
+
+            await plan.Run();
+
+            Assert.That(tries, Is.EqualTo(1));
+            Assert.That(goTo.Status, Is.EqualTo(SequenceEntityStatus.FAILED));
         }
 
         [Test]

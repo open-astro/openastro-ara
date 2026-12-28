@@ -42,9 +42,15 @@ public interface IMountMotionControl {
     bool HomeIsSensorSearch => false;
 
     /// <summary>Counts every mount session the daemon starts or ends: a connect, a disconnect, a fault trip. A run that
-    /// sees it change while it ran leaves the mount's position unverified: a reconnected mount may have been moved,
-    /// re-homed or swapped meanwhile.</summary>
+    /// sees it change while it ran leaves the mount's position unverified, unless its own Find Home ended at Home after
+    /// that: a reconnected mount may have been moved, re-homed or swapped meanwhile.</summary>
     long SessionEpoch => 0;
+
+    /// <summary>#2067 — how long ago the daemon connected to the mount (the present <see cref="SessionEpoch"/> began); null while
+    /// it is not connected. The driver may have connected to the mount earlier, never later: its answer to the connect is waited
+    /// for. The daemon does not see a driver that connects to its mount anew without it, for another program. No default body: one
+    /// that says nothing would quietly drop the wait of a routine for a young connection.</summary>
+    TimeSpan? ConnectedFor { get; }
 
     /// <summary>#2066 — what raised the first count after <paramref name="abortEpoch"/> other than
     /// <paramref name="except"/>: <c>user_request</c> (Stop Mount), <c>emergency_stop</c>, <c>watchdog</c>, <c>park</c>,
@@ -60,6 +66,20 @@ public interface IMountMotionControl {
     /// (<c>user_request</c> for Stop Mount; <c>polar_align</c> for the routine's own stop). The abort reaches the driver even
     /// when <paramref name="ct"/> is already cancelled.</summary>
     Task AbortSlewAsync(string reason, CancellationToken ct);
+
+    /// <summary>#2067 — until the returned scope is disposed, a plan's, a Center's or the flip's GoTo sent from the calling flow is dropped when a stop was
+    /// counted after <paramref name="abortEpoch"/>. For a routine that decided to move the mount before that GoTo is asked for: by
+    /// itself a GoTo looks for a stop only from its own start on.</summary>
+    IDisposable HoldGoTosAfterStopSince(long abortEpoch) => MotionHold.None;
+
+    /// <summary>#2067 — the <see cref="AbortEpoch"/> that a routine of a plan begins with. While the runs are told of a stop
+    /// (<see cref="HoldPlanMovesWhileRunsAreTold"/>) it is the count before that stop, so a routine that begins just then ends with it.</summary>
+    long PlanAbortEpoch => AbortEpoch;
+
+    /// <summary>#2067 — a person presses Stop Mount, and the runs hear of it only after the stop was counted. Until the returned
+    /// scope is disposed, a GoTo, park or Find Home of a plan that begins in between counts as asked for before the stop, so the
+    /// stop drops it. A person's own GoTo is not held.</summary>
+    IDisposable HoldPlanMovesWhileRunsAreTold() => MotionHold.None;
 
     /// <summary>Start (rate != 0) or stop (rate 0) constant-rate motion on one mount axis (0 = primary/RA, 1 = secondary/Dec),
     /// on a lease: a non-zero <paramref name="rate"/> with <paramref name="leaseMs"/> stops by itself when no renewal comes
@@ -84,6 +104,15 @@ public interface IMountMotionControl {
     /// came from. Null when not connected or the position read fails; a failed Slewing read is a null
     /// <see cref="MountReading.Slewing"/>, a failed pier-side read <c>pierUnknown</c>.</summary>
     Task<MountReading?> ReadNowAsync(CancellationToken ct) => Task.FromResult<MountReading?>(null);
+
+    /// <summary>#2067 — whether the mount tracks and whether it slews, both asked of the driver now: the daemon's refresh cache
+    /// is as old as a whole refresh takes, many seconds on a slow link. Null for one the driver did not answer. No
+    /// default body: one that says nothing would quietly put the routine back on the cache.</summary>
+    Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct);
+
+    /// <summary>#2067 — whether the mount reports AtHome, asked of the driver now, not of the refresh cache. Null when the driver
+    /// did not answer. No default body, for the same reason.</summary>
+    Task<bool?> ReadAtHomeNowAsync(CancellationToken ct);
 
     /// <summary>#2067, #2083 — the rate <see cref="MoveAxisAsync"/> runs <paramref name="axis"/> at for a routine that asks
     /// for <paramref name="requested"/> degrees per second: the fastest rate the mount offers at or below it, sign kept,
@@ -134,4 +163,20 @@ internal sealed class MotionHold : IDisposable {
 /// failed), its reported pier side, when the read began (<paramref name="ReadAtUtc"/>; a read is never younger than
 /// that), and the mount session (<see cref="IMountMotionControl.SessionEpoch"/>) it was read in.</summary>
 public sealed record MountReading(double RaHours, double DecDegrees, bool? Slewing, PierSide SideOfPier,
-    DateTimeOffset ReadAtUtc, long SessionEpoch, Epoch Frame = Epoch.JNOW);
+    DateTimeOffset ReadAtUtc, long SessionEpoch, Epoch Frame = Epoch.JNOW) {
+
+    /// <summary>#2067 — the time the driver itself gives for the state this reading comes from (ASCOM DeviceState's
+    /// <c>TimeStamp</c>), on the driver's clock: a driver that answers from its last poll of the mount (AlpacaBridge) serves
+    /// an old state while the link to the mount stalls, and only this tells. Compare it with other readings' stamps only,
+    /// never with the daemon's clock. Null when the driver gives none.</summary>
+    public DateTimeOffset? SampledAtUtc { get; init; }
+
+    /// <summary>The mount was sampled at most this long before <see cref="SampledAtUtc"/>: how long the driver took to answer,
+    /// since it may stamp its answer at the end of it.</summary>
+    public TimeSpan SampledWithin { get; init; }
+
+    /// <summary>The position and Slewing were asked for by themselves, in place of a state that took too long: no
+    /// <see cref="SampledAtUtc"/>, from a driver that may have given one before. That stamp was no more than the time of the answer
+    /// (<see cref="MountStateReader"/>), so this reading is no older than those were.</summary>
+    public bool ValuesAlone { get; init; }
+}

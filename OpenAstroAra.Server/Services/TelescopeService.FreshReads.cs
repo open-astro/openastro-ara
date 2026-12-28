@@ -13,8 +13,10 @@
 #endregion "copyright"
 
 using ASCOM.Common.DeviceInterfaces;
+using ASCOM.Common.DeviceStateClasses;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,21 +51,69 @@ public sealed partial class TelescopeService {
         }
         var readAt = PoseClock.GetUtcNow();
         try {
-            var (ra, dec, slewing, side, system) = await Task.Run(() => (
-                client.RightAscension,
-                client.Declination,
-                ReadOrNull(() => client.Slewing),
-                readPierSide ? ReadSideOfPier(client).SideOfPier : PierSide.pierUnknown,
-                knownSystem ?? ReadEquatorialSystem(client) ?? EquatorialCoordinateType.Other), ct).ConfigureAwait(false);
+            if (await Task.Run(() => ReadOneState(client, readPierSide), ct).ConfigureAwait(false) is { } state) {
+                var frame = knownSystem ?? await Task.Run(() => ReadEquatorialSystem(client), ct).ConfigureAwait(false) ?? EquatorialCoordinateType.Other;
+                return state with { ReadAtUtc = readAt, SessionEpoch = session, Frame = MapEpoch(frame) };
+            }
+            // #2067 — all at once: one after the other they take four times as long on a slow link, longer than Polar Align
+            // gives a reading.
+            var raRead = Task.Run(() => client.RightAscension, ct);
+            var decRead = Task.Run(() => client.Declination, ct);
+            var slewingRead = Task.Run(() => ReadOrNull(() => client.Slewing), ct);
+            var sideRead = Task.Run(() => readPierSide ? ReadSideOfPier(client).SideOfPier : PierSide.pierUnknown, ct);
+            var systemRead = Task.Run(() => knownSystem ?? ReadEquatorialSystem(client) ?? EquatorialCoordinateType.Other, ct);
+            await Task.WhenAll(raRead, decRead, slewingRead, sideRead, systemRead).ConfigureAwait(false);
+            var (ra, dec) = (await raRead.ConfigureAwait(false), await decRead.ConfigureAwait(false));
             if (!double.IsFinite(ra) || !double.IsFinite(dec)) {
                 return null;
             }
-            return new MountReading(ra, dec, slewing, side, readAt, session, MapEpoch(system));
+            return new MountReading(ra, dec, await slewingRead.ConfigureAwait(false), await sideRead.ConfigureAwait(false), readAt, session,
+                MapEpoch(await systemRead.ConfigureAwait(false)));
         } catch (OperationCanceledException) {
             throw;
         } catch (Exception) {
             return null;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) {
+        if (ConnectedClientOrNull() is not { } client) {
+            return (null, null);
+        }
+        var tracking = Task.Run(() => ReadOrNull(() => client.Tracking), ct);
+        var slewing = Task.Run(() => ReadOrNull(() => client.Slewing), ct);
+        return (await tracking.ConfigureAwait(false), await slewing.ConfigureAwait(false));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) =>
+        ConnectedClientOrNull() is { } client ? await Task.Run(() => ReadOrNull(() => client.AtHome), ct).ConfigureAwait(false) : null;
+
+    /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
+    /// side and stamp belong together, and the stamp tells an old state from a new one. One with no stamp, or one that makes
+    /// no sense, is a reading of which nobody knows when the mount was sampled. Null when the driver has no state, or
+    /// refuses it, or gives no position in it: each property is then read by itself. A call that got no answer throws: the
+    /// reading failed. A Slewing the driver leaves out is one it could not tell (null).</summary>
+    internal static MountReading? ReadOneState(ITelescopeDevice client, bool readPierSide) {
+        var asked = Stopwatch.GetTimestamp();
+        TelescopeState? state;
+        bool valuesAlone;
+        try {
+            state = client.ReadState(out valuesAlone);
+        } catch (Exception ex) when (!AlpacaTelescopeDevice.IsNoAnswer(ex)) {
+            return null;
+        }
+        if (state is not { RightAscension: double ra, Declination: double dec } || !double.IsFinite(ra) || !double.IsFinite(dec)) {
+            return null;
+        }
+        var within = Stopwatch.GetElapsedTime(asked);
+        var side = !readPierSide ? PierSide.pierUnknown : state.SideOfPier is { } p ? MapPointingState(p) : ReadSideOfPier(client).SideOfPier;
+        return new MountReading(ra, dec, state.Slewing, side, ReadAtUtc: default, SessionEpoch: 0) {
+            SampledAtUtc = state.TimeStamp is { } stamp && stamp > DateTime.UnixEpoch ? new DateTimeOffset(AlpacaTelescopeDevice.AsUtc(stamp)) : null,
+            SampledWithin = within,
+            ValuesAlone = valuesAlone,
+        };
     }
 
     /// <inheritdoc />
@@ -121,7 +171,7 @@ public sealed partial class TelescopeService {
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: a failed Slewing read is 'unknown' (null), never a failed reading.")]
+        Justification = "Per-field read boundary: a failed Slewing, Tracking or AtHome read is 'unknown' (null), never a failed reading.")]
     private static bool? ReadOrNull(Func<bool> read) {
         try {
             return read();

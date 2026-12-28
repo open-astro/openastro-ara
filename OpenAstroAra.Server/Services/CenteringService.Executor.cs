@@ -47,8 +47,8 @@ public sealed partial class CenteringService : ICenteringExecutor {
     public Task<CenteringResult> CenterAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) =>
         GoToForSequenceAsync(target, slewFirst: true, positionAngleDeg: null, progress, token);
 
-    private async Task<CenteringResult> CentreForSequenceAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var result = await CenterCoreAsync(target, StarCheck.StopWhenBlurred, options: null, solveProgress: null, progress, token);
+    private async Task<CenteringResult> CentreForSequenceAsync(Coordinates target, Action beforeSlew, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        var result = await CenterCoreAsync(target, StarCheck.StopWhenBlurred, options: null, beforeSlew, solveProgress: null, progress, token);
         orientation?.Record(result);
         if (result.Success) {
             // #2344 — the picture that centred the target also says how the camera stands.
@@ -80,8 +80,12 @@ public sealed partial class CenteringService : ICenteringExecutor {
         }
         using var stoppable = Stoppable(token);
         token = stoppable.Token;
+        var beforeSlew = HoldAfterMountStop();
         await _centeringGate.WaitAsync(token);
         try {
+            if (slewFirst) {
+                beforeSlew(); // a stop while this one waited for its turn
+            }
             if (slewFirst && !await SlewToTargetAsync(target, token)) {
                 return CenteringResult.Failed(CenteringStep.Slew);
             }
@@ -94,7 +98,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
                     return rotated;
                 }
             }
-            return await CentreForSequenceAsync(target, progress, token);
+            return await CentreForSequenceAsync(target, beforeSlew, progress, token);
         } finally {
             _centeringGate.Release();
         }

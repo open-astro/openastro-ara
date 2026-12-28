@@ -12,6 +12,7 @@
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -941,6 +942,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
         // The step holds the mount in Rig Occupancy: its own hold must not refuse its own GoTo.
+        var stops = _telescope.AbortEpoch;
         await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
         // The GoTo is accepted at once and sent after guiding stopped: wait for the mount to start, then to stop.
         var started = DateTimeOffset.UtcNow;
@@ -948,6 +950,9 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         while (true) {
             await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
             var slewing = await _telescope.ReadSlewingNowAsync(ct).ConfigureAwait(false);
+            if (_telescope.AbortEpoch != stops) {
+                throw new MountStoppedException(); // #2067 — it stands still, but not at the spot: no calibration starts there
+            }
             var waited = DateTimeOffset.UtcNow - started;
             if (slewing == true) {
                 seenSlewing = true;

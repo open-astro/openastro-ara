@@ -144,7 +144,8 @@ namespace OpenAstroAra.Server.Services {
                 : await SolveSeedFrameAsync(capture, "seed-a", PoleHint(north), settings, gen, ct).ConfigureAwait(false);
             LogSeedSolve("seed-a", a.RaDegJnow, a.DecDegJnow);
             JudgeTurnBackOrFail((a, aTime), settings, site, gen);
-            var toB = await TurnFromAsync(capture, "seed-a", (a, aTime), turn, settings, site, gen, ct).ConfigureAwait(false);
+            var turnToB = NextTurnOrFail(settings, site, turn, endDeg: 2.0 * turn, turnsLeft: 2);
+            var toB = await TurnFromAsync(capture, "seed-a", (a, aTime), turnToB, settings, site, gen, ct).ConfigureAwait(false);
             var began = Stopwatch.GetTimestamp();
             var (b, bTime) = await SolveSeedFrameAsync(capture, "seed-b", (a.RaDegJnow, a.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
             var pointSeconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
@@ -160,7 +161,7 @@ namespace OpenAstroAra.Server.Services {
             LogSeedSolve("seed-c", c.RaDegJnow, c.DecDegJnow);
             JudgeTurnOrFail(toC, (c, cTime), settings, site);
 
-            var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turn, turnToC, north, site);
+            var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turnToB, turnToC, north, site);
             var sigma = FitUncertaintyFor((a, aTime), (b, bTime), (c, cTime), north, site);
             // The loop runs on its own token, which the tap cancels: the run's token stays for what follows.
             using var adjusting = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -285,9 +286,9 @@ namespace OpenAstroAra.Server.Services {
             var told = new List<double>();
             while (solved.Count < points) {
                 var before = solved[^1].S;
-                if (NextTurn(settings, site, planned, endDeg, points - solved.Count, out var risk) is not double step) {
+                if (NextTurn(settings, site, planned, endDeg, points - solved.Count, out var risk, points) is not double step) {
                     if (solved.Count < 3) {
-                        throw NoTurnLeft(risk);
+                        throw NoTurnLeft(settings, risk);
                     }
                     points = 3; // no room for the fourth point: the three measure
                     NoteCheckPoints(gen, points);
@@ -522,7 +523,7 @@ namespace OpenAstroAra.Server.Services {
         /// tracking off on purpose (NINA turns tracking on before its measurement too). Distinct from the turn's "tracking
         /// dropped" (<see cref="KeepTrackingOnForTurnAsync"/>), which is a mid-run fault.</summary>
         private async Task EnsureTrackingOnAsync(int gen, CancellationToken ct) {
-            if (_mount.GetInfo().TrackingEnabled) {
+            if (await IsTrackingAsync(ct).ConfigureAwait(false)) {
                 return;
             }
             await TurnTrackingOnOrFailAsync(gen, ct).ConfigureAwait(false);
@@ -588,6 +589,7 @@ namespace OpenAstroAra.Server.Services {
                     ["state"] = _state,
                     ["check_solves_done"] = _checkSolvesDone,
                     ["check_solves_total"] = _checkSolvesTotal,
+                    ["waiting_for_mount"] = _waitingForMount,
                 };
                 if (_checkResult is { } verdict) {
                     payload["check_result"] = CheckResultJson(verdict);

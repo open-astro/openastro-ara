@@ -259,6 +259,7 @@ namespace OpenAstroAra.Test {
 
         private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<PolarAlignService> {
             public ConcurrentQueue<(int EventId, string Message)> Entries { get; } = new();
+            public ConcurrentQueue<string> Warnings { get; } = new();
             /// <summary>Completes when a superseded (zombie) run logs its failure: event 4514, an Error, so it is
             /// checked before the Information filter below.</summary>
             public TaskCompletionSource Superseded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -274,6 +275,8 @@ namespace OpenAstroAra.Test {
                 }
                 if (logLevel == Microsoft.Extensions.Logging.LogLevel.Information) {
                     Entries.Enqueue((eventId.Id, formatter(state, exception)));
+                } else if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) {
+                    Warnings.Enqueue(formatter(state, exception));
                 }
             }
         }
@@ -351,8 +354,9 @@ namespace OpenAstroAra.Test {
             };
             if (mount is IMocked<ITelescopeMediator> mock && mount is ITelescopeService) {
                 // A mock set up as the telescope service takes every rate a turn asks for: a test that needs otherwise
-                // sets it up itself.
+                // sets it up itself. Its driver says of Home what its status says.
                 mock.Mock.As<ITelescopeService>().Setup(s => s.MatchMoveAxisRate(It.IsAny<int>(), It.IsAny<double>())).Returns((int _, double rate) => rate);
+                mock.Mock.As<ITelescopeService>().Setup(s => s.ReadAtHomeNowAsync(It.IsAny<CancellationToken>())).Returns(() => Task.FromResult(mount.GetInfo()?.AtHome));
             }
             foreach (var sky in new object?[] { solver, mainCamera }.OfType<IMountSky>()) {
                 sky.Sky ??= () => {
@@ -372,6 +376,7 @@ namespace OpenAstroAra.Test {
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
                 StopResendAfter = TimeSpan.FromMilliseconds(20),
+                StopReachWindow = TimeSpan.FromMilliseconds(500),
                 // A stop that is confirmed never waits for this: it is long, so that a busy machine does not end it early.
                 StopVerifyWindow = TimeSpan.FromSeconds(10),
                 ShutdownGrace = TimeSpan.FromSeconds(2),
@@ -1672,6 +1677,20 @@ namespace OpenAstroAra.Test {
             // The error event goes out before the run's finally hands tracking back.
             await calls.WhenCountAsync(2).WaitAsync(SignalTimeout).ConfigureAwait(false);
             Assert.That(string.Join(", ", calls), Is.EqualTo("tracking True, tracking False"), "no slew, the user's off put back");
+        }
+
+        // The wait goes by the clock of the turns, which never jumps, and not by the time of day, which is set on a Pi after it starts.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_wait_for_a_mount_to_report_its_tracking_goes_by_the_clock_of_the_turns(bool on) {
+            var mount = PolledGemAt(-4.0);
+            mount.SetTrackingEnabled(!on);
+            mount.OnTrackingWrite = write => mount.TrackingSeenAfter = write == on ? TimeSpan.FromMilliseconds(150) : TimeSpan.Zero;
+            var ws = new WsRecorder();
+            using var svc = NewGemService(mount, ws);
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, null).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
         [Test]

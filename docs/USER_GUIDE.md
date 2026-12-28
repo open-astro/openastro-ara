@@ -424,18 +424,35 @@ framing/focus loop when you need to point or focus by eye.
   1/cos(latitude) (1.5× at 48°); Standard shows NINA's figure beside Ara's so the two compare.
   A measurement that starts more than 2° from the pole warns that the correction is less reliable (get
   closer, then run again); over 10°, check the site location and that the mount turned only in RA.
+- **A mount that has just connected.** Polar Align does not move the mount in the first 35 seconds
+  after Ara connects to it, because some mount drivers repeat an old position in that time. It says
+  that it waits and goes on by itself, also when the mount connects again in the middle of a run;
+  **Stop** works meanwhile. When the mount is not where it was before the wait, the run ends and Ara
+  does not turn it: start again. A start from Home asks the mount once more whether it is at Home
+  before it turns. Do not disconnect and connect the mount in another program while Polar Align
+  runs: Ara may not notice.
 - **Polar Align does not steer by the mount's readings.** A turn is timed: the RA motor runs at the
   fastest speed the mount offers at or below 3°/s (never faster) for as long as the turn takes at
-  that speed, then stops, and the mount gets a moment to settle. Nothing reads the mount's position
-  during or after a turn, so a slow, stale or wrong reading cannot end a run. The plate solves say
-  what the mount did. When the three frames show the same field (the mount did not turn, or the
-  camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
-  the turn the motor was told (a slipping clutch, a stalled motor), or the Dec axis moved too, the run
-  ends and says so; check the mount and start again. Each turn is judged by the frame after it, so a
+  that speed, then stops. Before the next frame Ara watches the mount until it stands still, and
+  sends the stop again if it does not. Only movement counts there, not where the mount says it is,
+  and a slow or failed reading is asked for again, so a wrong or late reading does not end a run. A
+  mount that keeps turning, whose connection is lost during the turn, or that Ara cannot see stand
+  still within 25 seconds of the stop, ends the run with no frame taken. An answer of the mount that
+  takes longer than 12 seconds does not count: on a link that is always that slow, Polar Align
+  cannot finish, and Stop ends with the message to cut the mount's power even when the mount did
+  stop. With AlpacaBridge 5 or 6 and an iOptron mount the same can happen when the mount itself
+  needs more than about a second for each reply, or when it is slow to reply and AlpacaBridge was
+  connected to it for more than half a minute before Ara was (then disconnect the mount in every
+  program and connect it again in Ara). AlpacaBridge 7.0 does not have that limit.
+  The plate solves say what the mount did. When the three frames show the same field (the mount did
+  not turn, or the camera looks straight down the RA axis), or a turn the frames show is under 0.3 or
+  over 3 times the turn the motor was told (a slipping clutch, a stalled motor), or the Dec axis moved
+  too, the run ends and says so; check the mount and start again. Each turn is judged by the frame after it, so a
   mount that goes wrong turns once and no more. Started away from Home, a mount that turns the other way
   is stopped too; start again, and Ara turns it the right way. A turn that ran a few degrees long because the mount was slow to take
   its stop still measures; away from Home, Ara makes the turns after it shorter, so the scope ends where
-  Ara checked that it is safe. When there is no safe turn left, Ara stops and says so. It cannot take back
+  Ara checked that it is safe. From Home, Ara makes a turn shorter only when it could lift the
+  counterweight above level. When there is no safe turn left, Ara stops and says so. It cannot take back
   the last turn: leave some room when you point near a limit.
 - **One button starts Polar Align, one button finishes it.** **Start**: from Home, the RA motor makes
   two 10° turns, never a GoTo, the camera solving a frame at each of the three stops; the circle
@@ -495,7 +512,8 @@ framing/focus loop when you need to point or focus by eye.
   the mount window then says so. A Home that fails, never moves, loses a reading or happens across a
   reconnect still clears nothing. A mount with no Home in Ara: run its zero search from its hand controller or app, then
   confirm Home. The same happens when
-  the mount disconnects and connects again while Polar Align is open. Every end of a run turns tracking off, so the mount
+  the mount disconnects and connects again while Polar Align is open, unless Polar Align itself sends the mount Home after
+  that and the mount gets there. Every end of a run turns tracking off, so the mount
   cannot track into the pier while nobody watches. A GoTo turns tracking on again by itself; a sequence
   started over an open run needs a slew or *Set Tracking* before it guides or images. Starting
   guiding while Polar Align is still open stops the mount the same way, then gives back the tracking
@@ -819,7 +837,21 @@ Ara assumes you're asleep while it works:
   - If Ara cannot bring the mount back, the run waits for you again and says what happened. A
     mount that the failed flip had parked is parked again.
   - **Stop Mount while Ara brings the mount back** ends the move at once. Ara leaves the mount as
-    you stopped it, and the run waits for you.
+    you stopped it, and the run waits for you. The same holds for Stop Mount at any moment
+    of the flip, also while Ara waits for the meridian, and during any GoTo of a plan: the mount
+    moves again only after you press Resume, and no countdown to a park starts. A countdown that
+    already ran ends. A meridian flip that comes due at that moment waits for Resume too. If the
+    guider is calibrating, it stops, because a calibration moves the mount; a plan that was
+    starting guiding does it again after Resume. When Ara was starting guiding again after it had
+    lost the guider, guiding stays off and a notice says so: start it before you press Resume.
+    Guiding that already runs goes on. It is the same
+    while Resume centers the target again or focuses: that ends, the run stays paused, and the next
+    Resume centers it again. When Ara was about to go on by itself (after bad weather, or after a
+    lost guide star or guider connection), it leaves the mount and waits for your Resume.
+  - **If Ara itself parks or stops the mount** (bad weather, a fault) during a GoTo of the plan or
+    during a flip, and the plan was not paused for it, the plan waits for you and says so. The
+    countdown to a park then runs as usual. When the flip was already done, a plan that the weather
+    paused goes on by itself once it is safe again.
   - **A park made after the flip failed** (from the app, by the weather reaction or by the
     unattended shutdown) is not undone: Resume keeps the run waiting until you unpark the mount
     yourself. Ara cannot see a park made with the hand controller.

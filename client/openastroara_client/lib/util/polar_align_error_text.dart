@@ -22,7 +22,7 @@ String? polarAlignErrorText(AppLocalizations l, PolarAlignLive live) {
         ? '$words ${l.polarAlignStopNotConfirmed}'
         : words;
   }
-  final worded = _guardText(l, live.errorReason);
+  final worded = _guardText(l, live.errorReason, live.errorCause);
   if (worded != null) {
     return _withStopWarnings(l, live, worded);
   }
@@ -39,14 +39,25 @@ const _alignerNotStopped =
 /// #2067 the app's sentence for a `polar_align.error` reason whose cause is
 /// one thing the app can say in full; null for a reason whose daemon text
 /// carries what only the daemon knows (the solver's fix, a driver's fault, one
-/// of several causes), which then shows as sent.
-String? _guardText(AppLocalizations l, String? reason) => switch (reason) {
+/// of several causes), which then shows as sent. A `slew_failed` and a
+/// `not_safe_here` are worded from their [cause] (PolarAlignService.Turn.cs,
+/// PolarAlignService.TurnJudge.cs), when the daemon names one the app knows.
+String? _guardText(AppLocalizations l, String? reason, String? cause) => switch (reason) {
   'tracking_off' => l.polarAlignErrorTrackingOff,
   'mount_parked' => l.refusalPolarAlignMountParked,
   'mount_did_not_stop' => l.polarAlignStopNotConfirmed,
   'aligner_did_not_stop' => l.polarAlignerStopNotConfirmed,
   // The mount refused, or did not finish, going Home after Done.
   'home_failed' => l.polarAlignErrorHomeFailed,
+  'slew_failed' => switch (cause) {
+    'kept_turning' => l.polarAlignErrorKeptTurning,
+    'not_seen_still' => l.polarAlignErrorNotSeenStill,
+    'connection_lost' => l.polarAlignErrorConnectionLost,
+    'motor_no_answer' => l.polarAlignErrorMotorNoAnswer,
+    'mount_not_answering' => l.polarAlignErrorMountNotAnswering,
+    'mount_reconnecting' => l.polarAlignErrorMountReconnecting,
+    _ => null,
+  },
   // #1871 the guide camera stayed away from a measurement too long.
   'guide_camera_lost' => l.polarAlignErrorCameraLost,
   // #1871 somebody moved the mount while the measurement waited for it.
@@ -57,6 +68,8 @@ String? _guardText(AppLocalizations l, String? reason) => switch (reason) {
   'turn_wrong_way' => l.polarAlignErrorTurnWrongWay,
   'turn_not_as_told' => l.polarAlignErrorTurnNotAsTold,
   'turn_off_axis' => l.polarAlignErrorTurnOffAxis,
+  // From Home a turn ran so far that no other fits. From here the daemon's sentence names the limits.
+  'not_safe_here' when cause == 'no_turn_left_from_home' => l.polarAlignErrorNoTurnLeft,
   _ => null,
 };
 

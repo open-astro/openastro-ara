@@ -424,6 +424,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (!_runs.TryGetValue(id, out var asked)) {
             return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
         }
+        var mountStops = MountStopsNow(); // #2067 — a stop from here on is newer than this Resume
         var asksForTheCamera = asked.CameraTurn is not null;
         var leavesTheWeatherPark = AskTheDome(asked, out var settleTheClosing); // #1901 — refuses before anything changes
         try {
@@ -433,18 +434,23 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (IsPaused(asked.State)) {
                 await StopTheRotationReadoutAsync(id).ConfigureAwait(false);
             }
-            return await ResumeRunAsync(id, leavesTheWeatherPark, asksForTheCamera, request, idempotencyKey).ConfigureAwait(false);
+            return await ResumeRunAsync(id, mountStops, leavesTheWeatherPark, asksForTheCamera, request, idempotencyKey).ConfigureAwait(false);
         } finally {
             settleTheClosing?.Invoke(asked.State == SequenceRunState.Running || asked.ResumeRefinementInFlight);
         }
     }
 
-    private async Task<OperationAcceptedDto> ResumeRunAsync(Guid id, bool leavesTheWeatherPark, bool asksForTheCamera, SequenceResumeRequestDto? request, string? idempotencyKey) {
+    private async Task<OperationAcceptedDto> ResumeRunAsync(Guid id, long? mountStops, bool leavesTheWeatherPark, bool asksForTheCamera, SequenceResumeRequestDto? request, string? idempotencyKey) {
         if (_runs.TryGetValue(id, out var run)) {
             Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;
+            // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
+            var refinement = asksForTheCamera ? (request ?? new SequenceResumeRequestDto(null, null)) with { Recenter = false } : request;
+            run.LastResume = refinement;
+            run.MountStopsAtResume = mountStops;
+            run.HeldByMountStop = false;
             // A focus found on an earlier Resume no longer stands in for the plan's own: the user may have touched the rig since.
             if (run.FocusedStep is { } focused) {
                 focused.FocusedByResume = null;
@@ -487,6 +493,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (wasTrackingLostHold || (run.Root is ISequenceContainer resumedRoot && NeedsTracking(resumedRoot))) {
                 RearmTrackingWatchQuietly(telescope, id);
             }
+            if (HoldAfterStopSinceResume(id, run)) { // tracking on can take seconds
+                return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+            }
             // CAS BEFORE releasing the gate: while the engine is suspended it
             // cannot advance, so a successful Paused→Running here always gets its
             // sequence.resumed out — the resumed run can't race to Completed/
@@ -496,7 +505,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // token cancel win; a released gate is then harmless). Resume covers
             // BOTH paused flavors — a §58.12 awaiting-user pause is cleared by
             // the same explicit user command (that IS the user coming back).
-            if (TakeOnForUser(run, SequenceRunState.Paused) || TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
+            var takenOn = TakeOnForUser(run, SequenceRunState.Paused) || TakeOnForUser(run, SequenceRunState.PausedAwaitingUser);
+            if (takenOn) {
                 run.SetDescription(GuiderIsStarting(id) ? WaitsForGuiderDescription : ResumedDescription);
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
                 WriteCheckpointIfOwner(run, id);
@@ -505,8 +515,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // optionally refocus — BEFORE the gate releases, while the engine
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
-                // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
-                var refinement = asksForTheCamera ? (request ?? new SequenceResumeRequestDto(null, null)) with { Recenter = false } : request;
                 if (TryBeginResumeRefinement(id, run, refinement) || TryHoldResumeForGuider(id, run)) {
                     return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
@@ -518,11 +526,35 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // double-tapped Resume must not yank the gate open mid-solve.
             if (!run.ResumeRefinementInFlight) {
                 run.PausedBehindDome = false;
-                run.Gate.Resume();
+                HoldAfterStopSinceResume(id, run);
+                if (!run.OpenGateUnlessMountStopped() && takenOn) {
+                    PauseAgainAfterMountStop(id, run);
+                }
             }
         }
         return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
     }
+
+    /// <summary>#2067 — a person stopped the mount after they pressed Resume: the stop is their last word, and the run waits for
+    /// another Resume.</summary>
+    private bool HoldAfterStopSinceResume(Guid id, RunState run) {
+        if (!PersonStoppedMountSinceResume(run)) {
+            return false;
+        }
+        run.HeldByMountStop = true;
+        LogResumeOvertakenByMountStop(id);
+        return true;
+    }
+
+    /// <summary>#2067 — a Resume took the run on, a person's Stop Mount came before the gate opened: it reads paused again.</summary>
+    private void PauseAgainAfterMountStop(Guid id, RunState run) {
+        if (run.TryTransition(SequenceRunState.Running, SequenceRunState.Paused)) {
+            run.SetDescription(PausedDescription);
+            AnnouncePause(id, run, needsUser: false);
+        }
+    }
+
+    private bool PersonStoppedMountSinceResume(RunState run) => MountStopWatch.PersonStoppedSince(MountStops(), run.MountStopsAtResume);
 
     /// <summary>The user's Resume takes a paused run on. It stops the unattended-shutdown clock again, not only when the tap
     /// came in: the pause it answers may have started the clock since then. With the look at the state in
@@ -603,7 +635,29 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             AnnouncePause(sequenceId, run, needsUser: kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
         } else if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser && run.State == SequenceRunState.PausedAwaitingUser) {
             // #1712 — a plan's prompt already holds the run there with no clock; a failure still starts it (repeats join).
-            _unattendedShutdown?.NotifyRunPausedAwaitingUser(sequenceId, run.RunId);
+            StartShutdownClock(sequenceId, run);
+        }
+    }
+
+    /// <summary>§58.12 — not on a run that a person's Stop Mount holds, whatever else needs the user there (#2067): the clock's
+    /// end parks the mount. What came while the clock was started is looked at after it.</summary>
+    private void StartShutdownClock(Guid id, RunState run) {
+        if (run.HeldByMountStop) {
+            return;
+        }
+        _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+        if (run.State == SequenceRunState.Running) {
+            // A Resume followed the state at once and took the run on before the clock was there to stop (TakeOnForUser).
+            _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
+        } else if (run.HeldByMountStop) {
+            EndCountdownAfterMountStop();
+        }
+    }
+
+    // Only a countdown is ended. A shutdown that already puts the rig to bed goes on, as before.
+    private void EndCountdownAfterMountStop() {
+        if (_unattendedShutdown?.IsCountingDown == true) {
+            _unattendedShutdown.NotifyUserActivity("telescope.abort");
         }
     }
 
@@ -613,11 +667,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     /// the engine thread.</summary>
     private void AnnouncePause(Guid id, RunState run, bool needsUser) {
         if (needsUser) {
-            _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
-            if (run.State == SequenceRunState.Running) {
-                // A Resume followed the state at once and took the run on before the clock was there to stop (TakeOnForUser).
-                _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
-            }
+            StartShutdownClock(id, run);
         }
         var turn = run.CameraTurn is not null ? run.Gate.CameraTurns.Pending : null;
         if (turn is not null) {
@@ -763,6 +813,19 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     public Task<IReadOnlyList<Guid>> PauseRunsAsync(IReadOnlyCollection<Guid> ids, bool interruptFrames, CancellationToken ct) =>
         PauseRunsWhereAsync(adoptable: false, interruptFrames, only: ids, ct);
 
+    public async Task HoldRunsAfterMountStopAsync(CancellationToken ct) {
+        foreach (var run in _runs.Values) {
+            if (IsAbortableRun(run.State)) {
+                run.HeldByMountStop = true; // before the look at the state: a run that reads paused may be about to go on
+            }
+        }
+        EndCountdownAfterMountStop(); // after the note on the runs: from here on none starts
+        await PauseActiveRunsAsync(ct).ConfigureAwait(false);
+        EndGuiderStartAfterMountStop(); // after the pause: a plan's own start then ends as a paused step, not as one that failed
+    }
+
+    public bool WaitsAfterMountStop(Guid id) => _runs.TryGetValue(id, out var run) && run.HeldByMountStop && IsAbortableRun(run.State);
+
     private Task<IReadOnlyList<Guid>> PauseRunsWhereAsync(bool adoptable, bool interruptFrames, IReadOnlyCollection<Guid>? only,
             CancellationToken ct) {
         // §35 safety pause — daemon-automated, so no NotifyUserActivity (an automated
@@ -788,7 +851,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // watch): that owner's release depends on guide steps a parked, stopped guider will
             // never send, so a later daemon pause takes it over, and both may release it.
             if (state == SequenceRunState.Paused) {
-                if (run.DaemonPaused && run.AdoptablePause) {
+                if (run.IsTheDaemons && run.AdoptablePause) {
                     paused.Add(id);
                 }
                 continue;
@@ -824,8 +887,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.State == SequenceRunState.PausedAwaitingUser) {
                 continue;
             }
-            if (!run.DaemonPaused) {
-                // The user paused this run (or already settled the daemon's pause): a daemon resume
+            if (!run.IsTheDaemons) {
+                // The user paused this run or stopped the mount (or already settled the daemon's pause): a daemon resume
                 // never releases a pause it does not own.
                 continue;
             }
@@ -834,12 +897,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
             run.PausedBehindDome = false;
             var released = false;
+            var takenOn = false;
             run.DaemonPaused = false; // custody ends with the release, whoever releases
             run.AdoptablePause = false;
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.Running)) {
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
                 WriteCheckpointIfOwner(run, id);
-                released = true;
+                released = takenOn = true;
             } else if (run.State == SequenceRunState.Running) {
                 // Pause was requested but the run never reached a boundary — the
                 // disarm below genuinely un-pauses it, so it counts as released.
@@ -853,8 +917,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // already resumed this run and the refinement task owns the ONE
             // release — yanking the gate open here would let imaging continue
             // mid-plate-solve. The run still counts as released: it IS resuming.
-            if (!run.ResumeRefinementInFlight) {
-                run.Gate.Resume();
+            if (!run.ResumeRefinementInFlight && !run.OpenGateUnlessMountStopped()) {
+                if (takenOn) {
+                    PauseAgainAfterMountStop(id, run);
+                }
+                continue;
             }
             if (released) {
                 resumed++;
@@ -867,8 +934,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         ct.ThrowIfCancellationRequested();
         var held = new List<Guid>();
         foreach (var id in ids) {
-            if (!_runs.TryGetValue(id, out var run) || !run.DaemonPaused) {
-                continue; // unknown, or the user re-paused / resumed / stopped it (both clear the flag)
+            if (!_runs.TryGetValue(id, out var run) || !run.IsTheDaemons) {
+                continue; // unknown, or the user re-paused / resumed / stopped it, or stopped the mount
             }
             // A daemon pause lands at the next instruction boundary (OnPauseEntered): a 600 s sub
             // keeps the run Running with the gate armed for minutes. That pending pause is still
@@ -891,8 +958,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 continue;
             }
             var state = run.State;
-            if (state == SequenceRunState.Paused && !run.DaemonPaused) {
-                continue; // the user paused it: their pause, their Resume
+            if ((state == SequenceRunState.Paused && !run.DaemonPaused) || run.HeldByMountStop) {
+                continue; // the user paused it or stopped the mount: their pause, their Resume
             }
             if (state is not (SequenceRunState.Running or SequenceRunState.Paused)) {
                 continue;
@@ -929,7 +996,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.Root is not ISequenceContainer root || !NeedsTracking(root)) {
                 continue; // a darks, bias or flats plan: a stopped mount spoils nothing
             }
-            if (state == SequenceRunState.PausedAwaitingUser || (state == SequenceRunState.Paused && !run.DaemonPaused)) {
+            if (state == SequenceRunState.PausedAwaitingUser || (state == SequenceRunState.Paused && !run.DaemonPaused) || run.HeldByMountStop) {
                 userPaused.Add(id);
             } else {
                 holdable.Add(id);
@@ -2085,6 +2152,44 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public volatile bool DaemonPaused;
         public volatile bool AdoptablePause;
 
+        /// <summary>#2067 — a person stopped the mount while this run was active, and has not pressed Resume since: the pause is theirs,
+        /// whoever asked for it.</summary>
+        public bool HeldByMountStop {
+            get { lock (_refinementEnd) { return _heldByMountStop; } }
+            set { lock (_refinementEnd) { Gate.MountStopped = _heldByMountStop = value; } }
+        }
+        private bool _heldByMountStop;
+
+        /// <summary>#2067 — opens the gate, or answers false when a person stopped the mount. Stop Mount says so here first and then
+        /// asks each run that reads Running for a pause, so it finds the gate still shut or a run that takes the pause.</summary>
+        public bool OpenGateUnlessMountStopped() {
+            lock (_refinementEnd) {
+                if (_heldByMountStop) {
+                    return false;
+                }
+                Gate.Resume();
+                return true;
+            }
+        }
+
+        /// <summary>The pause is the daemon's to release.</summary>
+        public bool IsTheDaemons => DaemonPaused && !HeldByMountStop;
+
+        /// <summary>#2067 — the mount's stop count when the person last pressed Resume; null when the mount service gives none. A stop
+        /// of theirs after it holds the run again, whatever Resume was doing.</summary>
+        public long? MountStopsAtResume {
+            get { lock (_gate) { return _mountStopsAtResume; } }
+            set { lock (_gate) { _mountStopsAtResume = value; } }
+        }
+        private long? _mountStopsAtResume;
+
+        /// <summary>#2067 — what the person's last Resume asks for; null = the usual. Written before <see cref="MountStopsAtResume"/>.</summary>
+        public SequenceResumeRequestDto? LastResume {
+            get { lock (_gate) { return _lastResume; } }
+            set { lock (_gate) { _lastResume = value; } }
+        }
+        private SequenceResumeRequestDto? _lastResume;
+
         /// <summary>#1901 — the weather paused this run, and only the person's Resume or a dome that is open takes it on: on a rig
         /// with a dome, or when nothing watches the weather any more. Nobody has released it since.</summary>
         public volatile bool PausedBehindDome;
@@ -2285,11 +2390,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// <summary>A recovery that failed: the run waits for the user again and the claim is given up, as one step for a
         /// Resume. One that comes before finds the claim taken, one that follows the state gets it and tries again: no tap
         /// is lost, and none finds a free gate on a mount at rest. False = the run ended meanwhile.</summary>
-        public bool PauseAgainAfterRecovery(string line) {
+        /// <param name="line">What the Run tab says.</param>
+        /// <param name="needsUser">False = a person stopped the mount and is there: no clock.</param>
+        public bool PauseAgainAfterRecovery(string line, bool needsUser) {
             lock (_refinementEnd) {
                 var paused = TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
                 if (paused) {
-                    Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser); // the claim had settled the kind
+                    // The claim had settled the kind.
+                    Gate.RequestPause(needsUser ? OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser : OpenAstroAra.Sequencer.Utility.PauseKind.Prompt);
                     SetDescription(line);
                 }
                 ReleaseResumeRefinementClaim();
@@ -2338,7 +2446,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// gate stays shut and the run is paused for that kind.</summary>
         public OpenAstroAra.Sequencer.Utility.PauseKind? EndResumeRefinement(ISequenceContainer? target) {
             lock (_refinementEnd) {
-                var held = _pauseDuringRefinement || Gate.PendingKind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? PauseForPendingKind(target) : null;
+                var held = _pauseDuringRefinement || _heldByMountStop || Gate.PendingKind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? PauseForPendingKind(target) : null;
                 _pauseDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
                 // The gate itself answers last: a step that failed since the line above keeps it shut too.

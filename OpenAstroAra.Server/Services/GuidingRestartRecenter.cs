@@ -40,6 +40,9 @@ public sealed class GuidingRestartRecenter : IGuidingRestartRecenter {
         if (result.Outcome == TargetRecenterOutcome.Cancelled) {
             token.ThrowIfCancellationRequested();
         }
+        if (result.Outcome == TargetRecenterOutcome.MountStopped) {
+            throw new MountStoppedException { ByPerson = result.StoppedByPerson }; // #2067 — the step pauses with the run, and starts no guiding on a mount somebody stopped
+        }
         return result.Outcome == TargetRecenterOutcome.Recentered;
     }
 }

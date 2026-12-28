@@ -62,11 +62,25 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// same flow; the trigger then owes the run its guiding.</summary>
         bool GuidingLeftStopped => false;
 
+        /// <summary>#2067 — after a flip or a <see cref="RestoreGuiding"/> that returned false or threw: a person stopped the mount
+        /// during it. Read by the trigger right after the call, on the same flow: the run then waits with no unattended-shutdown
+        /// clock, whose end would park the mount they stopped.</summary>
+        bool MountStoppedByPerson => false;
+
+        /// <summary>#2067 — after a flip that returned true: the mount had flipped and was on the target when Ara itself parked or
+        /// stopped it (the weather, a fault), so the rest of the flip was left out. Read by the trigger right after the call, on the
+        /// same flow: a reaction that paused the run ends its pause by itself; without one the run waits for the user.</summary>
+        bool StoppedByAraAfterFlip => false;
+
+        /// <summary>#2067 — tells the user that the run waits for them after <see cref="StoppedByAraAfterFlip"/>.</summary>
+        Task TellThatTheRunWaitsAfterFlip() => Task.CompletedTask;
+
         /// <summary>#1589 — the guider step of a flip alone, for a run that paused with guiding owed and was
         /// resumed: guiding comes back the way it does after a flip (the profile's mode; with
         /// <paramref name="recalibrateGuider"/> a new calibration). True = guiding again, or the profile says
-        /// not to resume guiding. False = guiding did not start and the user has been told why.</summary>
-        Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        /// not to resume guiding. False = guiding did not start and the user has been told why, except when
+        /// <paramref name="pauseCame"/> says that the run was paused meanwhile: guiding is then asked for again after that pause.</summary>
+        Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token, Func<bool>? pauseCame = null) =>
             Task.FromResult(true);
 
         /// <summary>#1589 — Resume is about to move the mount back to the target after a failed flip. A

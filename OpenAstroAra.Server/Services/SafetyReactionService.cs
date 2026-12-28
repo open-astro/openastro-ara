@@ -580,13 +580,19 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // (#731 round-3). Terminal/unknown ids are dropped permanently; a
             // transient state-read fault keeps the id (the release path is
             // guarded and honest, and a hiccup must not strand a resumable run).
+            var stopsBefore = _telescope?.AbortEpoch; // #2067 — a person's stop from here on ends this resume
             ids = await FilterStillPausedAsync(ids).ConfigureAwait(false);
+            var stoppedByPerson = ids.RemoveAll(WaitsAfterMountStop) > 0;
             if (ids.Count == 0) {
-                LogResumeNothingLeft();
+                if (stoppedByPerson) {
+                    await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
+                } else {
+                    LogResumeNothingLeft();
+                }
                 return;
             }
 
-            var unparked = await UnparkAndWaitQuietlyAsync(cts.Token).ConfigureAwait(false);
+            var unparked = await UnparkAndWaitQuietlyAsync(stopsBefore, cts.Token).ConfigureAwait(false);
 
             // Re-check AFTER the (up to 90 s) unpark wait: a relapse to unsafe in
             // that window cancels cts / flips _lastSafe, and resuming then would
@@ -612,6 +618,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 return;
             }
 
+            if (PersonStoppedMount(ids, stopsBefore)) {
+                await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
+                return; // no park either: the mount stays where the person stopped it
+            }
             if (await ParkAgainBehindTheDomeAsync(ids).ConfigureAwait(false)) {
                 return; // somebody closed it while the mount left its park
             }
@@ -620,7 +630,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // paused run's target BEFORE the release, so the first post-resume frames aren't
             // pointed wherever the park left the mount. A relapse to unsafe mid-recenter
             // cancels via cts and takes the same restore-and-repark path as the proceed check.
-            var recenter = await TryRecenterQuietlyAsync(ids, cts.Token).ConfigureAwait(false);
+            var recenter = await TryRecenterQuietlyAsync(ids, stopsBefore, cts.Token).ConfigureAwait(false);
             if (recenter == RecenterOutcome.CancelledByRelapse) {
                 lock (_lock) {
                     foreach (var id in ids) {
@@ -634,11 +644,19 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 return;
             }
 
+            if (PersonStoppedMount(ids, stopsBefore)) {
+                await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
+                return;
+            }
             if (await ParkAgainBehindTheDomeAsync(ids).ConfigureAwait(false)) {
                 return;
             }
 
             var resumed = await ResumeRunsAsync(ids).ConfigureAwait(false);
+            if (resumed == 0 && PersonStoppedMount(ids, stopsBefore)) {
+                await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
+                return;
+            }
             LogAutoResumed(resumed, unparked);
 
             await PublishAsync(WsEventCatalog.SafetyActionTaken, new JsonObject {
@@ -687,6 +705,21 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         }
     }
 
+    /// <summary>#2067 — a person stopped the mount: the plan is theirs, and Ara moves nothing by itself.</summary>
+    private bool PersonStoppedMount(IReadOnlyList<Guid> ids, long? since) =>
+        MountStopWatch.PersonStoppedSince(_telescope, since) || ids.Any(WaitsAfterMountStop);
+
+    private bool WaitsAfterMountStop(Guid id) => _sequencerResolver?.Invoke()?.WaitsAfterMountStop(id) == true;
+
+    private Task TellThatThePlanWaitsAfterAMountStopAsync() {
+        LogResumeLeftAfterMountStop();
+        return NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — the plan stays paused",
+            "You stopped the mount, so Ara does not move it by itself. Check the mount, then press Resume.", NotificationConditions.Unsafe);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Auto-resume: a person stopped the mount — it is not moved, and the run waits for their Resume")]
+    private partial void LogResumeLeftAfterMountStop();
+
     internal enum RecenterOutcome { NotAttempted, Recentered, Failed, CancelledByRelapse, TargetTooLow }
 
     /// <summary>§35 auto-resume pointing — best-effort re-center on the first paused run whose
@@ -697,13 +730,13 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     /// decide). Bounded by <see cref="RecenterTimeout"/> (expiry = Failed); a relapse to
     /// unsafe cancels via <paramref name="ct"/> and reports CancelledByRelapse so the caller
     /// restores the pause + re-parks.</summary>
-    private async Task<RecenterOutcome> TryRecenterQuietlyAsync(IReadOnlyList<Guid> ids, CancellationToken ct) {
+    private async Task<RecenterOutcome> TryRecenterQuietlyAsync(IReadOnlyList<Guid> ids, long? stopsBefore, CancellationToken ct) {
         var sequencer = _sequencerResolver?.Invoke();
         if (_recenter is null || sequencer is null) {
             return RecenterOutcome.NotAttempted;
         }
         LogRecenterStarted();
-        var result = await _recenter.RecenterActiveTargetAsync(sequencer, ids, RecenterTimeout, ct).ConfigureAwait(false);
+        var result = await _recenter.RecenterActiveTargetAsync(sequencer, ids, RecenterTimeout, ct, stopsBefore).ConfigureAwait(false);
         switch (result.Outcome) {
             case TargetRecenterOutcome.Recentered:
                 return RecenterOutcome.Recentered;
@@ -716,6 +749,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 LogRecenterTimedOut();
                 return RecenterOutcome.Failed;
             case TargetRecenterOutcome.Failed:
+            case TargetRecenterOutcome.MountStopped: // the caller looks whether a person made the stop
                 return RecenterOutcome.Failed;
             case TargetRecenterOutcome.TargetTooLow:
                 return RecenterOutcome.TargetTooLow;
@@ -825,7 +859,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort rung: an unpark fault degrades to 'resume anyway + warn' — the notification carries the caveat; logged, never rethrown.")]
-    private async Task<bool> UnparkAndWaitQuietlyAsync(CancellationToken ct) {
+    private async Task<bool> UnparkAndWaitQuietlyAsync(long? stopsBefore, CancellationToken ct) {
         try {
             if (_telescope is null) {
                 return false;
@@ -835,7 +869,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // the mount at all (#731 round-2) — the post-wait re-check then only
             // covers a relapse landing DURING the wait.
             lock (_lock) {
-                if (_disposed || ct.IsCancellationRequested || _lastSafe != true) {
+                if (_disposed || ct.IsCancellationRequested || _lastSafe != true || MountStopWatch.PersonStoppedSince(_telescope, stopsBefore)) {
                     return false;
                 }
             }
@@ -844,7 +878,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // slews a still-parked mount would fail it, so wait (bounded) for the
             // runtime to read back unparked, then restore tracking.
             var deadline = DateTimeOffset.UtcNow + UnparkTimeout;
-            while (DateTimeOffset.UtcNow < deadline && !ct.IsCancellationRequested) {
+            while (DateTimeOffset.UtcNow < deadline && !ct.IsCancellationRequested && !MountStopWatch.PersonStoppedSince(_telescope, stopsBefore)) {
                 var dto = await _telescope.GetAsync(CancellationToken.None).ConfigureAwait(false);
                 if (dto is { State: EquipmentConnectionState.Connected, Runtime.Parked: false }) {
                     try {

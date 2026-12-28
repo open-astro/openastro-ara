@@ -83,31 +83,57 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// Dec direction is unknown.</summary>
     public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
         forceCalibration
-            ? StartGuidingCore(forceCalibration: true, progress, token)
+            ? StartGuidingCore(forceCalibration: true, StartAskedNow(), progress, token)
             : StartGuidingOnThisPierSide(forceCalibration: false, progress, token);
 
     /// <summary>The guider's own start: no reuse rule.</summary>
-    private async Task<bool> StartGuidingCore(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    /// <param name="asked"><see cref="StartAskedNow"/> from when the start was asked for.</param>
+    private async Task<bool> StartGuidingCore(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
+            IProgress<ApplicationStatus> progress, CancellationToken token) {
         var guider = MediatorGuider();
         if (guider is null) {
             return false;
         }
+        // #2067 — a stop of the mount during the preparation, here or in the caller, ends this start too.
+        var startsEnded = asked is { } before && before.Guider == guider ? before.StartsEnded : guider.StartsEnded;
         ThrowIfOutOfStep("A run's Start Guiding");
         NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
-        return await guider.StartGuiding(forceCalibration, progress ?? _noProgress, token).ConfigureAwait(false);
+        return await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token).ConfigureAwait(false);
     }
+
+    private (PHD2Guider Guider, int StartsEnded)? StartAskedNow() => MediatorGuider() is { } guider ? (guider, guider.StartsEnded) : null;
 
     private int _panelStarts; // starts asked for on the panel and not ended yet
 
     public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || MediatorGuider()?.IsStartingGuiding == true;
+
+    public void EndStartAfterMountStop() {
+        if (MediatorGuider() is { } guider) {
+            _ = Task.Run(() => EndStartQuietlyAsync(guider), CancellationToken.None);
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best effort beside a stop of the mount, which must not wait for the guider. Log-and-recover boundary.")]
+    private async Task EndStartQuietlyAsync(PHD2Guider guider) {
+        try {
+            await guider.EndStartAsync().ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogStartNotEnded(ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The mount was stopped, but the start of guiding could not be ended")]
+    private partial void LogStartNotEnded(Exception ex);
 
     internal Func<DateTimeOffset> CalibrationNightClock { get; set; } = () => DateTimeOffset.UtcNow;
 
     private const string CalibrationFailedEvent = "guider.calibration.failed";
 
     public async Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (await StartGuidingCore(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+        var asked = StartAskedNow();
+        if (await StartGuidingCore(forceCalibration: true, asked, progress, token).ConfigureAwait(false)) {
             RecordCalibratedTonight();
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
             return true;
@@ -119,7 +145,7 @@ public sealed partial class GuiderService : IGuiderMediator {
             || CalibrationSideMisleadsTheGuider() // #1134: on that one the guider would guide the wrong way
             || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)
             // The calibration just put back, as it is: the rule would only calibrate again.
-            || !await StartGuidingCore(forceCalibration: false, progress, token).ConfigureAwait(false)) {
+            || !await StartGuidingCore(forceCalibration: false, asked, progress, token).ConfigureAwait(false)) {
             return false;
         }
         ForgetMeasuredCalibration(); // the guider holds the one put back, which Ara did not see measured
@@ -191,6 +217,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider turned.</para>
     /// <para>#1134: none is reused while the mount is not on the side its driver names, nor the one made then.</para>
     public async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        var asked = StartAskedNow(); // before the guider is asked for its calibration
         if (!forceCalibration && CalibrationTonightStale() is { } stale and not "none") {
             LogCalibrationTonightStale(stale);
             return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
@@ -202,14 +229,18 @@ public sealed partial class GuiderService : IGuiderMediator {
         if (!forceCalibration && await CalibrationSideAsync(token).ConfigureAwait(false) is { } calSide
             && MountPierSide?.Invoke() is { } mountSide && calSide != mountSide && FlipDecDirectionUnknown()) {
             LogCalibrationFromOtherPierSide(calSide, mountSide);
-            return await CalibrateForTonightAsync(progress, token).ConfigureAwait(false);
+            return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
         }
-        return await StartGuidingCore(forceCalibration, progress, token).ConfigureAwait(false);
+        return await StartGuidingCore(forceCalibration, asked, progress, token).ConfigureAwait(false);
     }
 
     /// <summary>Calibrate again and guide; a failed calibration does not fall back to the earlier one (#1589).</summary>
-    internal async Task<bool> CalibrateForTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (!await StartGuidingCore(forceCalibration: true, progress, token).ConfigureAwait(false)) {
+    internal Task<bool> CalibrateForTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        CalibrateForTonightAsync(StartAskedNow(), progress, token);
+
+    private async Task<bool> CalibrateForTonightAsync((PHD2Guider Guider, int StartsEnded)? asked, IProgress<ApplicationStatus> progress,
+            CancellationToken token) {
+        if (!await StartGuidingCore(forceCalibration: true, asked, progress, token).ConfigureAwait(false)) {
             return false;
         }
         RecordCalibratedTonight();

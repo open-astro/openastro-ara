@@ -893,6 +893,51 @@ namespace OpenAstroAra.Test {
             Assert.That(published.Single().Title, Is.EqualTo("Meridian flip failed"));
         }
 
+        // #2067 — the user presses Stop Mount while the flip's slew, or the slew of its re-center, is under way: a park or guiding
+        // that Ara starts by itself right after it would move the mount they stopped.
+        [Test]
+        public async Task A_flip_that_a_stop_ended_sends_the_mount_nothing_more([Values] bool flipSafety, [Values] bool inTheRecenter) {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: flipSafety));
+            SetupHealthyTrackingMount();
+            if (inTheRecenter) {
+                SetupRecenterThatThrows(new MountStoppedException());
+            } else {
+                telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                    .Callback(() => callLog.Add("Flip")).ThrowsAsync(new MountStoppedException());
+            }
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False, "the trigger holds the run for the user");
+            Assert.That(callLog.Last(), Is.EqualTo(inTheRecenter ? "Recenter" : "Flip"), string.Join(",", callLog));
+            telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(sut.GuidingLeftStopped, Is.True, "guiding is owed after Resume");
+            Assert.That(published.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(published.Single().Message, Does.StartWith("The mount was stopped during the flip"));
+        }
+
+        // #2067 — Stop Mount is counted a moment before the runs hear of it, and the flip, or the return of guiding, begins in between.
+        [Test]
+        public async Task A_flip_that_begins_while_the_run_is_told_of_Stop_Mount_ends_with_that_stop([Values] bool onlyGuiding) {
+            var mount = telescope.As<IMountMotionControl>();
+            mount.SetupGet(m => m.AbortEpoch).Returns(4);
+            mount.SetupGet(m => m.PlanAbortEpoch).Returns(3);
+            mount.Setup(m => m.AbortReasonsSince(3)).Returns([MountStopReasons.UserRequest]);
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            var sut = CreateSafetySUT();
+
+            var ok = onlyGuiding
+                ? await sut.RestoreGuiding(false, Progress, CancellationToken.None)
+                : await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That((ok, sut.MountStoppedByPerson), Is.EqualTo((false, true)));
+            Assert.That(callLog.Where(c => c is "Flip" or "StartGuiding" or "Recenter"), Is.Empty, string.Join(",", callLog));
+        }
+
         // A device call that timed out throws a cancel too; nobody else has the mount then, so the safe rest runs.
         [Test]
         public async Task A_recenter_that_times_out_is_a_failed_flip_with_its_safe_rest_and_not_a_Stop() {

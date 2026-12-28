@@ -101,6 +101,20 @@ namespace OpenAstroAra.Test {
             mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        // #2067 — the mount was stopped while the picture was taken: the re-slew is asked for, and does not go out.
+        [Test]
+        public async Task A_mount_that_must_not_move_gets_no_re_slew() {
+            var parameter = new CenterSolveParameter {
+                Asker = MoveAsker.Center, Coordinates = Target, Threshold = 1.0, Attempts = 1, BeforeSlew = () => throw new MountStoppedException(),
+            };
+            Solves(ThirtyDegreesOff, ThirtyDegreesOff, Target);
+
+            await Assert.ThatAsync(() => solver.Center(new CaptureSequence(), parameter, null, null, CancellationToken.None),
+                Throws.InstanceOf<MountStoppedException>());
+
+            mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         [Test]
         public async Task Without_a_bound_a_far_solve_is_still_synced() {
             Solves(ThirtyDegreesOff, ThirtyDegreesOff, Target); // the second frame confirms it, the third is after the slew

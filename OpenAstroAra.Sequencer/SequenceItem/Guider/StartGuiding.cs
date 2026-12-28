@@ -94,6 +94,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             var askedAgain = false;
             while (true) {
                 attempt++;
+                var pause = gate?.InterruptToken ?? CancellationToken.None;
                 string? reason = null;
                 bool started;
                 try {
@@ -103,6 +104,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                 } catch (Exception ex) {
                     started = false;
                     reason = ex.Message;
+                }
+                if (!started) {
+                    token.ThrowIfCancellationRequested(); // #2067 — ended by a pause or a stop: the guider refused nothing
+                    if (gate is not null && (pause.IsCancellationRequested || gate.MountStopped)) {
+                        // The same in a parallel block, where a pause does not cancel the token. Resume may have come already.
+                        gate.HoldsAfterMountStop();
+                        await gate.WaitWhilePausedAsync(token);
+                        askedAgain = false;
+                        continue;
+                    }
                 }
                 // A refused start returns false without throwing; the guider's own reason is kept for the pause.
                 var forGood = false;

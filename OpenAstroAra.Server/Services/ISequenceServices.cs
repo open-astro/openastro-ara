@@ -222,6 +222,18 @@ public interface ISequencerService {
         Task.FromResult<IReadOnlyList<Guid>>([]);
 
     /// <summary>
+    /// #2067 — a person pressed Stop Mount: every active run is paused as <see cref="PauseActiveRunsAsync(CancellationToken)"/>
+    /// pauses it, and from then on only a person's Resume takes it on. A run that Ara had paused itself (weather, a lost guide star)
+    /// becomes theirs too: Ara's own resume would move the mount they stopped. A countdown to the unattended shutdown ends: somebody
+    /// is there. Quick, and sends nothing to the rig.
+    /// </summary>
+    Task HoldRunsAfterMountStopAsync(CancellationToken ct);
+
+    /// <summary>#2067 — whether run <paramref name="id"/> waits for a person's Resume because a person stopped the mount
+    /// (<see cref="HoldRunsAfterMountStopAsync"/>).</summary>
+    bool WaitsAfterMountStop(Guid id) => false;
+
+    /// <summary>
     /// §42.2 — which of <paramref name="ids"/> are still under daemon pause custody (a safety or
     /// star-lost pause the user has neither resumed, re-paused nor stopped): Paused, or still Running
     /// with the daemon's pause pending at the next instruction boundary. The star-lost recovery asks

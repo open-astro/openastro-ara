@@ -42,7 +42,7 @@ namespace OpenAstroAra.Server.Services;
 /// While a verdict waits for its second reading, motion is refused (<see cref="BlockReason"/>), and a command or move in
 /// that window does not wash it out: the next still reading settles it (see <see cref="Observe"/>).
 /// A routine that drove the motors flags it too (<see cref="StopUnconfirmed"/>): its stop was not confirmed, or the mount
-/// reconnected while it ran (#2066). A reading that suggests one of the model-suspect reasons replaces it (#2173 review, see
+/// reconnected while it ran and it did not bring the mount Home after that (#2066). A reading that suggests one of the model-suspect reasons replaces it (#2173 review, see
 /// <see cref="HomeSearchMayTrust"/>).
 /// Only <see cref="Confirm"/> (the user says the mount is at Home, or #2173 an Ara Home seen to run ended at Home while the reason, or the mount's sensor-search capability, allows it, <see cref="HomeSearchMayTrust"/>)
 /// or #2173 <see cref="TrustBySolve"/> (a plate solve that moved nothing agreed with the mount) clears it; a new session for the

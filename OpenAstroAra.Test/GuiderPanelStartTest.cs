@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -144,6 +145,42 @@ namespace OpenAstroAra.Test {
 
             await Until(() => !_toldTheRun.IsEmpty, "the start to end").ConfigureAwait(false);
             Assert.That(_svc.IsStartingGuiding, Is.False);
+        }
+
+        // #2067 — a person's Stop Mount. The calibration's pulses move the mount, so it ends, whoever asked for it; guiding that runs goes on.
+        [Test]
+        public async Task Stop_Mount_ends_a_calibration_and_the_starts_behind_it_and_leaves_guiding_that_runs() {
+            using var asked = new ManualResetEventSlim();
+            using var answer = new ManualResetEventSlim(true);
+            _guider.Server.OnRpc("get_calibration_data", _ => {
+                asked.Set();
+                answer.Wait(TimeSpan.FromSeconds(15));
+                return new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" };
+            });
+            _svc.MountPierSide = () => "East"; // so the start calibrates
+            _guider.HoldCalibration = true;
+            await _svc.StartGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            await Until(() => _guider.State == FakeNightGuider.Calibrating, "the calibration").ConfigureAwait(false);
+            asked.Reset();
+            answer.Reset();
+            var second = _svc.StartGuiding(false, new Progress<ApplicationStatus>(), CancellationToken.None);
+            Assert.That(asked.Wait(TimeSpan.FromSeconds(15)), Is.True, "the second start never asked for the calibration");
+
+            _svc.EndStartAfterMountStop(); // while the second start still waits for that answer
+            await Task.Delay(200).ConfigureAwait(false);
+            answer.Set();
+
+            Assert.That(await second.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false), Is.False);
+            await Until(() => !_svc.IsStartingGuiding && _guider.State == FakeNightGuider.Stopped, "the guider to stop").ConfigureAwait(false);
+            Assert.That(_svc.LastStartEndedForGood, Is.True, "nobody asks a second time");
+            Assert.That(_guider.Commands.Count(c => c.StartsWith("guide", StringComparison.Ordinal)), Is.EqualTo(1));
+
+            _guider.HoldCalibration = false;
+            Assert.That(await _svc.StartGuiding(false, new Progress<ApplicationStatus>(), CancellationToken.None).ConfigureAwait(false), Is.True, "a later start works");
+            _guider.ClearCommands();
+            _svc.EndStartAfterMountStop();
+            await Task.Delay(500).ConfigureAwait(false);
+            Assert.That((_guider.IsGuiding, _guider.Commands.Count), Is.EqualTo((true, 0)));
         }
     }
 }

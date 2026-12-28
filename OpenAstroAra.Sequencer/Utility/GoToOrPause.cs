@@ -46,6 +46,9 @@ namespace OpenAstroAra.Sequencer.Utility {
     /// </summary>
     internal static class GoToOrPause {
 
+        /// <summary>#2067 — why the run waits for the user when the mount was not stopped by a person.</summary>
+        internal const string StoppedByAra = "Ara parked or stopped the mount.";
+
         /// <param name="goTo">The go-to. True = the mount stands at the target already: center there, without the opening slew.</param>
         /// <param name="autofocus">Runs the one autofocus when the stars are blurred; null = none on this daemon.</param>
         public static Task RunAsync(ISequenceItem step, Func<bool, Task> goTo, IProgress<ApplicationStatus>? progress, CancellationToken token, IAutofocusExecutor? autofocus = null) {
@@ -64,6 +67,7 @@ namespace OpenAstroAra.Sequencer.Utility {
             var focused = false; // an autofocus worked since the last slew, so the next try needs none
             while (true) {
                 string reason;
+                var kind = PauseKind.AwaitingUser;
                 var what = "The mount did not reach the target.";
                 try {
                     await goTo(focused);
@@ -84,6 +88,15 @@ namespace OpenAstroAra.Sequencer.Utility {
                     throw;
                 } catch (Exception ex) when (gate is not null) {
                     reason = ex.Message;
+                    if (ex is MountStoppedException { ByPerson: true }) {
+                        // #2067 — a person stopped the mount, and is there: their ordinary pause, as Stop Mount's own. Waiting for
+                        // an absent user would start the unattended shutdown, and its end parks the mount they stopped.
+                        kind = PauseKind.User;
+                        gate.MountStopped = true;
+                    } else if (ex is MountStoppedException) {
+                        reason = StoppedByAra;
+                        kind = gate.IsPausedOtherThanByPrompt ? PauseKind.User : kind; // the weather's own pause came first, and ends by itself
+                    }
                     if (ex is RotatorRangeException) {
                         what = "The camera was not turned for this target.";
                     } else if (ex is CenteringFailedException { MountRefused: false } or PlateSolverConfigurationException or CameraUnavailableException) {
@@ -109,7 +122,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                             }
                             reason = focusFailure;
                         }
-                    } else if (!retried && ex is not (TargetBelowHorizonException or RotatorRangeException)) {
+                    } else if (!retried && ex is not (TargetBelowHorizonException or RotatorRangeException or MountStoppedException)) {
                         retried = true;
                         Logger.Warning($"Go to target: {reason} — trying once more before pausing");
                         continue;
@@ -119,7 +132,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                 progress?.Report(new ApplicationStatus() {
                     Status = $"{what} {reason} Press Resume to try again"
                 });
-                gate.RequestPause(PauseKind.AwaitingUser);
+                gate.RequestPause(kind);
                 await gate.WaitWhilePausedAsync(token);
                 // One slew per Resume: Resume re-centers by itself too, and a third mount fault in a row parks the rig.
                 retried = true;

@@ -54,7 +54,7 @@ public sealed partial class SequencerService {
 
     /// <summary>The shared re-center (horizon guard + bounded CenterOnTarget), built lazily over
     /// the resolver so a test's resolver swap is honoured.</summary>
-    private TargetRecenter Recenter => _recenter ??= new TargetRecenter(() => _centeringResolver?.Invoke(), _profileStore);
+    private TargetRecenter Recenter => _recenter ??= new TargetRecenter(() => _centeringResolver?.Invoke(), _profileStore, mount: MountStops);
 
     /// <summary>Bound on the pre-release re-center (mirrors §35's RecenterTimeout);
     /// internal-settable so tests can trip the timeout quickly.</summary>
@@ -116,14 +116,7 @@ public sealed partial class SequencerService {
         return true;
     }
 
-    // Best-effort boundary: solver/AF/driver code can throw anything; every
-    // outcome must end in Gate.Resume() with an honest notification, never a
-    // faulted background task. CA1031's log-and-recover boundary applies.
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Pre-release refinement boundary: centering/autofocus faults must degrade to a resume-with-warning, never fault the background task or starve the gate release. CA1031's log-and-recover boundary applies.")]
     private async Task ResumeRefinementAsync(Guid id, RunState run, ISequenceContainer target, bool recenter, bool refocus) {
-        var centeringOutcome = "skipped";
-        var focusOutcome = refocus ? "failed" : "skipped";
         try {
             CancellationToken runToken;
             try {
@@ -131,82 +124,135 @@ public sealed partial class SequencerService {
             } catch (ObjectDisposedException) {
                 return; // run reached terminal + disposed — nothing to refine
             }
-            if (!await WaitForGuiderStartAsync(id, run, runToken).ConfigureAwait(false)) {
-                return;
-            }
-            await EmitResumeRecenteringAsync(id, run, recenter, refocus);
-
-            // §38.10a altitude guard + bounded re-center, through the ONE shared TargetRecenter
-            // (also the §35 safety auto-resume's and the §42.2 star-lost recovery's). During a long
-            // pause the target may have sunk below the horizon limit; re-centering (and refocusing)
-            // on it would waste minutes of rig time on a target the plan's altitude conditions are
-            // about to abandon. Unknown altitude proceeds — the guard only ever SKIPS work.
-            var coords = TargetCoordinates(target);
-            if (coords is not null && MoveAdmission.TargetTooLow(MoveAsker.ResumeRefinement, _profileStore, coords, _logger) is { } low) {
-                LogResumeTargetTooLow(id, low.AltitudeDeg, low.LimitDeg);
-                await NotifyTargetTooLowAsync(low.AltitudeDeg, low.LimitDeg, recenter, refocus).ConfigureAwait(false);
-                return; // finally releases the gate; the plan's conditions decide what's next
-            }
-
-            if (recenter && coords is not null) {
-                LogResumeRecenterStarted(id);
-                var result = await Recenter.RecenterAsync(coords, ResumeRecenterTimeout, runToken).ConfigureAwait(false);
-                switch (result.Outcome) {
-                    case TargetRecenterOutcome.Cancelled:
-                        return; // abort/stop — the finally still releases the gate
-                    case TargetRecenterOutcome.Recentered:
-                        centeringOutcome = "recentered";
-                        break;
-                    case TargetRecenterOutcome.Timeout:
-                        LogResumeRecenterTimedOut(id);
-                        centeringOutcome = "timeout";
-                        break;
-                    case TargetRecenterOutcome.Unconfigured:
-                        LogResumeRecenterUnconfigured(id);
-                        centeringOutcome = "unconfigured";
-                        break;
-                    case TargetRecenterOutcome.NoCenteringService:
-                        centeringOutcome = "skipped";
-                        break;
-                    default:
-                        LogResumeRecenterFailed(id);
-                        centeringOutcome = "failed";
-                        break;
+            while (true) {
+                var stopsAtResume = run.MountStopsAtResume;
+                await RefineOnceAsync(id, run, target, recenter, refocus, stopsAtResume, runToken).ConfigureAwait(false);
+                if (runToken.IsCancellationRequested || run.MountStopsAtResume == stopsAtResume) {
+                    return;
+                }
+                // #2067 — a stop of the mount, and then another Resume while this one still held the gate (an autofocus that is
+                // cut short takes the focuser back first): it starts from the beginning, with what the newest Resume asks for.
+                (recenter, refocus) = (run.LastResume?.Recenter ?? true, run.LastResume?.Refocus ?? false);
+                if ((!recenter && !refocus) || run.Root is not ISequenceContainer root || !ReferenceEquals(target, FindActiveTarget(root))) {
+                    return; // or the target was skipped meanwhile: the next one has its own go-to
                 }
             }
-
-            if (refocus) {
-                IAutofocusExecutor? autofocus = null;
-                try {
-                    autofocus = _autofocusResolver?.Invoke();
-                } catch (Exception ex) {
-                    LogResumeRefocusFailed(ex, id);
-                }
-                if (autofocus is null) {
-                    focusOutcome = "skipped";
-                } else {
-                    try {
-                        var converged = await autofocus.RunAutofocusAsync(
-                            new Progress<ApplicationStatus>(_ => { }), runToken).ConfigureAwait(false);
-                        focusOutcome = converged ? "focused" : "failed";
-                        if (converged && autofocus.CurrentFocus is { } place && NextPlannedAutofocus(target) is { } planned) {
-                            planned.FocusedByResume = new ResumeFocus(DateTimeOffset.UtcNow, place);
-                            run.FocusedStep = planned;
-                        }
-                    } catch (OperationCanceledException) when (runToken.IsCancellationRequested) {
-                        return;
-                    } catch (Exception ex) {
-                        LogResumeRefocusFailed(ex, id);
-                        focusOutcome = "failed";
-                    }
-                }
-            }
-
-            await NotifyResumeRefinementAsync(centeringOutcome, focusOutcome, refocus).ConfigureAwait(false);
         } finally {
             // The one release this task owns — imaging continues no matter how
             // the refinement went.
             EndResumeRefinement(id, run, target);
+        }
+    }
+
+    /// <summary>What one Resume does before the plan goes on. It ends when the mount is stopped after
+    /// <paramref name="stopsAtResume"/>, the mount's stop count at that Resume (#2067).</summary>
+    // Best-effort boundary: solver/AF/driver code can throw anything; every
+    // outcome must end in Gate.Resume() with an honest notification, never a
+    // faulted background task. CA1031's log-and-recover boundary applies.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Pre-release refinement boundary: centering/autofocus faults must degrade to a resume-with-warning, never fault the background task or starve the gate release. CA1031's log-and-recover boundary applies.")]
+    private async Task RefineOnceAsync(Guid id, RunState run, ISequenceContainer target, bool recenter, bool refocus, long? stopsAtResume,
+            CancellationToken runToken) {
+        var centeringOutcome = "skipped";
+        var focusOutcome = refocus ? "failed" : "skipped";
+        if (!await WaitForGuiderStartAsync(id, run, runToken).ConfigureAwait(false)) {
+            return;
+        }
+        await EmitResumeRecenteringAsync(id, run, recenter, refocus);
+
+        // §38.10a altitude guard + bounded re-center, through the ONE shared TargetRecenter
+        // (also the §35 safety auto-resume's and the §42.2 star-lost recovery's). During a long
+        // pause the target may have sunk below the horizon limit; re-centering (and refocusing)
+        // on it would waste minutes of rig time on a target the plan's altitude conditions are
+        // about to abandon. Unknown altitude proceeds — the guard only ever SKIPS work.
+        var coords = TargetCoordinates(target);
+        if (coords is not null && MoveAdmission.TargetTooLow(MoveAsker.ResumeRefinement, _profileStore, coords, _logger) is { } low) {
+            LogResumeTargetTooLow(id, low.AltitudeDeg, low.LimitDeg);
+            await NotifyTargetTooLowAsync(low.AltitudeDeg, low.LimitDeg, recenter, refocus).ConfigureAwait(false);
+            return; // finally releases the gate; the plan's conditions decide what's next
+        }
+
+        if (recenter && coords is not null) {
+            LogResumeRecenterStarted(id);
+            var result = await Recenter.RecenterAsync(coords, ResumeRecenterTimeout, runToken, stopsAtResume).ConfigureAwait(false);
+            switch (result.Outcome) {
+                case TargetRecenterOutcome.MountStopped:
+                    HoldAfterMountStopped(id, run, stopsAtResume, result.StoppedByPerson);
+                    return;
+                case TargetRecenterOutcome.Cancelled:
+                    return; // abort/stop — the finally still releases the gate
+                case TargetRecenterOutcome.Recentered:
+                    centeringOutcome = "recentered";
+                    break;
+                case TargetRecenterOutcome.Timeout:
+                    LogResumeRecenterTimedOut(id);
+                    centeringOutcome = "timeout";
+                    break;
+                case TargetRecenterOutcome.Unconfigured:
+                    LogResumeRecenterUnconfigured(id);
+                    centeringOutcome = "unconfigured";
+                    break;
+                case TargetRecenterOutcome.NoCenteringService:
+                    centeringOutcome = "skipped";
+                    break;
+                default:
+                    LogResumeRecenterFailed(id);
+                    centeringOutcome = "failed";
+                    break;
+            }
+        }
+
+        await using var stop = new MountStopWatch(MountStops(), runToken, stopsAtResume);
+        if (refocus && !stop.Stopped) {
+            IAutofocusExecutor? autofocus = null;
+            try {
+                autofocus = _autofocusResolver?.Invoke();
+            } catch (Exception ex) {
+                LogResumeRefocusFailed(ex, id);
+            }
+            if (autofocus is null) {
+                focusOutcome = "skipped";
+            } else {
+                try {
+                    var converged = await autofocus.RunAutofocusAsync(
+                        new Progress<ApplicationStatus>(_ => { }), stop.Token).ConfigureAwait(false);
+                    focusOutcome = converged ? "focused" : "failed";
+                    if (converged && !stop.Stopped && autofocus.CurrentFocus is { } place && NextPlannedAutofocus(target) is { } planned) {
+                        planned.FocusedByResume = new ResumeFocus(DateTimeOffset.UtcNow, place);
+                        run.FocusedStep = planned;
+                    }
+                } catch (OperationCanceledException) when (runToken.IsCancellationRequested) {
+                    return;
+                } catch (Exception ex) when (!stop.Stopped) {
+                    LogResumeRefocusFailed(ex, id);
+                    focusOutcome = "failed";
+                } catch (Exception) {
+                    // the stop ended it: below
+                }
+            }
+        }
+
+        if (stop.Stopped) {
+            HoldAfterMountStopped(id, run, stopsAtResume, stop.ByPerson);
+            return; // nothing says that the run goes on
+        }
+        await NotifyResumeRefinementAsync(centeringOutcome, focusOutcome, refocus).ConfigureAwait(false);
+    }
+
+    /// <summary>#2067 — the mount was stopped while Resume centered or focused: it stands where the stop left it, not on the
+    /// target. Whatever the plan does next would move it or image there, so the run waits. A person's stop is their ordinary
+    /// pause; when a reaction of the daemon stopped the mount and did not pause the run, nobody is there and the user is asked
+    /// for. Another Resume since then answers the stop: nothing is held.</summary>
+    private void HoldAfterMountStopped(Guid id, RunState run, long? stopsAtResume, bool byPerson) {
+        LogResumeMountStopped(id);
+        if (run.MountStopsAtResume != stopsAtResume) {
+            return;
+        }
+        if (byPerson) {
+            run.HeldByMountStop = true;
+            run.RequestDaemonPause(interruptFrames: false);
+        } else if (!run.PauseAskedDuringRefinement) {
+            run.RequestHoldForUser();
         }
     }
 
@@ -246,6 +292,11 @@ public sealed partial class SequencerService {
     /// prompt start the §58.12 unattended clock, as OnPauseEntered does.</summary>
     private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer? target) {
         run.SkippedFlip = null; // the mount is in use: a target skipped meanwhile left nothing to undo
+        // #2067 — whatever Resume did last, the gate stays shut after a person's stop. The pause that Stop Mount asks for may
+        // still be on its way here.
+        if (HoldAfterStopSinceResume(id, run)) {
+            run.RequestDaemonPause(interruptFrames: false);
+        }
         if (run.EndResumeRefinement(target) is { } heldAs) {
             LogResumeRefinementEndedPaused(id);
             // The words of the step that needs the user stay ("… press Resume to try again").
@@ -359,6 +410,12 @@ public sealed partial class SequencerService {
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "§38.10 resume refinement on run {SequenceId}: no plate solver configured — re-center skipped")]
     private partial void LogResumeRecenterUnconfigured(Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§38.10 resume refinement on run {SequenceId}: the mount was stopped — the re-center and the refocus end")]
+    private partial void LogResumeMountStopped(Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "The mount was stopped after Resume of run {SequenceId} — the run waits for another Resume")]
+    private partial void LogResumeOvertakenByMountStop(Guid sequenceId);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§38.10 resume refinement on run {SequenceId}: re-center failed — resuming with a verify-pointing warning")]
     private partial void LogResumeRecenterFailed(Guid sequenceId);

@@ -116,6 +116,18 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         return CenterStoppableAsync(target, options, solveProgress, progress, token);
     }
 
+    /// <summary>#2067 — each re-slew looks for a stop of the mount only from its own start on. One that came while a picture was
+    /// taken or solved (the mount stood still) must hold it too: this throws after any stop since now.</summary>
+    private Action HoldAfterMountStop() {
+        var stops = telescopeMediator as IMountMotionControl;
+        var since = stops?.AbortEpoch;
+        return () => {
+            if (stops is not null && since is long from && stops.AbortEpoch != from) {
+                throw new MountStoppedException { ByPerson = MountStopWatch.MadeByPerson(stops, from) };
+            }
+        };
+    }
+
     // #2142 — a stop ladder ends this Center too (the flip's recenter). However the centering ends once StopAsync was
     // called, the caller is told it was stopped: the mount is the ladder's, also when the last solve had just succeeded.
     private async Task<PlateSolveResult> CenterStoppableAsync(Coordinates target, CenterOptions? options,
@@ -123,15 +135,16 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         var stop = Volatile.Read(ref _stop).Token;
         using var stoppable = CancellationTokenSource.CreateLinkedTokenSource(token, stop);
         bool StoppedFromOutside() => stop.IsCancellationRequested && !token.IsCancellationRequested;
+        var beforeSlew = HoldAfterMountStop();
         try {
             await _centeringGate.WaitAsync(stoppable.Token);
             PlateSolveResult result;
             try {
                 var refocus = options?.RefocusWhenBlurred == true;
                 var starCheck = refocus || options?.StopWhenBlurred == true ? StarCheck.StopWhenBlurred : StarCheck.NameTheCause;
-                result = await CenterCoreAsync(target, starCheck, options, solveProgress, progress, stoppable.Token);
+                result = await CenterCoreAsync(target, starCheck, options, beforeSlew, solveProgress, progress, stoppable.Token);
                 if (refocus && result is { Success: false, Stars: FrameStars.Blurred } && await FocusOnceAsync(progress, stoppable.Token)) {
-                    result = await CenterCoreAsync(target, starCheck, options, solveProgress, progress, stoppable.Token);
+                    result = await CenterCoreAsync(target, starCheck, options, beforeSlew, solveProgress, progress, stoppable.Token);
                 }
                 orientation?.Record(result);
             } finally {
@@ -165,7 +178,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     }
 
     private Task<PlateSolveResult> CenterCoreAsync(Coordinates target, StarCheck starCheck, CenterOptions? options,
-            IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+            Action beforeSlew, IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
         // ARA store → legacy settings first (same rule and reason as PlateSolveService).
         LegacyProfileBridge.SyncPlateSolve(profileService, profileStore);
         var profile = profileService.ActiveProfile
@@ -194,6 +207,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
 
         var parameter = new CenterSolveParameter {
             Asker = MoveAsker.Center,
+            BeforeSlew = beforeSlew,
             Coordinates = target,
             Threshold = settings.Threshold, // centering tolerance (arcmin); loop converges below this
             FocalLength = focalLength,

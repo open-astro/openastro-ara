@@ -68,6 +68,10 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         /// The mount must not be moved meanwhile. It ends by itself; a calibration that stops moving on is given up.</summary>
         bool IsStartingGuiding => false;
 
+        /// <summary>#2067: a person stopped the mount. A start of guiding that runs ends, whoever asked for it, and the guider stops
+        /// calibrating: its pulses move the mount. Guiding that runs goes on. Returns at once.</summary>
+        void EndStartAfterMountStop() { }
+
         /// <summary>#1716: guide on a new calibration. If that fails, put back the guider's saved
         /// calibration, guide on it and warn. False only when neither gives guiding.</summary>
         Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token);

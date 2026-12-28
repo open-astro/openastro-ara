@@ -1206,7 +1206,8 @@ public partial class Program {
         builder.Services.AddSingleton(sp => new TargetRecenter(
             () => sp.GetService<ICenteringService>(),
             sp.GetService<IProfileStore>(),
-            sp.GetService<ILogger<TargetRecenter>>()));
+            sp.GetService<ILogger<TargetRecenter>>(),
+            () => sp.GetService<ITelescopeService>()));
         builder.Services.AddSingleton<SafetyReactionService>(sp =>
             new SafetyReactionService(
                 sp.GetService<ISafetyMonitorService>(),

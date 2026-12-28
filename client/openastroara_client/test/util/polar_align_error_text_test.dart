@@ -105,12 +105,41 @@ void main() {
     String reason, {
     String message = 'the daemon sentence',
     bool stopUnconfirmed = false,
+    String? cause,
   }) => PolarAlignLive(
     phase: PolarAlignStates.failed,
     errorReason: reason,
     errorMessage: message,
     errorStopUnconfirmed: stopUnconfirmed,
+    errorCause: cause,
   );
+
+  // The tokens of PolarAlignService.Turn.cs (CauseKeptTurning, …).
+  test('each cause of a turn that failed reads in the app language, in en and pt-BR', () {
+    final cases = <String, (String, String)>{
+      'kept_turning': ('kept turning', 'continuou girando'),
+      'not_seen_still': ('could not see the mount stand still', 'ficou parada'),
+      'connection_lost': ('connection to the mount was lost', 'conexão com a montagem caiu'),
+      'motor_no_answer': ('did not answer when Ara started its motor', 'não respondeu quando o Ara ligou o motor'),
+      'mount_not_answering': ('did not answer an earlier command', 'não respondeu a um comando anterior'),
+      'mount_reconnecting': ('connection to the mount dropped again and again', 'conexão com a montagem caiu várias vezes'),
+    };
+    for (final MapEntry(key: cause, value: (inEn, inPt)) in cases.entries) {
+      for (final (l, words) in [(en, inEn), (pt, inPt)]) {
+        final said = polarAlignErrorText(l, failed('slew_failed', cause: cause))!;
+        expect(said, contains(words), reason: '$cause in ${l.localeName}');
+        expect(
+          polarAlignErrorText(l, failed('slew_failed', cause: cause, stopUnconfirmed: true)),
+          '$said ${l.polarAlignStopNotConfirmed}',
+          reason: 'the cut-power warning stays',
+        );
+      }
+    }
+  });
+
+  test('a cause the app does not know shows the daemon sentence', () {
+    expect(polarAlignErrorText(pt, failed('slew_failed', cause: 'brand_new')), 'the daemon sentence');
+  });
 
   test('each guard reason reads in the app language, in en and pt-BR', () {
     final cases = <String, String Function(AppLocalizations)>{
@@ -164,6 +193,19 @@ void main() {
       expect(polarAlignErrorText(en, failed(reason)), allOf(startsWith(inEnglish), contains('start again')), reason: reason);
       expect(polarAlignErrorText(pt, failed(reason)), allOf(startsWith(inPortuguese), endsWith('.')), reason: '$reason pt-BR');
     }
+  });
+
+  test('a run from Home with no room for another turn sends the mount Home, in en and pt-BR', () {
+    PolarAlignLive end({String? cause}) => failed('not_safe_here', cause: cause);
+    expect(
+      polarAlignErrorText(en, end(cause: 'no_turn_left_from_home')),
+      allOf(startsWith('A turn ran too far'), contains('counterweight above level'), contains('back to its Home position')),
+    );
+    expect(
+      polarAlignErrorText(pt, end(cause: 'no_turn_left_from_home')),
+      allOf(startsWith('Um giro foi longe demais'), contains('contrapeso acima do nível'), contains('de volta à posição Home')),
+    );
+    expect(polarAlignErrorText(pt, end()), 'the daemon sentence', reason: 'from here only the daemon knows which limit it was');
   });
 
   test('a guard reason keeps the cut-power warnings the daemon sent, in both languages', () {

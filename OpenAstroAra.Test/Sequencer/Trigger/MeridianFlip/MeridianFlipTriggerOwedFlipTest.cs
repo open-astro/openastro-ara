@@ -197,7 +197,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             mount = Tracking(hoursToFlip: 0.2);
             Assert.That(await AskAndRunAsync(trigger), Is.True, "guiding is owed");
             Assert.That(FlipsAsked, Is.EqualTo(1), "the flip routine was not asked again");
-            executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()), Times.Once());
             // The routine answered no (it does not guide a parked mount): the run waits for the user again.
             Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
         }
@@ -310,11 +310,11 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             // still owed: the trigger runs once more to bring it back, then nothing is left to do.
             gate.Resume();
             mount = Tracking(hoursToFlip: 0.2);
-            executor.Setup(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            executor.Setup(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>())).ReturnsAsync(true);
             Assert.That(await AskAndRunAsync(trigger), Is.True, "guiding is owed, so the trigger runs");
             Assert.That(trigger.GuidingLostAfterFlip, Is.False);
             Assert.That(FlipsAsked, Is.EqualTo(1), "the flip is done and the mount is in use");
-            executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once());
+            executor.Verify(x => x.RestoreGuiding(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>(), It.IsAny<Func<bool>?>()), Times.Once());
             Assert.That(await AskAndRunAsync(trigger), Is.False, "and with guiding back nothing is left to do");
         }
 

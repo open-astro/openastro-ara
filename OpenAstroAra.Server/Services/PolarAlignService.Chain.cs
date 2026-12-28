@@ -105,7 +105,7 @@ namespace OpenAstroAra.Server.Services {
             if (done.FindsHome) {
                 await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);
             }
-            var points = await CheckPointsAsync(settings, site, checkTurn, done.FindsHome, end, ct).ConfigureAwait(false);
+            var points = await CheckPointsAsync(settings, site, checkTurn, done.FindsHome, end, gen, ct).ConfigureAwait(false);
             NoteCheckPoints(gen, points);
             // On a mount that makes no Home trip the state is checking already: the event tells the points.
             await SetChainStateAsync(gen, "checking").ConfigureAwait(false);
@@ -133,15 +133,23 @@ namespace OpenAstroAra.Server.Services {
         /// Find Home is still refused while the mount goes Home. The run's
         /// token ends the wait (Stop); a stop from outside (Stop Mount, Emergency Stop) ends it too, and the run with it.
         /// A Find Home the mount refuses or does not finish fails the run with <see cref="HomeFailed"/>, one it stands still
-        /// in with <see cref="HomeStalled"/> (PolarAlignService.HomeWatch.cs).
+        /// in with <see cref="HomeStalled"/> (PolarAlignService.HomeWatch.cs). One that is not sent, because an earlier command
+        /// still has no answer, ends the run as a turn does then (<see cref="MountNotAnsweringMessage"/>).
         /// </summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Any fault of the mount's Find Home is this routine's home_failed with a recovery sentence, never internal_error.")]
         private async Task GoHomeAsync(Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
             await renewLeaseIfDue().ConfigureAwait(false);
-            // Before the last look at whether the run was stopped: this write can block on a slow link, and a Stop meanwhile
-            // has answered by the time it returns. Nothing that waits may stand between BeginMotion and Find Home.
-            TrackingOffForHome(gen);
+            // All of it before the last look at whether the run was stopped: the tracking write can block on a slow link, and a Stop
+            // meanwhile has answered by the time it returns. Nothing that waits may stand between BeginMotion and Find Home.
+            var leavesForHome = false;
+            var session = await ReadyToMoveAsync(async () => {
+                // For the end of this trip. The mount connected again since the run knew where it stood: a mount that says it is at Home
+                // now is not seen to go there.
+                leavesForHome = _motionControl.SessionEpoch != end.MountSession && await AskAtHomeAsync(ct).ConfigureAwait(false) == false;
+                ThrowIfRunEnded(gen); // the mount is somebody else's after a stop from outside: no tracking write any more
+                TrackingOffForHome(gen);
+            }, standsStill: false, gen, ct).ConfigureAwait(false);
             BeginMotion(MountMotion.Home, gen, ct);
             LogGoingHome();
             var hold = end.CurrentHold; // null only where no owner is kept (a bare mediator); a stop is caught below
@@ -180,7 +188,13 @@ namespace OpenAstroAra.Server.Services {
                 throw new RoutineFailedException(HomeFailed, HomeFailedMessage);
             }
             ThrowIfRunEnded(gen);
+            if (leavesForHome) {
+                // It was seen to go Home on this connection, as MountPoseTrust.HomeSearchMayTrust asks. A connection that is newer
+                // still leaves the position unverified.
+                end.MountSession = session;
+            }
             EndMotion();
+            CounterweightIsDown();
             LogAtHome();
         }
 

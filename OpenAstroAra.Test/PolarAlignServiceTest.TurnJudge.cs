@@ -345,6 +345,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var svc = NewHomeService(mount, ws);
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            mount.AtHomeAsked = 0; // the start asked too
             HoldAfterDoneAt(moment, svc, ws, clock);
             var hold = ws.OnPublish!;
             ws.OnPublish = type => {
@@ -396,6 +397,93 @@ namespace OpenAstroAra.Test {
             Assert.That(Seconds(LastTripHome(mount)), Is.InRange(12.0, 17.0), mount.Describe());
             Assert.That(tracked, Is.Not.Empty.And.All.False, "a mount that tracks on would look like a driver that repeats itself");
             mount.AssertEndedStopped(tracking: false);
+        }
+
+        // The mount is Home after 7 s. The daemon's status and the end of its Find Home say so 25 s later, and all the while the
+        // position does not change. The driver asked now knows it.
+        [Test]
+        public async Task A_mount_that_got_Home_long_before_the_daemon_saw_it_has_not_stood_still() {
+            var (svc, mount, ws, clock) = await OnItsWayHomeAsync("first home", m => m.HomeSeenAfter = TimeSpan.FromSeconds(25)).ConfigureAwait(false);
+            using var _svc = svc;
+
+            await PassTimeAsync(clock, () => ws.Count(WsEventCatalog.PolarAlignError) > 0
+                || svc.GetStatusAsync(CancellationToken.None).GetAwaiter().GetResult().State == "checking").ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.Null, ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That((LastTripHome(mount).End, mount.AtHomeAsked), Is.EqualTo((MotionEnd.Arrived, 1)), mount.Describe());
+            clock.AutoAdvance = true;
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.That((await PollStateAsync(svc, "checked", "failed").ConfigureAwait(false)).State, Is.EqualTo("checked"), ErrorMessage(ws));
+        }
+
+        // The mount stands still short of Home. Its first two answers to "are you at Home?" are none; the third is no.
+        [Test]
+        public async Task A_mount_that_does_not_say_whether_it_is_Home_is_asked_again_and_not_called_stalled([Values("null", "fault", "hangs")] string answer) {
+            var hangs = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (svc, mount, ws, clock) = await OnItsWayHomeAsync("first home", m => {
+                m.GoToRateDegPerSec = 0.0;
+                m.AtHomeAnswer = number => number > 2 ? Task.FromResult<bool?>(false)
+                    : answer == "null" ? Task.FromResult<bool?>(null)
+                    : answer == "fault" ? Task.FromException<bool?>(new TimeoutException("no answer"))
+                    : hangs.Task;
+            }).ConfigureAwait(false);
+            using var _svc = svc;
+            svc.TurnReadTimeout = TimeSpan.FromMilliseconds(200); // real time; the daemon's 12 s
+
+            await PassTimeAsync(clock, () => mount.Motions.Any(m => m.Kind == MotionKind.FindHome) && LastTripHome(mount).End == MotionEnd.Aborted).ConfigureAwait(false);
+            clock.AutoAdvance = true;
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+
+            Assert.That((ErrorReason(ws), mount.AtHomeAsked), Is.EqualTo((PolarAlignService.HomeStalled, 3)), mount.Describe());
+            mount.AssertEndedStopped(tracking: false);
+        }
+
+        [Test]
+        public async Task A_Stop_does_not_wait_for_the_mount_to_say_whether_it_is_Home() {
+            var hangs = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (svc, mount, ws, clock) = await OnItsWayHomeAsync("first home", m => {
+                m.GoToRateDegPerSec = 0.0;
+                m.AtHomeAnswer = _ => hangs.Task;
+            }).ConfigureAwait(false);
+            using var _svc = svc;
+            svc.TurnReadTimeout = Timeout.InfiniteTimeSpan; // only the Stop ends the question
+            try {
+                // On a thread of its own: a run that waits for the answer would hold up whoever advances the clock.
+                await Task.Run(() => PassTimeAsync(clock, () => mount.AtHomeAsked == 1)).WaitAsync(SignalTimeout).ConfigureAwait(false);
+                clock.AutoAdvance = true;
+                await Task.Run(() => svc.StopAsync(null, CancellationToken.None)).WaitAsync(SignalTimeout).ConfigureAwait(false);
+
+                Assert.That(LastTripHome(mount).End, Is.EqualTo(MotionEnd.Aborted), mount.Describe());
+                Assert.That(ErrorReason(ws), Is.Null, ErrorMessage(ws));
+                mount.AssertEndedStopped(tracking: false);
+            } finally {
+                hangs.TrySetResult(null);
+            }
+        }
+
+        // Somebody parks the mount as the run is about to send it Home: it is theirs, and a tracking write is a command too.
+        [Test]
+        public async Task A_run_that_a_park_ended_before_its_way_Home_writes_no_tracking() {
+            var mount = GemAtHome();
+            var ws = new WsRecorder();
+            using var svc = NewHomeService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            var parked = false;
+            var writes = 0;
+            mount.OnTrackingWrite = _ => writes += parked ? 1 : 0;
+            ws.OnPublish = type => {
+                if (!parked && type == WsEventCatalog.PolarAlignStage
+                        && svc.GetStatusAsync(CancellationToken.None).GetAwaiter().GetResult() is { State: "homing", CheckResult: not null }) {
+                    parked = true;
+                    mount.FenceMotion(MountStopReasons.Park);
+                }
+            };
+
+            await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+
+            Assert.That((ErrorReason(ws), writes), Is.EqualTo((PolarAlignService.SlewAbortedExternally, 0)), mount.Describe());
         }
 
         // The mount's link hangs in the tracking write that comes before the last Find Home. The run is stopped meanwhile, and

@@ -394,7 +394,18 @@ public sealed partial class SequencerService {
         Justification = "Runs on the engine thread at the pause: a resolver fault leaves the count unknown, which Resume reads as 'nothing since'. Log-and-recover boundary.")]
     private long? MountStopsNow() {
         try {
-            return (_telescopeResolver?.Invoke() as IMountMotionControl)?.AbortEpoch;
+            return MountStops()?.AbortEpoch;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    /// <summary>The mount as the one that counts its stops; null when there is none.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A resolver fault leaves the count unknown, which every caller reads as 'nothing since'. Log-and-recover boundary.")]
+    private IMountMotionControl? MountStops() {
+        try {
+            return _telescopeResolver?.Invoke() as IMountMotionControl;
         } catch (Exception) {
             return null;
         }
@@ -514,24 +525,34 @@ public sealed partial class SequencerService {
             run.ReleaseResumeRefinementClaim();
             return; // the run reached a terminal state and was disposed
         }
+        // A stop at any moment since the tap ends it, also one between the tap and here.
+        void ThrowIfStopped(CancellationTokenSource move) {
+            if (stopsAtStart is long since && stops!.AbortEpoch != since) {
+                move.Cancel();
+            }
+            move.Token.ThrowIfCancellationRequested();
+        }
         using (var move = CancellationTokenSource.CreateLinkedTokenSource(runToken))
         using (var watchEnd = new CancellationTokenSource()) {
             Task? watch = null;
             if (stops is not null) {
-                stopsAtStart = stops.AbortEpoch;
+                stopsAtStart = run.MountStopsAtResume ?? stops.AbortEpoch;
                 watch = WatchForMountStopAsync(stops, stopsAtStart.Value, move.Cancel, watchEnd.Token);
             }
+            using var held = stopsAtStart is long from ? stops!.HoldGoTosAfterStopSince(from) : null;
             try {
                 var progress = new Progress<ApplicationStatus>(_ => { });
+                ThrowIfStopped(move);
                 // A guider that is guiding (the user started it while the run waited, or a flip that failed
                 // with flip safety off put it back) is stopped before the mount moves, as before every go-to.
                 // The flip trigger then owes the run its guiding and brings it back once the gate opens. The
                 // move's token, so a Stop Mount during a guider that will not stop ends the wait as it ends the go-to.
                 guidingStopped = await recovery.Flip.StopGuidingBeforeMountMove(move.Token).ConfigureAwait(false);
-                move.Token.ThrowIfCancellationRequested();
+                ThrowIfStopped(move);
                 if (recovery.Unpark && !await mount.UnparkTelescope(progress, move.Token).ConfigureAwait(false)) {
                     failure = "the mount did not unpark";
                 } else if (recovery.Coords is null) {
+                    ThrowIfStopped(move);
                     // Some mounts refuse the write at the park position: the next go-to turns tracking on itself.
                     mount.SetTrackingEnabled(true);
                     if (mount.GetInfo() is not { Connected: true, AtPark: false }) {
@@ -585,8 +606,11 @@ public sealed partial class SequencerService {
             }
             var aim = recovery.Target is null ? "get the mount ready for the next target" : "bring the mount back to the target";
             var line = $"Resume could not {aim}: {failure}. {rest}. Check the mount, then press Resume";
-            if (run.PauseAgainAfterRecovery(line)) {
-                AnnouncePause(id, run, needsUser: true);
+            // #2067 — a person stopped the mount, and is there: no clock, whose end would park it.
+            var person = MountStopWatch.PersonStoppedSince(stops, stopsAtStart);
+            run.HeldByMountStop |= person;
+            if (run.PauseAgainAfterRecovery(line, needsUser: !person)) {
+                AnnouncePause(id, run, needsUser: !person);
                 await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
             }
             return;

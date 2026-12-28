@@ -520,8 +520,8 @@ namespace OpenAstroAra.Test {
             using var sut = CreateSUT();
             sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
             await WaitUntilAsync(
-                () => guider.Invocations.Count > 0,
-                "the ladder is mid-flight (guider step reached)");
+                () => camera.Invocations.Count > 0, // a stop before this read ends the ladder with nothing to wait for
+                "the ladder is mid-flight (warm-up read reached)");
 
             var stop = ((Microsoft.Extensions.Hosting.IHostedService)sut).StopAsync(CancellationToken.None);
             await Task.Delay(150);

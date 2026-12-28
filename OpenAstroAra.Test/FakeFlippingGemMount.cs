@@ -204,10 +204,11 @@ namespace OpenAstroAra.Test {
         /// <param name="starts">What the mount is doing when the night starts, at the position given.</param>
         /// <param name="listsTrackingRates">True = the mount answers TrackingRates with a list (sidereal
         /// only), which a plan's Set Tracking needs.</param>
+        /// <param name="answersAtOnce">How many requests it answers side by side; 1: a slow answer holds up the next.</param>
         public FakeFlippingGemMount(FakeGemBehaviour behaviour, Func<DateTimeOffset> clock, double siteLongitudeDeg,
                 double raHours, double decDeg, PierSide startsOn = PierSide.pierWest, TimeSpan? ownFlipLimit = null,
                 bool? canSetPierSide = null, TimeSpan? pointingError = null, FakeGemStart starts = FakeGemStart.Tracking,
-                bool listsTrackingRates = false) {
+                bool listsTrackingRates = false, int answersAtOnce = 1) {
             _behaviour = behaviour;
             _clock = clock;
             _longitudeDeg = siteLongitudeDeg;
@@ -226,7 +227,7 @@ namespace OpenAstroAra.Test {
                 _atPark = starts == FakeGemStart.Parked;
                 _atHome = starts == FakeGemStart.AtHome;
             }
-            _box = ScriptedAlpacaDevice.StartWithPutBodies(Get, Put);
+            _box = ScriptedAlpacaDevice.StartWithPutBodies(Get, Put, answersAtOnce);
         }
 
         public Uri BaseUri => _box.BaseUri;
@@ -313,6 +314,21 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>From now on a slew goes on until it is stopped, or until this is false again.</summary>
+        public volatile bool SlewsGoOn;
+
+        /// <summary>Runs before the mount does or answers a request ("get slewing", "put sideofpier"): a test holds it back.</summary>
+        public volatile Action<string>? OnRequest;
+
+        /// <summary>A slew is under way and somebody read that: the GoTo that started it has its answer.</summary>
+        public bool SlewWasSeen {
+            get {
+                lock (_gate) {
+                    return _slewing && _slewReadsLeft < SlewReads;
+                }
+            }
+        }
+
         public double RightAscensionHours {
             get {
                 lock (_gate) {
@@ -380,13 +396,14 @@ namespace OpenAstroAra.Test {
 
         private string? Get(string path) {
             var name = path[(path.LastIndexOf('/') + 1)..];
+            OnRequest?.Invoke("get " + name);
             lock (_gate) {
                 switch (name) {
                     case "slewing":
                         if (!_slewing) {
                             return "false";
                         }
-                        if (_behaviour == FakeGemBehaviour.NeverArrives || _slewReadsLeft > 0) {
+                        if (_behaviour == FakeGemBehaviour.NeverArrives || SlewsGoOn || _slewReadsLeft > 0) {
                             _slewReadsLeft--;
                             return "true";
                         }
@@ -434,6 +451,7 @@ namespace OpenAstroAra.Test {
             if (Housekeeping.Contains(name)) {
                 return null;
             }
+            OnRequest?.Invoke("put " + name);
             string command;
             string? refusal;
             lock (_gate) {
