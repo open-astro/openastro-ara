@@ -842,7 +842,9 @@ Ara assumes you're asleep while it works:
     moves again only after you press Resume, and no countdown to a park starts. A countdown that
     already ran ends. A meridian flip that comes due at that moment waits for Resume too. If the
     guider is calibrating, it stops, because a calibration moves the mount; a plan that was
-    starting guiding does it again after Resume. Guiding that already runs goes on. It is the same
+    starting guiding does it again after Resume. When Ara was starting guiding again after it had
+    lost the guider, guiding stays off and a notice says so: start it before you press Resume.
+    Guiding that already runs goes on. It is the same
     while Resume centers the target again or focuses: that ends, the run stays paused, and the next
     Resume centers it again. When Ara was about to go on by itself (after bad weather, or after a
     lost guide star or guider connection), it leaves the mount and waits for your Resume.
