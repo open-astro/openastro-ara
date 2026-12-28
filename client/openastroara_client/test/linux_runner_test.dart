@@ -1,5 +1,6 @@
-// Guards for the Linux runner's Wayland-only policy (#1201). No C++ harness
-// exists; these pin the source so a revert fails CI.
+// Guards for the Linux runner's Wayland-only policy (#1201). The C++ tests in
+// linux/runner_test build only what needs no Flutter; these pin the source of
+// the rest so a revert fails CI.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

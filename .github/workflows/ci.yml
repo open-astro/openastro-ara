@@ -1574,6 +1574,16 @@ jobs:
             libsecret-1-dev libjsoncpp-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 
+      # The parts of linux/runner that need no Flutter, such as the alarm's look for a sound
+      # output with a sound server that hangs (#2357).
+      - name: Linux runner tests
+        if: matrix.target == 'linux'
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -DCMAKE_CXX_COMPILER=clang++ -S client/openastroara_client/linux/runner_test -B "$RUNNER_TEMP/runner-test"
+          cmake --build "$RUNNER_TEMP/runner-test"
+          ctest -j 4 --test-dir "$RUNNER_TEMP/runner-test" --output-on-failure
+
       - name: Read pinned Flutter version
         id: flutter-version
         run: |

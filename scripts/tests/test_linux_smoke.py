@@ -455,7 +455,7 @@ class AlarmTest(unittest.TestCase):
 
     def test_the_line_and_the_argument_looked_for_are_the_apps_own(self):
         client = REPO_ROOT / "client/openastroara_client"
-        self.assertIn("\"alarm_sound: GStreamer can't make %s,", (client / "linux/runner/alarm_sound.cc").read_text())
+        self.assertIn("\"alarm_sound: GStreamer can't make %s,", (client / "linux/runner/alarm_sound_look.cc").read_text())
         self.assertIn("args.contains('--smoke-alarm')", (client / "lib/main.dart").read_text())
 
 
