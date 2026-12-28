@@ -14,7 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -75,8 +75,7 @@ namespace OpenAstroAra.Test {
             return svc;
         }
 
-        private static Task<bool> Park(DomeService svc, CancellationToken ct = default) =>
-            ((IDomeMediator)svc).Park(ct);
+        private static Task Park(DomeService svc, CancellationToken ct = default) => svc.ParkAsync(ct);
 
         [TestCase(0.1, 359.9)]
         [TestCase(359.9, 0.1)]
@@ -85,7 +84,7 @@ namespace OpenAstroAra.Test {
             using var dome = new FakeDomeDevice { StandsAt = standsAt };
             using var svc = await ConnectedAsync(dome, Policy());
 
-            Assert.That(await ((IDomeMediator)svc).SlewToAzimuth(target, CancellationToken.None), Is.True);
+            await svc.SlewToAzimuthAsync(target, CancellationToken.None);
             Assert.That(_faults.Faults, Is.Empty);
         }
 
@@ -95,7 +94,7 @@ namespace OpenAstroAra.Test {
             using var dome = new FakeDomeDevice { StandsAt = standsAt };
             using var svc = await ConnectedAsync(dome, Policy());
 
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((IDomeMediator)svc).SlewToAzimuth(target, CancellationToken.None));
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.SlewToAzimuthAsync(target, CancellationToken.None));
         }
 
         [Test]
@@ -159,7 +158,7 @@ namespace OpenAstroAra.Test {
             using var dome = new FakeDomeDevice(); // parked and not slewing from the start
             using var svc = await ConnectedAsync(dome, Policy(pollMs: 300, hardTimeoutMs: 30_000));
             var watch = Stopwatch.StartNew();
-            Assert.That(await Park(svc), Is.True);
+            await Park(svc);
             // Wait-then-check: the first read comes after one 300 ms poll, not before it.
             Assert.That(watch.ElapsedMilliseconds, Is.GreaterThanOrEqualTo(250));
             Assert.That(_faults.Faults, Is.Empty);
@@ -227,7 +226,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectedAsync(dome, Policy());
 
             Assert.That(await RuntimeStateAsync(svc), Is.EqualTo(state));
-            Assert.That(((IDomeMediator)svc).GetInfo().ShutterStatus, Is.EqualTo(OpenAstroAra.Equipment.Interfaces.ShutterState.ShutterNone));
+            Assert.That(svc.GetReading().Shutter, Is.EqualTo(DomeShutter.None));
         }
 
         [TestCase(true, true)]

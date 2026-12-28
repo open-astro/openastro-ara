@@ -537,7 +537,7 @@ namespace OpenAstroAra.Test {
 
         [Test] public void The_focuser_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IFocuserRole, FocuserService>();
         [Test] public void The_focuser_of_autofocus_is_the_live_service() => AssertLive<IFocuserPort, FocuserService>();
-        [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
+        [Test] public void The_camera_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ICameraRole, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
 
         [Test]
@@ -558,7 +558,43 @@ namespace OpenAstroAra.Test {
                 Is.SameAs(app.Services.GetRequiredService<FilterWheelRouter>()));
             Assert.That(app.Services.GetRequiredService<IEquipmentDiscoveryService>(), Is.TypeOf<ManualDeviceDiscoveryService>());
         }
-        [Test] public void Rotator_mediator_is_the_live_service() => AssertLive<IRotatorMediator, RotatorService>();
+        [Test] public void The_rotator_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IRotatorRole, RotatorService>();
+        [Test] public void The_rotator_of_centering_is_the_live_service() => AssertLive<IRotatorPort, RotatorService>();
+
+        // An off-axis guider calibrates again when the rotator turned. An angle that nobody read is not one to compare with.
+        [Test]
+        public async Task The_guider_asks_the_live_rotator_for_its_angle() {
+            var says = OpenAstroAra.TestHarness.Alpaca.ScriptedAlpacaDevice.Error("no angle yet");
+            await using var box = OpenAstroAra.TestHarness.Alpaca.ScriptedAlpacaDevice.Start(path =>
+                path.EndsWith("/mechanicalposition", StringComparison.Ordinal) ? Volatile.Read(ref says)
+                : path.EndsWith("/position", StringComparison.Ordinal) ? "30.0"
+                : path.EndsWith("/stepsize", StringComparison.Ordinal) ? "1.0"
+                : path.EndsWith("/ismoving", StringComparison.Ordinal) || path.EndsWith("reverse", StringComparison.Ordinal) ? "false"
+                : null);
+            var guider = app.Services.GetRequiredService<GuiderService>();
+            var rotator = app.Services.GetRequiredService<RotatorService>();
+            await rotator.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("composition-rotator", "Bench rotator", DeviceType.Rotator,
+                "127.0.0.1", "127.0.0.1", box.BaseUri.Port, 0, false)), null, CancellationToken.None);
+            try {
+                await UntilAsync(() => rotator.IsCleanlyConnected);
+                Assert.That(guider.RotatorMechanicalDeg!(), Is.Null);
+                Volatile.Write(ref says, "212.5");
+                await UntilAsync(() => rotator.GetMechanicalAngle() is not null);
+                Assert.That(guider.RotatorMechanicalDeg!(), Is.EqualTo(212.5));
+            } finally {
+                await rotator.DisconnectAsync(null, CancellationToken.None);
+                await UntilAsync(() => !rotator.IsConnected);
+                await rotator.ForgetAsync(CancellationToken.None);
+            }
+
+            static async Task UntilAsync(Func<bool> done) {
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+                while (!done()) {
+                    Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "timed out waiting for the rotator");
+                    await Task.Delay(20);
+                }
+            }
+        }
 
         [Test]
         public void The_rotator_reads_its_limits_from_the_profile() {
@@ -586,7 +622,7 @@ namespace OpenAstroAra.Test {
         }
 
         [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
-        [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
+        [Test] public void The_dome_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IDomeRole, DomeService>();
         [Test] public void PlateSolve_camera_is_the_live_service() => AssertLive<IPlateSolveCamera, CameraService>();
         [Test] public void PlateSolve_filter_wheel_is_the_live_service() => AssertLive<IPlateSolveFilterWheel, FilterWheelRouter>();
         [Test] public void PlateSolve_mount_is_the_live_service() => AssertLive<IPlateSolveMount, TelescopeService>();
@@ -603,12 +639,14 @@ namespace OpenAstroAra.Test {
             AssertSame<IGuiderService, IGuiderPort>();
             AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
             AssertSame<IFocuserService, IFocuserPort>();
-            AssertSame<ICameraService, ICameraMediator>();
+            AssertSame<ICameraService, OpenAstroAra.Sequencer.Connections.ICameraRole>();
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
-            AssertSame<IRotatorService, IRotatorMediator>();
+            AssertSame<IRotatorService, OpenAstroAra.Sequencer.Connections.IRotatorRole>();
+            AssertSame<IRotatorService, IRotatorPort>();
             AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
-            AssertSame<IDomeService, IDomeMediator>();
+            AssertSame<IDomeService, OpenAstroAra.Sequencer.Connections.IDomeRole>();
+            AssertSame<IDomeService, IDomePort>();
         }
     }
 }

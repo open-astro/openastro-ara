@@ -111,8 +111,10 @@ namespace OpenAstroAra.Test {
         public Action? OnCommand;
         private bool _reverse;
         public bool IsMoving => IsMovingScript?.Invoke() ?? false;
-        public float MechanicalPosition => 10f;
-        public float Position { get { ThrowIfReadFails(); return 10f; } }
+        /// <summary>Both angles.</summary>
+        public float StandsAt { get; init; } = 10f;
+        public float MechanicalPosition => StandsAt;
+        public float Position { get { ThrowIfReadFails(); return StandsAt; } }
         public bool Reverse { get => _reverse; set { OnCommand?.Invoke(); _reverse = value; } }
         public bool CanReverse => true;
         public float StepSize => 0.1f;
@@ -229,9 +231,11 @@ namespace OpenAstroAra.Test {
         public Func<bool> CanSetShutterScript { get; init; } = () => true;
         public bool CanSetShutter => CanSetShutterScript();
         public bool CanSetAzimuth { get; init; } = true;
+        /// <summary>False: the dome says that it can neither park nor find its home position.</summary>
+        public bool CanRest { get; init; } = true;
         public bool CanSyncAzimuth => true;
-        public bool CanPark => true;
-        public bool CanFindHome => true;
+        public bool CanPark => CanRest;
+        public bool CanFindHome => CanRest;
         public bool CanSetPark => true;
         public void SlewToAzimuth(double azimuth) => OnCommand?.Invoke();
         public void SyncToAzimuth(double azimuth) { }

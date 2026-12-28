@@ -12,8 +12,7 @@
 
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -34,7 +33,7 @@ namespace OpenAstroAra.Server.Services;
 /// </summary>
 public sealed partial class SafetyReactionService {
 
-    private readonly Func<IDomeMediator?>? _dome;
+    private readonly Func<IDomePort?>? _dome;
     private readonly Func<long>? _emergencyStops;
     private readonly Func<bool>? _shutdownLadderRuns;
 
@@ -62,7 +61,7 @@ public sealed partial class SafetyReactionService {
     internal const string NothingWatchesTitle = "Nothing watches the weather now";
 
     /// <summary>As the daemon wired them (tests).</summary>
-    internal IDomeMediator? DomeForWeather => _dome?.Invoke();
+    internal IDomePort? DomeForWeather => _dome?.Invoke();
     internal bool KnowsEmergencyStopAndLadder => _emergencyStops is not null && _shutdownLadderRuns is not null;
 
     // None: no dome, or the person disconnected it. NotSeen: it stopped answering, or has not said yet what it can do.
@@ -75,20 +74,14 @@ public sealed partial class SafetyReactionService {
             if (_dome?.Invoke() is not { } dome) {
                 return DomeReads.None;
             }
-            var info = dome.GetInfo();
-            if (info is { Connected: true, CanSetShutter: true }) {
-                return info.ShutterStatus switch {
-                    ShutterState.ShutterOpen => DomeReads.Open,
-                    ShutterState.ShutterClosed => DomeReads.Closed,
-                    _ => DomeReads.NotFullyOpen,
-                };
-            }
-            var device = (dome as IDomeService)?.GetAsync(CancellationToken.None).GetAwaiter().GetResult(); // from memory: it never waits
-            return device switch {
+            return dome.GetStatus() switch {
                 { State: EquipmentConnectionState.Error or EquipmentConnectionState.Connecting } => DomeReads.NotSeen,
-                { State: EquipmentConnectionState.Connected, Capabilities: { } can } => can.CanSetShutter ? DomeReads.NotFullyOpen : DomeReads.NoShutter,
-                { State: EquipmentConnectionState.Connected } => DomeReads.NotSeen,
-                _ => DomeReads.None,
+                { State: not EquipmentConnectionState.Connected } => DomeReads.None,
+                { CanSetShutter: null } => DomeReads.NotSeen,
+                { CanSetShutter: false } => DomeReads.NoShutter,
+                { Shutter: DomeShutter.Open } => DomeReads.Open,
+                { Shutter: DomeShutter.Closed } => DomeReads.Closed,
+                _ => DomeReads.NotFullyOpen, // also a shutter that does not say how it stands
             };
         } catch (Exception ex) {
             LogRungFailed("read_dome", ex);
@@ -267,19 +260,20 @@ public sealed partial class SafetyReactionService {
             if (_dome?.Invoke() is not { } dome) {
                 return "Ara lost contact with the dome";
             }
-            var command = dome.CloseShutter(move.Token);
+            var command = dome.CloseShutterAsync(move.Token);
             while (!command.IsCompleted) {
                 if (EmergencyStopCount() != emergencyStops) {
                     await move.CancelAsync().ConfigureAwait(false);
-                    await ((Task)command).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                    if (dome is IDomeService device) {
-                        await device.AbortSlewAsync(null, CancellationToken.None).ConfigureAwait(false);
-                    }
+                    await command.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    await dome.AbortSlewAsync(null, CancellationToken.None).ConfigureAwait(false);
                     return "Emergency Stop was pressed, so Ara stopped it";
                 }
                 await Task.WhenAny(command, Task.Delay(EmergencyStopPollInterval, CancellationToken.None)).ConfigureAwait(false);
             }
-            return await command.ConfigureAwait(false) ? null : "Ara lost contact with the dome";
+            await command.ConfigureAwait(false);
+            return null;
+        } catch (EquipmentRefusedException ex) when (ex.Cause == EquipmentRefusalCause.NotConnected) {
+            return "Ara lost contact with the dome";
         } catch (Exception ex) {
             LogRungFailed("close_dome", ex);
             // The driver's own words, without the name of the command; a command that ran out of time has none.

@@ -17,7 +17,6 @@ using ASCOM.Common.Alpaca;
 using ASCOM.Common.DeviceInterfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
@@ -45,8 +44,7 @@ namespace OpenAstroAra.Server.Services;
 /// save directory and registers the frame in the §28 catalog — at which point the existing
 /// preview/thumbnail/download endpoints serve it like any other frame.
 ///
-/// REST-only: the <c>ICameraMediator</c>/<c>IImagingMediator</c> unification (the
-/// <c>TakeExposure</c> instruction) is the follow-up increment.
+/// The Sequencer's side (<c>ICameraRole</c> and <c>IImagingMediator</c>) is in CameraService.Mediator.cs.
 /// </summary>
 public sealed partial class CameraService : ICameraService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
@@ -171,7 +169,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         Func<IFilterWheelMediator?>? filterWheel = null,
         IFrameQualitySink? frameQuality = null,
         ISavedLightSink? savedLights = null,
-        Func<IRotatorMediator?>? rotator = null,
+        Func<IRotatorPort?>? rotator = null,
         Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? domeFollower = null,
         Func<IDewHeaterSwitch?>? dewHeater = null) {
         _domeFollower = domeFollower;
@@ -230,8 +228,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // wheel. Func<>: the filter-wheel mediator is registered after this service in Program.cs.
     private readonly Func<IFilterWheelMediator?>? _filterWheel;
     // The rotator's mechanical angle at capture, for the ROTATOR card and the catalog — matching
-    // flats turn the camera back to it. Func<>: the rotator mediator is registered after this service.
-    private readonly Func<IRotatorMediator?>? _rotator;
+    // flats turn the camera back to it. Func<>: the rotator is registered after this service.
+    private readonly Func<IRotatorPort?>? _rotator;
     // #1689 — waits for the dome to reach the scope before a light, while the dome follows the mount.
     private readonly Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? _domeFollower;
     // #1545 — the plan's Dew Heater step: Alpaca has the camera's heater on a switch of its own. Func<> for the
@@ -308,20 +306,17 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     }
 
     // Snapshotted after readout like the focuser: the rotator does not move during an exposure.
+    // Null when nobody knows the angle, so ROTATOR is omitted and the catalog column stays null.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Recording rotator angle is best-effort metadata; a mediator/transport fault must not fail a capture whose image is already downloaded. Log-and-recover boundary.")]
-    private double? ReadRotatorMechanical() {
+        Justification = "Recording rotator angle is best-effort metadata; a rotator fault must not fail a capture whose image is already downloaded. Log-and-recover boundary.")]
+    internal double? ReadRotatorMechanical() {
         try {
-            return RotatorMechanicalFrom(_rotator?.Invoke()?.GetInfo());
+            return _rotator?.Invoke()?.GetMechanicalAngle();
         } catch (Exception ex) {
             LogRotatorSnapshotFailed(ex);
             return null;
         }
     }
-
-    // Null when no rotator is connected, so ROTATOR is omitted and the catalog column stays null.
-    internal static double? RotatorMechanicalFrom(RotatorInfo? info) =>
-        info is { Connected: true } && float.IsFinite(info.MechanicalPosition) ? info.MechanicalPosition : null;
 
     // The set-point the cooler was regulating to, or null when it was off (or there is none):
     // SetCCDTemperature still reads back the last target with the cooler off, and flats must
@@ -968,8 +963,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         var pointing = ReadPointing();
         double? sensorTemp = null, tempSetPoint = null;
         bool? coolerOn = null;
-        try { sensorTemp = client.CCDTemperature; } catch (Exception) { }
-        try { tempSetPoint = client.SetCCDTemperature; } catch (Exception) { }
+        try { sensorTemp = Known(client.CCDTemperature); } catch (Exception) { }
+        try { tempSetPoint = Known(client.SetCCDTemperature); } catch (Exception) { }
         // The cooler state the refresh pass already keeps: not a third bridge round-trip per frame.
         lock (_gate) {
             coolerOn = _runtime.CoolerStateKnown ? _runtime.CoolerOn : null;
@@ -2199,18 +2194,18 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         catch (ASCOM.NotImplementedException) { state = CameraState.Idle; } // not a fault: the driver has no CameraState
         catch (Exception ex) { state = CameraState.Idle; readError = ex.Message; }
         double? temp;
-        try { temp = c.CCDTemperature; } catch (Exception) { temp = null; }
+        try { temp = Known(c.CCDTemperature); } catch (Exception) { temp = null; }
         bool coolerOn;
         var coolerStateKnown = true;
         try { coolerOn = c.CoolerOn; } catch (Exception) { coolerOn = false; coolerStateKnown = false; }
         double? coolerPower;
-        try { coolerPower = coolerOn ? c.CoolerPower : null; } catch (Exception) { coolerPower = null; }
+        try { coolerPower = coolerOn ? Known(c.CoolerPower) : null; } catch (Exception) { coolerPower = null; }
         double? progress;
         try { progress = state == CameraState.Exposing ? c.PercentCompleted : null; } catch (Exception) { progress = null; }
         // §25.5.5 — cooler set-point read-back ("cooling to −10°C") + the current readout-mode
         // name (driver index → display name; an out-of-range index or no mode support → null).
         double? setpoint;
-        try { setpoint = c.SetCCDTemperature; } catch (Exception) { setpoint = null; }
+        try { setpoint = Known(c.SetCCDTemperature); } catch (Exception) { setpoint = null; }
         string? readoutMode = null;
         try {
             var modes = c.ReadoutModes;
@@ -2226,6 +2221,9 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             CoolerSetpointC: setpoint, ReadoutMode: readoutMode, CoolerStateKnown: coolerStateKnown,
             HeatSinkTemperatureC: heatSink);
     }
+
+    // A driver that answers NaN or infinity did not say the value.
+    private static double? Known(double value) => double.IsFinite(value) ? value : null;
 
     /// <summary>#1185 — the wire rule for ASCOM's discrete Gains / Offsets name lists: a null or empty
     /// list means "the camera uses the Min..Max range" and goes out as null; a non-empty one goes out

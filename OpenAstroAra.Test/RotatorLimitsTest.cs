@@ -15,7 +15,6 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -119,7 +118,7 @@ namespace OpenAstroAra.Test {
                 CommandPolicy = RotatorService.MovePolicy with { PollInterval = TimeSpan.FromMilliseconds(1), MaxPolls = 5000 },
             };
             await svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
-            await Until(() => ((IRotatorMediator)svc).GetInfo().Connected);
+            await Until(() => svc.IsConnected);
             return svc;
         }
 
@@ -140,24 +139,22 @@ namespace OpenAstroAra.Test {
         private static Task<OperationAcceptedDto> RestMove(RotatorService svc, double angle, bool sky = false) =>
             svc.MoveAsync(new RotatorMoveRequestDto(angle, sky), null, CancellationToken.None);
 
-        private static readonly string[] TodaysMoves = ["mech 180", "sky 200", "sky 190", "mech 20", "sky 30"];
+        private static readonly string[] TodaysMoves = ["mech 180", "sky 175", "mech 20", "sky 30"];
 
         [Test]
         public async Task Without_limits_every_move_is_the_one_call_it_always_was() {
             using var rotator = new SimRotatorDevice(10, skyOffsetDeg: 5);
             using var svc = await ConnectAsync(rotator, Profile());
-            var mediator = svc;
-            await mediator.MoveMechanical(180, CancellationToken.None);
-            await mediator.Move(200, CancellationToken.None);
-            await mediator.MoveRelative(-10, CancellationToken.None);
+            await svc.MoveToMechanicalAsync(180, CancellationToken.None);
+            await svc.TurnToFramingAsync(-10, CancellationToken.None); // the sky angle is 185
             await RestMove(svc, 20);
-            await Until(() => rotator.Calls.Length == 4);
+            await Until(() => rotator.Calls.Length == 3);
             await RestMove(svc, 30, sky: true);
-            await Until(() => rotator.Calls.Length == 5);
+            await Until(() => rotator.Calls.Length == 4);
             Assert.That(rotator.Calls, Is.EqualTo(TodaysMoves));
             rotator.MechanicalFails = true;
-            await mediator.MoveMechanical(180, CancellationToken.None);
-            Assert.That(rotator.Calls, Has.Length.EqualTo(6), "and it does not need to read the angle");
+            await svc.MoveToMechanicalAsync(180, CancellationToken.None);
+            Assert.That(rotator.Calls, Has.Length.EqualTo(5), "and it does not need to read the angle");
         }
 
         [Test]
@@ -189,13 +186,12 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_plans_moves_past_the_limits_are_refused_in_every_form() {
             using var rotator = new SimRotatorDevice(0);
-            using var svc = await ConnectAsync(rotator, Profile(-90, 90));
-            var mediator = svc;
-            await Assert.ThrowsAsync<RotatorRangeException>(() => mediator.MoveMechanical(180, CancellationToken.None));
-            await Assert.ThrowsAsync<RotatorRangeException>(() => mediator.Move(180, CancellationToken.None));
-            await Assert.ThrowsAsync<RotatorRangeException>(() => mediator.MoveRelative(-100, CancellationToken.None));
+            using var svc = await ConnectAsync(rotator, Profile(-50, 50));
+            await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveToMechanicalAsync(180, CancellationToken.None));
+            await Assert.ThrowsAsync<RotatorRangeException>(() => svc.TurnToFramingAsync(100, CancellationToken.None), "-80 is left out too");
             Assert.That(rotator.Calls, Is.Empty);
-            Assert.That(await mediator.MoveRelative(-80, CancellationToken.None), Is.EqualTo(280).Within(0.01));
+            await svc.TurnToFramingAsync(-40, CancellationToken.None);
+            Assert.That(rotator.Mechanical, Is.EqualTo(320).Within(0.01));
         }
 
         [Test]
@@ -204,7 +200,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectAsync(rotator, Profile(-90, 90));
             var refusal = await Assert.ThrowsAsync<RefusalException>(() => RestMove(svc, 10));
             Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.RotatorAngleUnreadable));
-            await Assert.ThrowsAsync<RotatorRangeException>(() => ((IRotatorMediator)svc).MoveMechanical(10, CancellationToken.None));
+            await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveToMechanicalAsync(10, CancellationToken.None));
             Assert.That(rotator.Calls, Is.Empty);
         }
 
@@ -218,7 +214,8 @@ namespace OpenAstroAra.Test {
                 await RestMove(svc, 200);
                 await Until(() => Math.Abs(rotator.Mechanical - 200) < 0.01);
             } else {
-                Assert.That(await ((IRotatorMediator)svc).MoveMechanical(200, CancellationToken.None), Is.EqualTo(200).Within(0.01));
+                await svc.MoveToMechanicalAsync(200, CancellationToken.None);
+                Assert.That(rotator.Mechanical, Is.EqualTo(200).Within(0.01));
             }
             Assert.That(rotator.Calls, Has.Length.EqualTo(3));
             Assert.That(rotator.Passed, Has.All.Matches<double>(new RotatorRange(-170, 170).Allows));
@@ -228,7 +225,7 @@ namespace OpenAstroAra.Test {
         public async Task A_step_waits_until_the_one_before_it_has_stopped() {
             using var rotator = new SimRotatorDevice(160) { Moving = true };
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
-            var turn = ((IRotatorMediator)svc).MoveMechanical(200, CancellationToken.None);
+            var turn = svc.MoveToMechanicalAsync(200, CancellationToken.None);
             await Until(() => rotator.Calls.Length == 1);
             await Task.Delay(50);
             Assert.That(rotator.Calls, Has.Length.EqualTo(1));
@@ -251,7 +248,7 @@ namespace OpenAstroAra.Test {
             var faults = new FaultSink();
             using var svc = await ConnectAsync(rotator, profile, faults);
             using var cts = new CancellationTokenSource();
-            var turn = ((IRotatorMediator)svc).MoveMechanical(200, cts.Token);
+            var turn = svc.MoveToMechanicalAsync(200, cts.Token);
             await Until(() => rotator.Calls.Length == 1);
 
             switch (Enum.Parse<Interruption>(how)) {
@@ -276,7 +273,7 @@ namespace OpenAstroAra.Test {
         public async Task A_stop_between_the_steps_tells_a_plan_the_angle_was_not_reached() {
             using var rotator = new SimRotatorDevice(160) { Moving = true };
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
-            var turn = ((IRotatorMediator)svc).MoveMechanical(200, CancellationToken.None);
+            var turn = svc.MoveToMechanicalAsync(200, CancellationToken.None);
             await Until(() => rotator.Calls.Length == 1);
             await svc.HaltAsync(null, CancellationToken.None);
             var ex = await Assert.ThrowsAsync<RotatorRangeException>(() => turn);
@@ -288,7 +285,7 @@ namespace OpenAstroAra.Test {
             using var rotator = new SimRotatorDevice(0);
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
             rotator.OnMove = _ => svc.HaltAsync(null, CancellationToken.None).GetAwaiter().GetResult();
-            await ((IRotatorMediator)svc).MoveMechanical(90, CancellationToken.None);
+            await svc.MoveToMechanicalAsync(90, CancellationToken.None);
             Assert.That(rotator.Calls.Last(), Is.EqualTo("halt"));
             Assert.That(rotator.Calls.Count(c => c == "halt"), Is.EqualTo(2));
         }
@@ -297,18 +294,19 @@ namespace OpenAstroAra.Test {
         public async Task A_refused_move_leaves_the_turn_that_is_under_way_alone() {
             using var rotator = new SimRotatorDevice(160) { Moving = true };
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
-            var turn = ((IRotatorMediator)svc).MoveMechanical(200, CancellationToken.None);
+            var turn = svc.MoveToMechanicalAsync(200, CancellationToken.None);
             await Until(() => rotator.Calls.Length == 1);
             await Assert.ThrowsAsync<RefusalException>(() => RestMove(svc, 180));
             rotator.Moving = false;
-            Assert.That(await turn, Is.EqualTo(200).Within(0.01));
+            await turn;
+            Assert.That(rotator.Mechanical, Is.EqualTo(200).Within(0.01));
         }
 
         [Test]
         public async Task A_rotator_that_never_turns_ends_the_steps_with_a_failure() {
             using var rotator = new SimRotatorDevice(160) { Stuck = true };
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
-            var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((IRotatorMediator)svc).MoveMechanical(200, CancellationToken.None));
+            var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => svc.MoveToMechanicalAsync(200, CancellationToken.None));
             Assert.That(ex!.Message, Does.Contain("stopped short"));
             Assert.That(rotator.Calls, Has.Length.EqualTo(12));
         }
@@ -342,7 +340,7 @@ namespace OpenAstroAra.Test {
         public async Task A_framing_takes_the_shorter_of_its_two_allowed_angles(double min, double max, float wanted, double angle) {
             using var rotator = new SimRotatorDevice(0);
             using var svc = await ConnectAsync(rotator, Profile(min, max));
-            await ((IRotatorFraming)svc).TurnToFramingAsync(wanted, CancellationToken.None);
+            await svc.TurnToFramingAsync(wanted, CancellationToken.None);
             Assert.That(rotator.Mechanical, Is.EqualTo(angle).Within(0.01));
         }
 
@@ -350,7 +348,7 @@ namespace OpenAstroAra.Test {
         public async Task A_framing_without_limits_keeps_the_wanted_turn() {
             using var rotator = new SimRotatorDevice(0) { MechanicalFails = true };
             using var svc = await ConnectAsync(rotator, Profile());
-            await ((IRotatorFraming)svc).TurnToFramingAsync(-60, CancellationToken.None);
+            await svc.TurnToFramingAsync(-60, CancellationToken.None);
             Assert.That(string.Join(", ", rotator.Calls), Is.EqualTo("sky 300"));
         }
 
@@ -361,8 +359,11 @@ namespace OpenAstroAra.Test {
             using var rotator = new SimRotatorDevice(20, skyOffsetDeg: 70) { Reverse = true, Mirrors = Enum.Parse<ReverseMirrors>(mirrors) };
             using var svc = await ConnectAsync(rotator, limits ? Profile(-170, 170) : Profile());
             Assert.That(rotator.Position, Is.EqualTo(50).Within(0.01));
-            Assert.That(await svc.Move(80, CancellationToken.None), Is.EqualTo(80).Within(0.01));
-            Assert.That(await svc.MoveRelative(20, CancellationToken.None), Is.EqualTo(100).Within(0.01));
+            await RestMove(svc, 80, sky: true);
+            await svc.BackgroundMove;
+            await Until(() => Math.Abs(rotator.Position - 80) < 0.01);
+            await svc.TurnToFramingAsync(20, CancellationToken.None);
+            Assert.That(rotator.Position, Is.EqualTo(100).Within(0.01));
             await RestMove(svc, 60, sky: true);
             await Until(() => Math.Abs(rotator.Position - 60) < 0.01);
             Assert.That(rotator.Passed.Select(a => rotator.Mirrors == ReverseMirrors.Both ? 360 - a : a),
@@ -374,8 +375,8 @@ namespace OpenAstroAra.Test {
         public async Task A_turn_by_a_mechanical_angle_also_tells_which_way_the_sky_angle_runs(string mirrors) {
             using var rotator = new SimRotatorDevice(0) { Reverse = true, Mirrors = Enum.Parse<ReverseMirrors>(mirrors) };
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
-            await svc.MoveMechanical(40, CancellationToken.None);
-            await svc.MoveRelative(10, CancellationToken.None);
+            await svc.MoveToMechanicalAsync(40, CancellationToken.None);
+            await svc.TurnToFramingAsync(10, CancellationToken.None);
             Assert.That(string.Join(", ", rotator.Calls),
                 Is.EqualTo(mirrors == nameof(ReverseMirrors.Sky) ? "mech 40, mech 30" : "mech 40, mech 50"), "no first step to find out");
         }
@@ -385,7 +386,7 @@ namespace OpenAstroAra.Test {
             using var rotator = new SimRotatorDevice(0) { Reverse = true, Mirrors = ReverseMirrors.Sky };
             using var svc = await ConnectAsync(rotator, Profile(-50, 50));
             await Assert.ThrowsAsync<RefusalException>(() => RestMove(svc, 80, sky: true));
-            await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveRelative(80, CancellationToken.None));
+            await Assert.ThrowsAsync<RotatorRangeException>(() => svc.TurnToFramingAsync(80, CancellationToken.None));
             Assert.That(rotator.Calls, Is.Empty);
         }
 
@@ -395,7 +396,7 @@ namespace OpenAstroAra.Test {
             var faults = new FaultSink();
             using var rotator = new SimRotatorDevice(-10) { Reverse = true, Mirrors = ReverseMirrors.Both };
             using var svc = await ConnectAsync(rotator, Profile(-60, 60), faults);
-            var ex = await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveRelative(60, CancellationToken.None));
+            var ex = await Assert.ThrowsAsync<RotatorRangeException>(() => svc.TurnToFramingAsync(60, CancellationToken.None));
             Assert.That(ex!.Message, Does.StartWith("The rotator cannot turn to 70°"));
             Assert.That(faults.Faults, Is.Empty, "the plan pauses with the reason; nothing is wrong with the rotator");
             Assert.That(rotator.Calls, Has.Length.EqualTo(1));
@@ -421,8 +422,8 @@ namespace OpenAstroAra.Test {
             var solves = 0;
             for (double delta; Math.Abs(delta = CenteringService.FoldRotationDelta(50, rotator.Position)) > 1; solves++) {
                 Assert.That(solves, Is.LessThan(2), $"at {rotator.Position}");
-                svc.Sync(rotator.Position);
-                await ((IRotatorFraming)svc).TurnToFramingAsync((float)delta, CancellationToken.None);
+                await svc.SyncSkyAsync(rotator.Position, CancellationToken.None);
+                await svc.TurnToFramingAsync((float)delta, CancellationToken.None);
             }
         }
 
@@ -436,7 +437,7 @@ namespace OpenAstroAra.Test {
             if (manual) {
                 await RestMove(svc, 190);
             } else {
-                var ex = await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveMechanical(190, CancellationToken.None));
+                var ex = await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveToMechanicalAsync(190, CancellationToken.None));
                 Assert.That(ex!.Message, Does.StartWith("The rotator did not turn the way Ara asked (170° to 190°), so Ara stopped it at"));
             }
             await Until(() => rotator.Calls.Contains("halt") && !rotator.IsMoving);
@@ -460,7 +461,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectAsync(rotator, Profile(90, 270));
             using var cts = new CancellationTokenSource();
             rotator.OnMove = _ => cts.Cancel();
-            await Assert.CatchAsync(() => svc.MoveMechanical(190, cts.Token));
+            await Assert.CatchAsync(() => svc.MoveToMechanicalAsync(190, cts.Token));
             await Until(() => rotator.Calls.Contains("halt") && !rotator.IsMoving);
             Assert.That(rotator.Passed, Has.All.Matches<double>(new RotatorRange(90, 270).Allows));
         }
@@ -471,7 +472,8 @@ namespace OpenAstroAra.Test {
         public async Task A_slow_turn_the_allowed_way_is_left_alone(double from, float to, double min, double max) {
             using var rotator = new SimRotatorDevice(from) { DegreesPerTick = 1 };
             using var svc = await ConnectAsync(rotator, Profile(min, max));
-            Assert.That(await svc.MoveMechanical(to, CancellationToken.None), Is.EqualTo(to).Within(0.01));
+            await svc.MoveToMechanicalAsync(to, CancellationToken.None);
+            Assert.That(rotator.Mechanical, Is.EqualTo(to).Within(0.01));
             await Task.Delay(20);
             Assert.That(rotator.Calls, Does.Not.Contain("halt"));
         }
@@ -481,7 +483,8 @@ namespace OpenAstroAra.Test {
             using var rotator = new SimRotatorDevice(0);
             using var svc = await ConnectAsync(rotator, Profile(-170, 170));
             rotator.LostReads = 1;
-            Assert.That(await svc.MoveMechanical(30, CancellationToken.None), Is.EqualTo(30).Within(0.01));
+            await svc.MoveToMechanicalAsync(30, CancellationToken.None);
+            Assert.That(rotator.Mechanical, Is.EqualTo(30).Within(0.01));
         }
     }
 }

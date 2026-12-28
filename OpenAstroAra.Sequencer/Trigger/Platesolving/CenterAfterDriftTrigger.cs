@@ -18,6 +18,7 @@ using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -52,25 +53,25 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
     public class CenterAfterDriftTrigger : SequenceTrigger, IValidatable {
 
         public CenterAfterDriftTrigger(IFrameSolveFeed? feed = null, ICenteringExecutor? centeringExecutor = null,
-                ITelescopeMediator? telescopeMediator = null, ICameraMediator? cameraMediator = null, IAutofocusExecutor? autofocusExecutor = null) : base() {
+                ITelescopeMediator? telescopeMediator = null, ICameraRole? camera = null, IAutofocusExecutor? autofocusExecutor = null) : base() {
             this.feed = feed;
             this.centeringExecutor = centeringExecutor;
             this.telescopeMediator = telescopeMediator;
-            this.cameraMediator = cameraMediator;
+            this.camera = camera;
             this.autofocusExecutor = autofocusExecutor;
             DistanceArcMinutes = 10;
             AfterExposures = 1;
             Coordinates = new InputCoordinates();
         }
 
-        private CenterAfterDriftTrigger(CenterAfterDriftTrigger cloneMe) : this(cloneMe.feed, cloneMe.centeringExecutor, cloneMe.telescopeMediator, cloneMe.cameraMediator, cloneMe.autofocusExecutor) {
+        private CenterAfterDriftTrigger(CenterAfterDriftTrigger cloneMe) : this(cloneMe.feed, cloneMe.centeringExecutor, cloneMe.telescopeMediator, cloneMe.camera, cloneMe.autofocusExecutor) {
             CopyMetaData(cloneMe);
         }
 
         private readonly IFrameSolveFeed? feed;
         private readonly ICenteringExecutor? centeringExecutor;
         private readonly ITelescopeMediator? telescopeMediator;
-        private readonly ICameraMediator? cameraMediator;
+        private readonly ICameraRole? camera;
         private readonly IAutofocusExecutor? autofocusExecutor;
 
         public override object Clone() {
@@ -327,7 +328,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             if (Coordinates?.Coordinates is null) {
                 i.Add("Center after drift: no target coordinates");
             }
-            if (cameraMediator?.GetInfo() is { Connected: false }) {
+            if (camera?.GetReading() is { Connected: false }) {
                 i.Add("Camera not connected");
             }
             if (telescopeMediator?.GetInfo() is { Connected: false }) {

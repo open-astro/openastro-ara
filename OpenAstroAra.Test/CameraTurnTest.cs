@@ -16,7 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
@@ -82,7 +81,7 @@ namespace OpenAstroAra.Test {
 
         private sealed class Night {
             public HandTurnedCamera Camera { get; } = new();
-            public Mock<IRotatorMediator> Rotator { get; } = new();
+            public Mock<IRotatorRole> Rotator { get; } = new();
             public Mock<IEquipmentConnections> Connections { get; } = new();
             public Mock<IGuiderRole> Guider { get; } = new();
             public PauseGate Gate { get; } = new();
@@ -93,7 +92,6 @@ namespace OpenAstroAra.Test {
 
             public Night() {
                 _root = new SequenceRootContainer { PauseGate = Gate };
-                Rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = false });
             }
 
             public CenterAndRotate Target(string name, double? angle, double raHours = 0.71, double decDeg = 41.3) {
@@ -321,7 +319,7 @@ namespace OpenAstroAra.Test {
         public async Task A_connected_rotator_turns_the_camera_and_nobody_is_asked() {
             var night = new Night();
             night.Camera.Angle = 2;
-            night.Rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
+            night.Rotator.SetupGet(r => r.IsConnected).Returns(true);
             night.Target("M 31", 35);
 
             night.Start();
@@ -344,7 +342,7 @@ namespace OpenAstroAra.Test {
             Assert.That((await night.UntilAsked()).RotatorNotConnected, Is.EqualTo(known && !disconnectedByUser));
             Assert.That(night.Said.Last, Is.EqualTo(says));
 
-            night.Rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
+            night.Rotator.SetupGet(r => r.IsConnected).Returns(true);
             night.Gate.Resume();
             await night.UntilEnd();
             Assert.That((night.Camera.Rotated, night.Frames[0].Ran), Is.EqualTo((1, 1)), "back again, the rotator does it");

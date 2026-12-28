@@ -198,7 +198,7 @@ namespace OpenAstroAra.Test {
 
         private static async Task ConnectedAsync(RotatorService svc, string id) {
             await svc.ConnectAsync(new ConnectRequestDto(Dto(DeviceType.Rotator, id)), null, CancellationToken.None).ConfigureAwait(false);
-            await WaitForAsync(() => svc.GetInfo().Connected, "the rotator never connected").ConfigureAwait(false);
+            await WaitForAsync(() => svc.IsConnected, "the rotator never connected").ConfigureAwait(false);
         }
 
         private static async Task ConnectedAsync(SafetyMonitorService svc, string id) {
@@ -231,7 +231,7 @@ namespace OpenAstroAra.Test {
 
             await item.Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.Rotator.GetInfo().Connected, Is.True, "the instruction reported success but the rotator is not connected");
+            Assert.That(rig.Rotator.IsConnected, Is.True, "the instruction reported success but the rotator is not connected");
             Assert.That(fake.Connects, Is.EqualTo(1), "the connect must reach the device");
         }
 
@@ -243,7 +243,7 @@ namespace OpenAstroAra.Test {
             var item = ConnectItem("Rotator", rig);
 
             await Assert.CatchAsync<SequenceEntityFailedException>(() => item.Execute(new Progress<ApplicationStatus>(), CancellationToken.None));
-            Assert.That(rig.Rotator.GetInfo().Connected, Is.False);
+            Assert.That(rig.Rotator.IsConnected, Is.False);
             Assert.That(fake.Connects, Is.EqualTo(0), "nothing is remembered or retained, so nothing may be dialled");
         }
 
@@ -277,7 +277,7 @@ namespace OpenAstroAra.Test {
             await ConnectAllItem(rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
             Assert.That(rig.SafetyMonitor.GetReading(), Is.Not.EqualTo(SafetyReading.NotConnected), "Connect All reported success but the monitor is not connected");
-            Assert.That(rig.Rotator.GetInfo().Connected, Is.True, "Connect All reported success but the rotator is not connected");
+            Assert.That(rig.Rotator.IsConnected, Is.True, "Connect All reported success but the rotator is not connected");
         }
 
         [Test]
@@ -331,7 +331,7 @@ namespace OpenAstroAra.Test {
 
             await DisconnectItem("Rotator", rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
-            Assert.That(rig.Rotator.GetInfo().Connected, Is.False, "the instruction must disconnect the device it reports on");
+            Assert.That(rig.Rotator.IsConnected, Is.False, "the instruction must disconnect the device it reports on");
             // The lifecycle reads Disconnected at once and tears the client down on a background task.
             await WaitForAsync(() => fake.Disconnects == 1, "the teardown never reached the device");
         }
@@ -358,7 +358,7 @@ namespace OpenAstroAra.Test {
             var rig = BuildRig(SafetyMonitorOver(Track(new FakeSafetyMonitorDevice())), rotator);
             await ConnectedAsync(rig.Rotator, "rig-rotator");
             fake.Answers = false;
-            await WaitForAsync(() => !rig.Rotator.GetInfo().Connected, "the rotator never tripped");
+            await WaitForAsync(() => !rig.Rotator.IsConnected, "the rotator never tripped");
 
             await DisconnectItem("Rotator", rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
             var outcome = await rig.Reconnector.RecoverAsync(DeviceType.Rotator, CancellationToken.None);
@@ -376,7 +376,7 @@ namespace OpenAstroAra.Test {
             var rig = BuildRig(SafetyMonitorOver(Track(new FakeSafetyMonitorDevice())), rotator, profile, GuiderOver(profile));
             await ConnectedAsync(rig.Rotator, "rig-rotator");
             fake.Answers = false;
-            await WaitForAsync(() => !rig.Rotator.GetInfo().Connected, "the rotator never tripped");
+            await WaitForAsync(() => !rig.Rotator.IsConnected, "the rotator never tripped");
 
             await new DisconnectAllEquipment(rig.Reconnector).Execute(new Progress<ApplicationStatus>(), CancellationToken.None);
 
@@ -391,11 +391,11 @@ namespace OpenAstroAra.Test {
                 Dto(DeviceType.Rotator, "rig-rotator"));
             await ConnectedAsync(rig.Rotator, "rig-rotator");
             await rig.Rotator.DisconnectAsync(null, CancellationToken.None);
-            await WaitForAsync(() => !rig.Rotator.GetInfo().Connected, "the rotator never disconnected");
+            await WaitForAsync(() => !rig.Rotator.IsConnected, "the rotator never disconnected");
 
             await Assert.CatchAsync<SequenceEntityFailedException>(() =>
                 ReconnectTriggerFor("Rotator", rig).Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None));
-            Assert.That(rig.Rotator.GetInfo().Connected, Is.False);
+            Assert.That(rig.Rotator.IsConnected, Is.False);
             Assert.That(fake.Connects, Is.EqualTo(1), "the trigger must not dial a device the user disconnected");
         }
 
@@ -407,7 +407,7 @@ namespace OpenAstroAra.Test {
                 Dto(DeviceType.Rotator, "rig-rotator"));
             await ConnectedAsync(rig.Rotator, "rig-rotator");
             await rig.Rotator.DisconnectAsync(null, CancellationToken.None);
-            await WaitForAsync(() => !rig.Rotator.GetInfo().Connected, "the rotator never disconnected");
+            await WaitForAsync(() => !rig.Rotator.IsConnected, "the rotator never disconnected");
 
             Assert.That(ReconnectTriggerFor("Rotator", rig).ShouldTrigger(null, null), Is.False,
                 "a device the user disconnected is not a dropped device: the trigger stays quiet");
@@ -484,7 +484,7 @@ namespace OpenAstroAra.Test {
 
             await Assert.CatchAsync<SequenceEntityFailedException>(() =>
                 SwitchProfileItem(rig).Execute(new Progress<ApplicationStatus>(), CancellationToken.None));
-            Assert.That(rig.Rotator.GetInfo().Connected, Is.True, "the rig stays connected when the switch cannot happen");
+            Assert.That(rig.Rotator.IsConnected, Is.True, "the rig stays connected when the switch cannot happen");
             Assert.That(fake.Disconnects, Is.EqualTo(0));
         }
 

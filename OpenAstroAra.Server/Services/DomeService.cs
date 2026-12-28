@@ -15,6 +15,7 @@
 using ASCOM.Common.DeviceInterfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -27,10 +28,9 @@ namespace OpenAstroAra.Server.Services;
 /// §14e — eighth real Alpaca-backed device service:
 /// connects to a discovered Alpaca Dome, serves its live runtime (state + azimuth + shutter/home/park
 /// flags) over the §6 REST surface, and drives it via four §60.5 202-Accepted background operations —
-/// <see cref="SlewAsync"/>, <see cref="ParkAsync"/>, <see cref="OpenShutterAsync"/>,
-/// <see cref="CloseShutterAsync"/>. Its lifecycle (generation supersede, §32.4 background-refresh
-/// cache, AbortSlew-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). REST-only — the
-/// <c>IDomeMediator</c> unification is the follow-up.
+/// slew, park, open shutter and close shutter. Its lifecycle (generation supersede, §32.4 background-refresh
+/// cache, AbortSlew-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). The
+/// Sequencer's side is in <c>DomeService.Sequencer.cs</c>.
 /// </summary>
 public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
@@ -43,13 +43,11 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     private Func<DiscoveredDeviceDto, IDomeDevice> _createDevice = AlpacaDomeDevice.Create;
     // Guarded by the lifecycle's gate, like the connection state.
     private DomeStateDto _runtime = IdleRuntime;
-    // Read-once capabilities + the raw ASCOM shutter status, cached for the IDomeMediator GetInfo()
-    // snapshot (the REST DomeDto doesn't expose them). Populated by the §32.4 refresh; reset on adopt.
+    // The rest of the last read, which the REST DomeStateDto cannot say: reset on adopt, like _runtime. Unknown and null
+    // until the first refresh, up to 2 s after the connect.
     private DomeCaps? _domeCaps;
-    // Error maps to NINA ShutterError ("not yet read") so GetInfo honestly signals "unknown" in the
-    // ≤2s window between connect and the first refresh, rather than a possibly-false ShutterClosed.
-    // Null: the dome has no shutter (NINA ShutterNone).
-    private ShutterState? _shutterStatusRaw = ShutterState.Error;
+    private DomeShutter _shutter;
+    private bool? _slewing;
     // Goes up when a command was sent and when one that a plan waits for is done. A runtime read that began before the
     // last of these holds an old state: it is dropped.
     private int _changes;
@@ -119,7 +117,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
             // controls the dome supports (shutter / azimuth-slew / park / home).
             var caps = state == EquipmentConnectionState.Connected && _domeCaps is { } c
                 ? new DomeCapabilitiesDto(
-                    c.CanSetShutter, c.CanSetAzimuth, c.CanSyncAzimuth, c.CanPark, c.CanFindHome, c.CanSetPark)
+                    c.CanSetShutter == true, c.CanSetAzimuth == true, c.CanSyncAzimuth == true, c.CanPark == true, c.CanFindHome == true, c.CanSetPark == true)
                 : null;
             return Task.FromResult<DomeDto?>(
                 new DomeDto(device.UniqueId, device.Name, state, caps,
@@ -150,7 +148,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     private void ResetSessionLocked() {
         _runtime = IdleRuntime;                  // don't serve a prior device's runtime
         _domeCaps = null;                        // re-read capabilities for the new device
-        _shutterStatusRaw = ShutterState.Error; // "not yet read" until the first refresh, not a false Closed
+        _shutter = DomeShutter.Unknown;          // not a false Closed
+        _slewing = null;
     }
 
     public Task<OperationAcceptedDto> SlewAsync(DomeSlewRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -265,16 +264,16 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     }
 
     // The runtime read the lifecycle runs each tick; Slewing is the essential read (§42.3 second
-    // channel). Capabilities are read once per session, on the first tick that finds them missing.
+    // channel). Capabilities are read on the first tick of a session, and one that the dome did not say on the next too.
     private DeviceRead ReadRuntime(IDomeDevice client) {
-        bool needCaps;
+        DomeCaps? known;
         int changes;
         lock (_gate) {
-            needCaps = _domeCaps is null;
+            known = _domeCaps;
             changes = _changes;
         }
-        var (runtime, rawShutter) = ReadRuntime(client, out var readError);
-        var caps = needCaps ? ReadCaps(client) : (DomeCaps?)null;
+        var read = ReadRuntime(client, out var readError);
+        var caps = known is { AllSaid: true } ? null : (DomeCaps?)ReadCaps(client, known ?? default);
         return new DeviceRead(readError, CommitLocked: () => {
             if (caps is not null) {
                 _domeCaps = caps;
@@ -282,62 +281,62 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
             if (changes != _changes) {
                 return; // read before the last change
             }
-            _runtime = runtime;
-            _shutterStatusRaw = rawShutter;
+            CommitLocked(read);
         });
     }
 
+    private void CommitLocked(DomeRead read) => (_runtime, _shutter, _slewing) = read;
+
+    private readonly record struct DomeRead(DomeStateDto Runtime, DomeShutter Shutter, bool? Slewing);
+
+    private static DomeCaps ReadCaps(IDomeDevice c, DomeCaps known) => new(
+        known.CanSetShutter ?? ReadCap(() => c.CanSetShutter),
+        known.CanSetAzimuth ?? ReadCap(() => c.CanSetAzimuth),
+        known.CanSyncAzimuth ?? ReadCap(() => c.CanSyncAzimuth),
+        known.CanPark ?? ReadCap(() => c.CanPark),
+        known.CanFindHome ?? ReadCap(() => c.CanFindHome),
+        known.CanSetPark ?? ReadCap(() => c.CanSetPark));
+
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: an unsupported capability property throws; each flag falls back to false rather than failing the whole capability read. Capabilities are static, so this runs once per connection. CA1031's log-and-recover boundary applies.")]
-    private static DomeCaps ReadCaps(IDomeDevice c) {
-        bool canSetShutter;
-        try { canSetShutter = c.CanSetShutter; } catch (Exception) { canSetShutter = false; }
-        bool canSetAzimuth;
-        try { canSetAzimuth = c.CanSetAzimuth; } catch (Exception) { canSetAzimuth = false; }
-        bool canSyncAzimuth;
-        try { canSyncAzimuth = c.CanSyncAzimuth; } catch (Exception) { canSyncAzimuth = false; }
-        bool canPark;
-        try { canPark = c.CanPark; } catch (Exception) { canPark = false; }
-        bool canFindHome;
-        try { canFindHome = c.CanFindHome; } catch (Exception) { canFindHome = false; }
-        bool canSetPark;
-        try { canSetPark = c.CanSetPark; } catch (Exception) { canSetPark = false; }
-        return new DomeCaps(canSetShutter, canSetAzimuth, canSyncAzimuth, canPark, canFindHome, canSetPark);
+        Justification = "Per-field read boundary: a read that failed is not known (null) rather than failing the whole capability read, and it is read again. CA1031's log-and-recover boundary applies.")]
+    private static bool? ReadCap(Func<bool> read) {
+        try { return read(); }
+        catch (ASCOM.NotImplementedException) { return false; } // a driver without the property has not got the ability
+        catch (Exception) { return null; }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Per-field read boundary: an unsupported/transiently-failing dome property throws; that field falls back to its default rather than failing the whole runtime read. CA1031's log-and-recover boundary applies.")]
-    private static (DomeStateDto Runtime, ShutterState? RawShutter) ReadRuntime(IDomeDevice c, out string? readError,
-            ShutterState unreadableShutter = ShutterState.Error) {
+    private static DomeRead ReadRuntime(IDomeDevice c, out string? readError, DomeShutter unreadableShutter = DomeShutter.Unknown) {
         readError = null;
-        bool slewing;
+        bool? slewing;
         // Slewing is the essential read (every ASCOM dome must implement it): a streak of failures
         // is a degraded fault (§42.3 second channel).
         try { slewing = c.Slewing; }
         catch (ASCOM.NotImplementedException) { slewing = false; } // not a fault: the driver has no Slewing
-        catch (Exception ex) { slewing = false; readError = ex.Message; }
+        catch (Exception ex) { slewing = null; readError = ex.Message; }
         double? azimuth;
-        try { azimuth = c.Azimuth; } catch (Exception) { azimuth = null; }
-        ShutterState? shutter;
-        try { shutter = c.ShutterStatus; }
-        catch (Exception) { shutter = SaysItHasNoShutter(c) ? null : unreadableShutter; }
+        try { azimuth = c.Azimuth is var a && double.IsFinite(a) ? a : null; } catch (Exception) { azimuth = null; }
+        DomeShutter shutter;
+        try { shutter = MapShutter(c.ShutterStatus); }
+        catch (Exception) { shutter = SaysItHasNoShutter(c) ? DomeShutter.None : unreadableShutter; }
         bool atHome;
         try { atHome = c.AtHome; } catch (Exception) { atHome = false; }
         bool parked;
         try { parked = c.AtPark; } catch (Exception) { parked = false; }
 
-        var shutterOpen = shutter == ShutterState.Open;
-        // State precedence: a shutter fault wins over everything so a caller polling for error
+        var shutterOpen = shutter == DomeShutter.Open;
+        // State precedence: a shutter fault, or a shutter that does not say how it stands, wins over everything so a caller polling for error
         // recovery sees it even mid-slew (the shutter and azimuth drive are independent mechanisms —
         // a jam can co-occur with rotation; azimuth still updates, so motion stays observable). Then
         // motion (slew / shutter transit), then the resting flags.
-        var state = shutter == ShutterState.Error ? "error"
-            : slewing ? "slewing"
-            : (shutter is ShutterState.Opening or ShutterState.Closing) ? "shutter_moving"
+        var state = shutter is DomeShutter.Error or DomeShutter.Unknown ? "error"
+            : slewing == true ? "slewing"
+            : (shutter is DomeShutter.Opening or DomeShutter.Closing) ? "shutter_moving"
             : parked ? "parked"
             : shutterOpen ? "shutter_open"
             : "idle";
-        return (new DomeStateDto(state, azimuth, shutterOpen, atHome, parked), shutter);
+        return new DomeRead(new DomeStateDto(state, azimuth, shutterOpen, atHome, parked), shutter, slewing);
     }
 
     // Asked again at each failed shutter read, and only a clear "no" counts: a read of CanSetShutter that failed too must

@@ -51,7 +51,7 @@ namespace OpenAstroAra.Test {
                 var angle = await ReadMechanicalAngleAsync(svc).ConfigureAwait(false);
                 Assert.That(angle, Is.Not.Null, "the mechanical angle is read from the rotator");
                 Assert.That(angle!.Value, Is.InRange(0.0, 360.0));
-                Assert.That(svc.GetInfo().Connected, Is.True, "the mediator should report connected");
+                Assert.That(svc.IsConnected, Is.True, "a plan sees it connected");
             } finally {
                 await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             }
@@ -95,39 +95,28 @@ namespace OpenAstroAra.Test {
             Assert.That(disconnected!.State, Is.EqualTo(EquipmentConnectionState.Disconnected));
         }
 
-        /// <summary>
-        /// §14e — the same <see cref="RotatorService"/> also serves <see cref="IRotatorMediator"/>:
-        /// the <c>MoveRotatorMechanical</c> instruction calls <c>GetInfo().Connected</c> (Validate)
-        /// and <c>MoveMechanical(angle)</c> (Execute), which blocks until the rotator settles and
-        /// returns the final mechanical angle. This exercises that live mediator path.
-        /// </summary>
+        /// <summary>#1545 — the move of the Move Rotator step against the live device: it comes back once the rotator
+        /// has come to rest at the angle.</summary>
         [Test]
-        public async Task Mediator_MoveMechanical_drives_the_live_device_and_returns_the_settled_angle() {
+        public async Task A_plans_move_drives_the_live_device_and_ends_at_the_angle() {
             RequireMotionOptIn("turns the rotator");
             var device = await DiscoverAsync().ConfigureAwait(false);
             Assert.That(device, Is.Not.Null, "no Rotator device discovered from the running OmniSim");
 
             using var svc = new RotatorService();
-            // RotatorService implements IRotatorMediator; GetInfo()/MoveMechanical below are the mediator
-            // surface MoveRotatorMechanical drives (called on the concrete type to satisfy CA1859 —
-            // interface conformance is covered by the unit test).
-
             await svc.ConnectAsync(new ConnectRequestDto(device!), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             var connected = await PollUntilAsync(svc, s => s != EquipmentConnectionState.Connecting).ConfigureAwait(false);
             Assert.That(connected!.State, Is.EqualTo(EquipmentConnectionState.Connected));
-            Assert.That(svc.GetInfo().Connected, Is.True, "the mediator should report connected once the REST connect lands");
+            Assert.That(svc.IsConnected, Is.True, "a plan sees it connected once the REST connect lands");
 
             var start = OnRealGear ? await ReadMechanicalAngleAsync(svc).ConfigureAwait(false) : null;
             var target = (float)TargetFrom(start, 120.0);
-            // Blocking move via the mediator — returns once the device settles at the target.
             try {
-                var settled = await svc.MoveMechanical(target, CancellationToken.None).ConfigureAwait(false);
-                Assert.That(settled, Is.EqualTo(target).Within(0.5f), "MoveMechanical should return the settled mechanical angle");
-                Assert.That(svc.GetInfo().MechanicalPosition, Is.EqualTo(target).Within(0.5f),
-                    "the mediator snapshot should reflect the move");
+                await svc.MoveToMechanicalAsync(target, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(svc.GetMechanicalAngle(), Is.EqualTo(target).Within(0.5), "known at once, without a refresh");
             } finally {
                 if (start is double back) {
-                    await svc.MoveMechanical((float)back, CancellationToken.None).ConfigureAwait(false);
+                    await svc.MoveToMechanicalAsync((float)back, CancellationToken.None).ConfigureAwait(false);
                 }
             }
 

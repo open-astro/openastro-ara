@@ -101,7 +101,7 @@ class RotatorCommandNotifier
   @override
   Duration firstStall(RotatorTarget target) => const Duration(seconds: 3);
 
-  // RotatorService.Mediator.cs MovePolicy HardTimeout, 5 min.
+  // RotatorService.Sequencer.cs MovePolicy HardTimeout, 5 min.
   @override
   Duration backstop(RotatorTarget target) => const Duration(seconds: 300);
 }

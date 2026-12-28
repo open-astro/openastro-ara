@@ -15,7 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyCamera;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -95,8 +94,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_exposure_hands_the_target_name_to_the_capture() {
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true }); // Validate() runs on attach
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new CameraReading(true)); // Validate() runs on attach
             var imaging = new Mock<IImagingMediator>();
             var (_, exposure, _) = ClientBuiltTree(new TakeExposure(camera.Object, imaging.Object));
 

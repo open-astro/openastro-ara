@@ -54,6 +54,9 @@ namespace OpenAstroAra.Test {
         [TestCase("Switch")]
         [TestCase("Focuser")]
         [TestCase("Guider")]
+        [TestCase("Rotator")]
+        [TestCase("Dome")]
+        [TestCase("Camera")]
         public void A_retired_role_has_no_mediator_left(string role) {
             string[] retired = { $"I{role}Mediator", $"I{role}Consumer", $"Headless{role}Mediator" };
             var assemblies = new[] {

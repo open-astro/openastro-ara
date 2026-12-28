@@ -13,32 +13,16 @@
 #endregion "copyright"
 
 using NUnit.Framework;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Server.Services;
 
 namespace OpenAstroAra.Test {
 
     /// <summary>
-    /// §38: the focuser-position snapshot CameraService stamps onto a capture
-    /// (FITS FOCUSPOS header + catalog column) for the §50.4 focus-vs-temperature
-    /// view — present only when a focuser is connected.
+    /// The cooler's set-point that CameraService stamps onto a capture, for the darks that match it.
+    /// The focuser's position and the rotator's angle are in <see cref="FocuserRoleTest"/> and <see cref="RotatorRoleTest"/>.
     /// </summary>
     [TestFixture]
     public class CameraServiceFocuserPositionTest {
-
-        [Test]
-        public void Connected_rotator_yields_its_mechanical_angle() {
-            var info = new RotatorInfo { Connected = true, MechanicalPosition = 212.5f, Position = 30f };
-            Assert.That(CameraService.RotatorMechanicalFrom(info), Is.EqualTo(212.5),
-                "the mechanical angle, not the sky angle — the dust turns with the camera");
-        }
-
-        [Test]
-        public void Disconnected_or_missing_rotator_yields_null() {
-            Assert.That(CameraService.RotatorMechanicalFrom(new RotatorInfo { Connected = false, MechanicalPosition = 10f }), Is.Null);
-            Assert.That(CameraService.RotatorMechanicalFrom(new RotatorInfo { Connected = true, MechanicalPosition = float.NaN }), Is.Null);
-            Assert.That(CameraService.RotatorMechanicalFrom(null), Is.Null);
-        }
 
         [Test]
         public void Cooler_setpoint_is_recorded_only_while_the_cooler_is_on() {

@@ -22,6 +22,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Sequencer.Trigger.Autofocus;
@@ -237,9 +238,9 @@ namespace OpenAstroAra.Test {
 
         // ── a disk lost mid-run ────────────────────────────────────────────
 
-        private static Mock<ICameraMediator> ConnectedCamera() {
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+        private static Mock<ICameraRole> ConnectedCamera() {
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
             return camera;
         }
 

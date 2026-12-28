@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Dome;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -63,12 +64,9 @@ namespace OpenAstroAra.Test {
             ["rotator sync"] = () => Rotator(new FakeRotatorDevice(), (svc, device, ct) => InBackground(end => device.OnCommand = end.Mark,
                 () => svc.SyncAsync(new RotatorSyncRequestDto(20), null, ct), ct)),
             ["rotator stop"] = () => Rotator(new FakeRotatorDevice(), (svc, _, ct) => svc.HaltAsync(null, ct)),
-            ["rotator move in a plan"] = () => Rotator(new FakeRotatorDevice(), (svc, _, ct) => svc.MoveMechanical(20, ct)),
-            ["rotator sync in a plan"] = () => Rotator(new FakeRotatorDevice(), (svc, _, _) => {
-                svc.Sync(20);
-                return Task.CompletedTask;
-            }),
-            ["rotator move in a plan, with limits"] = () => Rotator(new SimRotatorDevice(10), (svc, _, ct) => svc.MoveMechanical(20, ct), Limits(-90, 90)),
+            ["rotator move in a plan"] = () => Rotator(new FakeRotatorDevice(), (svc, _, ct) => svc.MoveToMechanicalAsync(20, ct)),
+            ["rotator sync in a plan"] = () => Rotator(new FakeRotatorDevice(), (svc, _, ct) => svc.SyncSkyAsync(20, ct)),
+            ["rotator move in a plan, with limits"] = () => Rotator(new SimRotatorDevice(10), (svc, _, ct) => svc.MoveToMechanicalAsync(20, ct), Limits(-90, 90)),
             ["rotator move, with limits"] = () => Rotator(new SimRotatorDevice(10), async (svc, _, ct) => {
                 await svc.MoveAsync(new RotatorMoveRequestDto(20, false), null, ct);
                 await svc.BackgroundMove.WaitAsync(ct);
@@ -77,7 +75,7 @@ namespace OpenAstroAra.Test {
             ["rotator stopped by Ara"] = () => {
                 var faults = new FaultSink();
                 return Rotator(new SimRotatorDevice(170) { StopsAt180 = true, DegreesPerTick = 0.2 }, async (svc, _, ct) => {
-                    await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveMechanical(190, ct));
+                    await Assert.ThrowsAsync<RotatorRangeException>(() => svc.MoveToMechanicalAsync(190, ct));
                     await faults.Published.Task.WaitAsync(ct);
                 }, Limits(90, 270), faults);
             },
@@ -256,16 +254,16 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly Dictionary<string, Func<PlanRig>> PlanCommands = new() {
-            ["dome: open the shutter"] = () => PlanDome((svc, ct) => svc.OpenShutter(ct), "ShutterOpen 10"),
-            ["dome: close the shutter"] = () => PlanDome((svc, ct) => svc.CloseShutter(ct), "ShutterClosed 10", ShutterState.Open),
-            ["dome: slew"] = () => PlanDome((svc, ct) => svc.SlewToAzimuth(50, ct), "ShutterClosed 50"),
-            ["dome: follow the mount"] = () => PlanDome((svc, ct) => svc.FollowSlewAsync(50, ct), "ShutterClosed 50"),
-            ["dome: park"] = () => PlanDome((svc, ct) => svc.Park(ct), "ShutterClosed 10 parked"),
-            ["dome: find home"] = () => PlanDome((svc, ct) => svc.FindHome(ct), "ShutterClosed 10 home"),
+            ["dome: open the shutter"] = () => PlanDome((svc, ct) => svc.OpenShutterAsync(ct), "Open 10"),
+            ["dome: close the shutter"] = () => PlanDome((svc, ct) => svc.CloseShutterAsync(ct), "Closed 10", ShutterState.Open),
+            ["dome: slew"] = () => PlanDome((svc, ct) => svc.SlewToAzimuthAsync(50, ct), "Closed 50"),
+            ["dome: follow the mount"] = () => PlanDome((svc, ct) => svc.FollowSlewAsync(50, ct), "Closed 50"),
+            ["dome: park"] = () => PlanDome((svc, ct) => svc.ParkAsync(ct), "Closed 10 parked"),
+            ["dome: find home"] = () => PlanDome((svc, ct) => svc.FindHomeAsync(ct), "Closed 10 home"),
             ["filter wheel: change"] = () => PlanFilterWheel(),
-            ["rotator: mechanical angle"] = () => PlanRotator((svc, ct) => svc.MoveMechanical(20, ct)),
-            ["rotator: sky angle"] = () => PlanRotator((svc, ct) => svc.Move(20, ct)),
-            ["rotator: with limits"] = () => PlanRotator((svc, ct) => svc.MoveMechanical(20, ct), Limits(-90, 90)),
+            ["rotator: mechanical angle"] = () => PlanRotator((svc, ct) => svc.MoveToMechanicalAsync(20, ct)),
+            ["rotator: sky angle"] = () => PlanRotator((svc, ct) => svc.TurnToFramingAsync(10, ct)),
+            ["rotator: with limits"] = () => PlanRotator((svc, ct) => svc.MoveToMechanicalAsync(20, ct), Limits(-90, 90)),
         };
 
         public static IEnumerable<string> PlanCommandNames => PlanCommands.Keys;
@@ -326,14 +324,14 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly Dictionary<string, Func<PlanRig>> NewerCommands = new() {
-            ["dome slew"] = () => PlanDome((svc, ct) => svc.OpenShutter(ct), "ShutterOpen 10"),
-            ["dome sync"] = () => PlanDome((svc, ct) => svc.OpenShutter(ct), "ShutterOpen 10",
+            ["dome slew"] = () => PlanDome((svc, ct) => svc.OpenShutterAsync(ct), "Open 10"),
+            ["dome sync"] = () => PlanDome((svc, ct) => svc.OpenShutterAsync(ct), "Open 10",
                 newer: (svc, ct) => svc.SyncToAzimuthAsync(new DomeSlewRequestDto(90), null, ct)),
-            ["dome stop"] = () => PlanDome((svc, ct) => svc.OpenShutter(ct), "ShutterOpen 10 slewing", turning: true,
-                newer: (svc, ct) => svc.AbortSlewAsync(null, ct), newerEnd: "ShutterOpen 10"),
+            ["dome stop"] = () => PlanDome((svc, ct) => svc.OpenShutterAsync(ct), "Open 10 slewing", turning: true,
+                newer: (svc, ct) => svc.AbortSlewAsync(null, ct), newerEnd: "Open 10"),
             ["filter wheel change"] = () => PlanFilterWheel(),
-            ["rotator move"] = () => PlanRotator((svc, ct) => svc.MoveMechanical(20, ct)),
-            ["rotator move, with limits"] = () => PlanRotator((svc, ct) => svc.MoveMechanical(20, ct), Limits(-90, 90)),
+            ["rotator move"] = () => PlanRotator((svc, ct) => svc.MoveToMechanicalAsync(20, ct)),
+            ["rotator move, with limits"] = () => PlanRotator((svc, ct) => svc.MoveToMechanicalAsync(20, ct), Limits(-90, 90)),
         };
 
         public static IEnumerable<string> NewerCommandNames => NewerCommands.Keys;
@@ -387,7 +385,7 @@ namespace OpenAstroAra.Test {
         [CancelAfter(30_000)]
         public async Task The_shutter_step_of_a_plan_succeeds_while_a_refresh_is_under_way(bool open, CancellationToken ct) {
             using var rig = PlanDome((svc, token) => ShutterStep(svc, open).Execute(new Progress<ApplicationStatus>(), token),
-                open ? "ShutterOpen 10" : "ShutterClosed 10", open ? ShutterState.Closed : ShutterState.Open);
+                open ? "Open 10" : "Closed 10", open ? ShutterState.Closed : ShutterState.Open);
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
             using (old) {
                 await Assert.ThatAsync(() => rig.Send(ct), Throws.Nothing);
@@ -400,7 +398,7 @@ namespace OpenAstroAra.Test {
         [CancelAfter(30_000)]
         public async Task The_shutter_step_of_a_plan_succeeds_when_the_read_after_it_is_lost(bool open, CancellationToken ct) {
             using var rig = PlanDome((svc, token) => ShutterStep(svc, open).Execute(new Progress<ApplicationStatus>(), token),
-                open ? "ShutterOpen 10" : "ShutterClosed 10", open ? ShutterState.Closed : ShutterState.Open);
+                open ? "Open 10" : "Closed 10", open ? ShutterState.Closed : ShutterState.Open);
             ((SimDome)rig.Device).ShutterReadsAfterCommand = 1; // the one that sees it done
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
             using (old) {
@@ -412,7 +410,7 @@ namespace OpenAstroAra.Test {
         [Test]
         [CancelAfter(30_000)]
         public async Task The_shutter_step_of_a_plan_succeeds_when_the_dome_is_turned_as_it_ends(CancellationToken ct) {
-            using var rig = PlanDome((svc, token) => ShutterStep(svc, open: true).Execute(new Progress<ApplicationStatus>(), token), "ShutterOpen 10");
+            using var rig = PlanDome((svc, token) => ShutterStep(svc, open: true).Execute(new Progress<ApplicationStatus>(), token), "Open 10");
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
             using (old) {
                 using var end = new HeldRead(rig.Device);
@@ -422,7 +420,7 @@ namespace OpenAstroAra.Test {
                 end.Dispose();
 
                 await Assert.ThatAsync(() => step, Throws.Nothing);
-                Assert.That(rig.Shown(), Is.EqualTo("ShutterOpen 90"));
+                Assert.That(rig.Shown(), Is.EqualTo("Open 90"));
             }
             await refresh;
         }
@@ -435,12 +433,12 @@ namespace OpenAstroAra.Test {
             using var first = new HeldRead(device);
             await svc.ConnectAsync(BenchDevice, null, ct);
             await first.TakenAsync(ct);
-            await svc.OpenShutter(ct);
-            Assert.That(svc.GetInfo().CanSetShutter, Is.False, "not read yet");
+            await svc.OpenShutterAsync(ct);
+            Assert.That(svc.GetStatus().CanSetShutter, Is.Null, "not read yet");
 
             first.Dispose();
 
-            await WaitForAsync(() => svc.GetInfo().CanSetShutter, "the capabilities", ct);
+            await WaitForAsync(() => svc.GetStatus().CanSetShutter == true, "the capabilities", ct);
         }
 
         [Test]
@@ -465,17 +463,34 @@ namespace OpenAstroAra.Test {
         [Test]
         [CancelAfter(30_000)]
         public async Task A_rotator_angle_that_cannot_be_read_after_a_plan_move_is_not_the_old_one(CancellationToken ct) {
-            var answer = float.NaN;
-            using var rig = PlanRotator(async (svc, token) => answer = await svc.MoveMechanical(20, token));
+            using var rig = PlanRotator((svc, token) => svc.MoveToMechanicalAsync(20, token));
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
             using (old) {
                 ((SimRotatorDevice)rig.Device).LostReads = 1; // the one at the end of the move
                 await rig.Send(ct);
 
-                Assert.That((rig.Shown(), answer), Is.EqualTo(("NaN", 0f)), "unknown, and not 10");
+                Assert.That(rig.Shown(), Is.EqualTo("unknown"), "and not 10");
             }
             await refresh;
             await WaitForAsync(() => rig.Shown() == rig.Expected.Plan, "the angle of the next refresh", ct);
+        }
+
+        // The angle from before the sync is one of another frame: a turn from it would end anywhere.
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_rotator_turn_after_a_sync_never_starts_from_the_angle_before_it(CancellationToken ct) {
+            using var rig = PlanRotator((svc, token) => svc.SyncSkyAsync(100, token));
+            var device = (SimRotatorDevice)rig.Device;
+            var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
+            using (old) {
+                device.ReadFails = true; // the sky angle, from here on
+                await rig.Send(ct);
+
+                var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => ((RotatorService)rig.Service).TurnToFramingAsync(10, ct));
+                Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotKnown));
+                Assert.That(device.Calls, Has.None.StartsWith("sky"));
+            }
+            await refresh;
         }
 
         [Test]
@@ -506,7 +521,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static PlanRig PlanDome(Func<DomeService, CancellationToken, Task> send, string end, ShutterState shutter = ShutterState.Closed,
-                bool turning = false, Func<DomeService, CancellationToken, Task>? newer = null, string newerEnd = "ShutterOpen 90") {
+                bool turning = false, Func<DomeService, CancellationToken, Task>? newer = null, string newerEnd = "Open 90") {
             var device = new SimDome { Shutter = shutter, Turning = turning };
             var connections = new Connections();
             var svc = DomeOver(device, connections);
@@ -525,10 +540,11 @@ namespace OpenAstroAra.Test {
                 Sent = () => device.Shutter == ShutterState.Opening,
                 RefreshMidway = () => svc.SyncToAzimuthAsync(new DomeSlewRequestDto(10), null, CancellationToken.None),
                 Shown = () => {
-                    var i = svc.GetInfo();
-                    return $"{i.ShutterStatus} {i.Azimuth}{(i.Slewing ? " slewing" : "")}{(i.AtHome ? " home" : "")}{(i.AtPark ? " parked" : "")}";
+                    var i = svc.GetStatus();
+                    var rests = svc.GetAsync(CancellationToken.None).Result!.Runtime;
+                    return $"{i.Shutter} {i.AzimuthDeg}{(i.Slewing == true ? " slewing" : "")}{(rests.AtHome ? " home" : "")}{(rests.Parked ? " parked" : "")}";
                 },
-                Expected = (end, newerEnd, "ShutterError NaN"),
+                Expected = (end, newerEnd, "Unknown "),
             };
         }
 
@@ -600,8 +616,8 @@ namespace OpenAstroAra.Test {
                 Slow = slow => device.Moving = slow,
                 Sent = () => device.Mechanical == 20,
                 RefreshMidway = () => svc.HaltAsync(null, CancellationToken.None),
-                Shown = () => svc.GetInfo() is { IsMoving: var moving } i ? $"{i.MechanicalPosition}{(moving ? " moving" : "")}" : "",
-                Expected = ("20", "30", "NaN"),
+                Shown = () => $"{svc.GetMechanicalAngle()?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}{(svc.GetAsync(CancellationToken.None).Result?.Runtime.State == "moving" ? " moving" : "")}",
+                Expected = ("20", "30", "unknown"),
             };
         }
 

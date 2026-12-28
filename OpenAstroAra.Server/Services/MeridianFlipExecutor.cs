@@ -73,7 +73,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     private readonly ITelescopeMediator telescopeMediator;
     private readonly IGuiderPort guider;
     private readonly ICenteringService centeringService;
-    private readonly IDomeMediator domeMediator;
+    private readonly IDomeRole dome;
     private readonly IDomeFollower domeFollower;
     // §58.9 collaborators — nullable so the pre-§58.9 ctor (kept for the existing tests + any
     // direct construction) still works; DI always supplies them. With any of them absent the
@@ -81,7 +81,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     private readonly IProfileStore? profileStore;
     private readonly INotificationService? notifications;
     private readonly IEquipmentReconnector? reconnector;
-    private readonly ICameraMediator? cameraMediator;
+    private readonly ICameraRole? camera;
     private readonly IFocuserRole? focuser;
 
     // §58.9 timing knobs — spec values by default; internal so the unit tests can shrink them
@@ -138,9 +138,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             ITelescopeMediator telescopeMediator,
             IGuiderPort guider,
             ICenteringService centeringService,
-            IDomeMediator domeMediator,
+            IDomeRole dome,
             IDomeFollower domeFollower)
-        : this(profileService, telescopeMediator, guider, centeringService, domeMediator,
+        : this(profileService, telescopeMediator, guider, centeringService, dome,
             domeFollower, null, null, null, null, null) {
     }
 
@@ -149,12 +149,12 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             ITelescopeMediator telescopeMediator,
             IGuiderPort guider,
             ICenteringService centeringService,
-            IDomeMediator domeMediator,
+            IDomeRole dome,
             IDomeFollower domeFollower,
             IProfileStore? profileStore,
             INotificationService? notifications,
             IEquipmentReconnector? reconnector,
-            ICameraMediator? cameraMediator,
+            ICameraRole? camera,
             IFocuserRole? focuser,
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor? autofocusExecutor = null,
             OpenAstroAra.Sequencer.Interfaces.IImageHistory? imageHistory = null) {
@@ -162,12 +162,12 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         this.telescopeMediator = telescopeMediator;
         this.guider = guider;
         this.centeringService = centeringService;
-        this.domeMediator = domeMediator;
+        this.dome = dome;
         this.domeFollower = domeFollower;
         this.profileStore = profileStore;
         this.notifications = notifications;
         this.reconnector = reconnector;
-        this.cameraMediator = cameraMediator;
+        this.camera = camera;
         this.focuser = focuser;
         this.autofocusExecutor = autofocusExecutor;
         this.imageHistory = imageHistory;
@@ -839,8 +839,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort post-flip dome sync: a dome driver fault must degrade to a warning + continue (the imaging payload doesn't depend on the dome being perfectly aligned this instant), not abort the flip. Cancellation is rethrown. CA1031's log-and-recover boundary applies.")]
     private async Task SynchronizeDome(IProgress<ApplicationStatus> progress, CancellationToken token) {
-        var domeInfo = domeMediator.GetInfo();
-        if (!domeInfo.Connected || !domeInfo.CanSetAzimuth) {
+        if (dome.GetReading() is not { Connected: true, CanSetAzimuth: true }) {
             return;
         }
 
@@ -1205,7 +1204,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // the #1138 mode alone decides; the legacy bool is only its wire mirror); the focuser only when
         // the policy insists on a re-focus.
         var recalGuider = MeridianFlipPolicy.GuiderPlan(safety).Required;
-        if (await EnsureConnected(DeviceType.Camera, () => cameraMediator?.GetInfo().Connected ?? false, token) is { } cameraFail) {
+        if (await EnsureConnected(DeviceType.Camera, () => camera?.GetReading().Connected ?? false, token) is { } cameraFail) {
             return cameraFail;
         }
         if (recalGuider && await EnsureConnected(DeviceType.Guider, () => guider.GetReading().Connected, token) is { } guiderFail) {
