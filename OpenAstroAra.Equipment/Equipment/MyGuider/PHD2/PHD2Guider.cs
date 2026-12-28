@@ -948,11 +948,14 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         /// <param name="startsEnded"><see cref="StartsEnded"/> from when the start was asked for, before any preparation.</param>
-        public Task<bool> StartGuiding(bool forceCalibration, int startsEnded, IProgress<ApplicationStatus> progress, CancellationToken ct) {
-            return StartGuidingPrivate(forceCalibration, true, startsEnded, progress, ct);
+        /// <param name="leaveGuidingAlone">A guider that guides goes on, also when a new calibration is wanted.</param>
+        public Task<bool> StartGuiding(bool forceCalibration, int startsEnded, IProgress<ApplicationStatus> progress, CancellationToken ct,
+                bool leaveGuidingAlone = false) {
+            return StartGuidingPrivate(forceCalibration && !leaveGuidingAlone, forceCalibration, true, startsEnded, progress, ct);
         }
 
-        private async Task<bool> StartGuidingPrivate(bool forceCalibration, bool waitForSettle, int startsEnded, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+        private async Task<bool> StartGuidingPrivate(bool stopGuidingToCalibrate, bool forceCalibration, bool waitForSettle, int startsEnded, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+            var calibrations = Volatile.Read(ref _calibrationsCompleted);
             // A second start waits for the first; it then finds the guider guiding (or tries again with its own error).
             if (!await EnterStartGateAsync(ct)) {
                 _lastStartFailure = GuiderStartFailure.Other;
@@ -965,6 +968,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             try {
                 _runStartError = null;
                 _runStartFailure = GuiderStartFailure.None;
+                LastStartFoundItGuiding = false;
                 using var givenUp = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 _startGivenUp = (reason, failure) => {
                     if (_runStartError is not null) {
@@ -980,7 +984,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 try {
                     // The guider gave up (e.g. "Stopped capturing", its camera not connected): stop at once
                     // instead of waiting out the 30 s guide-star timeout.
-                    ok = await StartGuidingCore(forceCalibration, waitForSettle, progress, givenUp.Token) && _runStartError is null;
+                    ok = await StartGuidingCore(stopGuidingToCalibrate, forceCalibration, calibrations, waitForSettle, progress, givenUp.Token) && _runStartError is null;
                 } catch (OperationCanceledException) when (!ct.IsCancellationRequested && _runStartError is not null) {
                     ok = false;
                 } finally {
@@ -1002,14 +1006,27 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return ok;
         }
 
-        private async Task<bool> StartGuidingCore(bool forceCalibration, bool waitForSettle, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+        /// <param name="stopGuidingToCalibrate">A guider that guides is stopped for the new calibration.</param>
+        /// <param name="calibrations"><see cref="_calibrationsCompleted"/> from when the start was asked for.</param>
+        private async Task<bool> StartGuidingCore(bool stopGuidingToCalibrate, bool forceCalibration, int calibrations, bool waitForSettle, IProgress<ApplicationStatus> progress, CancellationToken ct) {
             if (!Connected)
                 return false;
 
             string state = await GetAppState();
             if (state == PhdAppState.GUIDING) {
-                Logger.Info("Phd2 - App is already guiding. Skipping start guiding");
-                return true;
+                // A calibration that completed while this start waited for its turn is the new one it wants.
+                if (!stopGuidingToCalibrate || calibrations != Volatile.Read(ref _calibrationsCompleted)) {
+                    Logger.Info("Phd2 - App is already guiding. Skipping start guiding");
+                    LastStartFoundItGuiding = true;
+                    return true;
+                }
+                Logger.Info("Phd2 - App is guiding, and a new calibration is wanted: stopping it first");
+                await StopGuiding(ct);
+                state = await GetAppState();
+                if (state == PhdAppState.GUIDING) {
+                    _runStartError ??= "guiding did not stop for the new calibration";
+                    return false;
+                }
             }
 
             if (state == PhdAppState.LOSTLOCK) {
@@ -1096,7 +1113,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 await this.StopGuiding(CancellationToken.None);
 
                 // Don't wait for settling when restarting due to lost lock shift, which should minimize downtime
-                if (!await StartGuidingPrivate(false, false, StartsEnded, null, CancellationToken.None)) {
+                if (!await StartGuidingPrivate(false, false, false, StartsEnded, null, CancellationToken.None)) {
                     Notifier.ShowError(Loc.Instance["LblRestartGuidingAfterLostShiftLockFailed"]);
                     Logger.Error("Failed to restart guiding after lost shift lock");
                     return;
@@ -1649,6 +1666,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         break;
                     }
                 case "CalibrationComplete": {
+                        Interlocked.Increment(ref _calibrationsCompleted);
                         Calibration = null;
                         EndCalibrationRun("complete", null);
                         RaiseMarker(new PhdGuiderMarkerEventArgs { Kind = "calibration_complete" });

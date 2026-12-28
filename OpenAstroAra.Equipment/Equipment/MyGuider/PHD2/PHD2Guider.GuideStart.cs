@@ -110,6 +110,11 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// <summary>A start of guiding runs, or the guider calibrates (a calibration found running after a reconnect).</summary>
         public bool IsStartingGuiding => _startGate.CurrentCount == 0 || State == PhdAppState.CALIBRATING;
 
+        private int _calibrationsCompleted;
+
+        /// <summary>The last start did nothing: the guider guided already.</summary>
+        public bool LastStartFoundItGuiding { get; private set; }
+
         private int _startsEnded;
 
         /// <summary>How often <see cref="EndStartAsync"/> ended the starts asked for until then.</summary>

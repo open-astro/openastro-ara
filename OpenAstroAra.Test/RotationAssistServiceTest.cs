@@ -114,6 +114,25 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.GetStatus().Latest, Is.Not.Null, "the last readout stays visible after a stop");
         }
 
+        [Test]
+        public async Task Every_solved_picture_says_how_the_camera_stands() {
+            // #2361 — an off-axis guider turns with the camera. A failed solve (null) says nothing.
+            var seen = new List<(double Angle, double Dec, bool Mirrored)>();
+            var solver = new ScriptedSolver(100, null, 110);
+            using var svc = new RotationAssistService(solver, () => 2.0,
+                cameraAngles: new CameraAngleFeed((angle, dec, mirrored) => { lock (seen) { seen.Add((angle, dec, mirrored)); } }));
+
+            await svc.StartAsync(new RotationAssistStartRequestDto(110), CancellationToken.None);
+            await WaitForSeq(svc, 2);
+            await svc.StopAsync();
+            Assert.That(seen.Take(2), Is.EqualTo(new[] { (100d, 44.53, true), (110d, 44.53, true) }).AsCollection);
+
+            seen.Clear();
+            await svc.ConfirmAsync(CancellationToken.None);
+            await WaitForState(svc, "confirmed");
+            Assert.That(seen, Is.EqualTo(new[] { (110d, 44.53, true) }).AsCollection, "Done checks once more");
+        }
+
         /// <summary>Solves <see cref="GoodSolves"/> frames, then the camera is gone.</summary>
         private sealed class LostCameraSolver : IPositionAngleSolver {
             public int GoodSolves;
