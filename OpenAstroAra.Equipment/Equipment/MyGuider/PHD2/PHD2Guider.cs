@@ -944,10 +944,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken ct) {
-            return StartGuidingPrivate(forceCalibration, true, progress, ct);
+            return StartGuiding(forceCalibration, StartsEnded, progress, ct);
         }
 
-        private async Task<bool> StartGuidingPrivate(bool forceCalibration, bool waitForSettle, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+        /// <param name="startsEnded"><see cref="StartsEnded"/> from when the start was asked for, before any preparation.</param>
+        public Task<bool> StartGuiding(bool forceCalibration, int startsEnded, IProgress<ApplicationStatus> progress, CancellationToken ct) {
+            return StartGuidingPrivate(forceCalibration, true, startsEnded, progress, ct);
+        }
+
+        private async Task<bool> StartGuidingPrivate(bool forceCalibration, bool waitForSettle, int startsEnded, IProgress<ApplicationStatus> progress, CancellationToken ct) {
             // A second start waits for the first; it then finds the guider guiding (or tries again with its own error).
             if (!await EnterStartGateAsync(ct)) {
                 _lastStartFailure = GuiderStartFailure.Other;
@@ -969,6 +974,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     _runStartError = reason;
                     try { givenUp.Cancel(); } catch (ObjectDisposedException) { }
                 };
+                if (startsEnded != StartsEnded) {
+                    GiveUpStart(GuidingWasStopped, GuiderStartFailure.Stopped); // ended while it waited for its turn
+                }
                 try {
                     // The guider gave up (e.g. "Stopped capturing", its camera not connected): stop at once
                     // instead of waiting out the 30 s guide-star timeout.
@@ -1088,7 +1096,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 await this.StopGuiding(CancellationToken.None);
 
                 // Don't wait for settling when restarting due to lost lock shift, which should minimize downtime
-                if (!await StartGuidingPrivate(false, false, null, CancellationToken.None)) {
+                if (!await StartGuidingPrivate(false, false, StartsEnded, null, CancellationToken.None)) {
                     Notifier.ShowError(Loc.Instance["LblRestartGuidingAfterLostShiftLockFailed"]);
                     Logger.Error("Failed to restart guiding after lost shift lock");
                     return;

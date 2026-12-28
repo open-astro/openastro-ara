@@ -805,6 +805,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
         }
         await PauseActiveRunsAsync(ct).ConfigureAwait(false);
+        EndGuiderStartAfterMountStop(); // after the pause: a plan's own start then ends as a paused step, not as one that failed
     }
 
     public bool WaitsAfterMountStop(Guid id) => _runs.TryGetValue(id, out var run) && run.HeldByMountStop && IsAbortableRun(run.State);
@@ -834,7 +835,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // watch): that owner's release depends on guide steps a parked, stopped guider will
             // never send, so a later daemon pause takes it over, and both may release it.
             if (state == SequenceRunState.Paused) {
-                if (run.DaemonPaused && run.AdoptablePause) {
+                if (run.IsTheDaemons && run.AdoptablePause) {
                     paused.Add(id);
                 }
                 continue;
@@ -2139,7 +2140,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// whoever asked for it.</summary>
         public bool HeldByMountStop {
             get { lock (_refinementEnd) { return _heldByMountStop; } }
-            set { lock (_refinementEnd) { _heldByMountStop = value; } }
+            set { lock (_refinementEnd) { Gate.MountStopped = _heldByMountStop = value; } }
         }
         private bool _heldByMountStop;
 

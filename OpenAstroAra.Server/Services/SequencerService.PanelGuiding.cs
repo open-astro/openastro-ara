@@ -50,6 +50,19 @@ public sealed partial class SequencerService {
         }
     }
 
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Beside a person's Stop Mount: a guider that cannot be asked must not hold the stop up. Log-and-recover boundary.")]
+    private void EndGuiderStartAfterMountStop() {
+        try {
+            _guiderResolver?.Invoke()?.EndStartAfterMountStop();
+        } catch (Exception ex) {
+            LogGuiderStartNotEnded(ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The mount was stopped, but the guider could not be asked to end its start")]
+    private partial void LogGuiderStartNotEnded(Exception ex);
+
     /// <summary>2026-12-15 — the user started guiding on the panel while the run waited and it calibrated for minutes. A
     /// Resume meanwhile must not move the mount under the calibration. A start ends by itself: one that makes no progress is
     /// given up by the guider client. False when the run must not go on: it was stopped, or the user tapped Pause.</summary>
@@ -100,8 +113,9 @@ public sealed partial class SequencerService {
             if (guiding) {
                 await NotifyFlipResumeAsync(NotificationSeverity.Info, StillPausedTitle, StillPausedMessage).ConfigureAwait(false);
             }
-            // The tap on the panel stopped the clock. A plan's own prompt and the user's own pause never had one.
-            if (run.State == SequenceRunState.PausedAwaitingUser && run.Gate.PendingKind == PauseKind.AwaitingUser) {
+            // The tap on the panel stopped the clock. A plan's own prompt and the user's own pause never had one, and Stop Mount
+            // ended it for good (#2067).
+            if (run.State == SequenceRunState.PausedAwaitingUser && run.Gate.PendingKind == PauseKind.AwaitingUser && !run.HeldByMountStop) {
                 _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
             }
         }

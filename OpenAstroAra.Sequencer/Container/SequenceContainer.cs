@@ -21,6 +21,7 @@ using OpenAstroAra.Sequencer.Container.ExecutionStrategy;
 using OpenAstroAra.Sequencer.DragDrop;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.Trigger;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -519,7 +520,11 @@ namespace OpenAstroAra.Sequencer.Container {
             lock (lockObj) {
                 localTriggers = Triggers.ToArray();
             }
+            var gate = ItemUtility.GetPauseGate(this);
             foreach (var trigger in localTriggers) {
+                if (gate?.HoldsAfterMountStop() == true) {
+                    return; // #2067 — the strategy waits for Resume, then asks them all again
+                }
                 if (trigger.Status == SequenceEntityStatus.DISABLED) { continue; }
                 if (ran?.Contains(trigger) == true && trigger is not Interfaces.IMeridianFlipTrigger) { continue; }
                 try {
@@ -541,7 +546,11 @@ namespace OpenAstroAra.Sequencer.Container {
             lock (lockObj) {
                 localTriggers = Triggers.ToArray();
             }
+            var gate = ItemUtility.GetPauseGate(this);
             foreach (var trigger in localTriggers) {
+                if (gate?.HoldsAfterMountStop() == true) {
+                    await gate.WaitWhilePausedAsync(token); // #2067 — nobody asks these again for the item that finished
+                }
                 if (trigger.Status == SequenceEntityStatus.DISABLED) { continue; }
                 try {
                     if (trigger.ShouldTriggerAfter(previousItem, nextItem)) {
