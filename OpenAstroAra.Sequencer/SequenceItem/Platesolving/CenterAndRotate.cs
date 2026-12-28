@@ -112,11 +112,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 CameraAngle? camera = null;
                 await GoToOrPause.RunAsync(this, async atTarget => camera = await GoToTarget(centeringExecutor, target, atTarget, progress, token),
                     progress, token, autofocusExecutor);
-                // A rotator that came back during the wait turned the camera to the plan's angle. Without an angle nobody knows.
-                var stands = camera?.PositionAngleDeg ?? (RotatorIsConnected ? PositionAngle : (double?)null);
-                if (stands is { } seen) {
-                    guiderMediator?.CameraAngleSeen(seen);
-                }
                 if (gate is null || camera is not { } angle || !HasFramingAngle
                         || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
                     break;

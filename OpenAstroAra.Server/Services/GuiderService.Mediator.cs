@@ -83,7 +83,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// Dec direction is unknown.</summary>
     public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
         forceCalibration
-            ? StartGuidingCore(forceCalibration: true, StartAskedNow(), progress, token)
+            ? StartGuidingAndKeepCalibrationAsync(forceCalibration: true, StartAskedNow(), progress, token)
             : StartGuidingOnThisPierSide(forceCalibration: false, progress, token);
 
     /// <summary>The guider's own start: no reuse rule.</summary>
@@ -245,7 +245,16 @@ public sealed partial class GuiderService : IGuiderMediator {
             LogCalibrationFromOtherPierSide(calSide, mountSide);
             return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
         }
-        return await StartGuidingCore(forceCalibration, asked, progress, token).ConfigureAwait(false);
+        return await StartGuidingAndKeepCalibrationAsync(forceCalibration, asked, progress, token).ConfigureAwait(false);
+    }
+
+    private async Task<bool> StartGuidingAndKeepCalibrationAsync(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
+            IProgress<ApplicationStatus> progress, CancellationToken token) {
+        if (!await StartGuidingCore(forceCalibration, asked, progress, token).ConfigureAwait(false)) {
+            return false;
+        }
+        KeepTonightsCalibration();
+        return true;
     }
 
     /// <summary>Calibrate again and guide; a failed calibration does not fall back to the earlier one (#1589).</summary>

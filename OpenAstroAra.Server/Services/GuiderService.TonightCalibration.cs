@@ -11,6 +11,7 @@
 #endregion "copyright"
 
 using Microsoft.Extensions.Logging;
+using OpenAstroAra.Astrometry;
 using OpenAstroAra.Profile;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
@@ -65,10 +66,16 @@ public sealed partial class GuiderService {
     public Func<bool>? RunWaitsForTheCamera { get; set; }
 
     private GuidingTuneRecordDto? _tonight; // guarded by _gate
+    private bool _tonightKept = true; // guarded by _gate: false = _tonight is not in the profile yet
 
-    // #2344, guarded by _gate; not kept across a daemon restart.
+    // #2344, guarded by _gate; not kept across a daemon restart. The angles in the profile are (#2361).
     private double? _cameraAskedAtDeg; // a run asked a person to turn the camera from here, and nobody looked since
-    private bool _cameraTurned; // the camera was turned since the calibration
+    private bool _cameraTurned; // the camera was turned after a run asked for it, since the calibration
+    private CameraAngleDto? _mirroredLook; // the last look, when it was mirrored against the one in the profile
+
+    // Looks at one field that differ less than this are the same look: not worth a profile write.
+    private const double SameLookDeg = 0.1;
+    private const double SameFieldDeg = 1;
 
     /// <inheritdoc/>
     public void CameraTurnAsked(double positionAngleDeg) {
@@ -77,22 +84,86 @@ public sealed partial class GuiderService {
         }
     }
 
-    /// <inheritdoc/>
-    public void CameraAngleSeen(double positionAngleDeg) {
-        lock (_gate) {
-            if (_cameraAskedAtDeg is not { } asked) {
-                return; // nobody was asked to turn it
-            }
-            // Half a turn is the mount on the other side of the pier.
-            _cameraTurned |= Math.Abs(CameraTurns.Fold(asked, positionAngleDeg)) > RotatorTurnedDeg;
-            _cameraAskedAtDeg = null;
+    /// <summary>#2361 — a plate solve saw how the main camera stands (<see cref="CameraAngleFeed"/>). Kept in the profile
+    /// for an off-axis guider, so that a turn is also noticed on another night and after a daemon restart.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Beside a centering or the Rotate camera readout, which must not fail because this note could not be kept.")]
+    public void CameraAngleSeen(double positionAngleDeg, double decDeg, bool mirrored) {
+        if (!double.IsFinite(positionAngleDeg) || !double.IsFinite(decDeg)) {
+            return;
         }
+        try {
+            var seen = new CameraAngleDto(Math.Round(AstroUtil.EuclidianModulus(positionAngleDeg, 360), 2), Math.Round(decDeg, 1), mirrored);
+            var last = _profileStore?.GetCalibrationState().CameraAngle;
+            var mayStillTurn = RunWaitsForTheCamera?.Invoke() == true; // the look after Resume decides
+            lock (_gate) {
+                // No turn mirrors a picture. One such look is a wrong solve; two that agree are another camera or light path.
+                if (last is not null && last.Mirrored != mirrored) {
+                    var again = _mirroredLook is { } before && !Turned(before, seen);
+                    _mirroredLook = seen;
+                    if (!again) {
+                        return;
+                    }
+                }
+                _mirroredLook = null;
+                if (_cameraAskedAtDeg is { } asked) {
+                    // Half a turn is the mount on the other side of the pier.
+                    _cameraTurned |= Math.Abs(CameraTurns.Fold(asked, positionAngleDeg)) > RotatorTurnedDeg;
+                    if (!mayStillTurn) {
+                        _cameraAskedAtDeg = null;
+                    }
+                }
+            }
+            if (_profileStore is null || !IsOffAxisGuider() || (last is not null && last.Mirrored == mirrored
+                    && Math.Abs(last.DecDeg - seen.DecDeg) <= SameFieldDeg
+                    && Math.Abs(CameraTurns.Fold(last.PositionAngleDeg, seen.PositionAngleDeg)) <= SameLookDeg)) {
+                return;
+            }
+            _profileStore.PutCalibrationState(_profileStore.GetCalibrationState() with { CameraAngle = seen });
+            if (CameraTurnedSinceCalibration()) {
+                LogCameraTurned(seen.PositionAngleDeg);
+            }
+        } catch (Exception ex) {
+            LogCameraAngleNotKept(ex);
+        }
+    }
+
+    /// <summary>Whether an off-axis guider turned between two looks at the main camera: by more than
+    /// <see cref="RotatorTurnedDeg"/>, where half a turn is the mount on the other side of the pier. The limit grows toward
+    /// the pole with 1/cos(dec): there a telescope that is not square to its mount (0.5° on both sides of the pier), or a small
+    /// polar error, turns the solved angle by that much with nobody at the camera. Pure.</summary>
+    internal static bool Turned(CameraAngleDto then, CameraAngleDto now) {
+        var dec = Math.Max(Math.Abs(then.DecDeg), Math.Abs(now.DecDeg));
+        return then.Mirrored != now.Mirrored
+            || Math.Abs(CameraTurns.Fold(then.PositionAngleDeg, now.PositionAngleDeg)) > RotatorTurnedDeg / Math.Cos(dec * Math.PI / 180);
+    }
+
+    /// <summary>#2361 — the last look at the camera does not match the calibration the guider made last, tonight's or an
+    /// earlier night's. A calibration made while no angle was known counts as not matching: nobody can say whether the camera
+    /// turned before the first look. That calibrates once, because the new calibration then has an angle. Without any look
+    /// (no plate solver, or no solve that worked) nothing is known and nothing changes. A connected rotator says itself how
+    /// far it turned.</summary>
+    private bool CameraTurnedSinceCalibration() {
+        var state = ReadQuietly(() => _profileStore?.GetCalibrationState());
+        GuidingTuneRecordDto? calibration;
+        lock (_gate) {
+            calibration = _tonight;
+        }
+        calibration ??= state?.GuiderCalibration;
+        if (calibration is null || state?.CameraAngle is not { } now
+                || (calibration.RotatorDeg is not null && RotatorMechanicalDeg?.Invoke() is not null)) {
+            return false;
+        }
+        return calibration.CameraAngle is not { } then || Turned(then, now);
     }
 
     private bool CameraTurnedByHand() {
         lock (_gate) {
-            return _cameraTurned || _cameraAskedAtDeg is not null;
+            if (_cameraTurned || _cameraAskedAtDeg is not null) {
+                return true;
+            }
         }
+        return CameraTurnedSinceCalibration();
     }
 
     /// <summary>The guide rig as the profile names it now.</summary>
@@ -113,8 +184,8 @@ public sealed partial class GuiderService {
         return record is not null && PreflightChecklistService.NightStart(record.AtUtc) == night ? record : null;
     }
 
-    /// <summary><see cref="CalibrationTonightStale"/>: the camera was turned by hand. No calibration in the guider fits
-    /// then, one of another night neither.</summary>
+    /// <summary><see cref="CalibrationTonightStale"/>: the camera was turned, or may have been. No calibration in the guider
+    /// fits then, one of another night neither.</summary>
     private const string StaleByCamera = "camera";
 
     /// <summary><see cref="CalibrationTonightStale"/>: no calibration tonight. The one reason that says nothing against an
@@ -122,11 +193,12 @@ public sealed partial class GuiderService {
     private const string NoneTonight = "none";
 
     /// <summary>Why tonight's calibration may not be reused, or null when it may. "camera" = an off-axis guider turned with
-    /// a camera that a run asked a person to turn (#2344); "none" = no calibration tonight;
+    /// the camera: a run asked a person to turn it (#2344), or a plate solve saw it at another angle (#2361); "none" = no
+    /// calibration tonight;
     /// "rig" = the guide camera, guide optics or guider mount changed since; "rotator" = an off-axis guider's rotator
     /// turned since.</summary>
     internal string? CalibrationTonightStale() {
-        if (CameraTurnedByHand() && IsOffAxisGuider()) {
+        if (IsOffAxisGuider() && CameraTurnedByHand()) {
             return StaleByCamera;
         }
         if (CalibrationTonight() is not { } record) {
@@ -185,23 +257,44 @@ public sealed partial class GuiderService {
     }
 
     /// <summary>Note a calibration that just completed: tonight's, on this guide rig, at the mount's Dec, with the
-    /// rotator's angle. Kept in the profile so a daemon restart keeps it.</summary>
+    /// rotator's angle and the camera's. Kept in the profile so a daemon restart keeps it.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store fault only loses the note across a restart; the calibration itself worked.")]
     internal void RecordCalibratedTonight(bool keep = true) {
         try {
             var record = new GuidingTuneRecordDto(CalibrationNightClock(), CurrentRigKey(),
                 DecDeg: MountPointing?.Invoke()?.DecDeg is double dec ? Math.Round(dec, 1) : null,
-                RotatorDeg: RotatorMechanicalDeg?.Invoke());
+                RotatorDeg: RotatorMechanicalDeg?.Invoke(),
+                CameraAngle: ReadQuietly(() => _profileStore?.GetCalibrationState())?.CameraAngle);
             var mayStillTurn = RunWaitsForTheCamera?.Invoke() == true; // then the run's next look at the angle decides
             lock (_gate) {
                 _tonight = record;
+                _tonightKept = false;
                 _cameraTurned = false;
                 if (!mayStillTurn) {
                     _cameraAskedAtDeg = null;
                 }
             }
             if (keep) {
+                KeepTonightsCalibration();
+            }
+        } catch (Exception ex) {
+            LogTonightCalibrationNotKept(ex);
+        }
+    }
+
+    /// <summary>Put tonight's calibration in the profile, when it is not there yet. After a start that guides: a guider without
+    /// a calibration makes one by itself, and Ara only saw it complete.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A profile-store fault only loses the note across a restart; guiding runs.")]
+    private void KeepTonightsCalibration() {
+        try {
+            GuidingTuneRecordDto? record;
+            lock (_gate) {
+                record = _tonightKept ? null : _tonight;
+                _tonightKept = true;
+            }
+            if (record is not null) {
                 _profileStore?.PutCalibrationState(_profileStore.GetCalibrationState() with { GuiderCalibration = record });
             }
         } catch (Exception ex) {
@@ -223,6 +316,14 @@ public sealed partial class GuiderService {
             return null;
         }
     }
+
+    [LoggerMessage(EventId = 6388, Level = LogLevel.Information,
+        Message = "The camera is at {PositionAngle}° and was not when the guider calibrated, or nobody knows: the next start of guiding calibrates again")]
+    private partial void LogCameraTurned(double positionAngle);
+
+    [LoggerMessage(EventId = 6389, Level = LogLevel.Warning,
+        Message = "The camera's angle could not be kept: a turn of an off-axis guider may not be noticed")]
+    private partial void LogCameraAngleNotKept(Exception ex);
 
     [LoggerMessage(EventId = 6391, Level = LogLevel.Warning,
         Message = "Tonight's guider calibration could not be kept in the profile; after a restart the next start calibrates again")]

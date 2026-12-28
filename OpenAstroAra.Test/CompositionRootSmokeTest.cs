@@ -397,6 +397,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void Centering_and_Rotate_camera_tell_the_guider_how_the_camera_stands() {
+            var feed = app.Services.GetRequiredService<CameraAngleFeed>();
+            Assert.That((app.Services.GetRequiredService<ICenteringService>() as CenteringService)?.CameraAngles, Is.SameAs(feed));
+            Assert.That((app.Services.GetRequiredService<IRotationAssistService>() as RotationAssistService)?.CameraAngles, Is.SameAs(feed));
+            var store = app.Services.GetRequiredService<IProfileStore>();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderSetupType = "oag" });
+
+            feed.Report(new OpenAstroAra.PlateSolving.PlateSolveResult {
+                Success = true, PositionAngle = 33, Flipped = true,
+                Coordinates = new(OpenAstroAra.Astrometry.Angle.ByHours(5), OpenAstroAra.Astrometry.Angle.ByDegree(20), OpenAstroAra.Astrometry.Epoch.J2000),
+            });
+
+            Assert.That(store.GetCalibrationState().CameraAngle, Is.EqualTo(new CameraAngleDto(33, 20, true)), "wired to the guider (#2361)");
+        }
+
+        [Test]
         public async Task The_server_id_the_app_reads_is_the_one_in_the_profile_folder() {
             // BuildApp reads or makes it before the host starts, so mDNS and /server/info say the same id after a restart.
             var saved = (await File.ReadAllLinesAsync(Path.Combine(profileDir, ServerIdentityFile.FileName)))[0];

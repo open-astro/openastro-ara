@@ -490,7 +490,7 @@ namespace OpenAstroAra.Test {
             store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderSetupType = "oag" });
             var svc = await ConnectedServiceAsync(store).ConfigureAwait(false);
             svc.CameraTurnAsked(2);
-            svc.CameraAngleSeen(35);
+            svc.CameraAngleSeen(35, 41, false);
             Assert.That(svc.CalibrationTonightStale(), Is.EqualTo("camera"));
             var start = svc.RecalibrateAndGuide(NoProgress, CancellationToken.None);
             await CalibratingAsync().ConfigureAwait(false);
