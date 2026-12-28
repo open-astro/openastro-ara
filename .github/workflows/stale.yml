@@ -1,0 +1,57 @@
+# Mark issues that stop moving, and close them if nothing happens after the
+# mark: `stale` after 30 days without activity, closed as not planned 30 days
+# later. Pull requests are not touched.
+#
+# It is our own script (scripts/stale-issues.py, the same one AlpacaBridge
+# runs) because actions/stale reads only `updated_at`, which GitHub does not
+# change when a pull request or another issue mentions the issue, so it would
+# mark an issue that somebody is working on.
+#
+# Live on the schedule. A run by hand is a dry run unless the `dry-run` box is
+# cleared.
+
+name: Stale
+
+on:
+  schedule:
+    - cron: '47 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Log what would change, change nothing'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: stale
+  cancel-in-progress: false
+
+jobs:
+  issues:
+    name: Mark and close inactive issues
+    if: github.repository == 'open-astro/openastro-ara'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write         # label, comment on and close issues
+      pull-requests: read   # the pull requests that mention an issue
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Mark, unmark and close issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Empty on the schedule, which has no inputs.
+          DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
+        # pipefail: the default `bash -e` would let tee hide a failed gh call.
+        run: |
+          set -o pipefail
+          python3 scripts/stale-issues.py ${DRY_RUN:+"$DRY_RUN"} | tee -a "${GITHUB_STEP_SUMMARY}"
