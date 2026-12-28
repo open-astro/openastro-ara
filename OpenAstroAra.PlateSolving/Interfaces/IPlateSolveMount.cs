@@ -24,7 +24,8 @@ public interface IPlateSolveMount {
     Coordinates GetCurrentPosition();
 
     /// <summary>True when the mount took <paramref name="coordinates"/> as where it points. False is an answer to act on, not a
-    /// failure: not every mount can sync, and centering then adds the error to its next slew.</summary>
+    /// failure: centering then adds the error to its next slew. Not every mount can sync, and a mount that is not connected, is
+    /// parked or may not move now is not synced either; that next slew is then refused in turn.</summary>
     Task<bool> Sync(Coordinates coordinates, CancellationToken token);
 
     /// <summary>True when the mount settled on <paramref name="coords"/>.</summary>
