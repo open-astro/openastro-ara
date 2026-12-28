@@ -315,6 +315,7 @@ class ClassifyTest(unittest.TestCase):
             ".github/workflows/auto-queue.yml",
             ".github/workflows/release.yml",
             ".github/workflows/issue-labels.yml",
+            ".github/workflows/stale.yml",
             ".github/workflows/close-linked-issues.yml",
             ".github/dependabot.yml",
             ".github/FUNDING.yml",
@@ -342,6 +343,7 @@ class ClassifyTest(unittest.TestCase):
             "scripts/merge-down.py",
             "scripts/close-linked-issues.py",
             "scripts/check-issue-labels.py",
+            "scripts/stale-issues.py",
             "scripts/source-archive.sh",
             "scripts/tests/<anything>",
         }

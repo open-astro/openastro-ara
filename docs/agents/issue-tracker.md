@@ -33,6 +33,18 @@ Every open issue carries one label from each of three groups. The `Issue labels`
 
 When you file an issue, set all three groups. Triage state labels (`needs-triage`, `ready-for-agent`, ...) are separate: set the state too when the issue is already briefed, or the same workflow adds `needs-triage`. See `triage-labels.md`.
 
+## Stale issues
+
+The `Stale` workflow (`.github/workflows/stale.yml`, `scripts/stale-issues.py`) runs every day (04:47 UTC).
+
+- An open issue with no activity for 30 days gets the `stale` label and a comment. It is closed as not planned after 30 more days with no activity.
+- Activity is any event on the issue (a comment, an edit, a label change, an assignment, a reopen), and also a mention in a pull request or in another issue. An open pull request that mentions the issue keeps it active for as long as that pull request itself moves.
+- Any activity after the mark removes the label and starts the count again.
+- Issues labelled `P1`, `P2`, `testing` or `safe-to-review` are never marked. The script also exempts AlpacaBridge's `on hold`, a label this repo does not have.
+- It changes at most 30 issues in one run. A failed read of GitHub fails the run before anything is changed.
+
+A run by hand is a dry run unless you clear its `dry-run` box. To see locally what it would do: `GH_REPO=open-astro/openastro-ara python3 scripts/stale-issues.py --dry-run`.
+
 ## Milestones
 
 A release has one open milestone at a time, named for the next tag: `vX.Y.Z-beta.N`, then `vX.Y.Z` (the process is in `docs/RELEASES.md`). It holds everything that tag waits on: P1 and P2 fixes, one issue per hardware check, regressions found during the betas, and any fix a maintainer admits to `stable/X.Y` by name. The tag is pushed only when it has no open items; then it closes and the milestone for the next tag opens.
