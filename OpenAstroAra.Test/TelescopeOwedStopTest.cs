@@ -50,9 +50,9 @@ namespace OpenAstroAra.Test {
             new DiscoveredDeviceDto("fake", "Fake mount", DeviceType.Telescope, "fake", "127.0.0.1", 1, 0, false)), null, CancellationToken.None);
 
         private static async Task<(TelescopeService Svc, ManualMountClock Clock)> ConnectedAsync(FakeTelescopeDevice device, int refreshMs = 50,
-                WarningLog? log = null) {
+                WarningLog? log = null, IEquipmentFaultSink? faults = null) {
             var clock = new ManualMountClock();
-            var svc = new TelescopeService(log) {
+            var svc = new TelescopeService(log, faults: faults) {
                 DeviceFactory = _ => device, LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan, RefreshPeriod = TimeSpan.FromMilliseconds(refreshMs),
                 SessionClock = clock,
             };
@@ -366,7 +366,7 @@ namespace OpenAstroAra.Test {
             }
 
             Assert.That(device.MoveAxisStops, taken ? Is.EqualTo(4) : Is.InRange(10, 20));
-            Assert.That(log.Lines.Count(l => l.Contains("is sent again in", StringComparison.Ordinal)), Is.EqualTo(taken ? 3 : device.MoveAxisStops - 1), "each promise was kept");
+            Assert.That(log.Lines.Count(l => l.Contains("the stop is sent again", StringComparison.Ordinal)), Is.EqualTo(1), "said once");
             Assert.That(log.Lines.Count(l => l.Contains("once the mount is connected again", StringComparison.Ordinal)), Is.EqualTo(taken ? 0 : 1));
 
             device.OnMoveAxis = null;

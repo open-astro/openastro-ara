@@ -485,6 +485,40 @@ namespace OpenAstroAra.Test {
             Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 1));
         }
 
+        private sealed class FaultLog : IEquipmentFaultSink {
+            public ConcurrentQueue<EquipmentFaultKind> Kinds { get; } = new();
+            public void Publish(EquipmentFaultEvent fault) => Kinds.Enqueue(fault.Kind);
+        }
+
+        // The driver takes no stop of a motor, for hours: it goes out again and again, and is said once. Ara still sees that the mount
+        // does not track any more.
+        [Test]
+        public async Task A_stop_that_the_driver_never_takes_hides_no_loss_of_tracking([Values] bool startTaken) {
+            using var device = new FakeTelescopeDevice();
+            var (log, faults) = (new WarningLog(), new FaultLog());
+            var (svc, clock) = await ConnectedAsync(device, log: log, faults: faults);
+            using var _ = svc;
+            device.OnMoveAxis = (_, rate) => {
+                if (rate == 0 || !startTaken) {
+                    throw new ASCOM.DriverException("The mount did not answer");
+                }
+            };
+            await Assert.ThatAsync(() => AskAsync(svc, 0), startTaken ? Throws.Nothing : Throws.InstanceOf<ASCOM.DriverException>());
+            await Assert.ThatAsync(() => LetGoAsync(svc, 0), Throws.InstanceOf<ASCOM.DriverException>());
+
+            device.TrackingOn = false;
+            var stops = device.MoveAxisStops;
+            for (var i = 0; i < 10; i++) {
+                await WatchForAsync(device, clock, 2);
+                svc.CheckLeases();
+            }
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops + 10), "it is sent until the mount takes one");
+            Assert.That(faults.Kinds, Is.EqualTo(new[] { EquipmentFaultKind.TrackingLost }));
+            Assert.That(log.Lines.Count(l => l.Contains("the stop is sent again", StringComparison.Ordinal)), Is.EqualTo(1));
+            Assert.That(log.Lines.Count(l => l.Contains("but that failed", StringComparison.Ordinal)), Is.EqualTo(startTaken ? 0 : 1));
+        }
+
         // Two apps hold the same arrow at different speeds, and somebody stops the mount: neither starts the motor again.
         [Test]
         public async Task After_a_stop_a_second_app_at_another_speed_does_not_start_the_motor_again() {

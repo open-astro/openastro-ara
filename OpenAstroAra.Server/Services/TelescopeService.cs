@@ -1492,10 +1492,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             return false;
         }
         ArmLeaseTimer(true);
-        if (StopTarget(stops, due) is not null) {
-            LogMoveAxisStopOwed(_logger, command.Axis, OwedStopRetry.TotalSeconds);
-        } else {
+        if (StopTarget(stops, due) is null) {
             LogMoveAxisStopOwedOnceConnected(_logger, command.Axis);
+        } else if (!command.IsRepeat) { // said once: the tries may go on for hours
+            LogMoveAxisStopOwed(_logger, command.Axis, OwedStopRetry.TotalSeconds);
         }
         return true;
     }
@@ -1613,15 +1613,23 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 }
                 try {
                     if (CurrentStops == stops) { // else another mount's watch and position
-                        NoteMountCommand(w => w.NoteMotionCommanded());
+                        if (!command.IsRepeat) {
+                            NoteMountCommand(w => w.NoteMotionCommanded());
+                        }
                         NotePoseAxis(command.Axis, moving: false); // #2070
                     }
                     client.MoveAxis((TelescopeAxis)command.Axis, 0);
+                    if (command.IsRepeat && CurrentStops == stops) {
+                        // Only one that was taken may turn tracking off. Told before each try, the watch would never see that it is off.
+                        NoteMountCommand(w => w.NoteMotionCommanded());
+                    }
                     stops.Lease.Stopped(command);
                     taken = true;
                     LogMoveAxisLeaseExpired(_logger, command.Axis);
                 } catch (Exception ex) {
-                    LogMoveAxisLeaseStopFailed(_logger, ex, command.Axis);
+                    if (!command.IsRepeat) {
+                        LogMoveAxisLeaseStopFailed(_logger, ex, command.Axis);
+                    }
                     OweStop(client, command, ex);
                 }
             }
@@ -1751,7 +1759,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static partial void LogMoveAxisLeaseStopFailed(ILogger logger, Exception ex, int axis);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "The mount did not take the stop of axis {Axis}, which may still turn: the stop is sent again in {Seconds:F1} s, until the mount takes one or the axis is started again (#2067).")]
+        Message = "The mount did not take the stop of axis {Axis}, which may still turn: the stop is sent again every {Seconds:F1} s, until the mount takes one or the axis is started again (#2067).")]
     private static partial void LogMoveAxisStopOwed(ILogger logger, int axis, double seconds);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning,

@@ -20,7 +20,10 @@ namespace OpenAstroAra.Server.Services;
 
 /// <summary>#2067 — one command sent to an axis: its number, and what held on the axis before it (whether the motor may
 /// have run, its deadline, and whether the last command was a stop), for a command the mount then refuses.</summary>
-public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun, (DateTimeOffset Deadline, double Rate)? Held, bool AfterStop);
+public readonly record struct AxisCommand(int Axis, long Number, bool MayHaveRun, (DateTimeOffset Deadline, double Rate)? Held, bool AfterStop) {
+    /// <summary>A stop that is sent again, as the mount did not take the one before it (<see cref="MoveAxisLease.Owe"/>).</summary>
+    public bool IsRepeat => AfterStop && Held is { } held && held.Deadline != DateTimeOffset.MinValue;
+}
 
 /// <summary>#1649 — per-axis MoveAxis deadlines for a leased direction-pad press. The client renews
 /// while the press lasts; an axis whose deadline passes is handed back once by
