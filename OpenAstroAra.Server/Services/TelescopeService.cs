@@ -726,7 +726,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                         try {
                             parkSent = SendMotion(motion, c, "park", c.Park, tracks: true);
                             if (!parkSent) {
-                                LogParkDroppedAfterAbort(StoppedSinceWords(abortEpoch)); // #2107 — named: a second park in flight too
+                                LogParkDropped(WhyDropped(c, abortEpoch)); // #2107 — named: a second park in flight too
                             }
                         } finally {
                             if (parkSent) {
@@ -837,14 +837,14 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                             // after the stop.
                             if (AbortedSince(fence)) {
                                 NoteMotionFailed(motion);
-                                LogFindHomeDroppedAfterAbort(StoppedSinceWords(fence));
+                                LogFindHomeDropped(WhyDropped(c, fence));
                                 return;
                             }
                             atSend = canFindHome ? ReadPoseBestEffort(c) : default; // #2173 — where the search starts
                             homeEpoch = SessionEpoch; // #2173 — a reconnect after this voids the search
                             sent = SendMotion(motion, c, "Find Home", c.FindHome);
                             if (!sent) {
-                                LogFindHomeDroppedAfterAbort(StoppedSinceWords(fence));
+                                LogFindHomeDropped(WhyDropped(c, fence));
                             }
                         });
                     }
@@ -1142,6 +1142,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// left it. A motor whose stop the mount did not take yet, or whose start lands after the command, still gets a MoveAxis 0:
     /// it ends that motor and not the command on most mounts, and one that the stop ends is better than a motor that nobody
     /// stops.</para>
+    /// <para>So does a disconnect since: the command would go out behind its AbortSlew, with nobody left to stop the mount. A
+    /// connection that was only lost drops nothing: the command may be a safety park.</para>
     /// <para>A stop that came while the command was on its way may have reached the mount first, which then moves after it: the
     /// mount is stopped again (<see cref="StopAgainIfOvertaken"/>). <paramref name="what"/> names the command in the log.</para></summary>
     private bool SendMotion(long token, ITelescopeDevice client, string what, Action send, bool tracks = false) {
@@ -1160,7 +1162,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             WaitForReAbort(stops);
         }
-        if (AbortedSince(asked)) {
+        if (AbortedSince(asked) || !_lifecycle.IsCurrent(client)) {
             NoteMotionFailed(token);
             if (tracks) {
                 TurnTrackingOffAgain(client, trackingTurnedOn);
@@ -1512,6 +1514,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     /// from outside the routine when there is one (Polar Align reads its own stop last), else whatever counted.</summary>
     private string StoppedSinceWords(long since) =>
         MountStopReasons.Describe(AbortReasonSince(since, except: MountStopReasons.PolarAlign) ?? AbortReasonSince(since, except: null));
+
+    /// <summary>#2067 — why a move was not sent (<see cref="SendMotion"/>), for the log.</summary>
+    private string WhyDropped(ITelescopeDevice client, long? since = null) => !_lifecycle.IsCurrent(client) ? "the mount was disconnected"
+        : since is long epoch ? $"the mount was stopped ({StoppedSinceWords(epoch)})" : "the mount was stopped";
 
     /// <summary>#2067 — the driver refused a motor's start, so nothing moves: the ASCOM errors that say so. Any other one leaves it
     /// open.</summary>
@@ -2066,7 +2072,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 // State="slewing" until the mount settles.
                 if (!SendMotion(motion!.Value, client, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"slew to RA {raHours}h Dec {decDeg}°"),
                         () => client.SlewToCoordinatesAsync(raHours, decDeg), tracks: true)) {
-                    LogSlewDroppedAfterAbort(raHours, decDeg);
+                    LogSlewDropped(raHours, decDeg, WhyDropped(client));
                     ClearPendingSlewTarget();
                     ClearPoseGotoTarget(); // #2173 review — never sent
                     return;
@@ -3047,8 +3053,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope slew to RA {Ra}h Dec {Dec}° failed: {Reason}")]
     private partial void LogSlewFailed(Exception ex, double ra, double dec, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope slew to RA {Ra}h Dec {Dec}° dropped: the mount was stopped after the GoTo was accepted")]
-    private partial void LogSlewDroppedAfterAbort(double ra, double dec);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope slew to RA {Ra}h Dec {Dec}° dropped: {Why} after the GoTo was accepted")]
+    private partial void LogSlewDropped(double ra, double dec, string why);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: a stop ({By}) landed while it was being sent; the mount is aborted again")]
     private partial void LogAbortedAgain(string what, string by);
@@ -3074,11 +3080,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope {What}: no stop reason was kept for the count that raced it; aborting it again as user_request")]
     private partial void LogAbortReasonUnknown(string what);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope park dropped: the mount was stopped ({By}) after the Park was accepted")]
-    private partial void LogParkDroppedAfterAbort(string by);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope park dropped: {Why} after the Park was accepted")]
+    private partial void LogParkDropped(string why);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope Find Home dropped: the mount was stopped ({By}) after the Find Home was accepted")]
-    private partial void LogFindHomeDroppedAfterAbort(string by);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Telescope Find Home dropped: {Why} after the Find Home was accepted")]
+    private partial void LogFindHomeDropped(string why);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "telescope: motion fenced ({Reason}) — every routine that drives the motors stops, and no queued GoTo or Park goes out")]
     private partial void LogMotionFenced(string reason);

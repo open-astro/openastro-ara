@@ -415,6 +415,53 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // The user disconnects, or the link drops, while a move still turns tracking on. After a disconnect it would go out right behind
+        // that one's AbortSlew, and the mount would move with nobody there to stop it. A park for a mount that only dropped off still
+        // goes out: it may be a safety reaction's.
+        [Test]
+        public async Task A_disconnect_drops_a_move_that_waits_and_a_lost_connection_does_not(
+                [Values("goto", "park", "plan's goto")] string move, [Values(0, 300, null)] int? disconnectTakesMs) {
+            using var device = new FakeTelescopeDevice { TrackingOn = false };
+            var log = new WarningLog();
+            var (svc, _) = await ConnectedAsync(device, log: log);
+            using var __ = svc;
+            using var reached = new ManualResetEventSlim();
+            using var answer = new ManualResetEventSlim();
+            device.OnTrackingWrite = on => {
+                if (on) {
+                    reached.Set();
+                    answer.Wait(Limit);
+                }
+            };
+            device.OnAbort = () => {
+                answer.Set(); // the move waits for this stop now
+                Thread.Sleep(200);
+            };
+            device.Trace = call => { if (call == "disconnect") { Thread.Sleep(disconnectTakesMs ?? 0); } };
+
+            var plan = await AskForAsync(svc, move);
+            await WaitForAsync(() => reached.IsSet, "tracking was never turned on");
+            if (disconnectTakesMs is null) {
+                device.Answers = false;
+                await WaitForAsync(() => StateOf(svc) == EquipmentConnectionState.Error, "the mount never dropped off");
+                answer.Set();
+                await WaitForAsync(() => device.Slews + device.Parks == 1, "the move never went out");
+            } else {
+                await svc.DisconnectAsync(null, CancellationToken.None);
+                await WaitForAsync(() => device.Disposed, "the disconnect never ended");
+            }
+            if (plan is not null) {
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>().And.Not.InstanceOf<MountStoppedException>());
+            }
+            await Task.Delay(300);
+
+            Assert.That(device.Slews + device.Parks, Is.EqualTo(disconnectTakesMs is null ? 1 : 0));
+            if (disconnectTakesMs is not null) {
+                Assert.That(device.TrackingOn, Is.False, "nor does it turn tracking on for a move that is not sent");
+                Assert.That(log.Lines.Count(l => l.Contains("dropped: the mount was disconnected", StringComparison.Ordinal)), Is.EqualTo(plan is null ? 1 : 0));
+            }
+        }
+
         // ── the motors ───────────────────────────────────────────────────────────────────────
 
         // A bridge also reports a lost answer of the mount as a driver error. The start and the arrow's release both end so: the
