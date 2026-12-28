@@ -1676,7 +1676,7 @@ namespace OpenAstroAra.Test {
         // The flip begins with the write of the pier side, on which some mounts start to move: a stop that comes just before it, or
         // while it is on its way, holds the mount too.
         [Test]
-        public async Task A_stop_at_a_flips_pier_side_write_holds_the_mount([Values] bool beforeIt, [Values] bool byAPerson) {
+        public async Task A_stop_at_the_pier_side_write_holds([Values] bool beforeIt, [Values] bool byAPerson) {
             await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with {
                 FirstFlipConfirmed = true, AbortSlewTakes = TimeSpan.FromMilliseconds(100), FlipSafety = false, // no watchdog to end a flip that goes on
             });

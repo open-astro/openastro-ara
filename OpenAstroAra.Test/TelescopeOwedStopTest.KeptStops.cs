@@ -419,7 +419,7 @@ namespace OpenAstroAra.Test {
         // that one's AbortSlew, and the mount would move with nobody there to stop it. A park for a mount that only dropped off still
         // goes out, also while Ara connects the mount anew: it may be a safety reaction's.
         [Test]
-        public async Task A_disconnect_drops_a_move_that_waits_and_a_lost_connection_does_not(
+        public async Task A_disconnect_drops_a_move_that_waits(
                 [Values("goto", "park", "plan's goto")] string move, [Values("disconnect", "slow disconnect", "lost", "lost and connected anew")] string end) {
             var lost = end.StartsWith("lost", StringComparison.Ordinal);
             using var device = new FakeTelescopeDevice { TrackingOn = false };
@@ -506,7 +506,7 @@ namespace OpenAstroAra.Test {
         // The driver takes no stop of a motor, for hours: it goes out again and again, and is said once. Ara still sees that the mount
         // does not track any more.
         [Test]
-        public async Task A_stop_that_the_driver_never_takes_hides_no_loss_of_tracking([Values] bool startTaken) {
+        public async Task An_untaken_stop_hides_no_tracking_loss([Values] bool startTaken) {
             using var device = new FakeTelescopeDevice();
             var (log, faults) = (new WarningLog(), new FaultLog());
             var (svc, clock) = await ConnectedAsync(device, log: log, faults: faults);
