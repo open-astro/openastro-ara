@@ -20,6 +20,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
@@ -228,8 +229,8 @@ namespace OpenAstroAra.Test {
         [TestCase(true)]
         [TestCase(false)]
         public async Task A_trigger_that_ran_is_asked_again_after_a_pause_in_the_light(bool cameraLost) {
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
             var (_, block, gate) = Plan();
             var imaging = new Mock<IImagingMediator>();
             var calls = 0;
@@ -311,8 +312,8 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_light_the_run_paused_for_is_taken_only_after_the_triggers_were_asked_again() {
             // The camera is lost and comes back an hour later: a flip may be due by then.
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
             var imaging = new Mock<IImagingMediator>();
             var calls = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))

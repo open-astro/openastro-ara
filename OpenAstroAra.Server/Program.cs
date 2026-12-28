@@ -918,7 +918,7 @@ public partial class Program {
         // so the existing preview/thumbnail/download endpoints serve the new frame immediately.
         // Registered here (not with the other device services above) because it needs the
         // profileDir-scoped IFrameRepository/IProfileStore. One singleton backs the REST
-        // ICameraService AND the Sequencer's ICameraMediator + IImagingMediator (§14e PRb), so the
+        // ICameraService AND the Sequencer's ICameraRole + IImagingMediator (§14e PRb), so the
         // TakeExposure instruction captures through the same pipeline as the REST endpoint.
         builder.Services.AddSingleton<CameraService>(sp => WithFrameGuiding(sp,
             new CameraService(
@@ -1390,11 +1390,9 @@ public partial class Program {
         // #1545 — the FocuserService is the Sequencer's focuser too, and the port autofocus uses.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IFocuserRole>(sp => sp.GetRequiredService<FocuserService>());
         builder.Services.AddSingleton<IFocuserPort>(sp => sp.GetRequiredService<FocuserService>());
-        // §14e PRb — the real CameraService backs ICameraMediator + IImagingMediator too (replaces
-        // HeadlessCameraMediator), so TakeExposure validates against the live camera and captures
-        // through the §14e pipeline into the §28 catalog.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(
-            sp => sp.GetRequiredService<CameraService>());
+        // #1545 — the CameraService is the Sequencer's camera too, and it backs IImagingMediator: TakeExposure
+        // validates against the live camera and captures through the §14e pipeline into the §28 catalog.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ICameraRole>(sp => sp.GetRequiredService<CameraService>());
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(
             sp => sp.GetRequiredService<CameraService>());
         // §14e — the real FilterWheelService backs IFilterWheelMediator too (replaces
@@ -1453,7 +1451,7 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ICameraRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),

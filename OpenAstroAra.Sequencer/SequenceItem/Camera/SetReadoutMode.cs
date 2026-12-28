@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Globalization;
@@ -31,11 +31,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
     [JsonObject(MemberSerialization.OptIn)]
     public class SetReadoutMode : SequenceItem, IValidatable, IEstimatesOwnDuration {
 
-        public SetReadoutMode(ICameraMediator cameraMediator) {
-            this.cameraMediator = cameraMediator;
+        public SetReadoutMode(ICameraRole camera) {
+            this.camera = camera;
         }
 
-        private SetReadoutMode(SetReadoutMode cloneMe) : this(cloneMe.cameraMediator) {
+        private SetReadoutMode(SetReadoutMode cloneMe) : this(cloneMe.camera) {
             CopyMetaData(cloneMe);
         }
 
@@ -45,7 +45,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             };
         }
 
-        private ICameraMediator cameraMediator;
+        private readonly ICameraRole camera;
 
         [JsonProperty]
         public short Mode { get; set; } = 0;
@@ -61,15 +61,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            return cameraMediator.SetReadoutMode(Mode, token);
+            return camera.SetReadoutModeAsync(Mode, token);
         }
 
         public bool Validate() {
             var i = new List<string>();
-            var info = cameraMediator.GetInfo();
+            var info = camera.GetReading();
             // No list: a camera with one mode, or a list that could not be read or is not read yet. Execute asks the
             // camera itself, so only a number that no camera has is refused here.
-            var modes = info.ReadoutModes.Count();
+            var modes = info.ReadoutModes ?? 0;
             if (!info.Connected) {
                 i.Add(Loc.Instance["LblCameraNotConnected"]);
             } else if (Mode < 0 || (modes > 0 && Mode >= modes)) {

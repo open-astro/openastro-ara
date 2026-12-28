@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
@@ -42,16 +43,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
     [JsonObject(MemberSerialization.OptIn)]
     public class TakeExposure : SequenceItem, IValidatable, IExposureItem, IEstimatesOwnDuration, IStartsWhenReady {
 
-        private readonly ICameraMediator cameraMediator;
+        private readonly ICameraRole camera;
         private readonly IImagingMediator imagingMediator;
 
-        public TakeExposure(ICameraMediator cameraMediator, IImagingMediator imagingMediator) {
-            this.cameraMediator = cameraMediator;
+        public TakeExposure(ICameraRole camera, IImagingMediator imagingMediator) {
+            this.camera = camera;
             this.imagingMediator = imagingMediator;
             Binning = new BinningMode(1, 1);
         }
 
-        private TakeExposure(TakeExposure cloneMe) : this(cloneMe.cameraMediator, cloneMe.imagingMediator) {
+        private TakeExposure(TakeExposure cloneMe) : this(cloneMe.camera, cloneMe.imagingMediator) {
             CopyMetaData(cloneMe);
         }
 
@@ -207,7 +208,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
 
         public bool Validate() {
             var i = new List<string>();
-            if (!cameraMediator.GetInfo().Connected) {
+            if (!camera.GetReading().Connected) {
                 i.Add(Loc.Instance["LblCameraNotConnected"]);
             }
             // A NINA import or hand-edited sequence can carry a non-positive exposure; catch it here

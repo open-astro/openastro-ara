@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
@@ -170,7 +171,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
             IFocuserRole? focuser = null,
-            ICameraMediator? cameraMediator = null,
+            ICameraRole? camera = null,
             IRotatorMediator? rotatorMediator = null,
             ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
@@ -189,7 +190,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IFrameSolveFeed? frameSolveFeed = null,
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
-        Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, cameraMediator, rotatorMediator,
+        Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, camera, rotatorMediator,
             switches, domeMediator, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
@@ -206,7 +207,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
             IFocuserRole? focuser = null,
-            ICameraMediator? cameraMediator = null,
+            ICameraRole? camera = null,
             IRotatorMediator? rotatorMediator = null,
             ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
@@ -242,7 +243,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         telescopeMediator ??= new HeadlessTelescopeMediator();
         guiderMediator ??= new HeadlessGuiderMediator();
         focuser ??= new NoFocuser();
-        cameraMediator ??= new HeadlessCameraMediator();
+        camera ??= new NoCamera();
         // §14e PRb — TakeExposure's capture dependency; the real CameraService-backed
         // IImagingMediator swaps in via Program.cs DI, this stub only enables prototype
         // construction (clone/validate — never executed headless without real wiring).
@@ -316,20 +317,17 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(MoveFocuserAbsolute)] = () => new MoveFocuserAbsolute(focuser),
             [typeof(MoveFocuserRelative)] = () => new MoveFocuserRelative(focuser),
             [typeof(MoveFocuserByTemperature)] = () => new MoveFocuserByTemperature(focuser),
-            // §38k-13 — camera-control instructions. They take only
-            // ICameraMediator (no IImagingMediator / image pipeline), so
-            // they register against the headless camera stub: Cool/Warm
-            // report "didn't succeed" off the not-connected sentinel, and
-            // SetReadoutMode / DewHeater are refused. SetUSBLimit takes no
-            // camera: Alpaca has no such setting (ADR 0003).
+            // §38k-13 — camera-control instructions. They take only ICameraRole;
+            // without a camera they construct, and a run refuses. SetUSBLimit
+            // takes no camera: Alpaca has no such setting (ADR 0003).
             // §14e PRb — the capture instruction itself; NINA-imported bodies + the §38.7
             // starter templates resolve to it via the §38k-6 namespace remap.
-            [typeof(OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)] = () => new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(cameraMediator, imagingMediator),
-            [typeof(CoolCamera)] = () => new CoolCamera(cameraMediator),
-            [typeof(WarmCamera)] = () => new WarmCamera(cameraMediator),
+            [typeof(OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)] = () => new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(camera, imagingMediator),
+            [typeof(CoolCamera)] = () => new CoolCamera(camera),
+            [typeof(WarmCamera)] = () => new WarmCamera(camera),
             [typeof(SetUSBLimit)] = () => new SetUSBLimit(),
-            [typeof(SetReadoutMode)] = () => new SetReadoutMode(cameraMediator),
-            [typeof(DewHeater)] = () => new DewHeater(cameraMediator),
+            [typeof(SetReadoutMode)] = () => new SetReadoutMode(camera),
+            [typeof(DewHeater)] = () => new DewHeater(camera),
             // §38k-14 — guider instructions on the existing guider stub.
             // StartGuiding / StopGuiding depend only on IGuiderMediator.
             [typeof(StartGuiding)] = () => new StartGuiding(guiderMediator),
@@ -431,7 +429,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // §28 centering seam when the field has drifted past the threshold. Removed in #242, re-ported
             // so imported plans no longer load it as UnknownSequenceTrigger.
             [typeof(OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger)] = () => new OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger(
-                frameSolveFeed, centeringExecutor, telescopeMediator, cameraMediator, autofocusExecutor),
+                frameSolveFeed, centeringExecutor, telescopeMediator, camera, autofocusExecutor),
             // §59.5 — the remaining autofocus trigger family: time interval, focuser-temp
             // delta, HFR drift, first-use-of-a-filter. Each reads the daemon's session
             // image history (plus the equipment it observes) and consults the §59.9
@@ -480,6 +478,18 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         public Task MoveByAsync(int steps, CancellationToken ct) => throw Unwired();
         private static EquipmentRefusedException Unwired() =>
             new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a focuser");
+    }
+
+    // The default when no camera is handed in: the prototypes construct, and a run refuses.
+    private sealed class NoCamera : ICameraRole {
+        public CameraReading GetReading() => default;
+        public Task CoolAsync(double temperatureC, TimeSpan duration, IProgress<ApplicationStatus>? progress, CancellationToken ct) => throw Unwired();
+        public Task StartCoolingAsync(double temperatureC, CancellationToken ct) => throw Unwired();
+        public Task WarmAsync(TimeSpan duration, IProgress<ApplicationStatus>? progress, CancellationToken ct) => throw Unwired();
+        public Task SetReadoutModeAsync(short mode, CancellationToken ct) => throw Unwired();
+        public Task SetDewHeaterAsync(bool onOff, CancellationToken ct) => throw Unwired();
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a camera");
     }
 
     // The default when no connections are handed in: the prototypes construct, and a run refuses.

@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -203,8 +204,8 @@ namespace OpenAstroAra.Test {
         /// <summary>A real TakeExposure whose capture waits for [release] and honours its token, as the
         /// camera service does (a cancelled capture aborts the exposure and saves nothing).</summary>
         private static (TakeExposure Item, Func<int> Captures, TaskCompletionSource Started) Frame(string imageType, TaskCompletionSource release) {
-            var camera = new Mock<ICameraMediator>();
-            camera.Setup(c => c.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyCamera.CameraInfo { Connected = true });
+            var camera = new Mock<ICameraRole>();
+            camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
             var imaging = new Mock<IImagingMediator>();
             var calls = 0;
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

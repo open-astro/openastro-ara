@@ -173,8 +173,8 @@ namespace OpenAstroAra.Test {
                 Assert.That(reading.Wait(TimeSpan.FromSeconds(10)), Is.True, "no status read");
                 await Run(new SetReadoutMode(svc) { Mode = 1 }); // the read in flight holds up the next one
 
-                Assert.That(svc.GetInfo().CanSetTemperature, Is.True);
-                Assert.That(svc.GetInfo().ReadoutModes.Count(), Is.EqualTo(3));
+                Assert.That(svc.GetReading().CanSetTemperature, Is.True);
+                Assert.That(svc.GetReading().ReadoutModes, Is.EqualTo(3));
             } finally {
                 release.Set();
             }
