@@ -9,8 +9,9 @@ the one production-code mutation that makes it fail:
     - "AlbumState.FetchMergesNeverRemoves": client/openastroara_client/lib/album/album_state.dart:212 delete the `rows.remove(id)` guard
 
 Grammar: `- "<case name>": <path>:<line> <change>`. `<path>` must exist in the
-checkout and be production code: `client/openastroara_client/lib/`, a daemon
-project directory (`OpenAstroAra.*` whose name does not end in `.Test`,
+checkout and be production code: `client/openastroara_client/lib/`,
+`client/openastroara_client/linux/runner/` (its tests are in
+`linux/runner_test/`), a daemon project directory (`OpenAstroAra.*` whose name does not end in `.Test`,
 `.Tests` or `.TestHarness`), `scripts/` outside `scripts/tests/`,
 `.github/workflows/`, or `packaging/` (the .deb installs it). A test-helper path (the client `test/` tree, the C# test
 projects and the harness, `scripts/tests/`) is accepted only when the case
@@ -68,6 +69,7 @@ TEST_PROJECT_RE = re.compile(r"^OpenAstroAra(?:\.[^/]+)?\.Tests?/")
 HARNESS_PREFIX = "OpenAstroAra.TestHarness/"
 DAEMON_RE = re.compile(r"^OpenAstroAra\.[^/]+/")
 CLIENT_LIB = "client/openastroara_client/lib/"
+LINUX_RUNNER = "client/openastroara_client/linux/runner/"
 
 HELPER_SUBJECT_RE = re.compile(r"\b(?:Fake|Mock)[A-Za-z0-9_]*|\bTestHarness\b")
 
@@ -269,7 +271,7 @@ def parse_body(body):
 
 
 def is_production(path):
-    if path.startswith((CLIENT_LIB, ".github/workflows/", "packaging/")):
+    if path.startswith((CLIENT_LIB, LINUX_RUNNER, ".github/workflows/", "packaging/")):
         return True
     if path.startswith("scripts/") and not path.startswith(PY_DIR):
         return True
@@ -289,7 +291,7 @@ def path_error(name, path, exists):
         if HELPER_SUBJECT_RE.search(name):
             return None
         return "%r: %s is a test helper and the case name does not say the helper is its subject" % (name, path)
-    return ("%r: %s is not production code (the client lib, a daemon project, scripts/ outside scripts/tests/, "
+    return ("%r: %s is not production code (the client lib, linux/runner/, a daemon project, scripts/ outside scripts/tests/, "
             ".github/workflows/, packaging/)" % (name, path))
 
 

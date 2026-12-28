@@ -90,7 +90,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
     final stopped = alert.stage == FlipAlertStage.stopped;
     final mount = stopped ? ref.watch(mountProvider).value : null;
     final movesAt = alert.movesAt;
-    final silent = coming ? ref.watch(alarmSoundProblemProvider) : null;
+    final silent = coming ? ref.watch(alarmSilentReasonProvider) : null;
 
     void Function()? on(FlipAlertAction action) => alert.busy
         ? null

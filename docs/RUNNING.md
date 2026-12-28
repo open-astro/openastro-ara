@@ -355,6 +355,11 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     alarm, so it needs no restart.
   - `alarm_sound: no sound output found, so alarms are silent.` — there is no sound
     card, or no PipeWire or PulseAudio runs.
+  - `alarm_sound: the sound server does not answer, so alarms are silent until it
+    does.` — Ara waits 3 s for PipeWire or PulseAudio and then shows the same text as
+    without a sound output. It keeps asking while the alarm stands, so a slow sound
+    server still gives the sound. If the message comes back at each alarm, restart
+    the sound server.
 - **Taskbar icon on Wayland:** compositors resolve the icon from the app id via
   an installed `org.openastro.openastroara.desktop`, not from the window, so an
   unpacked bundle shows a generic icon until you register it once per user:

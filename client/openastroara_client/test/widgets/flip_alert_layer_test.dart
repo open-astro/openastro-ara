@@ -11,9 +11,11 @@ import 'package:openastroara/state/alarm/alarm_sound_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
+import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import 'package:openastroara/widgets/flip_alert_layer.dart';
 
 import '../support/flip_alert_rig.dart';
+import '../support/section_load.dart';
 
 class _NightPrefs extends NightModePrefsService {
   @override
@@ -87,6 +89,24 @@ void main() {
       await tester.tap(find.byKey(const Key('flip-alert-keep')));
       await _settle(tester);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with Sound alert off the flip alert keeps an earlier reason to itself, in $look mode', (tester) async {
+      final rig = FlipRig(simple: simple);
+      final c = await _app(tester, rig, _home);
+      await tester.runAsync(() => loadSection(c, notificationsSettingsProvider, 'notifications'));
+      await c
+          .read(alarmSoundProblemProvider.notifier)
+          .ring(() async => throw const AlarmSoundMissing(AlarmSoundProblem.noOutput));
+      rig.frame(left: 635);
+      await _settle(tester);
+      expect(find.textContaining('No alarm sound'), findsOneWidget);
+      c.read(notificationsSettingsProvider.notifier).setSoundAlert(false);
+      await _settle(tester);
+      expect(_popup, findsOneWidget);
+      expect(find.textContaining('No alarm sound'), findsNothing);
+      await tester.tap(find.byKey(const Key('flip-alert-keep')));
+      await _settle(tester);
     });
 
     testWidgets('the flip alert covers a pushed page and counts down, in $look mode', (tester) async {

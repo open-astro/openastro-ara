@@ -153,7 +153,7 @@ class FullSafetyAlarm extends ConsumerWidget {
         spacing: AraSpace.s12,
         children: [
           Text(alarm.reason.isEmpty ? context.l10n.safetyUnsafe : alarm.reason),
-          if (ref.watch(alarmSoundProblemProvider) case final silent?)
+          if (ref.watch(alarmSilentReasonProvider) case final silent?)
             Text(alarmSoundText(context.l10n, silent)),
         ],
       ),

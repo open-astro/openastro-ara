@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME}
   "my_application.cc"
   "planetarium_overlay.cc"
   "alarm_sound.cc"
+  "alarm_sound_look.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 
@@ -26,8 +27,8 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 # libwebkit2gtk-4.1-dev (and libgtk-3-dev).
 pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
 
-# The look at GStreamer before an alarm plays (alarm_sound.cc). audioplayers_linux
-# links the same library.
+# The look at GStreamer before an alarm plays (alarm_sound_look.cc, tested in
+# ../runner_test). audioplayers_linux links the same library.
 pkg_check_modules(ALARM_SOUND REQUIRED IMPORTED_TARGET gstreamer-1.0)
 
 # Add dependency libraries. Add any application-specific dependencies here.
