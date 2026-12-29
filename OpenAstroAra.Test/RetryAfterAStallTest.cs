@@ -23,6 +23,7 @@ using System.Threading;
 namespace OpenAstroAra.Test;
 
 /// <summary>A test in real time runs again only when it failed while the test machine stalled.</summary>
+[NonParallelizable] // one case fills the thread pool, which every test of the process shares
 public class RetryAfterAStallTest {
 
     /// <summary>A test body whose first <paramref name="failures"/> runs fail.</summary>

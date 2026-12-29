@@ -59,10 +59,11 @@ public sealed class RetryAfterAStallAttribute : NUnitAttribute, IRepeatTest {
                 if (context.CurrentResult.ResultState.Status != TestStatus.Failed || seen.Count == 0 || attempt == Attempts) {
                     return context.CurrentResult;
                 }
-                var why = context.CurrentResult.Message;
+                var (why, output) = (context.CurrentResult.Message, context.CurrentResult.Output);
                 context.CurrentResult = context.CurrentTest.MakeTestResult();
                 context.CurrentResult.OutWriter.WriteLine(
                     $"Attempt {attempt} failed while the test machine stalled for up to {seen.Max().TotalSeconds:0.0} s, so the test runs again. It said: {why}");
+                context.CurrentResult.OutWriter.Write(output);
                 context.CurrentRepeatCount++;
             }
         }

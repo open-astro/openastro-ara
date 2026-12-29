@@ -16,6 +16,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace OpenAstroAra.TestHarness.Polling;
 
@@ -55,9 +56,9 @@ public sealed class StallWatch : IDisposable {
         var ended = false;
         while (!ended) {
             var began = Stopwatch.GetTimestamp();
-            using var ran = new ManualResetEventSlim();
-            ThreadPool.UnsafeQueueUserWorkItem(static r => r.Set(), ran, preferLocal: false);
-            ran.Wait();
+            var ran = new TaskCompletionSource();
+            ThreadPool.UnsafeQueueUserWorkItem(static r => r.SetResult(), ran, preferLocal: false);
+            ran.Task.Wait();
             ended = _stop.Wait(Look);
             var late = Stopwatch.GetElapsedTime(began) - Look;
             if (late >= Shortest) {
