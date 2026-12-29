@@ -20,7 +20,6 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -199,11 +198,11 @@ namespace OpenAstroAra.Test {
                 .Callback((Coordinates to, MoveAsker _, CancellationToken _) => done.Enqueue($"slew to {to.RAString} {to.DecString}")).ReturnsAsync(true);
             mount.Setup(m => m.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback(() => done.Enqueue("park")).ReturnsAsync(true);
-            var wheel = new Mock<IFilterWheelMediator>();
-            wheel.Setup(w => w.GetInfo()).Returns(new FilterWheelInfo { Connected = true });
+            var wheel = new Mock<IFilterWheelRole>();
+            wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
             wheel.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback((FilterInfo to, IProgress<ApplicationStatus>? _, CancellationToken _) => done.Enqueue($"filter {to.Name}"))
-                .ReturnsAsync((FilterInfo to, IProgress<ApplicationStatus>? _, CancellationToken _) => to);
+                .Returns(Task.CompletedTask);
             var profile = new HeadlessProfileService();
             string[] slots = ["L", "R", "Ha"];
             foreach (var (slot, name) in slots.Index()) {
@@ -215,7 +214,7 @@ namespace OpenAstroAra.Test {
                     done.Enqueue($"{shot.ExposureTime} s {shot.Binning.X}x{shot.Binning.Y} {shot.ImageType} of {target}"))
                 .ReturnsAsync(Mock.Of<IExposureData>());
             var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, telescopeMediator: mount.Object,
-                filterWheelMediator: wheel.Object, imagingMediator: imaging.Object, profileService: profile);
+                filterWheel: wheel.Object, imagingMediator: imaging.Object, profileService: profile);
             var id = await UploadAsync(body);
             var sequencer = new SequencerService(new SequenceBodyDeserializer(factory), sequencesResolver: () => sequences);
 

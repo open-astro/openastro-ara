@@ -15,7 +15,6 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -37,21 +36,15 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class CameraServiceInstalledFilterTest {
 
-        private static CameraService WithWheel(FilterWheelInfo? info) {
-            var wheel = new Mock<IFilterWheelMediator>();
-            wheel.Setup(w => w.GetInfo()).Returns(info!);
+        private static CameraService WithWheel(string? installed) {
+            var wheel = new Mock<IFilterWheelPort>();
+            wheel.Setup(w => w.GetInstalledFilter()).Returns(installed);
             return new CameraService(filterWheel: () => wheel.Object);
         }
 
-        private static FilterWheelInfo Wheel(bool connected, string? selected, bool moving = false) => new() {
-            Connected = connected,
-            IsMoving = moving,
-            SelectedFilter = selected is null ? null! : new FilterInfo(selected, 0, 2),
-        };
-
         [Test]
         public void An_unnamed_capture_takes_the_installed_filter() {
-            using var svc = WithWheel(Wheel(connected: true, "Ha"));
+            using var svc = WithWheel("Ha");
             var request = svc.WithInstalledFilter(new ExposureRequestDto(300, Gain: 100));
             Assert.That(request.FilterName, Is.EqualTo("Ha"));
             Assert.That(request.ExposureSec, Is.EqualTo(300));
@@ -60,28 +53,21 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void A_named_filter_is_kept() {
-            using var svc = WithWheel(Wheel(connected: true, "Ha"));
+            using var svc = WithWheel("Ha");
             var request = svc.WithInstalledFilter(new ExposureRequestDto(300, Gain: null, FilterName: "OIII"));
             Assert.That(request.FilterName, Is.EqualTo("OIII"));
         }
 
-        [TestCase(false, "Ha")]
-        [TestCase(true, null)]
-        [TestCase(true, " ")]
-        public void No_wheel_filter_leaves_the_frame_unfiltered(bool connected, string? selected) {
-            using var svc = WithWheel(Wheel(connected, selected));
-            Assert.That(svc.WithInstalledFilter(new ExposureRequestDto(300, Gain: null)).FilterName, Is.Null);
-        }
-
-        [Test]
-        public void A_moving_wheel_or_pending_manual_swap_leaves_the_frame_unfiltered() {
-            using var svc = WithWheel(Wheel(connected: true, "Ha", moving: true));
+        [TestCase(null)]
+        [TestCase(" ")]
+        public void No_wheel_filter_leaves_the_frame_unfiltered(string? installed) {
+            using var svc = WithWheel(installed);
             Assert.That(svc.WithInstalledFilter(new ExposureRequestDto(300, Gain: null)).FilterName, Is.Null);
         }
 
         [Test]
         public void No_wheel_registered_leaves_the_frame_unfiltered() {
-            using var none = WithWheel(null);
+            using var none = new CameraService(filterWheel: () => null);
             Assert.That(none.WithInstalledFilter(new ExposureRequestDto(300, Gain: null)).FilterName, Is.Null);
             using var unwired = new CameraService();
             Assert.That(unwired.WithInstalledFilter(new ExposureRequestDto(300, Gain: null)).FilterName, Is.Null);
@@ -328,10 +314,8 @@ namespace OpenAstroAra.Test {
                 frames.Setup(f => f.InsertAsync(It.IsAny<FrameDto>(), It.IsAny<CancellationToken>()))
                     .Callback<FrameDto, CancellationToken>((f, _) => row = f)
                     .Returns(Task.CompletedTask);
-                var wheel = new Mock<IFilterWheelMediator>();
-                wheel.Setup(w => w.GetInfo()).Returns(new FilterWheelInfo {
-                    Connected = true, SelectedFilter = new FilterInfo("Ha", 0, 4),
-                });
+                var wheel = new Mock<IFilterWheelPort>();
+                wheel.Setup(w => w.GetInstalledFilter()).Returns("Ha");
                 using var svc = new CameraService(frames: frames.Object, fallbackFramesDir: dir,
                     filterWheel: () => wheel.Object);
                 await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto(

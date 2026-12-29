@@ -14,8 +14,8 @@
 
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -48,7 +48,7 @@ public sealed class FilterOffsetCalibrationService {
     private readonly IFocuserService _focuser;
     private readonly IFocuserPort _focuserPort;
     private readonly IFilterWheelService _wheel;
-    private readonly IFilterWheelMediator _wheelMediator;
+    private readonly IFilterWheelRole _wheelRole;
     private readonly IProfileStore _profiles;
     private readonly IProfileService _profile;
     private readonly RigOccupancy _occupancy;
@@ -64,7 +64,7 @@ public sealed class FilterOffsetCalibrationService {
             IFocuserService focuser,
             IFocuserPort focuserPort,
             IFilterWheelService wheel,
-            IFilterWheelMediator wheelMediator,
+            IFilterWheelRole wheelRole,
             IProfileStore profiles,
             IProfileService profile,
             RigOccupancy occupancy) {
@@ -75,7 +75,7 @@ public sealed class FilterOffsetCalibrationService {
         _focuser = focuser;
         _focuserPort = focuserPort;
         _wheel = wheel;
-        _wheelMediator = wheelMediator;
+        _wheelRole = wheelRole;
         _profiles = profiles;
         _profile = profile;
         _occupancy = occupancy;
@@ -331,7 +331,7 @@ public sealed class FilterOffsetCalibrationService {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "One filter's autofocus may throw any device or math exception; it fails that filter, not the run. Cancellation still propagates.")]
     private async Task<(int? Best, double? RSquared, string? Failure)> MeasureAsync(Row row, CancellationToken ct) {
-        await _wheelMediator.ChangeFilter(new FilterInfo(row.Name, row.PreviousOffset, (short)row.Position), null, ct).ConfigureAwait(false);
+        await _wheelRole.ChangeFilter(new FilterInfo(row.Name, row.PreviousOffset, (short)row.Position), null, ct).ConfigureAwait(false);
         _tracker.StampNextTrigger(Trigger);
         bool ok;
         try {
@@ -372,7 +372,7 @@ public sealed class FilterOffsetCalibrationService {
             if (await _wheel.GetAsync(CancellationToken.None).ConfigureAwait(false) is { Manual: true }) {
                 throw new InvalidOperationException("the manual filter wheel can't change filters by itself");
             }
-            await _wheelMediator.ChangeFilter(new FilterInfo(reference.Name, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
+            await _wheelRole.ChangeFilter(new FilterInfo(reference.Name, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
             await _focuserPort.MoveToAsync(position, CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             lock (_gate) {

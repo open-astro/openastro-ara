@@ -27,5 +27,5 @@ public interface IPlateSolveFilterWheel {
 
     /// <summary>Returns when the filter is in place.</summary>
     /// <exception cref="SequenceEntityFailedException">The filter was not changed, or the change was not confirmed.</exception>
-    Task<FilterInfo> ChangeFilter(FilterInfo inputFilter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
+    Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
 }

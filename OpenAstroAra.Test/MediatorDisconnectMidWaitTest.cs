@@ -122,7 +122,7 @@ namespace OpenAstroAra.Test {
                 return dto?.State == EquipmentConnectionState.Connected && dto.Slots.Count == 2;
             }, TimeSpan.FromSeconds(15), "filter wheel never connected with its slots read");
 
-            var change = ((IFilterWheelMediator)svc).ChangeFilter(new FilterInfo("R", 0, 1), null, CancellationToken.None);
+            var change = svc.ChangeFilter(new FilterInfo("R", 0, 1), null, CancellationToken.None);
             await Task.Delay(MidWait);
             Assert.That(change.IsCompleted, Is.False, "the wait is still confirming against the never-landing wheel");
             await svc.DisconnectAsync(null, CancellationToken.None);

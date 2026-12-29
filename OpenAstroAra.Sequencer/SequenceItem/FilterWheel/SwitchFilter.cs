@@ -17,8 +17,8 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -41,9 +41,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             MatchFilter();
         }
 
-        public SwitchFilter(IProfileService profileservice, IFilterWheelMediator filterWheelMediator) {
+        public SwitchFilter(IProfileService profileservice, IFilterWheelRole filterWheel) {
             this.profileService = profileservice;
-            this.filterWheelMediator = filterWheelMediator;
+            this.filterWheel = filterWheel;
 
             // WeakEventManager dropped per playbook line 1533 — direct event
             // subscription. In the headless server SwitchFilter instances are
@@ -69,7 +69,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             MatchFilter();
         }
 
-        private SwitchFilter(SwitchFilter cloneMe) : this(cloneMe.profileService, cloneMe.filterWheelMediator) {
+        private SwitchFilter(SwitchFilter cloneMe) : this(cloneMe.profileService, cloneMe.filterWheel) {
             CopyMetaData(cloneMe);
         }
 
@@ -80,7 +80,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
         }
 
         private IProfileService profileService;
-        private IFilterWheelMediator filterWheelMediator;
+        private readonly IFilterWheelRole filterWheel;
 
         private IList<string> issues = new List<string>();
 
@@ -106,12 +106,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             return Filter == null
                 ? throw new SequenceItemSkippedException("Skipping SwitchFilter - No Filter was selected")
-                : filterWheelMediator.ChangeFilter(Filter, progress, token);
+                : filterWheel.ChangeFilter(Filter, progress, token);
         }
 
         public bool Validate() {
             var i = new List<string>();
-            if (filter != null && !filterWheelMediator.GetInfo().Connected) {
+            if (filter != null && !filterWheel.GetReading().Connected) {
                 i.Add(Loc.Instance["LblFilterWheelNotConnected"]);
             }
             Issues = i;

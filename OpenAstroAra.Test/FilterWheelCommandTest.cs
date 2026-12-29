@@ -15,7 +15,6 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -79,7 +78,7 @@ namespace OpenAstroAra.Test {
 
         // Starts a change on a wheel that stays where it is, and returns in the middle of the wait for it: the wheel has the
         // change and its position was read three times since (the service's own regular reading can be one of them).
-        private static async Task<Task<FilterInfo>> ChangeUnderWayAsync(FilterWheelService svc, FakeFilterWheelDevice wheel, CancellationToken ct = default) {
+        private static async Task<Task> ChangeUnderWayAsync(FilterWheelService svc, FakeFilterWheelDevice wheel, CancellationToken ct = default) {
             var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reads = int.MinValue;
             wheel.OnSetPosition = _ => Volatile.Write(ref reads, 0);
@@ -93,8 +92,8 @@ namespace OpenAstroAra.Test {
         }
 
         // The wheel reads position 1 until a test scripts it, so slot 0 is a real change.
-        private static Task<FilterInfo> Run(FilterWheelService svc, CancellationToken ct = default) =>
-            ((IFilterWheelMediator)svc).ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
+        private static Task Run(FilterWheelService svc, CancellationToken ct = default) =>
+            svc.ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
 
         [Test]
         public async Task A_filter_wheel_Position_write_that_never_returns_fails_with_one_StallTimeout_and_the_abandoned_call_is_observed() {
@@ -154,8 +153,8 @@ namespace OpenAstroAra.Test {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy());
             wheel.PositionScript = () => Interlocked.Increment(ref reads) <= 8 ? throw new InvalidOperationException("blip") : (short)0;
-            var reached = await Run(svc);
-            Assert.That(reached.Position, Is.EqualTo(0));
+            await Run(svc);
+            Assert.That(svc.GetReading().Filter?.Position, Is.EqualTo(0));
             Assert.That(_faults.Faults, Is.Empty);
         }
 

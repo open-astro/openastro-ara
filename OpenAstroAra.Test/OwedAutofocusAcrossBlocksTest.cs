@@ -17,10 +17,9 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -154,8 +153,8 @@ namespace OpenAstroAra.Test {
 
         /// <summary>The profile names a focus filter, so the trigger keeps its own record of the filter it focused for.</summary>
         private AutofocusAfterFilterChange OnFilterChange() {
-            var wheel = new Mock<IFilterWheelMediator>();
-            wheel.Setup(w => w.GetInfo()).Returns(() => new FilterWheelInfo { Connected = true, SelectedFilter = new FilterInfo(_filter, 0, 0) });
+            var wheel = new Mock<IFilterWheelRole>();
+            wheel.Setup(w => w.GetReading()).Returns(() => new FilterWheelReading(true, new FilterInfo(_filter, 0, 0)));
             var profile = new Mock<IProfileService>();
             profile.Setup(p => p.ActiveProfile.FilterWheelSettings.FilterWheelFilters)
                 .Returns(new ObserveAllCollection<FilterInfo> { new("L", 0, 0) { AutoFocusFilter = true } });

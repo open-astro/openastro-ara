@@ -166,7 +166,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         Func<ICoolingFanActuator?>? fan = null,
         Func<OpenAstroAra.Profile.Interfaces.IProfileService?>? legacyProfile = null,
         Func<ITelescopeMediator?>? telescope = null,
-        Func<IFilterWheelMediator?>? filterWheel = null,
+        Func<IFilterWheelPort?>? filterWheel = null,
         IFrameQualitySink? frameQuality = null,
         ISavedLightSink? savedLights = null,
         Func<IRotatorPort?>? rotator = null,
@@ -226,7 +226,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // TakeExposure carries no FilterType (the filter is set by a separate SwitchFilter step), so
     // without this FILTER, the catalog row and the {filter} filename token stay empty on every
     // wheel. Func<>: the filter-wheel mediator is registered after this service in Program.cs.
-    private readonly Func<IFilterWheelMediator?>? _filterWheel;
+    private readonly Func<IFilterWheelPort?>? _filterWheel;
     // The rotator's mechanical angle at capture, for the ROTATOR card and the catalog — matching
     // flats turn the camera back to it. Func<>: the rotator is registered after this service.
     private readonly Func<IRotatorPort?>? _rotator;
@@ -734,8 +734,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         if (!string.IsNullOrWhiteSpace(request.FilterName)) {
             return request;
         }
-        var info = _filterWheel?.Invoke()?.GetInfo();
-        var installed = info is { Connected: true, IsMoving: false } ? info.SelectedFilter?.Name : null;
+        var installed = _filterWheel?.Invoke()?.GetInstalledFilter();
         return string.IsNullOrWhiteSpace(installed) ? request : request with { FilterName = installed };
     }
 

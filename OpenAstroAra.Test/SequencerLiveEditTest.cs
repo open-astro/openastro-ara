@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
@@ -481,8 +482,8 @@ namespace OpenAstroAra.Test {
             public volatile bool CameraConnected = true;
 
             public ExposureRig(OpenAstroAra.Profile.Interfaces.IProfileService? profile = null,
-                    OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator? wheel = null) {
-                Factory = HeadlessSequencerFactory.WithDefaults(filterWheelMediator: wheel, profileService: profile);
+                    IFilterWheelRole? wheel = null) {
+                Factory = HeadlessSequencerFactory.WithDefaults(filterWheel: wheel, profileService: profile);
                 var camera = new Moq.Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
                 camera.Setup(c => c.GetReading()).Returns(() => new OpenAstroAra.Sequencer.Connections.CameraReading(CameraConnected));
                 var imaging = new Moq.Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
@@ -659,14 +660,14 @@ namespace OpenAstroAra.Test {
             var filters = profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
             filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
             filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("Ha", 0, 4));
-            var wheel = new Moq.Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>();
-            wheel.Setup(w => w.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyFilterWheel.FilterWheelInfo { Connected = true });
+            var wheel = new Moq.Mock<IFilterWheelRole>();
+            wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
             var changedTo = new System.Collections.Concurrent.ConcurrentQueue<OpenAstroAra.Core.Model.Equipment.FilterInfo>();
             wheel.Setup(w => w.ChangeFilter(Moq.It.IsAny<OpenAstroAra.Core.Model.Equipment.FilterInfo>(),
                     Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<CancellationToken>()))
                 .Returns((OpenAstroAra.Core.Model.Equipment.FilterInfo f, IProgress<OpenAstroAra.Core.Model.ApplicationStatus>? _, CancellationToken _) => {
                     changedTo.Enqueue(f);
-                    return Task.FromResult(f);
+                    return Task.CompletedTask;
                 });
             var id = Guid.NewGuid();
             var rig = new ExposureRig(profile, wheel.Object);
