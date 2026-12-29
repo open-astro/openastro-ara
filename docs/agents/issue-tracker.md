@@ -40,7 +40,7 @@ The `Stale` workflow (`.github/workflows/stale.yml`, `scripts/stale-issues.py`) 
 - An open issue with no activity for 30 days gets the `stale` label and one comment. The comment names the reporter and gives the date the issue will be closed. If there is still no activity on that date, 30 days later, it is closed as not planned.
 - Activity is any event on the issue (a comment, an edit, a label change, an assignment, a reopen), and also a mention in a pull request or in another issue. An open pull request that mentions the issue keeps it active for as long as that pull request itself moves.
 - Any activity after the mark removes the label and starts the count again.
-- Issues labelled `P1`, `P2`, `testing` or `safe-to-review` are never marked. The script also exempts AlpacaBridge's `on hold`, a label this repo does not have.
+- Issues labelled `P1`, `P2`, `P5`, `testing` or `safe-to-review` are never marked and never closed. `P5` is parked until a maintainer decides, so it has no activity by design. `P3`, `P4` and `P6` are not exempt. The script also exempts AlpacaBridge's `on hold`, a label this repo does not have.
 - It changes at most 30 issues in one run. A failed read of GitHub fails the run before anything is changed.
 
 A run by hand is a dry run unless you clear its `dry-run` box. To see locally what it would do: `GH_REPO=open-astro/openastro-ara python3 scripts/stale-issues.py --dry-run`.

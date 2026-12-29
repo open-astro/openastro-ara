@@ -20,7 +20,9 @@ Everything is read before anything is written, and a failed or incomplete read
 fails the run, so it cannot lead to a mark or a close.
 
 Runs in .github/workflows/stale.yml, with GH_TOKEN and GH_REPO from the environment.
-The same script is in open-astro/AlpacaBridge and open-astro/openastro-ara.
+open-astro/AlpacaBridge has the same script (scripts/stale_issues.py). Keep the two
+the same, except for P5: it is exempt here, where it means parked, and not there,
+where it means follow-up work.
 
 Usage: [--dry-run | --self-test]
 """
@@ -31,7 +33,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 LABEL = "stale"
-EXEMPT = {"p1", "p2", "on hold", "testing", "safe-to-review"}
+# P5 is parked: it waits for a maintainer decision, so it has no activity by design.
+EXEMPT = {"p1", "p2", "p5", "on hold", "testing", "safe-to-review"}
 STALE_AFTER = timedelta(days=30)
 CLOSE_AFTER = timedelta(days=30)
 # Issues changed per run; the rest waits for the next daily run.
@@ -250,6 +253,11 @@ def self_test():
         ("exempt label", FakeGh([], labels=["P2"]), []),
         ("exempt label, other case", FakeGh([], labels=["On Hold"]), []),
         ("another label is not exempt", FakeGh([], labels=["ready-for-agent"]), mark),
+        ("a parked issue is not marked", FakeGh([], labels=["P5"]), []),
+        ("a parked issue is not closed", FakeGh([comment(70)] + own, [LABEL, "P5"]), []),
+        ("P3 is not exempt", FakeGh([], labels=["P3"]), mark),
+        ("P4 is not exempt", FakeGh([], labels=["P4"]), mark),
+        ("P6 is not exempt", FakeGh([], labels=["P6"]), mark),
         ("a later page of the timeline counts", FakeGh([comment(60)] * 250 + [comment(2)]), []),
         ("closed 30 days after the mark", FakeGh([comment(70)] + own, [LABEL]), close),
         ("closed on the date the comment gives, some hours early",

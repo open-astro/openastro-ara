@@ -2,10 +2,11 @@
 # mark: `stale` after 30 days without activity, closed as not planned 30 days
 # later. Pull requests are not touched.
 #
-# It is our own script (scripts/stale-issues.py, the same one AlpacaBridge
-# runs) because actions/stale reads only `updated_at`, which GitHub does not
-# change when a pull request or another issue mentions the issue, so it would
-# mark an issue that somebody is working on.
+# It is our own script (scripts/stale-issues.py, the one AlpacaBridge runs,
+# except that `P5` is exempt here) because actions/stale reads only
+# `updated_at`, which GitHub does not change when a pull request or another
+# issue mentions the issue, so it would mark an issue that somebody is working
+# on.
 #
 # Live on the schedule. A run by hand is a dry run unless the `dry-run` box is
 # cleared.
