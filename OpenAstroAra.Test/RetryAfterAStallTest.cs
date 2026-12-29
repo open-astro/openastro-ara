@@ -40,7 +40,7 @@ public class RetryAfterAStallTest {
     [TestCase(1, true, 2, TestStatus.Passed)]
     [TestCase(9, true, 3, TestStatus.Failed)]
     [TestCase(1, false, 1, TestStatus.Failed)]
-    public void TestHarness_runs_a_failed_test_again_only_after_a_stall_and_at_most_three_times(int failures, bool stalls, int runs, TestStatus ends) {
+    public void Fake_test_that_fails_runs_again_only_after_a_stall_and_at_most_three_times(int failures, bool stalls, int runs, TestStatus ends) {
         var test = TestExecutionContext.CurrentContext.CurrentTest;
         var body = new FakeBody(test, failures);
         var context = new TestExecutionContext { CurrentTest = test, CurrentResult = test.MakeTestResult() };
@@ -53,7 +53,7 @@ public class RetryAfterAStallTest {
 
     // More work than the pool's threads can do in the shortest stall, all of it ahead of the watch's own.
     [Test]
-    public void TestHarness_notices_a_thread_pool_that_runs_nothing_new() {
+    public void Fake_stall_of_the_thread_pool_is_noticed() {
         const int Each = 100;
         var items = (int)(4 * StallWatch.Shortest.TotalMilliseconds / Each) * Math.Max(Environment.ProcessorCount, ThreadPool.ThreadCount);
         for (var i = 0; i < items; i++) {
