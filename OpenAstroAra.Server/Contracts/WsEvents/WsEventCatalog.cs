@@ -169,8 +169,9 @@ public static class WsEventCatalog {
     // §59.10 — collimation health verdict, a free byproduct of a completed autofocus sweep on an obstructed
     // scope (SCT/Mak/RC/Newtonian). Emitted once per sweep when the donut stars yield a confident read;
     // refractors / in-focus fields produce no donut and are skipped. Payload:
-    // { severity, offset_percent, direction_degrees, stars_used, focuser_position }. The direction is that of the
-    // picture taken at focuser_position: a shadow off the axis changes sides when the focuser crosses focus.
+    // { severity, offset_percent, direction_degrees, stars_used, focuser_position, at_least }. The direction is that of
+    // the picture taken at focuser_position: a shadow off the axis changes sides when the focuser crosses focus.
+    // at_least = a mirror is tilted and offset_percent is a lower limit, so the severity can be higher too (#2363).
     public static readonly WsEvent AutofocusCollimationVerdict = new("autofocus.collimation_verdict");
 
     // §59.15 — the Smart Focus run lifecycle (§59.2 one-frame runner). `started` fires ONCE per AF run

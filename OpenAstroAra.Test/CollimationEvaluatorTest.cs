@@ -161,6 +161,32 @@ namespace OpenAstroAra.Test {
             Assert.That(verdict.DirectionDegrees, Is.EqualTo(90.0).Within(0.5));
         }
 
+        [TestCase(0.1, 1.5, true)] // 0.5% by the shadow, 10.5% by the light: the seeing hides the shift
+        [TestCase(0.1, 2.4, true)] // over 15% by the light: still only the least it can be
+        [TestCase(2.4, 1.5, true)] // 12% by the shadow itself, but the light shows a tilted mirror: that reads too small too
+        [TestCase(2.4, 0.4, false)] // 12% by the shadow, and the light is even
+        [TestCase(2.4, -1.0, false)] // a shadow that is off centre without coma pushes the light to the other side
+        [TestCase(0.1, 0.4, false)] // good
+        public void Only_with_a_tilted_mirror_is_the_size_a_lower_limit(double shadow, double lopsided, bool atLeast) {
+            var stars = NearCentreStars(8, 0.0, shadow);
+            foreach (var star in stars) {
+                star.DonutLopsidedY = lopsided;
+            }
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.Not.EqualTo(CollimationSeverity.Insufficient));
+            Assert.That(verdict.AtLeast, Is.EqualTo(atLeast), $"{verdict}");
+        }
+
+        [Test]
+        public void One_star_with_a_bright_side_does_not_make_the_size_a_lower_limit() {
+            // On average 4% lopsided toward the shadow, but only because of one star with a neighbour in its ring.
+            var stars = NearCentreStars(5, 2.4, 0.0);
+            stars[2].DonutLopsidedX = 4.0;
+            var verdict = CollimationEvaluator.Evaluate(stars, W, H);
+            Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Slight));
+            Assert.That(verdict.AtLeast, Is.False);
+        }
+
         [Test]
         public void One_star_with_a_bright_side_raises_no_alarm() {
             // On average 4% lopsided, but only because of one star with a neighbour in its ring.

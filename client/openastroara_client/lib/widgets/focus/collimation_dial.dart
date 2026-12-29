@@ -51,7 +51,7 @@ class CollimationCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
-            label: l10n.collimationSemantics(l10n.decimal(verdict.offsetPercent, 1), verdict.clockHour),
+            label: l10n.collimationSemantics(verdict.size(l10n), verdict.clockHour),
             child: CustomPaint(
               size: const Size(72, 72),
               painter: CollimationDialPainter(verdict: verdict, color: color),
@@ -91,6 +91,8 @@ class CollimationCard extends ConsumerWidget {
                       ),
                     ),
                   const SizedBox(height: 4),
+                  if (verdict.canBeMoreThanSlight)
+                    Text(l10n.collimationCanBeMore, style: theme.textTheme.bodySmall),
                   Text(hint, style: theme.textTheme.bodySmall),
                 ],
               ],

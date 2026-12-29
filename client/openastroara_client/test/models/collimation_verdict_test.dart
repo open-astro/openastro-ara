@@ -97,6 +97,27 @@ void main() {
     expect(read({}).focuserPosition, isNull);
   });
 
+  test('#2363 a size that is a lower limit says so; an older daemon does not say', () {
+    CollimationVerdict read(Map<String, dynamic> more) => CollimationVerdict.fromPayload(
+      {'severity': 'slight', 'offset_percent': 10.04, 'direction_degrees': 0, 'stars_used': 9, ...more},
+      at: at,
+    )!;
+    for (final exact in [read({}), read({'at_least': false})]) {
+      expect(exact.atLeast, isFalse);
+      expect(exact.canBeMoreThanSlight, isFalse);
+      expect(exact.headline(en), 'Slight miscollimation detected');
+      expect(exact.detail(en), contains('stars is 10.0 % of'));
+    }
+    final least = read({'at_least': true});
+    expect(least.canBeMoreThanSlight, isTrue);
+    expect(least.headline(en), 'Miscollimation detected, slight or more');
+    expect(least.detail(en), contains('stars is at least 10.0 % of'));
+    final significant = read({'at_least': true, 'severity': 'significant', 'offset_percent': 17});
+    expect(significant.canBeMoreThanSlight, isFalse, reason: 'there is no more than significant');
+    expect(significant.headline(en), 'Significant miscollimation — collimate before continuing');
+    expect(significant.detail(en), contains('at least 17.0 %'));
+  });
+
   test('the verdict is in Brazilian Portuguese, clock hour and star count agreeing', () {
     final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
     CollimationVerdict verdict(CollimationSeverity s, double degrees, int stars) =>
