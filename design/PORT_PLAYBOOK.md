@@ -8300,13 +8300,13 @@ The scrub is best-effort pattern matching; the disclosure dialog says what the c
 
 ### 54.5 Sharing modes
 
-Chosen in the Support card before the bundle is built (`POST /bugreport/prepare` `{"mode": …}`); `system-info.json` and the preparation record the mode as `sharing_mode`.
+Chosen in the Support card before the bundle is built (`POST /bugreport/prepare` `{"mode": …}`); `system-info.json` and the preparation record the mode as `sharing_mode`. A request that names no mode gets `full`; the app always names one.
 
-**1. Include everything (default)** — `full`. Highest debug fidelity: logs and profile go as they are, except that the §54.6 credential shapes are stripped (the profile is re-serialized, indented, for that walk).
+**1. Include everything** — `full`. Highest debug fidelity: logs and profile go as they are, except that the §54.6 credential shapes are stripped (the profile is re-serialized, indented, for that walk).
 
 **2. Coarse GPS only** — `coarse_gps`. The profile's latitude/longitude are rounded to the nearest degree (~111 km) and elevation zeroed; everything else is as in full. Removes the "I just told the internet where my expensive observatory is" risk while keeping "was the target above the horizon" at region scale. A profile-only promise: log lines are not rewritten.
 
-**3. Redact all sensitive items** — `redacted`. Every §54.4 row applies, with the placeholders in the table. The maintainer sees the structure of the issue (which device, which call) but not the identifying details.
+**3. Redact all sensitive items (the choice the card starts on)** — `redacted`. Every §54.4 row applies, with the placeholders in the table. The maintainer sees the structure of the issue (which device, which call) but not the identifying details.
 
 **4. Let me edit the zip first** — deferred. The bundle is a plain ZIP saved where the user chooses, so editing it before attaching needs no feature.
 
