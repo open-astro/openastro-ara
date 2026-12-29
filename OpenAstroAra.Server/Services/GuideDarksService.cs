@@ -339,8 +339,8 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     /// <summary>How often Ara tries again to put back what a build could not.</summary>
     internal TimeSpan PutBackRetry { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How often it does so while the guide camera does not connect again. Each try takes the guider's equipment off and
-    /// on.</summary>
+    /// <summary>How often it does so while the guide camera does not connect again, or the guider does not let go of its equipment.
+    /// Each try takes that equipment off and on.</summary>
     internal TimeSpan CameraRetry { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>The build in flight (completed when none); tests wait on it.</summary>

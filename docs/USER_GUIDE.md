@@ -160,7 +160,7 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
   (or closes a cover that it can close, and leaves it as it was after), checks that no light gets in, and takes darks for the
   exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
   or 1×1, 2×2 or both, and the time follows your choice. Ara then guides only with what the darks
-  cover. **Stop** keeps the darks that you had; an older guider first finishes the frames of its current
+  cover. If a dark build that you started in the guider itself still runs, Ara ends that build first. **Stop** keeps the darks that you had; an older guider first finishes the frames of its current
   exposure. If the link to the guider drops during a build, the guider ends that build by itself. Where
   Ara can keep a copy of the darks that you had, it puts them back when the guider and its camera are connected again
   and nothing uses the guide camera. With the packages Ara cannot keep a copy, because the guider runs

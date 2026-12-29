@@ -6988,6 +6988,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The guider is not connected — connect it and try again.';
 
   @override
+  String get guiderCalOutOfStep =>
+      'The guider does not hold this profile\'s settings. Check the guider equipment and press “Apply to guider”, or reconnect the guider. Then try again.';
+
+  @override
   String get guiderCalRefused =>
       'The guider server rejected the request — stop any active capture and try again.';
 
@@ -21989,6 +21993,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guiderCalNotConnected =>
       'O guia não está conectado — conecte-o e tente de novo.';
+
+  @override
+  String get guiderCalOutOfStep =>
+      'O guia não está com as configurações deste perfil. Confira o equipamento do guia e toque em “Apply to guider”, ou reconecte o guia. Depois tente de novo.';
 
   @override
   String get guiderCalRefused =>
