@@ -238,7 +238,7 @@ class CiRunTimeTest(unittest.TestCase):
         packages = names.index("Linux packages and tarball")
         self.assertLess(max(map(names.index, gates)), packages)
         self.assertLess(packages, smoke)
-        self.assertIn("--dart-define=ARA_SMOKE=true\n", leg[names[smoke]])
+        self.assertIn("--dart-define=ARA_SMOKE=true)\n", leg[names[smoke]])
         self.assertNotIn("ARA_SMOKE", leg["flutter build (release)"])
         self.assertIn("check-linux-smoke.py no-start ", leg["Linux release bundle has no smoke start"])
 

@@ -418,6 +418,7 @@ jobs:
         run: |
           echo "::warning title=Release published, apt not started::${RELEASE_TAG} is published and complete. Only the start of the apt run failed. Do not tag again. The apt repository looks for new releases every few hours and will pick it up by itself."
 
+  # No analyzer and no unit tests here: ci.yml ran them on the commit that is tagged.
   linux-app:
     name: Build the Linux app and try it on each distro
     needs: build

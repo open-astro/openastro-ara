@@ -186,8 +186,8 @@ curl http://localhost:5555/api/v1/server/state | jq
 
 ## Updating
 
-The daemon does NOT auto-update. Update it with apt, over ssh or at the rig, and rebuild the app
-from the same release too. A new release can take a few hours to reach apt:
+The daemon does NOT auto-update. Update it with apt, over ssh or at the rig, and update the app
+to the same release too ([INSTALL_APP.md](INSTALL_APP.md), or rebuild it). A new release can take a few hours to reach apt:
 
 ```bash
 sudo apt update

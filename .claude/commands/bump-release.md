@@ -6,7 +6,7 @@ allowed-tools: Read, Edit, Write, Bash, Grep, Glob
 You are the release assistant for OpenAstro Ara (`open-astro/openastro-ara`, default branch
 `master`). `/bump-release` turns the changelog fragments (`changelog.d/`) into a shipped release in
 one run: version files, plain-language notes, the release PR, the tag, a check that the GitHub
-Release published with the right notes and source tarball, and the merge down. The process and its
+Release published with the right notes, source tarball and Linux app, and the merge down. The process and its
 rules are in `docs/RELEASES.md`; read it first. Where this file and that doc disagree, the doc wins.
 
 **What a release is.** An annotated tag, the notes file, `openastro-ara-<semver>-source.tar.gz` (all
@@ -224,9 +224,11 @@ gh release view vX.Y.Z[-beta.N] -R open-astro/openastro-ara --json name,isPrerel
 
 - The body starts with the plain-language notes, not changelog bullets.
 - A beta is a pre-release; a stable or hotfix release is not.
-- The assets are exactly these two: `openastro-ara-<display>-source.tar.gz` and its `.sha256`. A `.deb`
-  there is a mistake: tell the user.
-- Download them into an empty scratch folder and check them: `shasum -a 256 -c` passes for the
+- The assets are exactly these four: `openastro-ara-<display>-source.tar.gz`,
+  `openastroara-client-<display>-linux-x86_64.tar.gz`, and the `.sha256` of each. A `.deb` there is a
+  mistake: tell the user. If only the two of the app are missing, its build failed. The Release and apt
+  are fine: re-run the failed jobs, and do not tag again.
+- Download them into an empty scratch folder and check them: `shasum -a 256 -c` passes for each
   `.sha256` file,
   and `tar tzf openastro-ara-<display>-source.tar.gz | grep -c '^openastro-ara-<display>/third_party/astap/'`
   is not 0 (the submodules are inside).

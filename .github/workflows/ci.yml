@@ -1688,12 +1688,10 @@ jobs:
       # is gone: a step that needs it goes above.
       - name: flutter build (Linux smoke bundle)
         if: matrix.target == 'linux'
-        working-directory: client/openastroara_client
         run: |
           set -euo pipefail
-          flutter build linux --release --dart-define=ARA_SMOKE=true
-          # As in the release bundle: built only where there is a JDK, and used by nothing.
-          find build/linux/x64/release/bundle -name libdartjni.so -print -delete
+          (cd client/openastroara_client && flutter build linux --release --dart-define=ARA_SMOKE=true)
+          packaging/client/check-bundle.sh client/openastroara_client/build/linux/x64/release/bundle
 
       - name: Linux packages install, and the app draws the sky, in a clean container
         if: matrix.target == 'linux'
