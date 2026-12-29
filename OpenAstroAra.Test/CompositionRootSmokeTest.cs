@@ -585,7 +585,7 @@ namespace OpenAstroAra.Test {
         }
 
         [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
-        [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
+        [Test] public void The_dome_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IDomeRole, DomeService>();
         [Test] public void PlateSolve_camera_is_the_live_service() => AssertLive<IPlateSolveCamera, CameraService>();
         [Test] public void PlateSolve_filter_wheel_is_the_live_service() => AssertLive<IPlateSolveFilterWheel, FilterWheelRouter>();
         [Test] public void PlateSolve_mount_is_the_live_service() => AssertLive<IPlateSolveMount, TelescopeService>();
@@ -606,7 +606,8 @@ namespace OpenAstroAra.Test {
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
             AssertSame<IRotatorService, IRotatorMediator>();
             AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
-            AssertSame<IDomeService, IDomeMediator>();
+            AssertSame<IDomeService, OpenAstroAra.Sequencer.Connections.IDomeRole>();
+            AssertSame<IDomeService, IDomePort>();
         }
     }
 }

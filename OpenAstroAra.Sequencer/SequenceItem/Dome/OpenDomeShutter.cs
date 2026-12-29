@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -29,11 +29,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
     [JsonObject(MemberSerialization.OptIn)]
     public class OpenDomeShutter : SequenceItem, IValidatable {
 
-        public OpenDomeShutter(IDomeMediator domeMediator) {
-            this.domeMediator = domeMediator;
+        public OpenDomeShutter(IDomeRole dome) {
+            this.dome = dome;
         }
 
-        private OpenDomeShutter(OpenDomeShutter cloneMe) : this(cloneMe.domeMediator) {
+        private OpenDomeShutter(OpenDomeShutter cloneMe) : this(cloneMe.dome) {
             CopyMetaData(cloneMe);
         }
 
@@ -41,7 +41,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             return new OpenDomeShutter(this);
         }
 
-        private IDomeMediator domeMediator;
+        private readonly IDomeRole dome;
         private IList<string> issues = new List<string>();
 
         public IList<string> Issues {
@@ -53,17 +53,17 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            var success = await domeMediator.OpenShutter(token);
+            await dome.OpenShutterAsync(token);
 
-            var shutterState = domeMediator.GetInfo().ShutterStatus;
-            if (!success || shutterState != Equipment.Interfaces.ShutterState.ShutterOpen) {
-                throw new SequenceEntityFailedException($"Failed to open dome shutter. Current shutter state: {shutterState}");
+            var shutter = dome.GetReading().Shutter;
+            if (shutter != DomeShutter.Open) {
+                throw new SequenceEntityFailedException($"Failed to open dome shutter. Current shutter state: {shutter}");
             }
         }
 
         public bool Validate() {
             var i = new List<string>();
-            if (!domeMediator.GetInfo().Connected) {
+            if (!dome.GetReading().Connected) {
                 i.Add(Loc.Instance["LblDomeNotConnected"]);
             }
             Issues = i;

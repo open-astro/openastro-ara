@@ -22,6 +22,7 @@ using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Dome;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Endpoints;
@@ -49,6 +50,9 @@ namespace OpenAstroAra.Test {
             public double Az = 10;
             public bool IsSlewing;
             public bool CanAz = true;
+            // Set: the dome does not answer whether it can turn, or whether it turns.
+            public volatile bool CanAzFails;
+            public volatile bool SlewingFails;
             public bool Parked;
             public AscomShutter Shutter = AscomShutter.Open;
             public bool FailSlews;
@@ -57,13 +61,13 @@ namespace OpenAstroAra.Test {
             public int SlewCalls;
             public readonly List<double> Slews = new();
             public readonly List<string> Commands = new();
-            public bool Slewing => IsSlewing;
+            public bool Slewing => SlewingFails ? throw new InvalidOperationException("no answer") : IsSlewing;
             public double Azimuth => Az;
             public AscomShutter ShutterStatus => Shutter;
             public bool AtHome => false;
             public bool AtPark => Parked;
             public bool CanSetShutter => true;
-            public bool CanSetAzimuth => CanAz;
+            public bool CanSetAzimuth => CanAzFails ? throw new InvalidOperationException("no answer") : CanAz;
             public bool CanSyncAzimuth => true;
             public bool CanPark => true;
             public bool CanFindHome => true;
@@ -139,7 +143,7 @@ namespace OpenAstroAra.Test {
                 UtcNow = () => Now,
             };
             await _svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
-            await EventuallyAsync(() => ((IDomeMediator)_svc).GetInfo() is { Connected: true, CanSetAzimuth: true }, "the dome connect");
+            await EventuallyAsync(() => _svc.GetReading() is { Connected: true, CanSetAzimuth: true }, "the dome connect");
         }
 
         [TearDown]
@@ -160,7 +164,7 @@ namespace OpenAstroAra.Test {
 
         // The cached dome reading follows the device on the lifecycle's refresh tick.
         private Task CachedAzimuthAsync() =>
-            EventuallyAsync(() => Math.Abs(((IDomeMediator)_svc).GetInfo().Azimuth - _dome.Az) < 0.001, "the dome reading");
+            EventuallyAsync(() => _svc.GetStatus().AzimuthDeg is { } az && Math.Abs(az - _dome.Az) < 0.001, "the dome reading");
 
         private double Target() => _follower.GetSynchronizedDomeCoordinates(_mount).Azimuth.Degree;
 
@@ -256,13 +260,13 @@ namespace OpenAstroAra.Test {
         public async Task A_dome_that_is_slewing_or_moving_its_shutter_is_left_alone() {
             await PlaceDomeAtAsync(Target() + 30);
             _dome.IsSlewing = true;
-            await EventuallyAsync(() => ((IDomeMediator)_svc).GetInfo().Slewing, "the dome slewing");
+            await EventuallyAsync(() => _svc.GetStatus().Slewing == true, "the dome slewing");
             await _follower.TickAsync();
             Assert.That(_dome.Slews, Is.Empty, "a dome already turning (parking, homing, or a slew)");
 
             _dome.IsSlewing = false;
             _dome.Shutter = AscomShutter.Opening;
-            await EventuallyAsync(() => !((IDomeMediator)_svc).GetInfo().Slewing, "the slew ending");
+            await EventuallyAsync(() => _svc.GetStatus().Slewing == false, "the slew ending");
             await _follower.TickAsync();
             Assert.That(_dome.Slews, Is.Empty, "the shutter is moving");
         }
@@ -276,7 +280,7 @@ namespace OpenAstroAra.Test {
 
             _mount.Connected = true;
             await _svc.DisconnectAsync(null, CancellationToken.None);
-            await EventuallyAsync(() => !((IDomeMediator)_svc).GetInfo().Connected, "the disconnect");
+            await EventuallyAsync(() => !_svc.GetReading().Connected, "the disconnect");
             await _follower.TickAsync();
             Assert.That(_dome.Slews, Is.Empty);
             Assert.That(_follower.IsFollowing, Is.False);
@@ -307,10 +311,9 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_sequencers_dome_moves_turn_following_off_too() {
-            var mediator = _svc;
-            Assert.That(mediator.IsFollowingScope, Is.True);
-            await mediator.SlewToAzimuth(200, CancellationToken.None);
-            Assert.That(mediator.IsFollowingScope, Is.False, "a plan's Slew dome step");
+            Assert.That(_follower.IsFollowing, Is.True);
+            await _svc.SlewToAzimuthAsync(200, CancellationToken.None);
+            Assert.That(_follower.IsFollowing, Is.False, "a plan's Slew dome step");
         }
 
         [Test]
@@ -448,13 +451,79 @@ namespace OpenAstroAra.Test {
             // CanSetAzimuth is read once per connection: reconnect so the service sees the new capability.
             await _svc.DisconnectAsync(null, CancellationToken.None);
             await _svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
-            await EventuallyAsync(() => ((IDomeMediator)_svc).GetInfo().Connected, "the reconnect");
-            await EventuallyAsync(() => !((IDomeMediator)_svc).GetInfo().CanSetAzimuth && ((IDomeMediator)_svc).GetInfo().CanSetShutter, "the capabilities");
+            await EventuallyAsync(() => _svc.GetReading().Connected, "the reconnect");
+            await EventuallyAsync(() => _svc.GetStatus() is { CanSetAzimuth: false }, "the capabilities");
 
             await Assert.ThatAsync(() => _svc.SetFollowingAsync(true, CancellationToken.None),
                 Throws.InvalidOperationException.With.Message.Contains("cannot turn to an azimuth"));
-            Assert.That(await ((IDomeMediator)_svc).EnableFollowing(CancellationToken.None), Is.False);
+            var refused = await Assert.ThrowsAsync<EquipmentRefusedException>(() => _svc.EnableFollowingAsync(CancellationToken.None));
+            Assert.That(refused!.Cause, Is.EqualTo(EquipmentRefusalCause.NotSupported));
             Assert.That(_store.GetDomeSettings().FollowMount, Is.False);
+        }
+
+        // A dome says it only some time after a connect. Taken for "it cannot", one look in that time ended following for the night.
+        [Test]
+        public async Task Following_waits_for_a_dome_that_has_not_said_yet_whether_it_can_turn() {
+            _dome.CanAzFails = true;
+            await _svc.DisconnectForProfileSwitchAsync(CancellationToken.None);
+            await _svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await EventuallyAsync(() => _svc.GetStatus() is { CanSetShutter: true }, "the other capabilities");
+            await PlaceDomeAtAsync(Target() + 30);
+
+            await _follower.TickAsync();
+            Assert.That((_dome.SlewCalls, _store.GetDomeSettings().FollowMount), Is.EqualTo((0, true)));
+            await Assert.ThatAsync(() => _follower.Start(), Throws.InvalidOperationException.With.Message.Contains("has not said yet"));
+
+            _dome.CanAzFails = false;
+            await EventuallyAsync(() => _svc.GetStatus() is { CanSetAzimuth: true }, "the answer");
+            await _follower.TickAsync();
+            Assert.That(_dome.Slews, Has.Count.EqualTo(1));
+        }
+
+        [TestCase("does not say")]
+        [TestCase("with a failed shutter")]
+        public async Task A_dome_that_may_turn_gets_no_move_and_no_light_starts(string dome) {
+            await PlaceDomeAtAsync(Target());
+            _dome.SlewingFails = dome == "does not say";
+            _dome.IsSlewing = dome == "with a failed shutter";
+            _dome.Shutter = AscomShutter.Error;
+            await EventuallyAsync(() => _svc.GetStatus() is { Shutter: DomeShutter.Error, Slewing: not false }, "the reading");
+
+            var light = _follower.WaitForDomeSynchronization(CancellationToken.None);
+            await Task.Delay(100);
+            Assert.That(light.IsCompleted, Is.False, "it stands where it should, but it may be on its way");
+
+            _mount.Coordinates = new Coordinates(Angle.ByHours(14), Angle.ByDegree(-20), Epoch.JNOW);
+            await _follower.TickAsync();
+            Assert.That(_dome.SlewCalls, Is.Zero);
+            await light.WaitAsync(TimeSpan.FromSeconds(10)); // the profile's limit ends the wait
+        }
+
+        [Test]
+        public async Task A_dome_that_goes_away_before_the_follow_slew_shows_no_error_pill() {
+            var sink = new RecordingSink();
+            Notifier.Use(sink);
+            await PlaceDomeAtAsync(Target() + 30);
+            using var hold = new ManualResetEventSlim(false);
+            _dome.Hold = hold;
+            var sync = _follower.TriggerTelescopeSync(CancellationToken.None);
+            await EventuallyAsync(() => Volatile.Read(ref _dome.SlewCalls) == 1, "the sync's slew");
+            var tick = _follower.TickAsync(); // it waits for the sync
+
+            _svc.Dispose();
+            hold.Set();
+
+            await tick.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(await sync, Is.False);
+            Assert.That(sink.Seen.Where(s => s.IsError), Is.Empty);
+        }
+
+        [Test]
+        public async Task A_plan_that_cannot_let_the_dome_follow_hears_the_reason() {
+            _store.PutDomeSettings(DomeSettingsDto.Default);
+            var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => _svc.EnableFollowingAsync(CancellationToken.None));
+            Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotKnown));
+            Assert.That(ex.Message, Does.StartWith("The dome could not start to follow the mount. ").And.Contain("dome radius"));
         }
 
         [Test]
@@ -614,7 +683,7 @@ namespace OpenAstroAra.Test {
             selections.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new[] { otherDome });
             var reconnector = new Mock<IEquipmentReconnector>();
             reconnector.Setup(r => r.GetConnectionStateAsync(OpenAstroAra.Server.Contracts.DeviceType.Dome, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => ((IDomeMediator)_svc).GetInfo().Connected ? EquipmentConnectionState.Connected : EquipmentConnectionState.Disconnected);
+                .ReturnsAsync(() => _svc.GetReading().Connected ? EquipmentConnectionState.Connected : EquipmentConnectionState.Disconnected);
             var services = new Mock<IServiceProvider>();
             services.Setup(s => s.GetService(typeof(IDomeService))).Returns(_svc);
             return new ProfileDeviceSwitch(services.Object, selections.Object, reconnector.Object, _store,
@@ -630,7 +699,7 @@ namespace OpenAstroAra.Test {
 
             await deviceSwitch.ApplyAsync(CancellationToken.None);
 
-            await EventuallyAsync(() => !((IDomeMediator)_svc).GetInfo().Connected, "the switch's disconnect");
+            await EventuallyAsync(() => !_svc.GetReading().Connected, "the switch's disconnect");
             Assert.That(_store.GetDomeSettings().FollowMount, Is.True, "profile B's saved Follow the mount survives the switch");
         }
 
@@ -646,7 +715,7 @@ namespace OpenAstroAra.Test {
             using var deviceSwitch = ASwitchThatDropsTheDome();
 
             await deviceSwitch.ApplyAsync(CancellationToken.None);
-            await EventuallyAsync(() => !((IDomeMediator)_svc).GetInfo().Connected, "the switch's disconnect");
+            await EventuallyAsync(() => !_svc.GetReading().Connected, "the switch's disconnect");
             // The old dome's driver returns only after it is gone: a move still waiting for it would fail.
             hold.Set();
 

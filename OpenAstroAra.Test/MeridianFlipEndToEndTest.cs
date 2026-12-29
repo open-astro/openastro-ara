@@ -19,7 +19,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces;
@@ -388,8 +387,8 @@ namespace OpenAstroAra.Test {
             camera.Setup(c => c.GetReading()).Returns(new CameraReading(true));
             var focuser = new Mock<IFocuserRole>();
             focuser.Setup(f => f.GetReading()).Returns(new FocuserReading(true, 8.0));
-            var dome = new Mock<IDomeMediator>();
-            dome.Setup(d => d.GetInfo()).Returns(new DomeInfo { Connected = false });
+            var dome = new Mock<IDomeRole>();
+            dome.Setup(d => d.GetReading()).Returns(default(DomeReading));
 
             var notifications = new Mock<INotificationService>();
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))

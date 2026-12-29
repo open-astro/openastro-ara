@@ -12,6 +12,7 @@
 
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -125,7 +126,8 @@ namespace OpenAstroAra.Test {
         public FakeMountRig Mount { get; private set; } = null!;
         public SlowDome Shutter { get; private set; } = null!;
         public DomeService Dome { get; private set; } = null!;
-        public ShutterState Reads => ((IDomeMediator)Dome).GetInfo() is { Connected: true } dome ? dome.ShutterStatus : ShutterState.ShutterNone;
+        /// <summary>Null = not connected.</summary>
+        public DomeShutter? Reads => Dome.GetReading() is { Connected: true } dome ? dome.Shutter : null;
 
         public static async Task<RealMountAndDome> ConnectAsync() {
             var gear = new RealMountAndDome();
@@ -144,15 +146,15 @@ namespace OpenAstroAra.Test {
             Shutter.ComesBack();
             await Dome.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("dome", "Roll-off", OpenAstroAra.Server.Contracts.DeviceType.Dome, "127.0.0.1", "127.0.0.1", 1, 0, false)),
                 null, CancellationToken.None);
-            await FakeMountRig.WaitForAsync(() => ((IDomeMediator)Dome).GetInfo() is { Connected: true, CanSetShutter: true, ShutterStatus: not ShutterState.ShutterError }, "the dome");
+            await FakeMountRig.WaitForAsync(() => Dome.GetStatus() is { CanSetShutter: true, Shutter: not (DomeShutter.Unknown or DomeShutter.Error) }, "the dome");
         }
 
-        public async Task ByHandAsync(AscomShutter shutter, ShutterState reads) {
+        public async Task ByHandAsync(AscomShutter shutter, DomeShutter reads) {
             Shutter.ByHand(shutter);
             await DomeReadsAsync(reads);
         }
 
-        public Task DomeReadsAsync(ShutterState shutter) => FakeMountRig.WaitForAsync(() => Reads == shutter, "the dome to read " + shutter);
+        public Task DomeReadsAsync(DomeShutter? shutter) => FakeMountRig.WaitForAsync(() => Reads == shutter, "the dome to read " + (shutter?.ToString() ?? "not connected"));
 
         public void Dispose() {
             Mount.Dispose();
