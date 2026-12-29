@@ -1543,6 +1543,35 @@ namespace OpenAstroAra.Test {
             await WaitForTerminalAsync(svc, id);
         }
 
+        // #2344 — a watch that stopped the mount looks again after each of these: the plan's go-to turns tracking on.
+        [Test]
+        public async Task A_start_a_persons_Resume_and_a_resume_by_Ara_each_count_as_a_run_set_going() {
+            var id = Guid.NewGuid();
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(WaitAnHour())), new RecordingWsBroadcaster());
+            Assert.That(svc.RunsSetGoing, Is.Zero);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(1), "a start");
+
+            var paused = await svc.PauseActiveRunsAsync(CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(1), "a pause is none");
+            await svc.ResumeRunsAsync(paused, CancellationToken.None);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(2), "a resume by Ara");
+
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(3), "a person's Resume");
+
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(3), "a Resume of a run that ended sets nothing going");
+            svc.NoteRecenterEnded();
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(4), "a re-center turned tracking on");
+        }
+
         [Test]
         public async Task PauseActiveRunsAsync_pauses_the_running_run_and_ResumeRunsAsync_releases_it() {
             // §35 safety bulk pause/resume: PauseActiveRunsAsync arms the gate on the

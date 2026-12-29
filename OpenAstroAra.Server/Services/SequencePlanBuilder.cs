@@ -47,7 +47,9 @@ internal static class SequencePlanBuilder {
                 continue;
             }
             targets.Add(Entry(entry));
-            if (current is null && SequencerService.CollectLeaves(entry).Any(l => l.Status == SequenceEntityStatus.RUNNING)) {
+            // A pause lands between two steps: no leaf runs then, and a target that Skip target can end is still in hand.
+            if (current is null && (SequencerService.HoldsRunningTarget(entry)
+                    || SequencerService.CollectLeaves(entry).Any(l => l.Status == SequenceEntityStatus.RUNNING))) {
                 current = entry.Name;
             }
         }

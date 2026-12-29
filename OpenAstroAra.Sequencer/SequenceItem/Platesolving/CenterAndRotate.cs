@@ -14,6 +14,7 @@
 
 using Newtonsoft.Json;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -137,10 +138,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         private bool RotatorIsMissing() =>
             connections?.IsKnown(EquipmentRole.Rotator) == true && !connections.IsDisconnectedByUser(EquipmentRole.Rotator);
 
-        private static async Task WaitForTheCameraTurn(PauseGate gate, CameraTurn turn, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task WaitForTheCameraTurn(PauseGate gate, CameraTurn turn, IProgress<ApplicationStatus> progress, CancellationToken token) {
             Logger.Warning($"Center-and-rotate: {turn.Text} (plan {turn.PositionAngleDeg:0.##}°, camera {turn.CameraAngleDeg:0.##}°, tolerance {turn.ToleranceDeg:0.##}°)");
             progress?.Report(new ApplicationStatus() { Status = turn.Text });
-            gate.CameraTurns.Ask(turn);
+            gate.CameraTurns.Ask(turn, () => Parent?.Status != SequenceEntityStatus.RUNNING);
             try {
                 gate.RequestPause(PauseKind.AwaitingUser);
                 await gate.WaitWhilePausedAsync(token);

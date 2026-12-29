@@ -122,6 +122,14 @@ public interface ISequencerService {
     /// <summary>When the user last pressed Resume on a run; null when they have not. Equipment faults before it no
     /// longer count towards "this device keeps failing".</summary>
     DateTimeOffset? LastUserResumeUtc => null;
+
+    /// <summary>#2344 — how many times a run was started or taken on again, by a person or by Ara, and how many times a
+    /// re-center for a run ended. Each time a go-to may have turned tracking on, or may do so next: a watch that stopped the mount has to
+    /// look again.</summary>
+    long RunsSetGoing => 0;
+
+    /// <summary>#2344 — a re-center for a run that waits has ended, whatever came of it (<see cref="RunsSetGoing"/>).</summary>
+    void NoteRecenterEnded() { }
     /// <summary>#1875 — the queued plan: from the running tree while a run exists, else from the stored body; null for an unknown sequence.</summary>
     Task<SequencePlanDto?> GetPlanAsync(Guid id, CancellationToken ct);
     Task<OperationAcceptedDto> StartAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, CancellationToken ct);

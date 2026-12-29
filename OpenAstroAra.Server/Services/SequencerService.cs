@@ -229,6 +229,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return false;
         }
         PruneTerminalRuns();
+        Interlocked.Increment(ref _runsSetGoing);
 
         // Assign the worker synchronously — before any await — so
         // IHostedService.StopAsync always finds a Worker to await (closes the
@@ -416,6 +417,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     private long _lastUserResumeTicks;
 
+    private long _runsSetGoing;
+
+    public long RunsSetGoing => Interlocked.Read(ref _runsSetGoing);
+
+    public void NoteRecenterEnded() => Interlocked.Increment(ref _runsSetGoing);
+
     public DateTimeOffset? LastUserResumeUtc =>
         Interlocked.Read(ref _lastUserResumeTicks) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
@@ -507,6 +514,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // BOTH paused flavors — a §58.12 awaiting-user pause is cleared by
             // the same explicit user command (that IS the user coming back).
             var takenOn = TakeOnForUser(run, SequenceRunState.Paused) || TakeOnForUser(run, SequenceRunState.PausedAwaitingUser);
+            if (takenOn || run.State == SequenceRunState.Running) { // or a pause that had not landed yet is taken back
+                Interlocked.Increment(ref _runsSetGoing);
+            }
             if (takenOn) {
                 run.SetDescription(GuiderIsStarting(id) ? WaitsForGuiderDescription : ResumedDescription);
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
@@ -619,6 +629,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // Pause, or for a parallel step that needs the user meanwhile (RunState.EndResumeRefinement).
             return;
         }
+        run.Gate.CameraTurns.WithdrawIfOver();
         var kind = run.Gate.PendingKind;
         var target = kind >= OpenAstroAra.Sequencer.Utility.PauseKind.Prompt
             ? SequenceRunState.PausedAwaitingUser
@@ -637,6 +648,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         } else if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser && run.State == SequenceRunState.PausedAwaitingUser) {
             // #1712 — a plan's prompt already holds the run there with no clock; a failure still starts it (repeats join).
             StartShutdownClock(sequenceId, run);
+            SayTheCameraQuestionIsOver(sequenceId, run);
         }
     }
 
@@ -671,6 +683,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             StartShutdownClock(id, run);
         }
         var turn = run.CameraTurn is not null ? run.Gate.CameraTurns.Pending : null;
+        run.AskedForTheCamera = turn is not null;
         if (turn is not null) {
             ForgetTheLastRotationReadout(id);
         }
@@ -729,11 +742,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (child.Status != SequenceEntityStatus.RUNNING) {
                 continue;
             }
-            return child is IDeepSkyObjectContainer || OpenAstroAra.Sequencer.Utility.ItemUtility.CarriesTarget(child)
-                || IsFlatsOrCalibration(child) ? child : RunningTarget(child);
+            return CanBeSkippedAsATarget(child) ? child : RunningTarget(child);
         }
         return null;
     }
+
+    /// <summary>Whether <paramref name="block"/> runs now and is, or holds, the target that Skip target ends.</summary>
+    internal static bool HoldsRunningTarget(ISequenceContainer block) =>
+        block.Status == SequenceEntityStatus.RUNNING && (CanBeSkippedAsATarget(block) || RunningTarget(block) is not null);
+
+    private static bool CanBeSkippedAsATarget(ISequenceContainer block) =>
+        block is IDeepSkyObjectContainer || OpenAstroAra.Sequencer.Utility.ItemUtility.CarriesTarget(block) || IsFlatsOrCalibration(block);
 
     /// <summary>The blocks after the targets (ADR 0010 rule 4), found by their name: they need no guiding.</summary>
     private static bool IsFlatsOrCalibration(ISequenceContainer block) => block.Name is "Flats" or "Calibration";
@@ -920,6 +939,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // Pause was requested but the run never reached a boundary — the
                 // disarm below genuinely un-pauses it, so it counts as released.
                 released = true;
+            }
+            if (released) {
+                Interlocked.Increment(ref _runsSetGoing);
             }
             // Always disarm — also cancels a pause that was requested but never
             // reached a boundary; harmless on terminal runs (which don't count:
@@ -2800,6 +2822,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
             return FlipStatus(top, target, remaining, DateTimeOffset.UtcNow);
         }
+
+        /// <summary>#2344 — the last pause was announced with a question about the camera.</summary>
+        public bool AskedForTheCamera { get; set; }
 
         /// <summary>#2344 — what the run asks about the camera's angle, while it waits for that.</summary>
         public SequenceCameraTurnDto? CameraTurn => State == SequenceRunState.PausedAwaitingUser && Gate.CameraTurns.Pending is { } t

@@ -111,7 +111,8 @@ namespace OpenAstroAra.Test {
             var (svc, id) = await Running(Target("M31"), Target("M42"));
             await When(svc, id, s => s.CurrentBlockName == "M31");
             await svc.PauseAsync(id, null, CancellationToken.None);
-            await When(svc, id, s => s.State == SequenceRunState.Paused);
+            var paused = await When(svc, id, s => s.State == SequenceRunState.Paused);
+            Assert.That(paused?.CurrentBlockName, Is.EqualTo("M31"), "the app offers Skip this target only while it knows the target");
 
             Assert.That(await svc.SkipTargetAsync(id, null, CancellationToken.None), Is.Not.Null);
             await Task.Delay(200);
@@ -122,6 +123,23 @@ namespace OpenAstroAra.Test {
             await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: false, Refocus: false), null, CancellationToken.None);
             var now = await When(svc, id, s => s.CurrentBlockName is not null);
             Assert.That(now?.CurrentBlockName, Is.EqualTo("M42"));
+            await svc.AbortAsync(id, null, CancellationToken.None);
+        }
+
+        // An imported N.I.N.A. plan holds its targets in an area container, which runs on after the skip.
+        [Test]
+        public async Task A_paused_plan_names_no_block_when_there_is_no_target_to_skip() {
+            var targets = new SequentialContainer { Name = "Targets" };
+            targets.Add(Target("M31"));
+            targets.Add(Target("M42"));
+            var (svc, id) = await Running(targets);
+            await When(svc, id, s => s.CurrentBlockName == "Targets");
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            Assert.That((await When(svc, id, s => s.State == SequenceRunState.Paused))?.CurrentBlockName, Is.EqualTo("Targets"));
+
+            await svc.SkipTargetAsync(id, null, CancellationToken.None);
+
+            Assert.That((await When(svc, id, s => s.CurrentBlockName is null))?.CurrentBlockName, Is.Null, "a second skip has nothing to end");
             await svc.AbortAsync(id, null, CancellationToken.None);
         }
 

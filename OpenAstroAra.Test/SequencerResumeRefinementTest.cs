@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
@@ -228,6 +229,47 @@ namespace OpenAstroAra.Test {
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Exactly(2), "the held pause kept its target for the next Resume");
+        }
+
+        // #2344 — the stop before the meridian does not end the re-center: its next go-to turned tracking on again, and the watch
+        // had used its one stop.
+        [Test]
+        public async Task A_mount_that_the_meridian_stop_stopped_during_the_re_center_is_stopped_again_after_it() {
+            var id = Guid.NewGuid();
+            var info = new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo {
+                Connected = true, TrackingEnabled = true, SiderealTime = 3.25, Coordinates = new Coordinates(Angle.ByHours(3.4), Angle.ByDegree(30), Epoch.JNOW),
+            };
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(info);
+            mount.Setup(m => m.SetTrackingEnabled(false)).Callback(() => info.TrackingEnabled = false).Returns(true);
+            var solving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (svc, _, _) = BuildService(id, async _ => {
+                solving.TrySetResult();
+                await hold.Task;
+                info.TrackingEnabled = true; // the re-slew
+                return new PlateSolveResult { Success = true };
+            });
+            var profiles = new InMemoryProfileStore();
+            profiles.PutSafetyPolicies(profiles.GetSafetyPolicies() with { MeridianFlipAuto = false, StopBeforeMeridianMin = 10 });
+            using var watch = new MeridianStopWatch(profiles, mount.Object, () => svc, null, NullLogger<MeridianStopWatch>.Instance);
+            await PauseAtBoundaryAsync(svc, id);
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            await solving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            await watch.TickAsync(CancellationToken.None);
+            Assert.That(info.TrackingEnabled, Is.False, "9 minutes before the meridian");
+            hold.SetResult();
+            for (var i = 0; i < 250 && (await svc.GetRunStateAsync(id, CancellationToken.None))?.State != SequenceRunState.Paused; i++) {
+                await Task.Delay(20);
+            }
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Paused));
+            Assert.That(info.TrackingEnabled, Is.True, "the paused mount tracks");
+            await watch.TickAsync(CancellationToken.None);
+
+            Assert.That(info.TrackingEnabled, Is.False);
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
         }
 
         [Test]
