@@ -98,7 +98,9 @@ begin
   WizardForm.StatusLabel.Caption := 'Installing Microsoft Edge WebView2 for the sky map...';
   ExtractTemporaryFile('webview2.exe');
   if not Exec(ExpandConstant('{tmp}\webview2.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then
-    Log('The installer of WebView2 did not start: ' + SysErrorMessage(Code));
+    Log('The installer of WebView2 did not start: ' + SysErrorMessage(Code))
+  else
+    Log('The installer of WebView2 ended with ' + IntToStr(Code));
   if not HasWebView2 then
     SuppressibleMsgBox('Ara is installed, but Microsoft Edge WebView2 is not. The sky map needs it.' + #13#10#13#10 +
       'Connect this computer to the internet and run this installer again.', mbInformation, MB_OK, IDOK);

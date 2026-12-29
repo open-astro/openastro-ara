@@ -18,7 +18,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
-$bundlePath = (Resolve-Path $Bundle).Path
+$bundles = @(Resolve-Path $Bundle)
+if ($bundles.Count -ne 1) { throw "$Bundle is $($bundles.Count) folders: name one" }
+$bundlePath = $bundles[0].Path
 $outPath = (New-Item -ItemType Directory -Force $Out).FullName
 
 # The kind of computer, from the header of the program.
@@ -37,14 +39,14 @@ if ($LASTEXITCODE) { throw 'scripts/version.py failed' }
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $studio = & $vswhere -latest -products * -property installationPath
 $runtime = Get-Item "$studio\VC\Redist\MSVC\*\$arch\Microsoft.VC*.CRT" |
-  Sort-Object { (Get-Item "$_\vcruntime140.dll").VersionInfo.FileVersionRaw } | Select-Object -Last 1
+  Sort-Object { (Get-Item "$($_.FullName)\vcruntime140.dll").VersionInfo.FileVersionRaw } | Select-Object -Last 1
 if (-not $runtime) { throw "Visual Studio has no $arch C++ runtime" }
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 is not installed: winget install JRSoftware.InnoSetup' }
 
-$work = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "ara-installer-$([Guid]::NewGuid())")
+$work = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "ara-installer-$([Guid]::NewGuid())")).FullName
 try {
   # Microsoft changes this file in place, so its signature is checked and not a checksum.
   $webview2 = "$work\webview2.exe"
@@ -54,7 +56,7 @@ try {
     throw "the WebView2 installer is not signed by Microsoft: $($signature.Status)"
   }
 
-  $arguments = @('/Qp', "/DBundle=$bundlePath", "/DRuntime=$runtime", "/DWebView2=$webview2", "/DOut=$outPath", "/DVersion=$version", "/DArch=$arch")
+  $arguments = @('/Qp', "/DBundle=$bundlePath", "/DRuntime=$($runtime.FullName)", "/DWebView2=$webview2", "/DOut=$outPath", "/DVersion=$version", "/DArch=$arch")
   if ($env:ARA_SIGN_COMMAND) { $arguments += '/DSign', "/Sara=$env:ARA_SIGN_COMMAND" }
   & $iscc @arguments "$PSScriptRoot\openastroara.iss"
   if ($LASTEXITCODE) { throw 'Inno Setup failed' }

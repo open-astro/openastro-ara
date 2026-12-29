@@ -1691,9 +1691,10 @@ jobs:
           fi
 
       # #2398: made, tried on this runner and then gone with it, like the Linux packages below.
+      # Windows PowerShell, because each Windows has it and RUNNING.md uses it.
       - name: Windows installer
         if: startsWith(matrix.target, 'windows')
-        shell: pwsh
+        shell: powershell
         run: packaging\client\windows\build.ps1 "client\openastroara_client\build\windows\*\runner\Release" "$env:RUNNER_TEMP\windows-installer"
 
       - name: Windows installer installs, and the app stays up
