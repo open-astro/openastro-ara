@@ -198,9 +198,10 @@ namespace OpenAstroAra.Test {
             profile.Setup(p => p.GetSafetyPolicies()).Returns(SafetyWith("pause"));
             profile.Setup(p => p.GetNotificationsSettings()).Returns(NotificationsWith(onDiskSpaceLow: false));
 
+            var runs = new List<Guid> { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
             var sequencer = new Mock<ISequencerService>();
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new List<Guid> { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() });
+                .ReturnsAsync(runs);
 
             DiagnosticEventDto? captured = null;
             var diagnostics = new Mock<IDiagnosticsService>();
@@ -221,6 +222,7 @@ namespace OpenAstroAra.Test {
             await monitor.EmitTransitionAsync(DiskSpaceLevel.Low, DiskSpaceLevel.Critical, 1 * Gib, "/mnt/data", CancellationToken.None);
 
             sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            sequencer.Verify(s => s.LeaveToThePerson(runs, false), Times.Once, "nothing frees the disk but a person (#2406)");
             sequencer.Verify(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never, "pause never aborts");
             Assert.That(captured, Is.Not.Null);
             Assert.That(captured!.AutoActionTaken, Is.True);

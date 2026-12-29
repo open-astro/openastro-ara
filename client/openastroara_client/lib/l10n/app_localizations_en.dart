@@ -10865,6 +10865,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get limitStoppedPlanWaits =>
+      'Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.';
+
+  @override
+  String get limitNotStoppedPlanWaits =>
+      'The mount didn\'t stop tracking before the meridian while the plan waits for you. Stop it by hand.';
+
+  @override
   String get limitPlanPaused => 'Plan paused.';
 
   @override
@@ -11431,6 +11439,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
       'You can start them from Calibration when the other plan is over.';
+
+  @override
+  String get noticeMeridianPlanWaits =>
+      'Tracking stopped before the meridian: the plan waits for you';
+
+  @override
+  String get noticeMeridianNotStopped =>
+      'The mount did NOT stop tracking before the meridian';
 
   @override
   String get rigNoticesReview => 'Review';

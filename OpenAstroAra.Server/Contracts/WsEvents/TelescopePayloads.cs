@@ -30,8 +30,10 @@ public sealed record TelescopeSlewCompletePayload(double? FinalRaHours, double? 
 public sealed record TelescopeSlewAbortedPayload(double? HaltedRaHours, double? HaltedDecDegrees, string Reason);
 
 /// <summary>Payload of <c>telescope.limit_reached</c> (#2044). <c>limit</c> names the limit that tripped: today only
-/// <c>stop_before_meridian</c> (the flip is off and the meridian is <c>minutes</c> away). <c>tracking_stopped</c> is
+/// <c>stop_before_meridian</c> (the meridian is <c>minutes</c> or less away, and the flip is off or the plan waits for a
+/// person). <c>tracking_stopped</c> is
 /// false when the mount did not take the tracking-off command. <c>runs_paused</c> counts the runs a pause was asked
-/// on (0 with no plan running). <c>detail</c> is the English sentence.</summary>
+/// on (0 with no plan running). <c>detail</c> is the English sentence. <c>plan_waits</c> (#2406): the flip is on and the plan
+/// waits for a person; their Resume turns tracking on and flips first.</summary>
 public sealed record TelescopeLimitReachedPayload(
-    string Limit, int Minutes, bool TrackingStopped, int RunsPaused, string Detail);
+    string Limit, int Minutes, bool TrackingStopped, int RunsPaused, string Detail, bool? PlanWaits = null);

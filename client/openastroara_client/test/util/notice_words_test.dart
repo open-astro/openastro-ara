@@ -63,8 +63,31 @@ void main() {
     expect(noticeWords(pt, replaced(null)).message, "The rig's words.", reason: 'no values, no sentence with them');
   });
 
+  test('a stop before the meridian while the plan waits: the notice says to press Resume, in both languages', () {
+    AraNotification stop({required bool taken}) => AraNotification.fromJson({
+      'title': "The rig's title",
+      'message': "The rig's words.",
+      'related_entity_type': 'condition',
+      'related_entity_id': 'mount.meridian_limit',
+      'payload': {'plan_waits': true, 'tracking_stopped': taken},
+    });
+    expect(noticeWords(en, stop(taken: true)), (
+      title: 'Tracking stopped before the meridian: the plan waits for you',
+      message:
+          "Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame. Ara didn't move the mount.",
+    ));
+    expect(noticeWords(pt, stop(taken: true)).title, 'Rastreamento parado antes do meridiano: o plano espera por você');
+    expect(noticeWords(pt, stop(taken: true)).message, contains('Toque em Retomar para continuar'));
+    expect(noticeWords(en, stop(taken: false)).title, 'The mount did NOT stop tracking before the meridian');
+    expect(noticeWords(pt, stop(taken: false)), (
+      title: 'A montagem NÃO parou de rastrear antes do meridiano',
+      message:
+          'A montagem não parou de rastrear antes do meridiano enquanto o plano espera por você. Pare-a manualmente. O Ara não moveu a montagem.',
+    ));
+  });
+
   test("a notice the app has no words for keeps the rig's own", () {
-    for (final condition in [null, 'guider.link']) {
+    for (final condition in [null, 'guider.link', 'mount.meridian_limit']) {
       expect(noticeWords(pt, notice(condition)), (title: "The rig's title", message: "The rig's words."));
     }
   });

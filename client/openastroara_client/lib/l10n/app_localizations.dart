@@ -17613,6 +17613,18 @@ abstract class AppLocalizations {
   /// **'The mount didn\'t stop tracking {n} min before the meridian. Stop it by hand.'**
   String limitNotStoppedMeridian(int n);
 
+  /// Error pill and notification (#2406): the meridian flip is on, the plan waits for the person, and the rig stopped tracking before the meridian. Resume is the button
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.'**
+  String get limitStoppedPlanWaits;
+
+  /// As limitStoppedPlanWaits, when the mount did not take the stop
+  ///
+  /// In en, this message translates to:
+  /// **'The mount didn\'t stop tracking before the meridian while the plan waits for you. Stop it by hand.'**
+  String get limitNotStoppedPlanWaits;
+
   /// Added to the meridian stop pill when the plan was paused
   ///
   /// In en, this message translates to:
@@ -18437,6 +18449,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can start them from Calibration when the other plan is over.'**
   String get noticeSkyFlatsOtherPlanDetail;
+
+  /// Title of the notification with limitStoppedPlanWaits under it
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking stopped before the meridian: the plan waits for you'**
+  String get noticeMeridianPlanWaits;
+
+  /// Title of the notification with limitNotStoppedPlanWaits under it
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did NOT stop tracking before the meridian'**
+  String get noticeMeridianNotStopped;
 
   /// Button on a message: opens the list of the rig's notifications
   ///

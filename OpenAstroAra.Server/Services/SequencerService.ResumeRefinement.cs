@@ -66,12 +66,26 @@ public sealed partial class SequencerService {
     /// (options declined it, the plan moved past the paused target, no centering
     /// service is wired, or another refinement already owns the release).
     /// </summary>
+    private bool TryBeginResumeRefinement(Guid id, RunState run, SequenceResumeRequestDto? request) {
+        if (WantsRefinement(id, run, request) is not { } wanted) {
+            return false;
+        }
+        if (!run.TryClaimResumeRefinement()) {
+            LogResumeRefinementSkipped(id, "another refinement already owns the gate release");
+            return false;
+        }
+
+        _ = Task.Run(() => ResumeRefinementAsync(id, run, wanted.Target, wanted.Recenter, wanted.Refocus), CancellationToken.None);
+        return true;
+    }
+
+    /// <summary>What <paramref name="request"/> asks for before the plan goes on, and can be done; null = nothing.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The resolver probes run on the request path between the resume CAS and the gate release; any escape would fail the HTTP request with the gate never released. A probe fault degrades to plain-resume. CA1031's log-and-recover boundary applies.")]
-    private bool TryBeginResumeRefinement(Guid id, RunState run, SequenceResumeRequestDto? request) {
+    private (ISequenceContainer Target, bool Recenter, bool Refocus)? WantsRefinement(Guid id, RunState run, SequenceResumeRequestDto? request) {
         var recenter = request?.Recenter ?? true;
         var refocus = request?.Refocus ?? false;
-        if (!recenter && !refocus) return false;
+        if (!recenter && !refocus) return null;
         // #1890 — every skip below says why; a silent skip hid a broken refinement for a whole night.
 
         // Consume the pause snapshot regardless of outcome — it describes THIS
@@ -80,14 +94,14 @@ public sealed partial class SequencerService {
         run.PausedTarget = null;
         if (paused is null) {
             LogResumeRefinementSkipped(id, "no target was found at the pause");
-            return false;
+            return null;
         }
         var current = run.Root is ISequenceContainer root ? FindActiveTarget(root) : null;
         if (!ReferenceEquals(paused, current)) {
             // The plan moved on (or the target finished) — a re-center here
             // would slew BACKWARDS to the old target.
             LogResumeRefinementSkipped(id, "the plan moved on from the paused target");
-            return false;
+            return null;
         }
         // Resolver probes are guarded here too (review #873 r3): this runs
         // synchronously inside ResumeAsync AFTER the Paused→Running CAS but
@@ -101,19 +115,13 @@ public sealed partial class SequencerService {
             wantsFocus = refocus && _autofocusResolver?.Invoke() is not null;
         } catch (Exception ex) {
             LogResumeRefinementProbeFailed(ex, id);
-            return false;
+            return null;
         }
         if (!wantsCentering && !wantsFocus) {
             LogResumeRefinementSkipped(id, "no centering or autofocus service is wired for what was asked");
-            return false;
+            return null;
         }
-        if (!run.TryClaimResumeRefinement()) {
-            LogResumeRefinementSkipped(id, "another refinement already owns the gate release");
-            return false;
-        }
-
-        _ = Task.Run(() => ResumeRefinementAsync(id, run, paused, wantsCentering, wantsFocus), CancellationToken.None);
-        return true;
+        return (paused, wantsCentering, wantsFocus);
     }
 
     private async Task ResumeRefinementAsync(Guid id, RunState run, ISequenceContainer target, bool recenter, bool refocus) {
@@ -302,7 +310,7 @@ public sealed partial class SequencerService {
         if (run.EndResumeRefinement(target) is { } heldAs) {
             LogResumeRefinementEndedPaused(id);
             // The words of the step that needs the user stay ("… press Resume to try again").
-            if (heldAs == OpenAstroAra.Sequencer.Utility.PauseKind.User || run.CurrentInstructionDescription == ResumedDescription) {
+            if (heldAs == OpenAstroAra.Sequencer.Utility.PauseKind.User || run.CurrentInstructionDescription is ResumedDescription or TrackingOnDescription) {
                 run.SetDescription(PausedDescription);
             }
             AnnouncePause(id, run, needsUser: heldAs == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);

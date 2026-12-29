@@ -124,6 +124,7 @@ namespace OpenAstroAra.Test {
             telescope.Verify(t => t.SetTrackingEnabled(true), Times.Never);
             guider.Verify(g => g.StopGuidingAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
             sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            sequencer.Verify(s => s.LeaveToThePerson(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), false), Times.Once, "only the person ends this pause (#2406)");
             Assert.That(published, Has.Count.EqualTo(1));
             Assert.Multiple(() => {
                 Assert.That(published[0].Severity, Is.EqualTo(NotificationSeverity.Critical));

@@ -20,6 +20,7 @@ Map<String, Object?> _notice(
   String severity = 'warning',
   String? condition,
   String message = 'What Ara did about it.',
+  Map<String, Object?>? payload,
 }) => {
   'id': id,
   'posted_utc': DateTime.now().toUtc().toIso8601String(),
@@ -31,6 +32,7 @@ Map<String, Object?> _notice(
   'dismissed': false,
   'related_entity_type': condition == null ? null : 'condition',
   'related_entity_id': condition,
+  'payload': payload,
 };
 
 const _path = '/api/v1/notifications';
@@ -124,6 +126,40 @@ void main() {
       expect(find.textContaining('Tarde demais para os flats de crepúsculo').hitTestable(), findsOneWidget);
       expect(find.textContaining('o telescópio não se moveu').hitTestable(), findsOneWidget);
       expect(find.textContaining('Too late'), findsNothing);
+      if (look == Look.full) {
+        await tester.tap(find.byTooltip('Fechar notificações'));
+        await settle(tester);
+      }
+      await closeLook(tester, shell);
+    });
+  }
+
+  // #2406 — the flip is on, and the plan waits for the person.
+  for (final look in Look.values) {
+    testWidgets('${look.title}: a stop before the meridian while the plan waits is said in the language of the app', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      final shell = await showLook(tester, look, rig, socket: link.call);
+      shell.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      await settle(tester);
+      rig.answers[_path] = _list([
+        _notice(
+          'a',
+          'Tracking stopped before the meridian: the plan waits for you',
+          severity: 'critical',
+          condition: 'mount.meridian_limit',
+          payload: {'plan_waits': true, 'tracking_stopped': true},
+        ),
+      ]);
+      link.send('notification.posted', {'id': 'a', 'severity': 'critical'});
+      await settle(tester);
+      if (look == Look.full) {
+        await tester.tap(find.byTooltip('1 notificação não lida'));
+        await settle(tester);
+      }
+      expect(find.textContaining('Rastreamento parado antes do meridiano: o plano espera por você').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Toque em Retomar para continuar').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Tracking stopped'), findsNothing);
       if (look == Look.full) {
         await tester.tap(find.byTooltip('Fechar notificações'));
         await settle(tester);

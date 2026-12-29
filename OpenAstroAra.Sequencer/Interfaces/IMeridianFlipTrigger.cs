@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.Trigger;
 using System;
 using System.Collections.Generic;
@@ -68,5 +69,14 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         /// <see cref="ISequenceTrigger.ShouldTrigger"/>, less guiding owed: Resume's own go-to reads it to put a
         /// flip that is still due before its plate solve, and guiding that is owed is no reason to skip that solve.</summary>
         bool FlipDueNow();
+
+        /// <summary>#2406 — the mount points at a place that crosses the meridian before the plan's target does, as after a person moved
+        /// it. A flip that is due for that place is refused: the target is still on the side the mount is on.</summary>
+        bool TargetCrossesAfterTheMount();
+
+        /// <summary>#2406 — <see cref="FlipDueNow"/>, less a flip that the go-to of <paramref name="nextItem"/> makes needless. With a
+        /// go-to in <paramref name="nextItem"/> that leads close by, the flip goes to its target. For the engine alone, which runs
+        /// the trigger straight after a true.</summary>
+        bool FlipDueBefore(ISequenceItem? nextItem);
     }
 }

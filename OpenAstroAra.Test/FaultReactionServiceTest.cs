@@ -398,6 +398,7 @@ namespace OpenAstroAra.Test {
             var payload = ActionPayload("escalated");
             Assert.That(payload.GetProperty("terminal").GetString(), Is.EqualTo("pause_sequence"));
             Assert.That(payload.GetProperty("paused_runs").GetInt32(), Is.EqualTo(1));
+            sequencer.Verify(s => s.LeaveToThePerson(new List<Guid> { run }, false), Times.Once, "no reaction takes it on again (#2406)");
             telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never,
                 "a camera escalation pauses — it never touches the mount");
         }
@@ -594,6 +595,7 @@ namespace OpenAstroAra.Test {
             Assert.That(readopted.GetProperty("resumed_runs").GetInt32(), Is.EqualTo(1),
                 "the runs the terminal pause left paused resume on re-adoption");
             sequencer.Verify(s => s.ResumeRunsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(run)), It.IsAny<CancellationToken>()), Times.Once);
+            sequencer.Verify(s => s.LeaveToThePerson(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(run)), It.IsAny<bool>()), Times.Never, "Ara ended this pause itself (#2406)");
             Assert.That(posted.Any(n => n.Severity == NotificationSeverity.Info
                     && n.Title.Contains("re-adopted", StringComparison.Ordinal)), Is.True);
         }
@@ -665,6 +667,7 @@ namespace OpenAstroAra.Test {
             reconnector.Verify(r => r.RecoverAsync(It.IsAny<DeviceType>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(Actions(), Is.EqualTo(PauseReconnectReleased));
             Assert.That(ActionPayload("released").GetProperty("paused_runs").GetInt32(), Is.EqualTo(1));
+            sequencer.Verify(s => s.LeaveToThePerson(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(run)), It.IsAny<bool>()), Times.Once, "nobody but the person resumes it now (#2406)");
         }
 
         [Test]
@@ -1232,6 +1235,7 @@ namespace OpenAstroAra.Test {
             telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once,
                 "no rung turns tracking back on after the user's own command");
             Assert.That(Actions(), Does.Contain("released").And.Not.Contain("gave_up"));
+            sequencer.Verify(s => s.LeaveToThePerson(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(TrackingRun)), false), Times.AtLeastOnce, "the pause is the person's to end (#2406)");
             sequencer.Verify(s => s.HoldRunsForUserAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<string>(), It.IsAny<string>(),
                 It.IsAny<CancellationToken>()), Times.Never);
         }

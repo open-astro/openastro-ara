@@ -32,6 +32,7 @@ using OpenAstroAra.Sequencer.SequenceItem.FilterWheel;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
@@ -184,6 +185,13 @@ namespace OpenAstroAra.Test {
         /// <summary>For how long after a slew, in real time, the mount still answers its old pier side, as a driver does that
         /// serves its last poll. The mount service then reads the mount in the background, as in the daemon.</summary>
         public TimeSpan OldSideAfterSlew { get; init; }
+
+        /// <summary>The mount service reads the mount in the background, as in the daemon: Resume after a stop before the meridian
+        /// looks for the tracking there (#2406).</summary>
+        public bool ReadsTheMountInTheBackground { get; init; }
+
+        /// <summary>With <see cref="TargetBlock"/>: a prompt after the go-to, before the "Imaging" block that carries the flip trigger.</summary>
+        public bool PromptBeforeTheFrames { get; init; }
 
         /// <summary>The person presses Pause while this frame is taken; 0 = they do not. A stall after the same frame
         /// (<see cref="StallAfterFrame"/>) comes first.</summary>
@@ -376,7 +384,7 @@ namespace OpenAstroAra.Test {
             // No background read (see the class comment): the service reads the mount when a command asks.
             _telescope = new TelescopeService(profileService: _profile) {
                 UtcNow = () => Clock.Now,
-                RefreshPeriod = plan.OldSideAfterSlew > TimeSpan.Zero ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1),
+                RefreshPeriod = plan.OldSideAfterSlew > TimeSpan.Zero || plan.ReadsTheMountInTheBackground ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1),
             };
             Mount.OldSideAfterSlew = plan.OldSideAfterSlew;
 
@@ -458,7 +466,7 @@ namespace OpenAstroAra.Test {
                 // The 60 s "not confirmed" window, in real seconds.
                 FirstFlipConfirmWait = TimeSpan.FromMilliseconds(50),
             };
-            if (plan.OldSideAfterSlew == TimeSpan.Zero) {
+            if (plan.OldSideAfterSlew == TimeSpan.Zero && !plan.ReadsTheMountInTheBackground) {
                 executor.PierSidePollInterval = TimeSpan.FromMilliseconds(5); // the mount has said its last word
             }
             if (plan.WatchdogStallWindow is { } stall) {
@@ -554,6 +562,9 @@ namespace OpenAstroAra.Test {
                     new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(plan.TargetDecDeg), Epoch.JNOW).Transform(Epoch.J2000));
                 goTo.Center = true;
                 block.Items.Add(goTo);
+                if (plan.PromptBeforeTheFrames) {
+                    block.Items.Add(new WaitForUser { Text = "Swap the filter" });
+                }
                 if (itsFilterFrames is not { } filterFrames) {
                     var frames = new SequentialContainer { Name = "Imaging" };
                     AddTheTriggers(frames);
@@ -637,6 +648,7 @@ namespace OpenAstroAra.Test {
                 centeringResolver: () => resumeCentering, autofocusResolver: () => autofocus.Object,
                 // As the daemon wires it: Resume after a failed flip reads this mount and brings it back.
                 telescopeResolver: () => _telescope,
+                telescopeServiceResolver: () => _telescope,
                 guiderResolver: () => guiderMediator) {
                 UtcNow = () => Clock.Now, // the pause around the meridian is judged on the night's clock
             };
@@ -699,7 +711,13 @@ namespace OpenAstroAra.Test {
             if (!_plan.TargetBlock) {
                 return true;
             }
-            return await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, MoveAsker.Center, token);
+            var centred = await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, MoveAsker.Center, token);
+            if (_plan.ReadsTheMountInTheBackground) { // the picture that proves it takes longer than a read of the mount
+                var still = 0; // in a row: a read begun during the slew can still come in late
+                await Poll.UntilAsync(() => Task.FromResult((still = _telescope.GetInfo().Slewing ? 0 : still + 1) >= 10), TimeSpan.FromSeconds(10),
+                    "the mount service to read the end of the slew", TimeSpan.FromMilliseconds(50), token);
+            }
+            return centred;
         }
 
         /// <summary>Builds the rig and connects the real mount service to the fake mount.</summary>
@@ -832,6 +850,12 @@ namespace OpenAstroAra.Test {
         }
 
         public string TimelineText => string.Join(", ", Timeline);
+
+        /// <summary>One look of the daemon's own watch on this night's mount.</summary>
+        public async Task MeridianWatchTickAsync() {
+            using var watch = new MeridianStopWatch(Store, _telescope, () => Sequencer, null, Microsoft.Extensions.Logging.Abstractions.NullLogger<MeridianStopWatch>.Instance);
+            await watch.TickAsync(CancellationToken.None);
+        }
 
         public Task StartAsync() => Sequencer.StartAsync(SequenceId,
             new SequenceStartRequestDto(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false),

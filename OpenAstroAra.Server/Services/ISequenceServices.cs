@@ -275,6 +275,19 @@ public interface ISequencerService {
     /// </summary>
     Task<IReadOnlyList<Guid>> DaemonPausedRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
+    /// <summary>#2406 — the caller paused <paramref name="ids"/> and will not resume them: only a person's Resume ends the pause
+    /// (a full disk, a device that did not come back). An adoptable pause is the star-lost watch's, which may still end it, so it
+    /// stays Ara's; <paramref name="alsoAdoptable"/>: the caller made it and knows that nothing in Ara does.</summary>
+    void LeaveToThePerson(IReadOnlyCollection<Guid> ids, bool alsoAdoptable) { }
+
+    /// <summary>
+    /// #2406 — calls <paramref name="stopTracking"/> when every active run stands still until a person presses Resume: a
+    /// person's Pause, a <c>WaitForUser</c> step, a question, a failure that asks for them. Null = there is no such run, or one
+    /// still goes on, and nothing was stopped; else whether the mount took the stop. The person's next Resume then turns the
+    /// tracking on before anything else, and a meridian flip that is due comes before the next frame.
+    /// </summary>
+    Task<bool?> StopTrackingWhileAPersonIsAwaitedAsync(Func<bool> stopTracking, CancellationToken ct) => Task.FromResult<bool?>(null);
+
     /// <summary>
     /// 2026-12-03 — hold the given runs for the user with a reason (the mount stopped tracking): each run
     /// still Running, or Paused by the daemon, lands in <c>PausedAwaitingUser</c> with

@@ -94,7 +94,7 @@ public sealed partial class SequencerService {
         ITelescopeMediator? mount;
         TelescopeInfo info;
         try {
-            flip = FindOwedFlip(root);
+            flip = OwedFlip(run, root);
             // A flip owed by the target in hand comes before one left by a target skipped earlier.
             if (run.SkippedFlip is { } skipped && (flip is null || ReferenceEquals(flip, skipped.Flip))) {
                 return TryResumeAfterSkippedFlip(id, run, skipped, root);
@@ -254,7 +254,7 @@ public sealed partial class SequencerService {
             return false;
         }
         try {
-            return FindOwedFlip(root) is { GuidingLostAfterFlip: true, FlipOwed: false };
+            return OwedFlip(run, root) is { GuidingLostAfterFlip: true, FlipOwed: false };
         } catch (Exception ex) {
             LogFlipResumeProbeFailed(ex, id);
             return false;
@@ -642,6 +642,7 @@ public sealed partial class SequencerService {
             // trigger before a Center step, so the mount does not track on past the flip time through a plate
             // solve. The flip goes to the target itself.
             LogFlipRecoveryFlipFirst(id);
+            AskFlipFirst(run, recovery.Flip); // #2406 — its block may not have started
             EndResumeRefinement(id, run, recovery.Target);
             return;
         }

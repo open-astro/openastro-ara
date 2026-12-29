@@ -14,6 +14,7 @@
 
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -78,6 +79,12 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                                 ran.Clear(); // much can change in a pause (it got colder: focus again)
                             }
                             pausesSeen = pauses; // one that began since then is seen at the next look
+                        }
+                        if (pauseGate != null && !pauseGate.HoldsAfterMountStop() && pauseGate.TakeFlipToAskFirst() is { } flip) {
+                            await FlipFirst(flip, context, next, progress, token);
+                            if (pauseGate.IsPauseRequested) {
+                                continue; // the flip failed, or a Pause came during it: no other trigger runs on that mount
+                            }
                         }
                         var triggersInterrupt = pauseGate?.InterruptToken ?? CancellationToken.None;
                         await RunTriggers(context, finished, next, ran, progress, token);
@@ -190,6 +197,18 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                 }
             } finally {
                 TeardownBlock(context);
+            }
+        }
+
+        // #2406 — as a block's RunTriggers does, for a trigger whose own block may not have started. Guiding that it owes waits for
+        // that block: a step before it may move the mount again.
+        private static async Task FlipFirst(IMeridianFlipTrigger flip, ISequenceContainer context, ISequenceItem next, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            try {
+                if (flip.Status != SequenceEntityStatus.DISABLED && flip.FlipDueBefore(next)) {
+                    await flip.Run(context, progress, token);
+                }
+            } catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OperationCanceledException or System.IO.IOException) {
+                Logger.Error(ex);
             }
         }
 

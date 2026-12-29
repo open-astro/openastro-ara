@@ -81,11 +81,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             }
         }
 
+        // #2406 — kept when a pause stops this step in the middle: it runs again after Resume, finds the guider stopped, and
+        // still owes the restart.
+        private bool stoppedGuiding;
+
+        public override void SequenceBlockInitialize() {
+            stoppedGuiding = false;
+            base.SequenceBlockInitialize();
+        }
+
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             // A patch of sky under the horizon limit pauses too. It is no target of the night to skip to the next one from.
             var skips = ErrorBehavior == InstructionErrorBehavior.SkipInstructionSetOnError;
             var gate = skips || ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
-            var stoppedGuiding = false;
             var dawnIsOver = false;
             await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async _ => {
                 TakeSiteFromProfile();
@@ -118,6 +126,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             }
             if (stoppedGuiding) {
                 await Guider.StartGuiding.RestartAfterSlew(guider, Parent, progress, token);
+                stoppedGuiding = false;
             }
         }
 

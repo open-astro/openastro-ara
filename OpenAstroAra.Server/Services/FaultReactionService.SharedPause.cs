@@ -112,15 +112,28 @@ public sealed partial class FaultReactionService {
 
     // The episode ends. A run it still holds stays paused, as before, also when another device of the same hub is back.
     private void LeavePausedRuns(object key) {
+        var left = new List<Guid>();
         lock (_gate) {
             foreach (var (id, pause) in _sharedPauses.ToArray()) {
                 if (pause.Holders.Remove(key)) {
                     pause.LeftPaused = true;
+                    left.Add(id);
                 }
                 if (pause.Holders.Count == 0) {
                     _sharedPauses.Remove(id);
                 }
             }
+        }
+        LeaveToThePersonQuietly(left);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort note at the end of an episode: a sequencer fault must not keep the episode from ending. CA1031's log-and-recover boundary applies.")]
+    private void LeaveToThePersonQuietly(IReadOnlyCollection<Guid> ids, bool alsoAdoptable = false) {
+        try {
+            _sequencerResolver?.Invoke()?.LeaveToThePerson(ids, alsoAdoptable);
+        } catch (Exception ex) {
+            LogRungFailed("leave_to_person", ex);
         }
     }
 

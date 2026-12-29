@@ -192,7 +192,9 @@ public sealed partial class MountClearanceWatch : IHostedService, IDisposable {
             return 0;
         }
         try {
-            return (await sequencer.PauseActiveRunsAsync(CancellationToken.None).ConfigureAwait(false)).Count;
+            var paused = await sequencer.PauseActiveRunsAsync(CancellationToken.None).ConfigureAwait(false);
+            sequencer.LeaveToThePerson(paused, alsoAdoptable: false);
+            return paused.Count;
         } catch (Exception ex) {
             LogStepFailed("pause", ex);
             return 0;

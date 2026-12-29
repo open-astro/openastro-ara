@@ -10865,6 +10865,14 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get limitStoppedPlanWaits =>
+      'Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.';
+
+  @override
+  String get limitNotStoppedPlanWaits =>
+      'The mount didn\'t stop tracking before the meridian while the plan waits for you. Stop it by hand.';
+
+  @override
   String get limitPlanPaused => 'Plan paused.';
 
   @override
@@ -11431,6 +11439,14 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
       'You can start them from Calibration when the other plan is over.';
+
+  @override
+  String get noticeMeridianPlanWaits =>
+      'Tracking stopped before the meridian: the plan waits for you';
+
+  @override
+  String get noticeMeridianNotStopped =>
+      'The mount did NOT stop tracking before the meridian';
 
   @override
   String get rigNoticesReview => 'Review';
@@ -25925,6 +25941,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get limitStoppedPlanWaits =>
+      'Rastreamento parado antes do meridiano. O plano ainda espera por você. Toque em Retomar para continuar: o Ara liga o rastreamento de novo e, se for hora da virada de meridiano, ela vem antes do próximo quadro.';
+
+  @override
+  String get limitNotStoppedPlanWaits =>
+      'A montagem não parou de rastrear antes do meridiano enquanto o plano espera por você. Pare-a manualmente.';
+
+  @override
   String get limitPlanPaused => 'Plano pausado.';
 
   @override
@@ -26500,6 +26524,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
       'Você pode começá-los em Calibração quando o outro plano terminar.';
+
+  @override
+  String get noticeMeridianPlanWaits =>
+      'Rastreamento parado antes do meridiano: o plano espera por você';
+
+  @override
+  String get noticeMeridianNotStopped =>
+      'A montagem NÃO parou de rastrear antes do meridiano';
 
   @override
   String get rigNoticesReview => 'Ver';

@@ -432,6 +432,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (!_runs.TryGetValue(id, out var asked)) {
             return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
         }
+        await _stopOrResume.WaitAsync(ct).ConfigureAwait(false); // #2406 — a stop before the meridian lands before this Resume or after it
+        try {
+            return await ResumeAskedRunAsync(id, asked, request, idempotencyKey).ConfigureAwait(false);
+        } finally {
+            _stopOrResume.Release();
+        }
+    }
+
+    private async Task<OperationAcceptedDto> ResumeAskedRunAsync(Guid id, RunState asked, SequenceResumeRequestDto? request, string? idempotencyKey) {
         var mountStops = MountStopsNow(); // #2067 — a stop from here on is newer than this Resume
         var asksForTheCamera = asked.CameraTurn is not null;
         var leavesTheWeatherPark = AskTheDome(asked, out var settleTheClosing); // #1901 — refuses before anything changes
@@ -453,6 +462,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.LeftToThePersonByTheSky = false;
+            run.OnlyAPersonEndsThePause = false;
             run.DaemonPaused = false;
             run.AdoptablePause = false;
             // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
@@ -479,6 +489,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (trackingLostHold && GuidingLossResumeOwed(id, run)) {
                 await TurnTrackingOnForResumeAsync(telescope, id).ConfigureAwait(false);
                 trackingLostHold = false;
+            }
+            // #2406 — Ara stopped the tracking itself while this run waited. Asked first: the checks below would read the mount
+            // that stands still as a failed flip's rest. The weather may have parked the mount since: the way out of that park
+            // turns the tracking on itself.
+            if (run.StoppedBeforeMeridian && leavesTheWeatherPark && TryLeaveTheWeatherPark(id, run, request)) {
+                return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+            }
+            if (TryResumeAfterMeridianStop(id, run, refinement, asksForTheCamera, telescope)) {
+                return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
             }
             // #1589 — a failed flip left the mount at rest: bring it back first, or stay paused and say why. Asked
             // before tracking is turned on: on a failed flip the mount may sit past the meridian, and only the
@@ -734,7 +753,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         // Read while the target still runs: the failed flip's trigger ends with it, the mount at rest does not. With the
         // gate open the run goes on, and a flag its trigger has not cleared yet says nothing about the mount.
-        run.SkippedFlip = run.Gate.IsPauseRequested && FindOwedFlip(root) is { } flip ? new SkippedFlip(flip, flip.ParkedByFailedFlip) : null;
+        run.SkippedFlip = run.Gate.IsPauseRequested && OwedFlip(run, root) is { } flip ? new SkippedFlip(flip, flip.ParkedByFailedFlip) : null;
         try {
             await target.Interrupt().WaitAsync(SkipTargetWait).ConfigureAwait(false);
         } catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) {
@@ -903,6 +922,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             run.RequestDaemonPause(interruptFrames: adoptable || interruptFrames); // kept through a Resume's re-centre (#1589)
             run.DaemonPaused = true;
             run.AdoptablePause = adoptable;
+            run.OnlyAPersonEndsThePause = false; // who made this pause says so, if it is (LeaveToThePerson)
             paused.Add(id);
         }
         return Task.FromResult<IReadOnlyList<Guid>>(paused);
@@ -916,7 +936,16 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => ResumeRunsAsync(ids, bySafety: false, ct);
 
-    public Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, bool bySafety, CancellationToken ct) {
+    public async Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids, bool bySafety, CancellationToken ct) {
+        await _stopOrResume.WaitAsync(ct).ConfigureAwait(false); // #2406 — a stop before the meridian never lands on a run that goes on
+        try {
+            return ResumeTheDaemonsRuns(ids, bySafety, ct);
+        } finally {
+            _stopOrResume.Release();
+        }
+    }
+
+    private int ResumeTheDaemonsRuns(IReadOnlyCollection<Guid> ids, bool bySafety, CancellationToken ct) {
         // §35 safety auto-resume — daemon-automated (no NotifyUserActivity), and it
         // deliberately does NOT clear PausedAwaitingUser: that state is a debt to the
         // user (§58.12) that only an explicit command settles. Mirrors ResumeAsync's
@@ -942,6 +971,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.PausedBehindDome && _safetyReactionResolver?.Invoke()?.DomeInTheWay() is not null) {
                 continue; // #1901 — the person opens the dome and presses Resume
             }
+            if (WaitsOnAMountThatStandsStill(run)) {
+                run.DaemonPaused = false; // #2406 — only the person's Resume turns the tracking on again
+                continue;
+            }
             run.PausedBehindDome = false;
             var released = false;
             var takenOn = false;
@@ -949,6 +982,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             run.DaemonPaused = false; // custody ends with the release, whoever releases
             run.AdoptablePause = false;
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.Running)) {
+                run.StoppedBeforeMeridian = false; // #2406 — the mount tracks again: the next Resume is an ordinary one
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
                 WriteCheckpointIfOwner(run, id);
                 released = takenOn = true;
@@ -986,7 +1020,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 resumed++;
             }
         }
-        return Task.FromResult(resumed);
+        return resumed;
     }
 
     public Task<IReadOnlyList<Guid>> DaemonPausedRunsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) {
@@ -2211,6 +2245,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// may also be reported by a later daemon pause (the star-lost watch's). Both clear on release.</summary>
         public volatile bool DaemonPaused;
         public volatile bool AdoptablePause;
+
+        /// <summary>#2406 — nothing in Ara ends this daemon pause any more (a full disk, a device that did not come back): only the
+        /// person's Resume does.</summary>
+        public volatile bool OnlyAPersonEndsThePause;
+
+        /// <summary>#2406 — Ara stopped the mount's tracking before the meridian while this run waited for a person. Until a Resume
+        /// has seen the mount track again.</summary>
+        public volatile bool StoppedBeforeMeridian;
+
+        /// <summary>#2406 — the flip trigger that a Resume had the engine ask before its next step, last.</summary>
+        public volatile IMeridianFlipTrigger? FlipAskedFirst;
 
         /// <summary>#2067 — a person stopped the mount while this run was active, and has not pressed Resume since: the pause is theirs,
         /// whoever asked for it.</summary>

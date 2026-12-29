@@ -102,6 +102,15 @@ namespace OpenAstroAra.Sequencer.Utility {
             get { lock (_lock) { return _resume != null && _kind != PauseKind.Prompt; } }
         }
 
+        private Interfaces.IMeridianFlipTrigger? _flipFirst;
+
+        /// <summary>#2406 — Resume found this trigger's flip due: the engine asks it before its next step, also when the block that
+        /// carries it has not started. Until then nobody would ask it.</summary>
+        public void AskFirst(Interfaces.IMeridianFlipTrigger flip) => Interlocked.Exchange(ref _flipFirst, flip);
+
+        /// <summary>The trigger of <see cref="AskFirst"/>, given out once.</summary>
+        public Interfaces.IMeridianFlipTrigger? TakeFlipToAskFirst() => Interlocked.Exchange(ref _flipFirst, null);
+
         private int _pauses;
 
         /// <summary>How many pauses there were so far, the pending one included.</summary>

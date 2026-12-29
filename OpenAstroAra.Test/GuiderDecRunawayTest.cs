@@ -209,6 +209,8 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "on_guider_lost pauses the run");
             rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>()), Times.Once,
                 "an adoptable pause: the frame in progress stops too (#1891)");
+            rig.Sequencer.Verify(s => s.LeaveToThePerson(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == rig.RunId), true), Times.Once,
+                "Ara does not start guiding again by itself, so the person ends this pause (#2406)");
             Assert.That(await WaitUntilAsync(() => rig.NotificationTitles().Count == 1).ConfigureAwait(false), Is.True);
             Assert.That(rig.NotificationTitles()[0], Is.EqualTo("Dec guiding ran away — sequence paused"));
             lock (rig.Notifications) {

@@ -15,6 +15,7 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Linq;
 using System.Threading;
@@ -128,6 +129,63 @@ namespace OpenAstroAra.Test {
             await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
             await night.WaitForStateAsync(SequenceRunState.Completed);
             AssertFlippedOnceBeforeTheNextFrame(night, taken);
+        }
+
+        // #2406 — the mount stands still from just before the meridian. Resume comes while the target is still before it, or an hour
+        // after: then the target went on without the mount, and the flip goes to the target at once.
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public async Task A_run_that_waited_behind_a_stop_before_the_meridian_flips_to_its_target_before_the_next_frame(bool useSideOfPier, bool resumesLate) {
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.HourAngle, TimeSpan.FromMinutes(-10)) {
+                Frames = 4, TargetBlock = true, UseSideOfPier = useSideOfPier, PauseMinutes = 5, MinutesAfterMeridian = resumesLate ? null : 0.03,
+                StallAfterFrame = 2, StallUntil = TimeSpan.FromSeconds(-8), PauseDuringFrame = 2, ReadsTheMountInTheBackground = true,
+            });
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            await StopsWhileItWaitsAndFlipsOnResumeAsync(night, resumesLate);
+        }
+
+        // The same at a prompt between the go-to and the "Imaging" block: the block with the flip trigger has not started.
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public async Task A_run_that_waited_before_the_block_with_its_flip_flips_once_to_its_target_before_the_first_frame(bool useSideOfPier, bool resumesLate) {
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.HourAngle, TimeSpan.FromMinutes(-10)) {
+                Frames = 2, TargetBlock = true, PromptBeforeTheFrames = true, UseSideOfPier = useSideOfPier, PauseMinutes = 5,
+                MinutesAfterMeridian = resumesLate ? null : 0.03, ReadsTheMountInTheBackground = true,
+            });
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            night.Clock.AdvanceTo(FlipNightRig.Meridian - TimeSpan.FromSeconds(8));
+            await StopsWhileItWaitsAndFlipsOnResumeAsync(night, resumesLate);
+            Assert.That(night.Timeline.Count(e => e == "recentre"), Is.EqualTo(1), "its block does not flip again. " + night.TimelineText);
+        }
+
+        private static async Task StopsWhileItWaitsAndFlipsOnResumeAsync(FlipNightRig night, bool resumesLate) {
+            await Poll.UntilAsync(async () => {
+                await night.MeridianWatchTickAsync(); // until the mount service has read the night's new hour
+                return !night.Mount.Tracking;
+            }, TimeSpan.FromSeconds(10), "the watch to stop the mount", TimeSpan.FromMilliseconds(50));
+            Assert.That(night.Guiding, Is.False);
+            var (taken, seen, goTos) = (night.Frames.Count, night.Timeline.Count, night.Mount.GoTos.Count);
+            if (resumesLate) {
+                night.Clock.AdvanceTo(FlipNightRig.Meridian + TimeSpan.FromMinutes(60));
+            }
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            var after = night.Timeline.Skip(seen).ToList();
+            Assert.That(after[0], Is.EqualTo("mount tracking=true"), night.TimelineText);
+            Assert.That(after, Has.None.EqualTo("resume recentre"), night.TimelineText);
+            Assert.That(after.TakeWhile(e => e != "frame"), Has.One.EqualTo("recentre"), "the flip centers on the target. " + night.TimelineText);
+            Assert.That(night.Mount.GoTos.Skip(goTos).Select(g => g.RaHours), Is.All.EqualTo(FlipNightRig.TargetRaHours).Within(0.01), "back on the plan's target");
+            Assert.That(night.Frames.Skip(taken).Select(f => (f.MechanicalSide, f.Tracking, f.Guiding)), Is.All.EqualTo((PierSide.pierEast, true, true)), night.TimelineText);
+            Assert.That(night.Frames, Has.Count.GreaterThan(taken));
+            Assert.That(night.Mount.AtPark, Is.False);
         }
 
         [Test]
