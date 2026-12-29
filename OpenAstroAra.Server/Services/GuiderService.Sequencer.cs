@@ -12,21 +12,12 @@
 
 #endregion "copyright"
 
-// CS0067: the IDeviceMediator events below have no headless subscriber — connection lifecycle and
-// guide-step consumption are driven through the REST surface + §60.9 WS stream, not these events.
-#pragma warning disable CS0067
-
 using Microsoft.Extensions.Logging;
-using OpenAstroAra.Astrometry;
-using OpenAstroAra.Core.Interfaces;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,65 +26,77 @@ using PierSide = OpenAstroAra.Core.Enums.PierSide;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// §63 guider-c — <see cref="GuiderService"/> also serves the Sequencer's <see cref="IGuiderMediator"/>,
-/// replacing <c>HeadlessGuiderMediator</c>. One singleton backs both the REST <c>IGuiderService</c> and
-/// this mediator (per §8.1), so the sequencer's <c>StartGuiding</c>/<c>StopGuiding</c>/<c>Dither</c>
-/// instructions drive the live PHD2 guider instead of no-op stubs. <c>GetInfo()</c> reports the live
-/// connection state. <c>Connect()</c>/<c>Disconnect()</c>/<c>Rescan()</c> back the sequencer's
-/// ConnectEquipment/ReconnectTrigger (#1123): Connect waits on an in-flight §63.3 recovery pass before
-/// falling back to the REST connect path.
+/// The guider for the Sequencer (<see cref="IGuiderRole"/>) and for the daemon's own routines (<see cref="IGuiderPort"/>), #1545.
+/// One singleton backs both and the REST <c>IGuiderService</c>, so every start, stop and dither drives the one live guider.
+/// The starts are methods that answer with a <see cref="GuidingStart"/>; the role's commands throw when one did not work.
 /// </summary>
-public sealed partial class GuiderService : IGuiderMediator {
+public sealed partial class GuiderService : IGuiderPort {
 
-    // The live guider iff connected, else null — guide ops return false when not connected (the
-    // sequencer's attempt policy handles false; it does not expect a throw here).
-    private PHD2Guider? MediatorGuider() {
+    private const string NotConnectedText = "the guider is not connected";
+
+    /// <summary>How a start of guiding ended.</summary>
+    /// <param name="Reason">Why not, in the guider's own words; null when it gave none.</param>
+    /// <param name="EndedForGood">To ask again at once cannot help: its calibration ran and failed, or Ara stopped it.</param>
+    /// <param name="NotConnected">There was no guider to ask.</param>
+    internal readonly record struct GuidingStart(bool Started, string? Reason = null, bool EndedForGood = false, bool NotConnected = false) {
+        internal static GuidingStart Ok => new(true);
+        internal static GuidingStart NoGuider => new(false, NotConnectedText, NotConnected: true);
+    }
+
+    private static EquipmentRefusedException RefusedNotConnected() => new(EquipmentRefusalCause.NotConnected, NotConnectedText);
+
+    public GuiderReading GetReading() {
         lock (_gate) {
-            return !_disposed && _state == EquipmentConnectionState.Connected ? _guider : null;
+            return new(IsConnectedLocked(), _guidingStoppedUtc);
         }
     }
 
-    public GuiderInfo GetInfo() {
+    public GuiderStatus GetStatus() {
         lock (_gate) {
-            var connected = !_disposed && _state == EquipmentConnectionState.Connected && _guider is not null;
-            return new GuiderInfo {
-                Connected = connected,
-                Guiding = connected && IsGuidingState(_guider!.State),
-                Name = connected ? "PHD2" : string.Empty,
-                DeviceId = connected ? "PHD2_Single" : string.Empty,
-                PixelScale = connected ? _guider!.PixelScale : 0,
-                // #1123 — StartGuiding(ForceCalibration) validates against this; PHD2 can clear it.
-                CanClearCalibration = connected && _guider!.CanClearCalibration,
-                // #1228 — PHD2 supports lock-position shifting; nothing validates on it today, but the
-                // info should not contradict the device.
-                CanSetShiftRate = connected && _guider!.CanSetShiftRate,
-            };
+            return IsConnectedLocked()
+                ? new(true, string.IsNullOrEmpty(_guider!.State) ? null : IsGuidingState(_guider.State))
+                : default;
         }
     }
+
+    private bool IsConnectedLocked() => !_disposed && _state == EquipmentConnectionState.Connected && _guider is not null;
 
     /// <summary>#1364 — the profile's guider-advanced block for every push; handed to each new guider
     /// connection. Program.cs wires it to the profile store; null pushes none.</summary>
     public Func<OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderAdvancedSettings?>? AdvancedSettings { get; set; }
 
     // ── Guider ops drive the live device ───────────────────────────────────────────────────────────
-    /// <summary>Every guiding (re)start goes through here: a Dither's restart, guiding restore, star-lost recovery,
-    /// a slew's resume and the flip's resume as well as a run's Start Guiding. Without a forced calibration it keeps
-    /// the Guiding step's rule (<see cref="StartGuidingOnThisPierSide"/>): tonight's calibration is reused unless the
-    /// guide rig changed, an off-axis guider turned, or it is from the other pier side while the flip's
-    /// Dec direction is unknown.</summary>
-    public Task<bool> StartGuiding(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
-        forceCalibration
-            ? StartGuidingAndKeepCalibrationAsync(forceCalibration: true, StartAskedNow(), progress, token)
-            : StartGuidingOnThisPierSide(forceCalibration: false, progress, token);
+    public Task StartGuidingAsync(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken ct) =>
+        MustStartAsync(TryStartGuidingAsync(forceCalibration, progress, ct), ct);
+
+    public Task StartGuidingCalibratedTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken ct) =>
+        MustStartAsync(TryStartCalibratedTonightAsync(progress, ct), ct);
+
+    public Task RecalibrateAndGuideAsync(IProgress<ApplicationStatus> progress, CancellationToken ct) =>
+        MustStartAsync(TryRecalibrateAndGuideAsync(progress, ct), ct);
+
+    private static async Task MustStartAsync(Task<GuidingStart> asked, CancellationToken ct) {
+        GuidingStart start;
+        try {
+            start = await asked.ConfigureAwait(false);
+        } catch (GuiderOutOfStepException ex) {
+            throw new EquipmentRefusedException(EquipmentRefusalCause.Busy, ex.Message);
+        }
+        if (start.Started) {
+            return;
+        }
+        ct.ThrowIfCancellationRequested(); // the guider refused nothing
+        throw start.NotConnected ? RefusedNotConnected() : new GuidingNotStartedException(start.Reason, start.EndedForGood);
+    }
 
     /// <summary>The guider's own start: no reuse rule.</summary>
     /// <param name="asked"><see cref="StartAskedNow"/> from when the start was asked for.</param>
     /// <param name="leaveGuidingAlone"><see cref="LeavesGuidingAlone"/>.</param>
-    private async Task<bool> StartGuidingCore(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
+    private async Task<GuidingStart> StartGuidingCore(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
             IProgress<ApplicationStatus> progress, CancellationToken token, bool leaveGuidingAlone = false) {
-        var guider = MediatorGuider();
+        var guider = ConnectedGuiderOrNull();
         if (guider is null) {
-            return false;
+            return GuidingStart.NoGuider;
         }
         // #2067 — a stop of the mount during the preparation, here or in the caller, ends this start too.
         var startsEnded = asked is { } before && before.Guider == guider ? before.StartsEnded : guider.StartsEnded;
@@ -101,10 +104,13 @@ public sealed partial class GuiderService : IGuiderMediator {
         NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
         if (await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token, leaveGuidingAlone).ConfigureAwait(false)) {
-            return true;
+            return GuidingStart.Ok;
         }
+        // Read from the guider that was asked, and now: when its link drops, or another start runs, the reason is still this one's.
+        var failed = new GuidingStart(false, guider.LastStartError,
+            guider.LastStartFailure is GuiderStartFailure.CalibrationFailed or GuiderStartFailure.Stopped);
         await DropCalibrationThatNoLongerFitsAsync().ConfigureAwait(false);
-        return false;
+        return failed;
     }
 
     /// <summary>NINA's rule: a plan or a flip that asks for a new calibration leaves a guider alone that guides. A run that was
@@ -112,14 +118,14 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// (#2361).</summary>
     private bool LeavesGuidingAlone() => CalibrationTonightStale() is null;
 
-    private (PHD2Guider Guider, int StartsEnded)? StartAskedNow() => MediatorGuider() is { } guider ? (guider, guider.StartsEnded) : null;
+    private (PHD2Guider Guider, int StartsEnded)? StartAskedNow() => ConnectedGuiderOrNull() is { } guider ? (guider, guider.StartsEnded) : null;
 
     private int _panelStarts; // starts asked for on the panel and not ended yet
 
-    public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || MediatorGuider()?.IsStartingGuiding == true;
+    public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || ConnectedGuiderOrNull()?.IsStartingGuiding == true;
 
     public void EndStartAfterMountStop() {
-        if (MediatorGuider() is { } guider) {
+        if (ConnectedGuiderOrNull() is { } guider) {
             _ = Task.Run(() => EndStartQuietlyAsync(guider), CancellationToken.None);
         }
     }
@@ -141,46 +147,51 @@ public sealed partial class GuiderService : IGuiderMediator {
 
     private const string CalibrationFailedEvent = "guider.calibration.failed";
 
-    public async Task<bool> RecalibrateAndGuide(IProgress<ApplicationStatus> progress, CancellationToken token) {
+    internal async Task<GuidingStart> TryRecalibrateAndGuideAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         var asked = StartAskedNow();
         // #2360 — read before the guider calibrates, because a calibration that completes changes the answer.
         if (CalibrationTonightStale() is { } stale and not NoneTonight) {
             LogCalibrationTonightStale(stale);
             // No way back to the earlier one. The second ask reads the rule again: a calibration that completed before
             // its start failed is good.
-            return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false)
-                || (!LastStartEndedForGood && !token.IsCancellationRequested
-                    && await StartGuidingOnThisPierSide(forceCalibration: false, asked, progress, token).ConfigureAwait(false));
+            var first = await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
+            return first.Started || first.EndedForGood || token.IsCancellationRequested
+                ? first
+                : await TryStartGuidingAsync(forceCalibration: false, asked, progress, token).ConfigureAwait(false);
         }
-        if (await StartGuidingCore(forceCalibration: true, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
+        var calibrated = await StartGuidingCore(forceCalibration: true, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false);
+        if (calibrated.Started) {
             NoteCalibrationOfTheStart();
             await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
-            return true;
+            return calibrated;
         }
         // The guider erased its calibration before it calibrated, so the earlier one has to be put back first. Not after
         // a stop: whoever stopped the guider does not want it guiding.
-        var guider = MediatorGuider();
+        var guider = ConnectedGuiderOrNull();
         if (guider is null || guider.LastStartFailure == GuiderStartFailure.Stopped
             || CalibrationSideMisleadsTheGuider() // #1134: on that one the guider would guide the wrong way
-            || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)
-            // The calibration just put back, as it is: the rule would only calibrate again.
-            || !await StartGuidingCore(forceCalibration: false, asked, progress, token).ConfigureAwait(false)) {
-            return false;
+            || !await guider.RestoreCalibrationAsync(token).ConfigureAwait(false)) {
+            return calibrated;
+        }
+        // The calibration just put back, as it is: the rule would only calibrate again.
+        var onTheEarlierOne = await StartGuidingCore(forceCalibration: false, asked, progress, token).ConfigureAwait(false);
+        if (!onTheEarlierOne.Started) {
+            return onTheEarlierOne;
         }
         ForgetMeasuredCalibration(); // the guider holds the one put back, which Ara did not see measured
         await RecordCalibrationOutcomeQuietlyAsync(failed: true).ConfigureAwait(false);
-        return true;
+        return onTheEarlierOne;
     }
 
     /// <summary>The Checklist's Guiding step: tonight's calibration (the step's, or the night's first start's) is
     /// reused while the guide rig is the same and an off-axis guider has not turned; otherwise the guider
     /// calibrates again here. Only the night's first calibration may fall back to an earlier one when it fails.</summary>
-    public async Task<bool> StartGuidingCalibratedTonight(IProgress<ApplicationStatus> progress, CancellationToken token) {
+    internal async Task<GuidingStart> TryStartCalibratedTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (CalibrationTonightStale() is not { } stale) {
-            return await StartGuidingOnThisPierSide(forceCalibration: false, progress, token).ConfigureAwait(false);
+            return await TryStartGuidingAsync(forceCalibration: false, progress, token).ConfigureAwait(false);
         }
         if (stale == NoneTonight) {
-            return await RecalibrateAndGuide(progress, token).ConfigureAwait(false);
+            return await TryRecalibrateAndGuideAsync(progress, token).ConfigureAwait(false);
         }
         // #2360 — asked once: the run's Start Guiding asks a second time itself.
         LogCalibrationTonightStale(stale);
@@ -236,18 +247,22 @@ public sealed partial class GuiderService : IGuiderMediator {
         return PierSideNotAsTheDriverSays();
     }
 
-    /// <summary>#1589 field report (2026-12-12): a park and return left the mount on the East side with a West
+    /// <summary>Every guiding (re)start goes through here: a run's Start Guiding, a Dither's restart, guiding restore, star-lost
+    /// recovery, a slew's resume and the flip's resume, and a start from the panel. Without a forced calibration tonight's
+    /// calibration is reused unless the guide rig changed, an off-axis guider turned, or it is from the other pier side while
+    /// the flip's Dec direction is unknown.
+    /// <para>#1589 field report (2026-12-12): a park and return left the mount on the East side with a West
     /// calibration. The guider's "Meridian flip reverses Dec" was off, so it flipped the calibration wrong and
     /// Dec ran away at full pulses. A calibration from the other side is never reused: the guider calibrates
-    /// again. If that fails the run does not fall back to the other side's calibration.</summary>
+    /// again. If that fails the run does not fall back to the other side's calibration.</para>
     /// <para>The Checklist's Guiding step (2026-12-18): once a flip has taught Ara whether it reverses Dec on this
     /// mount (<c>CalFlipRequiresDecFlip</c>), the guider flips the calibration itself and the other side's is reused.
     /// A calibration made tonight is not reused after the guide rig changed or an off-axis guider turned.</para>
-    /// <para>#1134: none is reused while the mount is not on the side its driver names, nor the one made then.</para>
-    public Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
-        StartGuidingOnThisPierSide(forceCalibration, StartAskedNow(), progress, token); // asked: before the guider is asked for its calibration
+    /// <para>#1134: none is reused while the mount is not on the side its driver names, nor the one made then.</para></summary>
+    internal Task<GuidingStart> TryStartGuidingAsync(bool forceCalibration, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        TryStartGuidingAsync(forceCalibration, StartAskedNow(), progress, token); // asked: before the guider is asked for its calibration
 
-    private async Task<bool> StartGuidingOnThisPierSide(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
+    private async Task<GuidingStart> TryStartGuidingAsync(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (!forceCalibration && CalibrationTonightStale() is { } stale and not NoneTonight) {
             LogCalibrationTonightStale(stale);
@@ -263,34 +278,29 @@ public sealed partial class GuiderService : IGuiderMediator {
             LogCalibrationFromOtherPierSide(calSide, mountSide);
             return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
         }
-        return await StartGuidingAndKeepCalibrationAsync(forceCalibration, asked, progress, token).ConfigureAwait(false);
-    }
-
-    private async Task<bool> StartGuidingAndKeepCalibrationAsync(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
-        if (!await StartGuidingCore(forceCalibration, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false)) {
-            return false;
+        var start = await StartGuidingCore(forceCalibration, asked, progress, token, LeavesGuidingAlone()).ConfigureAwait(false);
+        if (start.Started) {
+            KeepTonightsCalibration();
         }
-        KeepTonightsCalibration();
-        return true;
+        return start;
     }
 
     /// <summary>Calibrate again and guide; a failed calibration does not fall back to the earlier one (#1589).</summary>
-    internal Task<bool> CalibrateForTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+    internal Task<GuidingStart> CalibrateForTonightAsync(IProgress<ApplicationStatus> progress, CancellationToken token) =>
         CalibrateForTonightAsync(StartAskedNow(), progress, token);
 
-    private async Task<bool> CalibrateForTonightAsync((PHD2Guider Guider, int StartsEnded)? asked, IProgress<ApplicationStatus> progress,
+    private async Task<GuidingStart> CalibrateForTonightAsync((PHD2Guider Guider, int StartsEnded)? asked, IProgress<ApplicationStatus> progress,
             CancellationToken token, bool leaveGuidingAlone = false) {
-        if (!await StartGuidingCore(forceCalibration: true, asked, progress, token, leaveGuidingAlone).ConfigureAwait(false)) {
-            return false;
+        var start = await StartGuidingCore(forceCalibration: true, asked, progress, token, leaveGuidingAlone).ConfigureAwait(false);
+        if (start.Started) {
+            NoteCalibrationOfTheStart();
+            await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
         }
-        NoteCalibrationOfTheStart();
-        await RecordCalibrationOutcomeQuietlyAsync(failed: false).ConfigureAwait(false);
-        return true;
+        return start;
     }
 
     private void NoteCalibrationOfTheStart() {
-        if (MediatorGuider()?.LastStartFoundItGuiding == true) {
+        if (ConnectedGuiderOrNull()?.LastStartFoundItGuiding == true) {
             KeepTonightsCalibration(); // nothing was calibrated now
         } else {
             RecordCalibratedTonight();
@@ -300,7 +310,7 @@ public sealed partial class GuiderService : IGuiderMediator {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A read only: when the guider cannot say where its calibration was taken, the start goes on as before. Cancellation is rethrown.")]
     private async Task<string?> CalibrationSideAsync(CancellationToken token) {
-        var guider = MediatorGuider();
+        var guider = ConnectedGuiderOrNull();
         if (guider is null) {
             return null;
         }
@@ -347,55 +357,59 @@ public sealed partial class GuiderService : IGuiderMediator {
         }
     }
 
-    public DateTimeOffset? GuidingStoppedUtc {
-        get {
-            lock (_gate) {
-                return _guidingStoppedUtc;
-            }
+    public Task<GuiderCalibrationData?> GetCalibrationAsync(CancellationToken ct) =>
+        ConnectedGuiderOrNull()?.GetCalibrationDataAsync(ct) ?? Task.FromResult<GuiderCalibrationData?>(null);
+
+    public async Task SetFlipReversesDecAsync(bool reverses, CancellationToken ct) {
+        var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
+        try {
+            await guider.SetFlipReversesDecAsync(reverses, ct).ConfigureAwait(false);
+        } catch (GuiderRpcException ex) {
+            throw new SequenceEntityFailedException(ex.Message, ex);
         }
     }
 
-    public Task<GuiderCalibrationData?> GetCalibration(CancellationToken token) =>
-        MediatorGuider()?.GetCalibrationDataAsync(token) ?? Task.FromResult<GuiderCalibrationData?>(null);
-
-    public Task<bool> SetFlipReversesDec(bool reverses, CancellationToken token) =>
-        MediatorGuider()?.SetFlipReversesDecAsync(reverses, token) ?? Task.FromResult(false);
-
-    public Task<bool> StopGuiding(CancellationToken token) =>
-        MediatorGuider()?.StopGuiding(token) ?? Task.FromResult(false);
-
-    public async Task<bool> Dither(CancellationToken token) {
-        var guider = MediatorGuider();
-        if (guider is null) {
-            // No connected guider: a plain refusal, so the previous dither's verdict can't be read as
-            // this one's (the Dither instruction then reports "not connected").
-            LastDitherError = "refused";
-            LastDitherStartedUnsettled = false;
-            return false;
+    public async Task<bool> StopGuidingAsync(CancellationToken ct) {
+        var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
+        var stop = await guider.StopGuidingAsync(ct).ConfigureAwait(false);
+        if (stop.Outcome is GuiderStopOutcome.Stopped or GuiderStopOutcome.WasNotGuiding) {
+            return stop.Outcome == GuiderStopOutcome.Stopped;
         }
+        ct.ThrowIfCancellationRequested(); // the wait for the guider's answer was cut short
+        throw stop.Outcome switch {
+            GuiderStopOutcome.NotConnected => RefusedNotConnected(),
+            GuiderStopOutcome.StateNotKnown => new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, stop.Reason!),
+            _ => new SequenceEntityFailedException($"the guider did not stop: {stop.Reason}"),
+        };
+    }
+
+    public async Task<DitherResult> DitherAsync(CancellationToken ct) {
+        var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
         // "Ara tunes guiding": between frames, before the dither, so the dither's settle absorbs the change.
-        await SelfTuneAtDitherPointQuietlyAsync(token).ConfigureAwait(false);
+        await SelfTuneAtDitherPointQuietlyAsync(ct).ConfigureAwait(false);
         PrepareDither(guider);
-        var sent = await guider.Dither(_noProgress, token).ConfigureAwait(false);
+        if (!await guider.Dither(_noProgress, ct).ConfigureAwait(false)) {
+            // Read before the publish: a dither from the panel may follow this one.
+            var (failure, reason) = (guider.LastDitherFailure, guider.LastSettleError);
+            MarkNextFrameStartedUnsettled(false);
+            // A plain "refused" means that the guider gave no reason: it was not guiding.
+            await PublishDitherCompleteAsync(operationId: null, ok: false, reason ?? "refused").ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            throw DitherNotMade(failure, reason);
+        }
         // #1156 — the sequencer's dither reports its terminal status too (no operation id:
         // nothing was accepted over REST), so the Live tab sees a settle failure as it happens.
         // An abort mid-settle makes Dither() return true with no verdict (WaitForSettling
         // swallows the cancellation) — that is not a settled dither (#1351 r1 note).
-        // A refusal carries the guider's own reason when it has one (the dither RPC errored); a plain
-        // "refused" means it was not guiding.
-        var error = !sent ? (guider.LastSettleError ?? "refused")
-            : token.IsCancellationRequested ? "cancelled"
-            : guider.LastSettleError;
+        var error = ct.IsCancellationRequested ? "cancelled" : guider.LastSettleError;
         var startedUnsettled = false;
-        if (sent) {
-            lock (_gate) {
-                _ditherSettleArcsec = guider.LastDitherSettleArcsec;
-            }
+        lock (_gate) {
+            _ditherSettleArcsec = guider.LastDitherSettleArcsec;
         }
-        if (sent && error is not null && IsSettleTimeout(error)) {
+        if (error is not null && IsSettleTimeout(error)) {
             // The guider ran out of settle time. Give it one more timeout while it guides; a frame started
             // unsettled is marked so, never started silently (the per-frame guiding record reads the flag).
-            switch (await WaitForLateSettleAsync(guider, token).ConfigureAwait(false)) {
+            switch (await WaitForLateSettleAsync(guider, ct).ConfigureAwait(false)) {
                 case true:
                     LogDitherSettledLate();
                     error = null;
@@ -409,17 +423,19 @@ public sealed partial class GuiderService : IGuiderMediator {
                     break;
             }
         }
-        // The verdict is set BEFORE the publish so a publish fault can't leave the previous one in place.
-        LastDitherStartedUnsettled = startedUnsettled;
         MarkNextFrameStartedUnsettled(startedUnsettled);
-        LastDitherError = error;
-        await PublishDitherCompleteAsync(operationId: null, ok: sent && error is null, error).ConfigureAwait(false);
-        return sent;
+        await PublishDitherCompleteAsync(operationId: null, ok: error is null, error).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return new(error, startedUnsettled);
     }
 
-    public string? LastDitherError { get; private set; }
-
-    public bool LastDitherStartedUnsettled { get; private set; }
+    private static SequenceEntityFailedException DitherNotMade(GuiderDitherFailure failure, string? reason) => failure switch {
+        GuiderDitherFailure.NotConnected => RefusedNotConnected(),
+        GuiderDitherFailure.StateNotKnown => new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, "the guider did not say whether it is guiding"),
+        GuiderDitherFailure.Busy => new EquipmentRefusedException(EquipmentRefusalCause.Busy, reason!),
+        GuiderDitherFailure.Rejected => new SequenceEntityFailedException(reason!),
+        _ => new EquipmentRefusedException(EquipmentRefusalCause.NotGuiding, "the guider is not guiding"),
+    };
 
     /// <summary>How often the second settle wait looks at the guide steps. Internal so tests can shorten it.</summary>
     internal static TimeSpan LateSettlePoll { get; set; } = TimeSpan.FromMilliseconds(250);
@@ -471,32 +487,20 @@ public sealed partial class GuiderService : IGuiderMediator {
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dither: still not settled after a second wait ({Error}); the next frame starts unsettled")]
     private partial void LogDitherStartedUnsettled(string error);
 
-    public string? LastStartError => MediatorGuider()?.LastStartError;
-
-    public bool LastStartEndedForGood =>
-        MediatorGuider()?.LastStartFailure is GuiderStartFailure.CalibrationFailed or GuiderStartFailure.Stopped;
-
-    public Task<bool> AutoSelectGuideStar(CancellationToken token) =>
-        MediatorGuider()?.AutoSelectGuideStar() ?? Task.FromResult(false);
-
-    public Task<bool> ClearCalibration(CancellationToken token) {
-        ForgetMeasuredCalibration();
-        return MediatorGuider()?.ClearCalibration(token) ?? Task.FromResult(false);
+    public async Task AutoSelectGuideStarAsync(CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
+        var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
+        if (await guider.PickGuideStarAsync().ConfigureAwait(false) is { } reason) {
+            throw new SequenceEntityFailedException($"the guider did not pick a guide star: {reason}");
+        }
     }
 
-    public Task<bool> SetShiftRate(SiderealShiftTrackingRate shiftTrackingRate, CancellationToken ct) =>
-        MediatorGuider()?.SetShiftRate(shiftTrackingRate, ct) ?? Task.FromResult(false);
+    internal Task<bool> ClearCalibration(CancellationToken token) {
+        ForgetMeasuredCalibration();
+        return ConnectedGuiderOrNull()?.ClearCalibration(token) ?? Task.FromResult(false);
+    }
 
-    public Task<bool> StopShifting(CancellationToken ct) =>
-        MediatorGuider()?.StopShifting(ct) ?? Task.FromResult(false);
-
-    // GetLockPosition is sync on the mediator but async on the client; no registered sequence
-    // instruction reads it, so return the inert origin rather than a deadlock-prone sync-over-async.
-    public LockPosition GetLockPosition() => new(0f, 0f);
-
-    // Mediator-side RMS recording (handle-based): GuiderService.FrameGuiding.cs.
-
-    // ── IDeviceMediator lifecycle (#1123) ──────────────────────────────────────────────────────────
+    // ── Connect (#1123) ────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// The sequencer's connect (ConnectEquipment / ReconnectTrigger). A PHD2 socket drop leaves the
@@ -506,23 +510,27 @@ public sealed partial class GuiderService : IGuiderMediator {
     /// non-systemd host returns Unsupervised; a failed recovery) fall back to a plain reconnect over
     /// the REST connect path. A pass still running at the deadline is left alone — it keeps owning the
     /// reconnect and its notifications — and the connect reports failure.
-    /// </summary>
-    public Task<bool> Connect() => Connect(CancellationToken.None);
-
-    /// <summary>
-    /// <see cref="Connect()"/> with the sequencer's token (#1228): ConnectEquipment passes its own, so a
-    /// Stop/Abort during the wait cancels it instead of waiting out the window. One deadline is fixed at
-    /// entry and bounds both the wait on the in-flight pass and the fallback connect, so a pass that ends
+    /// The token is the sequencer's (#1228), so a Stop/Abort during the wait cancels it instead of waiting out the window. One
+    /// deadline is fixed at entry and bounds both the wait on the in-flight pass and the fallback connect, so a pass that ends
     /// without reconnecting cannot start a second full window ("up to the retry timeout" means once).
     /// </summary>
-    public async Task<bool> Connect(CancellationToken token) {
+    public async Task ConnectAsync(CancellationToken ct) {
+        if (await TryConnectAsync(ct).ConfigureAwait(false) is { } reason) {
+            throw new SequenceEntityFailedException($"Failed to connect to Guider: {reason}");
+        }
+    }
+
+    private const string DaemonStops = "the Ara server is stopping";
+
+    // Null when it is connected, else why not.
+    private async Task<string?> TryConnectAsync(CancellationToken token) {
         Task? pass;
         lock (_gate) {
             if (_disposed) {
-                return false;
+                return DaemonStops;
             }
             if (_state == EquipmentConnectionState.Connected && _guider is not null) {
-                return true;
+                return null;
             }
             pass = _recovering ? _recoveryPassTask : null;
         }
@@ -531,7 +539,7 @@ public sealed partial class GuiderService : IGuiderMediator {
 
         // A loop: a link that drops again while one pass finishes starts the next (#1185).
         while (pass is not null) {
-            LogMediatorAwaitingRecovery(graceSeconds);
+            LogConnectAwaitsRecovery(graceSeconds);
             // RunRecoveryAsync contains its own faults, so the pass task never faults; WhenAny just
             // bounds the wait. The timer is cancelled once the pass wins so it does not stay armed.
             using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -545,14 +553,14 @@ public sealed partial class GuiderService : IGuiderMediator {
             }
             lock (_gate) {
                 if (_disposed) {
-                    return false;
+                    return DaemonStops;
                 }
                 if (_state == EquipmentConnectionState.Connected && _guider is not null) {
-                    return true;
+                    return null;
                 }
                 if (_recovering && winner == timer) {
-                    LogMediatorRecoveryStillRunning(graceSeconds);
-                    return false;
+                    LogConnectRecoveryStillRunning(graceSeconds);
+                    return NotInTime(graceSeconds);
                 }
                 pass = _recovering ? _recoveryPassTask : null;
             }
@@ -561,91 +569,46 @@ public sealed partial class GuiderService : IGuiderMediator {
         token.ThrowIfCancellationRequested();
         if (DateTimeOffset.UtcNow >= deadline) {
             // The pass used the whole window: a fallback connect would only run past it in the background.
-            return false;
+            return NotInTime(graceSeconds);
         }
         try {
-            // Null host/port keep the profile's target. Never supersede a recovery pass: the mediator
+            // Null host/port keep the profile's target. Never supersede a recovery pass: the sequencer
             // isn't the user, and a pass that started after our check must keep running.
             await ConnectCoreAsync(new GuiderConnectRequestDto(null, null), idempotencyKey: null, supersedeRecovery: false)
                 .ConfigureAwait(false);
         } catch (ObjectDisposedException) {
-            return false;
+            return DaemonStops;
         }
-        return await WaitForConnectSettledAsync(deadline, token).ConfigureAwait(false);
+        return await WaitForConnectSettledAsync(deadline, graceSeconds, token).ConfigureAwait(false);
     }
 
-    // Poll the 202-style background connect until it settles (Connected → true; Error/Disconnected →
-    // false) or the deadline passes (false; the attempt keeps running and settles on its own).
-    private async Task<bool> WaitForConnectSettledAsync(DateTimeOffset deadline, CancellationToken token) {
+    // Poll the 202-style background connect until it settles (null = Connected, else why not) or
+    // the deadline passes (the attempt keeps running and settles on its own).
+    private async Task<string?> WaitForConnectSettledAsync(DateTimeOffset deadline, int graceSeconds, CancellationToken token) {
         while (true) {
             lock (_gate) {
                 if (_disposed) {
-                    return false;
+                    return DaemonStops;
                 }
                 if (_state == EquipmentConnectionState.Connected && _guider is not null) {
-                    return true;
+                    return null;
                 }
                 if (_state is EquipmentConnectionState.Error or EquipmentConnectionState.Disconnected) {
-                    return false;
+                    return "it did not answer";
                 }
             }
             if (DateTimeOffset.UtcNow >= deadline) {
-                return false;
+                return NotInTime(graceSeconds);
             }
             await Task.Delay(100, token).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Test seam (#1228): runs between <see cref="Disconnect"/>'s disposed check and the disconnect
-    /// call, where a concurrent <see cref="Dispose"/> lands in the race the catch below covers.</summary>
-    internal Action? BeforeMediatorDisconnect { get; set; }
-
-    public async Task Disconnect() {
-        lock (_gate) {
-            if (_disposed) {
-                return;
-            }
-        }
-        BeforeMediatorDisconnect?.Invoke();
-        try {
-            await DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
-        } catch (ObjectDisposedException) {
-            // Dispose() landed between the check above and the call (#1228): disposed is disconnected.
-        }
-    }
-
-    // ARA drives exactly one guider (PHD2 over §63.5). ConnectEquipment only calls Connect() when the
-    // profile's guider id is in this list, so report the configured one; "No_Guider" means none.
-    public Task<IList<string>> Rescan() {
-        var name = _profileService.ActiveProfile.GuiderSettings.GuiderName;
-        IList<string> ids = string.IsNullOrWhiteSpace(name) || name == "No_Guider"
-            ? new List<string>()
-            : new List<string> { name };
-        return Task.FromResult(ids);
-    }
-    public void RegisterHandler(object handler) { }
-    public void RegisterConsumer(IGuiderConsumer consumer) { }
-    public void RemoveConsumer(IGuiderConsumer consumer) { }
-    public void Broadcast(GuiderInfo deviceInfo) { }
-    public string Action(string actionName, string actionParameters) => string.Empty;
-    public string SendCommandString(string command, bool raw = true) => string.Empty;
-    public bool SendCommandBool(string command, bool raw = true) => false;
-    public void SendCommandBlind(string command, bool raw = true) { }
-
-    public IDevice GetDevice() =>
-        throw new NotSupportedException(
-            "GuiderService does not expose a raw IDevice; the Sequencer uses GetInfo()/StartGuiding/StopGuiding/Dither and connection is driven through the REST surface.");
-
-    public event Func<object, EventArgs, Task>? Connected;
-    public event Func<object, EventArgs, Task>? Disconnected;
-    public event Func<object, EventArgs, Task>? Dithered;
-    public event EventHandler<IGuideStep>? GuideEvent;
-    public event Func<object, EventArgs, Task>? GuidingStarted;
-    public event Func<object, EventArgs, Task>? GuidingStopped;
+    private static string NotInTime(int seconds) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"it did not come back in {seconds} s");
 
     [LoggerMessage(EventId = 6339, Level = LogLevel.Information, Message = "Sequencer guider connect: waiting up to {GraceSeconds}s for the in-flight §63.3 recovery")]
-    private partial void LogMediatorAwaitingRecovery(int graceSeconds);
+    private partial void LogConnectAwaitsRecovery(int graceSeconds);
 
     [LoggerMessage(EventId = 6340, Level = LogLevel.Warning, Message = "Sequencer guider connect: §63.3 recovery still running after {GraceSeconds}s; reporting failure and leaving recovery in charge")]
-    private partial void LogMediatorRecoveryStillRunning(int graceSeconds);
+    private partial void LogConnectRecoveryStillRunning(int graceSeconds);
 }

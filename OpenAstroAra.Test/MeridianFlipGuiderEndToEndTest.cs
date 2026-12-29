@@ -173,7 +173,7 @@ namespace OpenAstroAra.Test {
                 "the guider was stopped the whole time the mount was being commanded");
             AssertOneFlip(night, mountCommands);
             Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, "every frame was exposed with the guider guiding");
-            Assert.That(night.GuiderMediator!.GetInfo().Guiding, Is.True, "and the guider service reads it as guiding");
+            Assert.That(night.GuiderMediator!.GetStatus().Guiding, Is.True, "and the guider service reads it as guiding");
 
             Assert.That(night.Notifications.Select(n => n.Title), Is.EqualTo(AnnouncedThenAskedToConfirm), "no guider warning");
             Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Not.Null, "the completed flip is on record");
@@ -381,7 +381,7 @@ namespace OpenAstroAra.Test {
             // The user starts guiding (through the guider service, as the app does), then presses Resume.
             // Resume would start guiding itself (After_guiding_did_not_come_back_a_resume_exposes_no_frame_unguided);
             // a guider the user already started is left to guide on.
-            Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True,
+            Assert.That(await night.GuiderMediator!.StartGuidingAsync(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(), Is.True,
                 "the user's own guiding start works");
             night.Guider.Settled();
             Assert.That(night.Guider.IsGuiding, Is.True);
@@ -414,10 +414,10 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Mount.MechanicalSide, Is.EqualTo(PierSide.pierWest), "where the mount is");
             var framesBefore = night.Frames.Count;
 
-            await night.GuiderMediator!.StopGuiding(CancellationToken.None);
+            await night.GuiderMediator!.StopGuidingAsync(CancellationToken.None);
             night.Guider!.ClearCommands();
             // As the star-lost recovery and the guiding restore start it, before the run goes on.
-            Assert.That(await night.GuiderMediator.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            Assert.That(await night.GuiderMediator.StartGuidingAsync(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(), Is.True);
             night.Guider.Settled();
             Assert.That(night.Guider.Commands[^1], Is.EqualTo(GuideWithANewCalibration), "held past the meridian");
             night.Guider.ClearCommands();
@@ -445,7 +445,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await night.Telescope.ParkTelescope(new Progress<ApplicationStatus>(_ => { }), MoveAsker.Session, CancellationToken.None), Is.True);
             Assert.That(night.Mount.AtPark, Is.True);
-            Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            Assert.That(await night.GuiderMediator!.StartGuidingAsync(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(), Is.True);
             night.Guider.Settled();
             var goTosBefore = night.Mount.GoTos.Count;
             await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
@@ -489,7 +489,7 @@ namespace OpenAstroAra.Test {
             await night.StartAsync();
             await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
             var entriesAtThePause = night.Timeline.Count;
-            Assert.That(await night.GuiderMediator!.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            Assert.That(await night.GuiderMediator!.StartGuidingAsync(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(), Is.True);
             night.Guider.Settled();
 
             await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
@@ -611,7 +611,7 @@ namespace OpenAstroAra.Test {
                 // The mount holds its answer until the guider service has seen the drop, so the flip
                 // meets a link that is known to be down and no timing decides the night.
                 var waited = Stopwatch.StartNew();
-                while (night.GuiderMediator!.GetInfo().Connected && waited.Elapsed < TimeSpan.FromSeconds(10)) {
+                while (night.GuiderMediator!.GetReading().Connected && waited.Elapsed < TimeSpan.FromSeconds(10)) {
                     Thread.Sleep(10);
                 }
             };
@@ -853,7 +853,7 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Guider!.IsGuiding, Is.False, "precondition: the failed flip stopped the guider");
             var sideBefore = night.Mount.SideOfPier;
             await night.UnparkAndTrackAsync();
-            Assert.That(await night.GuiderMediator!.StartGuiding(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None),
+            Assert.That(await night.GuiderMediator!.StartGuidingAsync(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(),
                 Is.True, "precondition: the user's own start worked");
             Assert.That(night.Guider.IsGuiding, Is.True, "precondition: the guider is guiding");
             night.Clock.Advance(TimeSpan.FromMinutes(2));
@@ -891,7 +891,7 @@ namespace OpenAstroAra.Test {
             await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
             Assert.That(night.Mount.AtPark, Is.True, "precondition: the failed flip parked the mount");
             await night.UnparkAndTrackAsync();
-            Assert.That(await night.GuiderMediator!.StartGuiding(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None),
+            Assert.That(await night.GuiderMediator!.StartGuidingAsync(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(),
                 Is.True, "precondition: the user's own start worked");
             night.Clock.Advance(TimeSpan.FromMinutes(2));
             var guiderMessagesBefore = night.Guider!.Commands.Count;
@@ -912,7 +912,7 @@ namespace OpenAstroAra.Test {
         public async Task When_the_user_started_guiding_by_hand_a_resume_sends_the_guider_nothing() {
             await using var night = await ANightWhoseGuidingDidNotComeBackAsync();
             // The user starts guiding in the guider's own way before pressing Resume.
-            Assert.That(await night.GuiderMediator!.StartGuiding(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None),
+            Assert.That(await night.GuiderMediator!.StartGuidingAsync(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(),
                 Is.True, "precondition: the user's own start worked");
             Assert.That(night.Guider!.IsGuiding, Is.True, "precondition: the guider is guiding");
             var guiderMessagesBefore = night.Guider.Commands.Count;

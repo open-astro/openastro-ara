@@ -80,15 +80,13 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         /// <summary>#1589: set "Meridian flip reverses Dec" on the running guider. It is read at the next flip of
-        /// a calibration, so guiding that runs now is not changed.</summary>
-        public async Task<bool> SetFlipReversesDecAsync(bool reverses, CancellationToken ct) {
+        /// a calibration, so guiding that runs now is not changed. Throws with the reason when the guider did not take it.</summary>
+        public async Task SetFlipReversesDecAsync(bool reverses, CancellationToken ct) {
             ct.ThrowIfCancellationRequested();
-            if (!Connected) {
-                return false;
-            }
+            RequireConnectedForLive();
             var response = await SendMessage<GenericPhdMethodResponse>(
                 new Phd2NamedSetter("set_mount_options", new() { ["CalFlipRequiresDecFlip"] = reverses }), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
-            return response is not null && response.error is null;
+            ThrowOnError("set_mount_options", response);
         }
 
         /// <summary>Dither in RA only (or not) on the running guider (<c>set_dither_settings</c> RaOnly). With a one-way Dec

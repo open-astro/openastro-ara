@@ -15,9 +15,9 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -38,7 +38,7 @@ namespace OpenAstroAra.Test {
 
         private Mock<IProfileStore> profiles = null!;
         private Mock<ISequencerService> sequencer = null!;
-        private Mock<IGuiderMediator> guider = null!;
+        private Mock<IGuiderRole> guider = null!;
         private Mock<ITelescopeMediator> telescope = null!;
         private Mock<ICameraService> camera = null!;
         private Mock<IFilterWheelService> filterWheel = null!;
@@ -81,9 +81,9 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.GetRunStateAsync(SeqId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(RunState(SequenceRunState.PausedAwaitingUser));
 
-            guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            guider = new Mock<IGuiderRole>();
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
             telescope = new Mock<ITelescopeMediator>();
             telescope.Setup(t => t.GetInfo()).Returns(new TelescopeInfo {
@@ -176,7 +176,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => { lock (published) return published.Count > 0; },
                 "the summary notification marks the ladder's completion");
 
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
             telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Once);
             filterWheel.Verify(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
             focuser.Verify(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -213,7 +213,7 @@ namespace OpenAstroAra.Test {
 
             // Give the (cancelled) worker ample time to have fired if it were going to.
             await Task.Delay(300);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
             camera.Verify(c => c.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(published, Is.Empty);
         }
@@ -225,7 +225,7 @@ namespace OpenAstroAra.Test {
             sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
             Assert.That(sut.IsCountingDown, Is.False);
             await Task.Delay(200);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
@@ -240,7 +240,7 @@ namespace OpenAstroAra.Test {
 
             await WaitUntilAsync(() => !sut.IsCountingDown, "the window elapses");
             await Task.Delay(200);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
             camera.Verify(c => c.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(published, Is.Empty);
         }
@@ -257,7 +257,7 @@ namespace OpenAstroAra.Test {
 
             await WaitUntilAsync(() => !sut.IsCountingDown, "the window elapses");
             await Task.Delay(200);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(published, Is.Empty);
         }
 
@@ -419,12 +419,12 @@ namespace OpenAstroAra.Test {
         public async Task A_throwing_guider_GetInfo_still_attempts_the_guider_stop() {
             // r5 — same principle: unknown guider state → try the stop anyway;
             // an unknown guider quietly correcting a resting mount is the risk.
-            guider.Setup(g => g.GetInfo()).Throws(new InvalidOperationException("phd2 gone"));
+            guider.Setup(g => g.GetReading()).Throws(new InvalidOperationException("phd2 gone"));
             using var sut = CreateSUT();
             sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
             await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "ladder completes");
 
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(published[0].Message, Does.Contain("Guider stopped"));
         }
 
@@ -449,7 +449,7 @@ namespace OpenAstroAra.Test {
             gate.SetResult(Camera(coolerOn: false, temperature: 15)); // release
             await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "first ladder completes");
             await Task.Delay(200);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
             lock (published) Assert.That(published, Has.Count.EqualTo(1), "exactly one ladder ran");
         }
 
@@ -474,7 +474,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "the ladder wraps up");
 
             // Steps BEFORE the stall ran; steps AFTER it were skipped.
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once);
             rotator.Verify(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
             flatDevice.Verify(f => f.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
             camera.Verify(c => c.DisconnectAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);

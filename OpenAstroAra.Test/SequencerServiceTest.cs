@@ -18,6 +18,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Sequencer.Conditions;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -2057,8 +2058,8 @@ namespace OpenAstroAra.Test {
             mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, AtPark = false });
             mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<OpenAstroAra.Equipment.Interfaces.Mediator.MoveAsker>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new SequenceEntityFailedException(UnverifiedRefusal));
-            var guider = Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>();
-            var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, guiderMediator: guider);
+            var guider = Mock.Of<OpenAstroAra.Sequencer.Connections.IGuiderRole>();
+            var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, guider: guider);
             var svc = BuildService(id, BuildBody(c => {
                 var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
                 target.Target.TargetName = "M51";
@@ -2138,7 +2139,7 @@ namespace OpenAstroAra.Test {
         public void A_plan_with_a_disabled_go_to_does_not_move_the_mount() {
             var root = new SequentialContainer { Name = "root" };
             var slew = new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(
-                Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(), Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()) {
+                Mock.Of<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(), Mock.Of<OpenAstroAra.Sequencer.Connections.IGuiderRole>()) {
                 Status = SequenceEntityStatus.DISABLED,
             };
             var block = new SequentialContainer { Name = "M51" };

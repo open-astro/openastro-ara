@@ -28,12 +28,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
     [JsonObject(MemberSerialization.OptIn)]
     public class FindHome : SequenceItem, IValidatable {
 
-        public FindHome(ITelescopeMediator telescopeMediator, IGuiderMediator guiderMediator) {
+        public FindHome(ITelescopeMediator telescopeMediator, IGuiderRole guider) {
             this.telescopeMediator = telescopeMediator;
-            this.guiderMediator = guiderMediator;
+            this.guider = guider;
         }
 
-        private FindHome(FindHome cloneMe) : this(cloneMe.telescopeMediator, cloneMe.guiderMediator) {
+        private FindHome(FindHome cloneMe) : this(cloneMe.telescopeMediator, cloneMe.guider) {
             CopyMetaData(cloneMe);
         }
 
@@ -42,7 +42,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         private ITelescopeMediator telescopeMediator;
-        private IGuiderMediator guiderMediator;
+        private IGuiderRole guider;
         private IList<string> issues = new List<string>();
 
         public IList<string> Issues {
@@ -54,7 +54,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            await guiderMediator.StopGuiding(token);
+            await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
             if (!await telescopeMediator.FindHome(progress, MoveAsker.Session, token)) {
                 throw EquipmentRefusedException.NotDone("The mount did not go to its home position", "mount", telescopeMediator.GetInfo().Connected);
             }

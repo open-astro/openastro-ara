@@ -34,7 +34,7 @@ namespace OpenAstroAra.Test {
     /// <summary>#1128 — builds the daemon's REAL composition root (<see cref="Program.BuildApp"/>,
     /// everything <c>Main</c> does before <c>app.Run()</c>) against a throw-away profile directory
     /// and resolves the sequencer-facing mediator aliases from it. #1089 found
-    /// <c>IGuiderMediator</c> had silently reverted to the headless stub since #346 because no test
+    /// the guider's alias had silently reverted to the headless stub since #346 because no test
     /// ever built the Program.cs graph; this one fails the moment an alias points anywhere but the
     /// live service singleton.</summary>
     [TestFixture]
@@ -492,7 +492,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test] public void Telescope_mediator_is_the_live_service() => AssertLive<ITelescopeMediator, TelescopeService>();
-        [Test] public void Guider_mediator_is_the_live_service() => AssertLive<IGuiderMediator, GuiderService>();
+        [Test] public void Guider_role_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IGuiderRole, GuiderService>();
+        [Test] public void Guider_port_is_the_live_service() => AssertLive<IGuiderPort, GuiderService>();
 
         [Test]
         public void Resume_after_a_failed_flip_reaches_the_live_mount_and_safety_monitor() {
@@ -635,7 +636,8 @@ namespace OpenAstroAra.Test {
             // connect is what the sequencer sees. A second registration path would split them.
             AssertSame<ISafetyMonitorService, OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>();
             AssertSame<ITelescopeService, ITelescopeMediator>();
-            AssertSame<IGuiderService, IGuiderMediator>();
+            AssertSame<IGuiderService, OpenAstroAra.Sequencer.Connections.IGuiderRole>();
+            AssertSame<IGuiderService, IGuiderPort>();
             AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
             AssertSame<IFocuserService, IFocuserPort>();
             AssertSame<ICameraService, OpenAstroAra.Sequencer.Connections.ICameraRole>();

@@ -337,7 +337,7 @@ namespace OpenAstroAra.Test {
         private static async Task ReconcileWithScaleAsync(Rig rig) {
             // The scale arrives after the connect's own reconcile may have run: run it again once it's there.
             var until = DateTime.UtcNow.AddSeconds(15);
-            while (!(rig.Svc.GetInfo().PixelScale > 0)) {
+            while (!(rig.Svc.ConnectedGuiderOrNull()?.PixelScale > 0)) {
                 if (DateTime.UtcNow >= until) {
                     Assert.Fail("precondition: the guider reported its pixel scale");
                 }

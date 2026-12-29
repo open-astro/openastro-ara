@@ -18,6 +18,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
@@ -464,7 +465,7 @@ namespace OpenAstroAra.Test {
                     NullLogger<GuiderRecoveryCoordinator>.Instance),
                 NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), profileStore: store);
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", _fake.Server.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await Until(() => svc.GetInfo().Connected).ConfigureAwait(false), Is.True);
+            Assert.That(await Until(() => svc.GetReading().Connected).ConfigureAwait(false), Is.True);
             _fake.ClearCommands();
             return svc;
         }
@@ -473,7 +474,7 @@ namespace OpenAstroAra.Test {
         public async Task The_earlier_calibration_is_put_back_only_once_the_failed_request_is_ended() {
             // The guider refuses the restore while anything runs.
             using var svc = await ConnectedServiceAsync().ConfigureAwait(false);
-            var start = svc.RecalibrateAndGuide(NoProgress, CancellationToken.None);
+            var start = svc.RecalibrateAndGuideAsync(NoProgress, CancellationToken.None).Guides();
             await CalibratingAsync().ConfigureAwait(false);
             await _fake.StepWestAsync().ConfigureAwait(false);
             _fake.Calibrates = false;
@@ -481,32 +482,33 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.True);
             Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("guide, stop_capture, restore_calibration, guide"));
-            Assert.That(svc.LastStartEndedForGood, Is.False, "the second start worked");
         }
 
         /// <summary>#2360 — after a flip, on an off-axis guider whose camera was turned: the new calibration runs and fails.</summary>
-        private async Task<GuiderService> ANewCalibrationFailsAfterATurnAsync() {
+        private async Task<(GuiderService Svc, GuidingNotStartedException Why)> ANewCalibrationFailsAfterATurnAsync() {
             var store = new InMemoryProfileStore();
             store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderSetupType = "oag" });
             var svc = await ConnectedServiceAsync(store).ConfigureAwait(false);
             svc.CameraTurnAsked(2);
             svc.CameraAngleSeen(35, 41, false);
             Assert.That(svc.CalibrationTonightStale(), Is.EqualTo("camera"));
-            var start = svc.RecalibrateAndGuide(NoProgress, CancellationToken.None);
+            var start = svc.RecalibrateAndGuideAsync(NoProgress, CancellationToken.None).Refusal();
             await CalibratingAsync().ConfigureAwait(false);
             await _fake.StepWestAsync().ConfigureAwait(false);
             await _fake.FailCalibrationAsync(NightsReason).ConfigureAwait(false);
-            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);
-            return svc;
+            var why = await start.WaitAsync(Soon).ConfigureAwait(false) as GuidingNotStartedException;
+            Assert.That(why, Is.Not.Null);
+            return (svc, why!);
         }
 
         [Test]
         public async Task After_a_flip_a_calibration_that_ran_and_failed_is_not_run_again_when_the_earlier_one_no_longer_fits() {
             // The same pulses give the same answer, so the run pauses at once.
-            using var svc = await ANewCalibrationFailsAfterATurnAsync().ConfigureAwait(false);
+            var (svc, why) = await ANewCalibrationFailsAfterATurnAsync().ConfigureAwait(false);
+            using var _svc = svc;
 
             Assert.That(string.Join(", ", _fake.Commands), Is.EqualTo("guide, stop_capture, clear_calibration"));
-            Assert.That(svc.LastStartEndedForGood, Is.True);
+            Assert.That(why.EndedForGood, Is.True);
         }
 
         [Test]
@@ -514,10 +516,11 @@ namespace OpenAstroAra.Test {
             _fake.RefusesToClear = true;
             var sink = new RecordingSink();
             Notifier.Use(sink);
-            using var svc = await ANewCalibrationFailsAfterATurnAsync().ConfigureAwait(false);
+            var (svc, why) = await ANewCalibrationFailsAfterATurnAsync().ConfigureAwait(false);
+            using var _svc = svc;
 
             Assert.That(_fake.Count("clear_calibration"), Is.EqualTo(1));
-            Assert.That(svc.LastStartError, Is.EqualTo(NightsReason), "the reason for the pause is the start's own");
+            Assert.That(why.Reason, Is.EqualTo(NightsReason), "the reason for the pause is the start's own");
             lock (sink.Seen) {
                 Assert.That(sink.Seen, Has.None.Contain("cannot clear calibration"));
             }
@@ -526,12 +529,11 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_stop_during_a_new_calibration_does_not_start_guiding_again() {
             using var svc = await ConnectedServiceAsync().ConfigureAwait(false);
-            var start = svc.RecalibrateAndGuide(NoProgress, CancellationToken.None);
+            var start = svc.RecalibrateAndGuideAsync(NoProgress, CancellationToken.None).Refusal();
             await CalibratingAsync().ConfigureAwait(false);
-            await svc.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            await svc.StopGuidingAsync(CancellationToken.None).ConfigureAwait(false);
 
-            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);
-            Assert.That(svc.LastStartEndedForGood, Is.True);
+            Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.InstanceOf<GuidingNotStartedException>().With.Property(nameof(GuidingNotStartedException.EndedForGood)).True);
             Assert.That(_fake.Commands, Does.Not.Contain("restore_calibration"));
             Assert.That(_fake.Count("guide"), Is.EqualTo(1));
         }

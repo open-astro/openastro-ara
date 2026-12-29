@@ -17,8 +17,8 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -74,7 +74,7 @@ namespace OpenAstroAra.Test {
             return (box, await ConnectAsync(box));
         }
 
-        private static async Task<TelescopeService> ConnectAsync(ScriptedAlpacaDevice box, WarningLog? log = null, Func<IGuiderMediator?>? guider = null) {
+        private static async Task<TelescopeService> ConnectAsync(ScriptedAlpacaDevice box, WarningLog? log = null, Func<IGuiderPort?>? guider = null) {
             var svc = new TelescopeService(logger: log, guiderResolver: guider) { RefreshPeriod = TimeSpan.FromMilliseconds(100) };
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected, "never connected");
@@ -141,9 +141,9 @@ namespace OpenAstroAra.Test {
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: false));
             var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 stopAsked.TrySetResult();
                 return stopDone.Task;
             });
@@ -164,12 +164,12 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A guider that is guiding and stops only when the test lets it: a REST move waits in its checks.</summary>
-        private static (Mock<IGuiderMediator> Guider, TaskCompletionSource StopAsked, TaskCompletionSource<bool> StopDone) PausedGuider() {
+        private static (Mock<IGuiderPort> Guider, TaskCompletionSource StopAsked, TaskCompletionSource<bool> StopDone) PausedGuider() {
             var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 stopAsked.TrySetResult();
                 return stopDone.Task;
             });
@@ -219,7 +219,7 @@ namespace OpenAstroAra.Test {
                     Assert.That(box.Puts.Count(p => p.Path.EndsWith("/tracking", StringComparison.Ordinal)), Is.EqualTo(trackingWrites), "nor its tracking write");
                     Assert.That(svc.MotionOwner, Is.EqualTo(MotionOwners.PolarAlign));
                 });
-                guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once, "the dropped park left the guider alone");
+                guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once, "the dropped park left the guider alone");
             }
         }
 
@@ -248,7 +248,7 @@ namespace OpenAstroAra.Test {
                     Assert.That(box.Puts.Count(p => p.Path.EndsWith("/findhome", StringComparison.Ordinal)), Is.EqualTo(homes), "the dropped Find Home never reached the mount");
                     Assert.That(svc.MotionOwner, Is.EqualTo(MotionOwners.PolarAlign));
                 });
-                guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once, "the dropped Find Home left the guider alone");
+                guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once, "the dropped Find Home left the guider alone");
             }
         }
 

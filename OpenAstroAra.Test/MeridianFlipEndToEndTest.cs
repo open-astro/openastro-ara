@@ -19,7 +19,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -398,7 +397,7 @@ namespace OpenAstroAra.Test {
                     return dto.Title == AnnounceTitle ? DuringAsync("announce") : Task.CompletedTask;
                 });
 
-            IGuiderMediator guiderMediator;
+            IGuiderPort guiderMediator;
             if (plan.RealGuider) {
                 // The guider service the daemon runs, with the store, the sequencer and the inbox it has
                 // there, and the real guider client under it. Only the guider program is a fake.
@@ -415,29 +414,28 @@ namespace OpenAstroAra.Test {
                 _guiderService.ReadPierSidesFrom(() => _telescope);
                 guiderMediator = _guiderService;
             } else {
-                var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
-                guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = true, Guiding = Guiding });
-                guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+                var guider = new Mock<IGuiderPort>();
+                guider.SetupStatus(() => new GuiderStatus(true, Guiding));
+                guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                     .Returns(() => { SetGuiding(false, "guider stop"); return Task.FromResult(true); });
-                guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
-                    .Returns(() => { Note("guider select star"); return Task.FromResult(true); });
-                guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                guider.Setup(g => g.AutoSelectGuideStarAsync(It.IsAny<CancellationToken>()))
+                    .Returns(() => { Note("guider select star"); return Task.CompletedTask; });
+                guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .Returns(async (bool newCalibration, IProgress<ApplicationStatus> _, CancellationToken _) => {
                         var starts = !GuiderStartFails;
                         SetGuiding(starts, plan.DitherEvery > 0 && newCalibration ? "guider start (new calibration)" : "guider start");
                         await DuringAsync("guider start");
-                        return starts;
+                        await GuiderMocks.Start(starts);
                     });
                 // A dither is refused by a guider that is not guiding, as the real one refuses it.
-                guider.Setup(g => g.Dither(It.IsAny<CancellationToken>()))
+                guider.Setup(g => g.DitherAsync(It.IsAny<CancellationToken>()))
                     .Returns(async (CancellationToken token) => {
                         var guiding = Guiding;
                         Note(guiding ? "guider dither" : "guider dither refused");
                         await DuringAsync("guider dither");
                         token.ThrowIfCancellationRequested();
-                        return guiding;
+                        return guiding ? new DitherResult() : throw new EquipmentRefusedException(EquipmentRefusalCause.NotGuiding, "the guider is not guiding");
                     });
-                guider.SetupGet(g => g.LastDitherError).Returns(() => null);
                 guiderMediator = guider.Object;
             }
 
@@ -526,7 +524,7 @@ namespace OpenAstroAra.Test {
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
                 meridianFlipExecutor: executor, camera: camera.Object, imagingMediator: imaging.Object,
                 centeringExecutor: planCentering.Object, filterWheel: filterWheel.Object,
-                guiderMediator: plan.DitherEvery > 0 || plan.StartsGuiding ? guiderMediator : null);
+                guider: plan.DitherEvery > 0 || plan.StartsGuiding ? guiderMediator : null);
             MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };
             // The flip trigger goes last: the client adds its Dither trigger ahead of it.
             void AddTheTriggers(SequentialContainer frames) {
@@ -752,13 +750,13 @@ namespace OpenAstroAra.Test {
                 return;
             }
             await _guiderService.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", Guider.Port), idempotencyKey: null, CancellationToken.None);
-            await Poll.UntilAsync(() => Task.FromResult(_guiderService.GetInfo().Connected), TimeSpan.FromSeconds(20),
+            await Poll.UntilAsync(() => Task.FromResult(_guiderService.GetReading().Connected), TimeSpan.FromSeconds(20),
                 "the guider service to connect to the guider program", TimeSpan.FromMilliseconds(20));
             if (_plan.Guiding) {
-                Assert.That(await _guiderService.StartGuiding(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None),
+                Assert.That(await _guiderService.StartGuidingAsync(forceCalibration: false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None).Guides(),
                     Is.True, "guiding started before the run");
                 Guider.Settled();
-                Assert.That(_guiderService.GetInfo().Guiding, Is.True, "the guider service reads the guider as guiding");
+                Assert.That(_guiderService.GetStatus().Guiding, Is.True, "the guider service reads the guider as guiding");
             }
             Guider.ClearCommands();
             lock (_gate) {
@@ -767,7 +765,7 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>The real guider service, as the sequencer sees it; null on a night with the stand-in.</summary>
-        public IGuiderMediator? GuiderMediator => _guiderService;
+        public IGuiderPort? GuiderMediator => _guiderService;
 
         public ITelescopeMediator Telescope => _telescope;
 

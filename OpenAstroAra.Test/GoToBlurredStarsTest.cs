@@ -98,7 +98,7 @@ namespace OpenAstroAra.Test {
                     .Callback(() => Calls.Add("focus")).ReturnsAsync(true);
             }
 
-            public SlewScopeToRaDec SlewAndCenter() => new(Mount.Object, Mock.Of<IGuiderMediator>(), centeringExecutor: Centering.Object, autofocusExecutor: Autofocus.Object) {
+            public SlewScopeToRaDec SlewAndCenter() => new(Mount.Object, Mock.Of<IGuiderRole>(), centeringExecutor: Centering.Object, autofocusExecutor: Autofocus.Object) {
                 Coordinates = Somewhere(), Center = true, ErrorBehavior = InstructionErrorBehavior.SkipInstructionSetOnError,
             };
 

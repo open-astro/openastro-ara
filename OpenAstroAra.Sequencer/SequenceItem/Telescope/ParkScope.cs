@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -30,12 +31,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
     [JsonObject(MemberSerialization.OptIn)]
     public class ParkScope : SequenceItem, IValidatable {
 
-        public ParkScope(ITelescopeMediator telescopeMediator, IGuiderMediator guiderMediator) {
+        public ParkScope(ITelescopeMediator telescopeMediator, IGuiderRole guider) {
             this.telescopeMediator = telescopeMediator;
-            this.guiderMediator = guiderMediator;
+            this.guider = guider;
         }
 
-        private ParkScope(ParkScope cloneMe) : this(cloneMe.telescopeMediator, cloneMe.guiderMediator) {
+        private ParkScope(ParkScope cloneMe) : this(cloneMe.telescopeMediator, cloneMe.guider) {
             CopyMetaData(cloneMe);
         }
 
@@ -44,7 +45,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         private ITelescopeMediator telescopeMediator;
-        private IGuiderMediator guiderMediator;
+        private IGuiderRole guider;
         private IList<string> issues = new List<string>();
 
         public IList<string> Issues {
@@ -56,7 +57,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            await guiderMediator.StopGuiding(token);
+            await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
             if (!await telescopeMediator.ParkTelescope(progress, MoveAsker.Session, token)) {
                 throw new SequenceEntityFailedException("Failed to park telescope");
             }

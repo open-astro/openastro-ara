@@ -47,9 +47,8 @@ namespace OpenAstroAra.Server.Services;
 /// own background JSON-RPC listener, so <see cref="GetAsync"/> reads it directly.
 ///
 /// RMS (<c>RmsTotal/Ra/Dec</c>) is left null for now — TODO(§63): accumulate it from the guider's
-/// <c>GuideEvent</c> stream (guider-b). This same singleton also serves the sequencer's
-/// <c>IGuiderMediator</c> (see <c>GuiderService.Mediator.cs</c>; registered as the mediator in
-/// Program.cs, replacing <c>HeadlessGuiderMediator</c>).
+/// <c>GuideEvent</c> stream (guider-b). This same singleton is the sequencer's <c>IGuiderRole</c> and the daemon's
+/// <c>IGuiderPort</c> (see <c>GuiderService.Sequencer.cs</c>).
 /// </summary>
 public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IGuideCapture, IDisposable {
 
@@ -318,7 +317,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     // (recoveringFor set) whose target is no longer the active profile's guider (#1192): a host:port
     // change since the drop (an edit, or a switch to a profile that uses another guider) must not
     // have this pass write the OLD host:port into the NEW profile and dial it as a "recovery". A
-    // same-target switch keeps the pass (#1234). Every user/mediator connect returns true.
+    // same-target switch keeps the pass (#1234). Every user/sequencer connect returns true.
     private bool BeginConnect(GuiderConnectRequestDto request, bool supersedeRecovery, RecoveryTarget? recoveringFor) {
         ArgumentNullException.ThrowIfNull(request);
         long generation;
@@ -448,9 +447,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         // refuse with "polar-alignment session in progress" (review of #1365).
         // #1589 — and it follows the run's rule for a new calibration: the run goes on with this one after Resume.
         Interlocked.Increment(ref _panelStarts);
-        _ = EndPanelStartAsync(RunAndReportAsync(accepted, () => {
+        _ = EndPanelStartAsync(RunAndReportAsync(accepted, async () => {
             ThrowIfOutOfStep("Start guiding");
-            return StartGuidingOnThisPierSide(forceCalibration: false, _noProgress, CancellationToken.None);
+            return (await TryStartGuidingAsync(forceCalibration: false, _noProgress, CancellationToken.None).ConfigureAwait(false)).Started;
         }, ditherGuider: null, startGuider: guider));
         return Task.FromResult(accepted);
     }
@@ -578,7 +577,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
     }
 
-    /// <summary>Also used by the mediator's (sequencer-driven) dither, which has no operation id.</summary>
+    /// <summary>Also used by the sequencer's dither, which has no operation id.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "WS publish is best-effort; a broadcaster fault is logged, never propagated into the op's continuation.")]
     private async Task PublishDitherCompleteAsync(Guid? operationId, bool ok, string? error) {

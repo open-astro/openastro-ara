@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -65,7 +66,7 @@ public sealed partial class ShutdownLadder {
     internal const double WarmTargetC = 10.0;
 
     private readonly IProfileStore? _profiles;
-    private readonly IGuiderMediator? _guider;
+    private readonly IGuiderRole? _guider;
     private readonly ITelescopeMediator? _telescope;
     private readonly ICameraService? _camera;
     private readonly IFilterWheelService? _filterWheel;
@@ -100,7 +101,7 @@ public sealed partial class ShutdownLadder {
 
     public ShutdownLadder(
             IProfileStore? profiles = null,
-            IGuiderMediator? guider = null,
+            IGuiderRole? guider = null,
             ITelescopeMediator? telescope = null,
             ICameraService? camera = null,
             IFilterWheelService? filterWheel = null,
@@ -139,7 +140,7 @@ public sealed partial class ShutdownLadder {
         }
     }
 
-    /// <summary>Stop the guider. GetInfo is only an optimization to skip a
+    /// <summary>Stop the guider. The reading is only an optimization to skip a
     /// disconnected guider — if the read itself throws, the state is
     /// UNKNOWN and the stop is still attempted (an unknown guider quietly
     /// correcting a safe-rested mount is the failure mode, not a wasted
@@ -150,13 +151,13 @@ public sealed partial class ShutdownLadder {
         if (_guider is null) return new(LadderOutcome.Skipped, string.Empty);
         bool? guiderConnected = null;
         try {
-            guiderConnected = _guider.GetInfo().Connected;
+            guiderConnected = _guider.GetReading().Connected;
         } catch (Exception ex) {
             LogStepFailed("guider-info", ex);
         }
         if (guiderConnected == false) return new(LadderOutcome.Skipped, string.Empty);
         try {
-            await _guider.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            await _guider.StopGuidingAsync(CancellationToken.None).ConfigureAwait(false);
             return new(LadderOutcome.Done, "Guider stopped. ");
         } catch (Exception ex) {
             LogStepFailed("stop-guider", ex);

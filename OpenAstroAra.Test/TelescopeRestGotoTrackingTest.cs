@@ -18,8 +18,8 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MyGuider;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Alpaca;
@@ -83,7 +83,7 @@ namespace OpenAstroAra.Test {
 
         private static bool TrackingOn(string body) => body.Contains("Tracking=True", StringComparison.OrdinalIgnoreCase);
 
-        private static async Task<TelescopeService> ConnectedAsync(ScriptedAlpacaDevice box, WarningLog? log = null, Func<IGuiderMediator?>? guider = null) {
+        private static async Task<TelescopeService> ConnectedAsync(ScriptedAlpacaDevice box, WarningLog? log = null, Func<IGuiderPort?>? guider = null) {
             var svc = new TelescopeService(logger: log, guiderResolver: guider);
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected, "never connected");
@@ -148,9 +148,9 @@ namespace OpenAstroAra.Test {
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: false));
             var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 stopAsked.TrySetResult();
                 return stopDone.Task;
             });
@@ -177,9 +177,9 @@ namespace OpenAstroAra.Test {
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: false));
             var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 stopAsked.TrySetResult();
                 return stopDone.Task;
             });
@@ -243,9 +243,9 @@ namespace OpenAstroAra.Test {
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: false));
             var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 stopAsked.TrySetResult();
                 return stopDone.Task;
             });
@@ -275,9 +275,9 @@ namespace OpenAstroAra.Test {
             var asked = 0;
             var bothAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 if (Interlocked.Increment(ref asked) == 2) {
                     bothAsked.TrySetResult();
                 }
@@ -315,9 +315,9 @@ namespace OpenAstroAra.Test {
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: false));
             var stopAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 stopAsked.TrySetResult();
                 return stopDone.Task;
             });
@@ -482,9 +482,9 @@ namespace OpenAstroAra.Test {
             var gotos = 0;
             var guiderStops = 0;
             var stopDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+            var guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                 .Returns(() => Interlocked.Increment(ref guiderStops) == 1 ? Task.FromResult(true) : stopDone.Task); // A's; B's waits
             await using var box = ScriptedAlpacaDevice.Start(Mount(tracking: true), putResponder: path => {
                 if (path.EndsWith("/" + GotoVerb, StringComparison.Ordinal) && Interlocked.Increment(ref gotos) == 1) {

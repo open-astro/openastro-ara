@@ -122,7 +122,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // back on after a tracking_lost hold.
             Func<ITelescopeService?>? telescopeServiceResolver = null,
             // #1589 — a Resume waits for a start of guiding (a calibration) that still runs.
-            Func<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator?>? guiderResolver = null,
+            Func<IGuiderPort?>? guiderResolver = null,
             // #2344 — a Resume ends the by-hand rotation readout first: both take pictures with the main camera.
             Func<IRotationAssistService?>? rotationAssistResolver = null) {
         _deserializer = deserializer;

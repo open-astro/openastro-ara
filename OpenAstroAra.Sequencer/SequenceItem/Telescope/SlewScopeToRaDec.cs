@@ -18,6 +18,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
@@ -36,10 +37,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
     [JsonObject(MemberSerialization.OptIn)]
     public class SlewScopeToRaDec : SequenceItem, IValidatable, IGoToTargetStep {
 
-        public SlewScopeToRaDec(ITelescopeMediator telescopeMediator, IGuiderMediator guiderMediator,
+        public SlewScopeToRaDec(ITelescopeMediator telescopeMediator, IGuiderRole guider,
                 IProfileService? profileService = null, ICenteringExecutor? centeringExecutor = null, IAutofocusExecutor? autofocusExecutor = null) {
             this.telescopeMediator = telescopeMediator;
-            this.guiderMediator = guiderMediator;
+            this.guider = guider;
             this.profileService = profileService;
             this.centeringExecutor = centeringExecutor;
             this.autofocusExecutor = autofocusExecutor;
@@ -47,7 +48,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         private SlewScopeToRaDec(SlewScopeToRaDec cloneMe)
-            : this(cloneMe.telescopeMediator, cloneMe.guiderMediator, cloneMe.profileService, cloneMe.centeringExecutor, cloneMe.autofocusExecutor) {
+            : this(cloneMe.telescopeMediator, cloneMe.guider, cloneMe.profileService, cloneMe.centeringExecutor, cloneMe.autofocusExecutor) {
             CopyMetaData(cloneMe);
         }
 
@@ -59,7 +60,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         private ITelescopeMediator telescopeMediator;
-        private IGuiderMediator guiderMediator;
+        private IGuiderRole guider;
         private IProfileService? profileService;
         private ICenteringExecutor? centeringExecutor;
         private readonly IAutofocusExecutor? autofocusExecutor;
@@ -111,11 +112,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 if (telescopeMediator.GetInfo().AtPark) {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
-                stoppedGuiding |= await guiderMediator.StopGuiding(token);
+                stoppedGuiding |= await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
                 await GoToTarget(atTarget, progress, token);
             }, progress, token, autofocusExecutor);
             if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
+                await Guider.StartGuiding.RestartAfterSlew(guider, Parent, progress, token);
             }
         }
 

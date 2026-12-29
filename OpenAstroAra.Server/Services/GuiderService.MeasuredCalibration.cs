@@ -62,13 +62,13 @@ public sealed partial class GuiderService {
         }
     }
 
-    public async Task<MeasuredGuiderCalibration?> GetMeasuredCalibration(CancellationToken token) {
+    public async Task<MeasuredGuiderCalibration?> GetMeasuredCalibrationAsync(CancellationToken ct) {
         Task<MeasuredGuiderCalibration?>? read;
         lock (_gate) {
             // A new connection may be to a guider that was started again: what the old one measured does not count.
             read = _measured is { } m && ReferenceEquals(m.Guider, _guider) && _state == EquipmentConnectionState.Connected ? m.Read : null;
         }
-        return read is null ? null : await read.WaitAsync(token).ConfigureAwait(false);
+        return read is null ? null : await read.WaitAsync(ct).ConfigureAwait(false);
     }
 
     [LoggerMessage(EventId = 6393, Level = LogLevel.Warning, Message = "The new calibration could not be read, so the next flip cannot learn the Dec direction from it: {Error}")]

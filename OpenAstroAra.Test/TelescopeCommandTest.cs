@@ -21,6 +21,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
@@ -439,7 +440,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
             var gate = new PauseGate();
             var root = new SequenceRootContainer { PauseGate = gate };
-            root.Add(new SlewScopeToRaDec(svc, Mock.Of<IGuiderMediator>()) { Coordinates = new InputCoordinates(There) });
+            root.Add(new SlewScopeToRaDec(svc, Mock.Of<IGuiderRole>()) { Coordinates = new InputCoordinates(There) });
 
             var run = root.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
             await UntilItSlewsAsync(mount);
@@ -468,7 +469,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
             var gate = new PauseGate();
             var root = new SequenceRootContainer { PauseGate = gate };
-            var guider = new Mock<IGuiderMediator>();
+            var guider = new Mock<IGuiderRole>();
             var focusing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var focus = new Mock<IAutofocusExecutor>();
             focus.SetupGet(f => f.CurrentFocus).Returns(new FocusPlace(5000, null));
@@ -523,7 +524,7 @@ namespace OpenAstroAra.Test {
             Assert.That((mount.Gotos, mount.Parks), Is.EqualTo(before), "the mount moved again after the stop");
             Assert.That((mount.IsSlewing, run.IsCompleted, gate.IsPauseRequested), Is.EqualTo((false, false, true)));
             Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.User), "any other kind starts the clock whose end parks the mount");
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(_faults.Faults, Is.Empty);
 
             (mount.OnSlew, mount.OnCommand, mount.ReportsArrival) = (null, null, true);

@@ -16,8 +16,8 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
@@ -33,17 +33,17 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
 
     [JsonObject(MemberSerialization.OptIn)]
     public class Dither : SequenceItem, IValidatable, IEstimatesOwnDuration {
-        private readonly IGuiderMediator guiderMediator;
+        private readonly IGuiderRole guider;
         private readonly IProfileService profileService;
         private readonly IGuidingRestartRecenter? restartRecenter;
 
-        public Dither(IGuiderMediator guiderMediator, IProfileService profileService, IGuidingRestartRecenter? restartRecenter = null) {
-            this.guiderMediator = guiderMediator;
+        public Dither(IGuiderRole guider, IProfileService profileService, IGuidingRestartRecenter? restartRecenter = null) {
+            this.guider = guider;
             this.profileService = profileService;
             this.restartRecenter = restartRecenter;
         }
 
-        private Dither(Dither cloneMe) : this(cloneMe.guiderMediator, cloneMe.profileService, cloneMe.restartRecenter) {
+        private Dither(Dither cloneMe) : this(cloneMe.guider, cloneMe.profileService, cloneMe.restartRecenter) {
             CopyMetaData(cloneMe);
         }
 
@@ -67,59 +67,61 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             // job. A dither the guider refused because it is not guiding restarts guiding once and parks
             // only when that fails (2026-10-18); Resume restarts it again. A rig whose guider is not
             // connected keeps the old behaviour: nothing to wait for.
-            if (!guiderMediator.GetInfo().Connected) {
-                await guiderMediator.Dither(token);
+            if (!guider.GetReading().Connected) {
+                Logger.Warning("Dither: the guider is not connected — carrying on without a dither");
+                progress?.Report(new ApplicationStatus { Status = "The guider is not connected — carrying on without a dither" });
                 return;
             }
             var gate = ItemUtility.GetPauseGate(this.Parent);
             var restartTried = false;
             while (true) {
-                var sent = await guiderMediator.Dither(token);
+                string error;
+                var notGuiding = false;
+                try {
+                    var dither = await guider.DitherAsync(token);
+                    token.ThrowIfCancellationRequested();
+                    if (dither.SettleError is { } unsettled) {
+                        // A settle timeout has already had its second wait (the guider service gives it one more
+                        // settle timeout while guiding); still unsettled, the next frame starts marked "started
+                        // unsettled" (DitherResult.StartsUnsettled), never silently.
+                        Logger.Warning(dither.StartsUnsettled
+                            ? $"Dither: the guider did not settle ({unsettled}) even after a second wait — the next frame starts unsettled"
+                            : $"Dither: the guider did not settle ({unsettled}) — carrying on with the next frame");
+                        progress?.Report(new ApplicationStatus {
+                            Status = dither.StartsUnsettled ? $"Guider did not settle ({unsettled}) — next frame starts unsettled" : $"Guider did not settle ({unsettled}) — carrying on"
+                        });
+                    }
+                    return;
+                } catch (EquipmentRefusedException ex) when (ex.Cause is EquipmentRefusalCause.NotGuiding or EquipmentRefusalCause.NotKnown) {
+                    // A guider that did not say whether it guides is asked to guide too: one that guides already just goes on.
+                    notGuiding = guider.GetReading().Connected;
+                    error = notGuiding ? ex.Message : "the guider is not connected";
+                } catch (SequenceEntityFailedException ex) {
+                    error = ex.Message;
+                }
                 token.ThrowIfCancellationRequested();
-                var verdict = guiderMediator.LastDitherError;
-                var notGuiding = !sent && (verdict is null or "refused") && guiderMediator.GetInfo().Connected;
-                var error = sent ? verdict
-                    : verdict is not (null or "refused") ? verdict
-                    : guiderMediator.GetInfo().Connected ? "the guider is not guiding" : "the guider is not connected";
-                if (error is null) {
-                    return;
-                }
-                if (sent) {
-                    // A settle timeout has already had its second wait (the guider mediator gives it one more
-                    // settle timeout while guiding); still unsettled, the next frame starts marked "started
-                    // unsettled" (IGuiderMediator.LastDitherStartedUnsettled), never silently.
-                    var unsettled = guiderMediator.LastDitherStartedUnsettled;
-                    Logger.Warning(unsettled
-                        ? $"Dither: the guider did not settle ({error}) even after a second wait — the next frame starts unsettled"
-                        : $"Dither: the guider did not settle ({error}) — carrying on with the next frame");
-                    progress?.Report(new ApplicationStatus {
-                        Status = unsettled ? $"Guider did not settle ({error}) — next frame starts unsettled" : $"Guider did not settle ({error}) — carrying on"
-                    });
-                    return;
-                }
                 if (notGuiding && !restartTried) {
                     // A guider that is merely not guiding (it stopped on a slew, or lost its star for longer
                     // than the dither waits) is restarted here, the way an ASIAIR carries on: the guider
                     // picks a star, guides on its stored calibration (calibrating first when it has none)
                     // and settles, then the dither goes ahead. A calibrating or deliberately paused guider
-                    // answers with that reason instead of "refused" and is parked on, never restarted. The
+                    // answers with that reason (Busy) and is parked on, never restarted. The
                     // user is only asked when that restart fails. Rig night 2026-10-18: a
                     // 2-frame star loss and a Planning GoTo each parked the run, and every Resume parked
                     // it again within 2 ms because guiding had to be restarted by hand first.
                     restartTried = true;
                     await RecenterAfterLongGapAsync(progress, token);
-                    Logger.Warning("Dither: the guider is not guiding — restarting guiding before the dither");
-                    progress?.Report(new ApplicationStatus { Status = "Guider is not guiding — restarting guiding, then dithering" });
+                    Logger.Warning($"Dither: {error} — restarting guiding before the dither");
+                    progress?.Report(new ApplicationStatus { Status = $"{char.ToUpperInvariant(error[0])}{error[1..]} — restarting guiding, then dithering" });
                     var (restarted, fault) = await TryRestartGuidingAsync(progress, token);
-                    // An abort during the restart makes StartGuiding return false rather than throw: leave
-                    // without a brief "paused awaiting user" on the way out.
+                    // An abort during the restart: leave without a brief "paused awaiting user" on the way out.
                     token.ThrowIfCancellationRequested();
                     if (restarted) {
                         continue;
                     }
                     error = fault is null
-                        ? "the guider is not guiding and restarting it did not help"
-                        : $"the guider is not guiding and restarting it failed: {fault}";
+                        ? $"{error} and restarting it did not help"
+                        : $"{error} and restarting it failed: {fault}";
                 }
                 if (gate is null) {
                     throw new SequenceEntityFailedException($"Dither failed: {error}");
@@ -141,9 +143,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         /// user reads "no star selected" rather than a generic "did not help".</summary>
         private async Task<(bool Started, string? Fault)> TryRestartGuidingAsync(IProgress<ApplicationStatus>? progress, CancellationToken token) {
             try {
-                return (await guiderMediator.StartGuiding(false, progress ?? new Progress<ApplicationStatus>(), token), null);
+                await guider.StartGuidingAsync(false, progress ?? new Progress<ApplicationStatus>(), token);
+                return (true, null);
             } catch (OperationCanceledException) {
                 throw;
+            } catch (GuidingNotStartedException ex) {
+                Logger.Warning($"Dither: guiding did not start — {ex.Message}");
+                return (false, ex.Reason is null ? null : StartGuiding.PlainReason(ex.Reason));
             } catch (Exception ex) {
                 Logger.Warning($"Dither: restarting guiding failed — {ex.Message}");
                 return (false, string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message);
@@ -155,7 +161,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         /// re-centered by plate solve first. A short gap (a slew's stop, a brief star loss) keeps the
         /// plain restart; a failed re-center is logged and the restart goes ahead regardless.</summary>
         private async Task RecenterAfterLongGapAsync(IProgress<ApplicationStatus>? progress, CancellationToken token) {
-            if (restartRecenter is null || guiderMediator.GuidingStoppedUtc is not { } stoppedUtc) {
+            if (restartRecenter is null || guider.GetReading().GuidingStoppedUtc is not { } stoppedUtc) {
                 return;
             }
             var gap = DateTimeOffset.UtcNow - stoppedUtc;
@@ -178,7 +184,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
 
         public bool Validate() {
             var i = new List<string>();
-            if (!guiderMediator.GetInfo().Connected) {
+            if (!guider.GetReading().Connected) {
                 i.Add(Loc.Instance["LblGuiderNotConnected"]);
             }
             Issues = i;

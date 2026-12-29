@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
@@ -53,16 +54,16 @@ namespace OpenAstroAra.Test {
             return mount;
         }
 
-        private static Mock<IGuiderMediator> Guider(bool wasGuiding, List<string>? order = null) {
-            var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(() => {
+        private static Mock<IGuiderRole> Guider(bool wasGuiding, List<string>? order = null) {
+            var guider = new Mock<IGuiderRole>();
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 order?.Add("stop_guiding");
                 return Task.FromResult(wasGuiding);
             });
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns(() => {
                     order?.Add("start_guiding");
-                    return Task.FromResult(true);
+                    return Task.CompletedTask;
                 });
             return guider;
         }
@@ -193,7 +194,7 @@ namespace OpenAstroAra.Test {
             profile.ActiveProfile.PlateSolveSettings.SlewToTarget = true;
             var factory = OpenAstroAra.Server.Services.HeadlessSequencerFactory.WithDefaults(
                 telescopeMediator: Mount().Object,
-                guiderMediator: Guider(wasGuiding: false).Object,
+                guider: Guider(wasGuiding: false).Object,
                 profileService: profile,
                 centeringExecutor: centering.Object);
             var item = factory.GetItem<SlewScopeToRaDec>();

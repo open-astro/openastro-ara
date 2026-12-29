@@ -83,7 +83,7 @@ namespace OpenAstroAra.Test {
             };
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None)
                 .ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => svc.GetInfo().PixelScale > 0).ConfigureAwait(false), Is.True, "precondition: connected");
+            Assert.That(await WaitUntilAsync(() => svc.ConnectedGuiderOrNull()?.PixelScale > 0).ConfigureAwait(false), Is.True, "precondition: connected");
             return (fake, svc, sent);
         }
 
@@ -95,7 +95,7 @@ namespace OpenAstroAra.Test {
             JsonNode? asked = null;
             fake.OnRpc("set_mount_options", req => { asked = req["params"]?.DeepClone(); return JsonValue.Create(0); });
 
-            Assert.That(await svc.SetFlipReversesDec(true, CancellationToken.None).ConfigureAwait(false), Is.True);
+            await svc.SetFlipReversesDecAsync(true, CancellationToken.None).ConfigureAwait(false);
 
             Assert.That(asked?.ToJsonString(), Is.EqualTo("{\"CalFlipRequiresDecFlip\":true}"), "this setting and no other");
         }

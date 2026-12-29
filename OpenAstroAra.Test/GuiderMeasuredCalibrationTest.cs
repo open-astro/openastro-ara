@@ -52,7 +52,7 @@ namespace OpenAstroAra.Test {
                 CalibrationNightClock = () => _now,
             };
             await _svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", _guider.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await Until(() => _svc.GetInfo().Connected).ConfigureAwait(false), Is.True);
+            Assert.That(await Until(() => _svc.GetReading().Connected).ConfigureAwait(false), Is.True);
         }
 
         [TearDown]
@@ -81,12 +81,12 @@ namespace OpenAstroAra.Test {
             // The second flip of 2026-12-15: -83.9/9.5 is what a West calibration gave.
             _guider.Server.OnRpc("get_calibration_data", _ => new JsonObject { ["calibrated"] = true, ["xAngle"] = -83.9, ["yAngle"] = 9.5 });
             _svc.MountPierSide = () => "West";
-            Assert.That(await _svc.GetMeasuredCalibration(CancellationToken.None).ConfigureAwait(false), Is.Null, "the guider had one, but Ara did not see it");
-            Assert.That(await _svc.StartGuiding(true, NoProgress, CancellationToken.None).ConfigureAwait(false), Is.True, _svc.LastStartError);
-            var measured = await _svc.GetMeasuredCalibration(CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await _svc.GetMeasuredCalibrationAsync(CancellationToken.None).ConfigureAwait(false), Is.Null, "the guider had one, but Ara did not see it");
+            Assert.That(await _svc.StartGuidingAsync(true, NoProgress, CancellationToken.None).Refusal().ConfigureAwait(false), Is.Null);
+            var measured = await _svc.GetMeasuredCalibrationAsync(CancellationToken.None).ConfigureAwait(false);
             Assert.That(measured?.Data.XAngleDeg, Is.EqualTo(-83.9));
             Assert.That(measured!.MountSide, Is.EqualTo("West"));
-            await _svc.StopGuiding(CancellationToken.None).ConfigureAwait(false);
+            await _svc.StopGuidingAsync(CancellationToken.None).ConfigureAwait(false);
 
             switch (what) {
                 case "cleared":
@@ -98,19 +98,19 @@ namespace OpenAstroAra.Test {
                     break;
                 case "put back":
                     _guider.RefuseGuide("no star"); // the new calibration does not start, so the saved one comes back
-                    Assert.That(await _svc.RecalibrateAndGuide(NoProgress, CancellationToken.None).ConfigureAwait(false), Is.True);
+                    Assert.That(await _svc.RecalibrateAndGuideAsync(NoProgress, CancellationToken.None).Guides().ConfigureAwait(false), Is.True);
                     break;
                 case "reconnected":
                     await _svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
                     await _svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", _guider.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
-                    Assert.That(await Until(() => _svc.GetInfo().Connected).ConfigureAwait(false), Is.True);
+                    Assert.That(await Until(() => _svc.GetReading().Connected).ConfigureAwait(false), Is.True);
                     break;
                 default:
-                    Assert.That(await _svc.StartGuiding(false, NoProgress, CancellationToken.None).ConfigureAwait(false), Is.True);
+                    Assert.That(await _svc.StartGuidingAsync(false, NoProgress, CancellationToken.None).Guides().ConfigureAwait(false), Is.True);
                     break;
             }
 
-            var now = await _svc.GetMeasuredCalibration(CancellationToken.None).ConfigureAwait(false);
+            var now = await _svc.GetMeasuredCalibrationAsync(CancellationToken.None).ConfigureAwait(false);
             Assert.That(now, what == "nothing" ? Is.SameAs(measured) : Is.Null);
         }
     }

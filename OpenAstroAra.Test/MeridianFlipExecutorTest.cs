@@ -49,7 +49,10 @@ namespace OpenAstroAra.Test {
 
         private Mock<IProfileService> profileService = null!;
         private Mock<ITelescopeMediator> telescope = null!;
-        private Mock<IGuiderMediator> guider = null!;
+        private Mock<IGuiderPort> guider = null!;
+        // What the guider answers with a start that does not work.
+        private string? guidersReason;
+        private bool endedForGood;
         private Mock<ICenteringService> centering = null!;
         private Mock<IDomeRole> dome = null!;
         private Mock<IDomeFollower> domeFollower = null!;
@@ -89,14 +92,15 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("Flip")).ReturnsAsync(true);
 
-            guider = new Mock<IGuiderMediator>();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = true });
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+            (guidersReason, endedForGood) = (null, false);
+            guider = new Mock<IGuiderPort>();
+            guider.SetupStatus(() => new GuiderStatus(true, true));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("StopGuiding")).ReturnsAsync(true);
-            guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
-                .Callback(() => callLog.Add("AutoSelectGuideStar")).ReturnsAsync(true);
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback(() => callLog.Add("StartGuiding")).ReturnsAsync(true);
+            guider.Setup(g => g.AutoSelectGuideStarAsync(It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("AutoSelectGuideStar")).Returns(Task.CompletedTask);
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add("StartGuiding")).Returns(() => Answer(true));
 
             centering = new Mock<ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
@@ -217,9 +221,11 @@ namespace OpenAstroAra.Test {
 
         private const string RecalibrateAndGuide = "RecalibrateAndGuide";
 
+        private Task Answer(bool guides) => GuiderMocks.Start(guides, guidersReason, endedForGood);
+
         private void SetupRecalibrateAndGuide(bool result) =>
-            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback(() => callLog.Add(RecalibrateAndGuide)).ReturnsAsync(result);
+            guider.Setup(g => g.RecalibrateAndGuideAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => callLog.Add(RecalibrateAndGuide)).Returns(() => Answer(result));
 
         [Test]
         public async Task A_plan_that_asks_for_it_recalibrates_the_guider_after_the_flip() {
@@ -372,7 +378,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task MeridianFlip_leaves_a_connected_guider_alone_when_the_plan_was_not_guiding() {
             SetupProfile();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = false });
+            guider.SetupStatus(() => new GuiderStatus(true, false));
 
             var ok = await CreateSUT().MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
 
@@ -383,15 +389,15 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task MeridianFlip_skips_all_guider_steps_when_no_guider_is_connected() {
             SetupProfile(recenter: true);
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = false });
+            guider.SetupStatus(() => new GuiderStatus(false));
             var sut = CreateSUT();
 
             var ok = await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.True);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
-            guider.Verify(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()), Times.Never);
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.AutoSelectGuideStarAsync(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
             // The flip + recenter still run.
             Assert.That(callLog, Does.Contain("Flip"));
             Assert.That(callLog, Does.Contain("Recenter"));
@@ -450,7 +456,7 @@ namespace OpenAstroAra.Test {
             // Tracking is re-enabled exactly twice: once resuming after PassMeridian, once in the failure-path
             // TryRestoreTracking. The guider is resumed once (the failure-path best-effort resume).
             telescope.Verify(t => t.SetTrackingEnabled(true), Times.Exactly(2));
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
@@ -481,7 +487,7 @@ namespace OpenAstroAra.Test {
             telescope.Verify(t => t.SetTrackingEnabled(true), Times.AtLeastOnce);
             // ...but deliberately does NOT resume the guider — a cancel is the user stopping, so PHD2 stays
             // stopped rather than being restarted against that intent.
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
@@ -516,14 +522,14 @@ namespace OpenAstroAra.Test {
             // StopAutoguider throws before PassMeridian runs: guiding was never stopped and tracking never
             // disabled, so the failure path must NOT resume the guider or "restore" tracking (both would log a
             // state change that never happened).
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("guider fault"));
             var sut = CreateSUT();
 
             var ok = await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False);
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
             telescope.Verify(t => t.SetTrackingEnabled(It.IsAny<bool>()), Times.Never);
         }
 
@@ -568,7 +574,7 @@ namespace OpenAstroAra.Test {
                 "the flip must never start on a failed flight check");
             telescope.Verify(t => t.SetTrackingEnabled(It.IsAny<bool>()), Times.Never,
                 "the mount stays untouched in its known-safe pre-flip state");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(published, Has.Count.EqualTo(1));
             Assert.That(published[0].Severity, Is.EqualTo(NotificationSeverity.Critical));
             Assert.That(published[0].Message, Does.Contain("below the 20.0° horizon limit").And.Contain("below-horizon-limit")); // #2140 — Move Admission answers it
@@ -1003,7 +1009,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(ok, Is.False);
             telescope.Verify(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Once);
-            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
+            guider.Verify(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()),
                 Times.Never, "PHD2 corrections on a mis-aimed scope drift it further — the guider stays stopped");
             Assert.That(published.Single().Message, Does.Contain("parked"));
         }
@@ -1434,21 +1440,21 @@ namespace OpenAstroAra.Test {
         private List<bool> SetupGuidingStarts(params Func<bool>[] answers) {
             var asked = new List<bool>();
             var left = new Queue<Func<bool>>(answers);
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => {
                     asked.Add(force);
                     callLog.Add("StartGuiding");
-                    return Task.FromResult(left.Dequeue()());
+                    return Answer(left.Dequeue()());
                 });
             return asked;
         }
 
         /// <summary>The sequencer's guider connect (what the flip waits on when the link is down).</summary>
         private void SetupGuiderConnect(Action onConnect, bool reconnects = true) =>
-            guider.Setup(g => g.Connect()).Returns(() => {
+            guider.Setup(g => g.ConnectAsync(It.IsAny<CancellationToken>())).Returns(() => {
                 callLog.Add("Connect");
                 onConnect();
-                return Task.FromResult(reconnects);
+                return reconnects ? Task.CompletedTask : Task.FromException(new SequenceEntityFailedException("it did not come back in 60 s"));
             });
 
         private static readonly string[] TrackingOffThenOn = { "SetTracking(False)", "SetTracking(True)" };
@@ -1480,7 +1486,7 @@ namespace OpenAstroAra.Test {
         public async Task A_guiding_start_refused_twice_after_a_good_flip_alerts_with_the_reason_and_leaves_the_mount_tracking() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var asked = SetupGuidingStarts(Refused, Refused);
-            guider.SetupGet(g => g.LastStartError).Returns(EquipmentNotConnected);
+            guidersReason = EquipmentNotConnected;
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
                 Throws.TypeOf<GuidingNotRestoredException>(), "the trigger reads this as: flipped, guiding down, pause the run");
@@ -1494,7 +1500,7 @@ namespace OpenAstroAra.Test {
             // The flip was good: no safe rest. Tracking went off once, for the meridian wait, and is on.
             Assert.That(callLog, Has.None.EqualTo("Park"));
             Assert.That(callLog.Where(c => c.StartsWith("SetTracking", StringComparison.Ordinal)), Is.EqualTo(TrackingOffThenOn));
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Once, "only the flip's own stop: nothing stops the guider again");
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Once, "only the flip's own stop: nothing stops the guider again");
         }
 
         [Test]
@@ -1502,8 +1508,8 @@ namespace OpenAstroAra.Test {
             // Rig night 2026-12-15: 3 min 23 s of pulses per try, and the same pulses move the same star as far.
             var sut = AGoodFlipWithFlipSafetyOn();
             var asked = SetupGuidingStarts(Refused, Refused);
-            guider.SetupGet(g => g.LastStartError).Returns("RA Calibration Failed: star did not move enough");
-            guider.SetupGet(g => g.LastStartEndedForGood).Returns(true);
+            guidersReason = "RA Calibration Failed: star did not move enough";
+            endedForGood = true;
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
                 Throws.TypeOf<GuidingNotRestoredException>());
@@ -1517,7 +1523,7 @@ namespace OpenAstroAra.Test {
             // The guider client's own text for a guider that did not answer names a program the user never sees.
             var sut = AGoodFlipWithFlipSafetyOn();
             SetupGuidingStarts(Refused, Refused);
-            guider.SetupGet(g => g.LastStartError).Returns("Unable to get response from phd2");
+            guidersReason = "Unable to get response from phd2";
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None),
                 Throws.TypeOf<GuidingNotRestoredException>());
@@ -1597,7 +1603,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_guide_star_pick_that_throws_after_a_good_flip_is_not_a_failed_flip_and_guiding_is_still_started() {
             var sut = AGoodFlipWithFlipSafetyOn();
-            guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.AutoSelectGuideStarAsync(It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add("AutoSelectGuideStar")).ThrowsAsync(new InvalidOperationException("guider fault while picking a star"));
             var asked = SetupGuidingStarts(Refused, Started);
 
@@ -1617,13 +1623,13 @@ namespace OpenAstroAra.Test {
             // RecalibrateAndGuide is two asks already: a new calibration, then the earlier one.
             var sut = AGoodFlipWithFlipSafetyOn();
             SetupRecalibrateAndGuide(false);
-            guider.SetupGet(g => g.LastStartError).Returns(EquipmentNotConnected);
+            guidersReason = EquipmentNotConnected;
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
                 Throws.TypeOf<GuidingNotRestoredException>());
 
             Assert.That(callLog.Count(c => c == RecalibrateAndGuide), Is.EqualTo(1));
-            guider.Verify(g => g.Connect(), Times.Never, "the link is up: nothing to wait for");
+            guider.Verify(g => g.ConnectAsync(It.IsAny<CancellationToken>()), Times.Never, "the link is up: nothing to wait for");
             var alert = published.Single();
             Assert.That(alert.Title, Is.EqualTo(GuidingDidNotComeBackTitle));
             Assert.That(alert.Message, Does.Contain(
@@ -1637,7 +1643,7 @@ namespace OpenAstroAra.Test {
             // #2360 — after a rotator turn the earlier calibration is wrong, so nothing went back to it.
             var sut = AGoodFlipWithFlipSafetyOn();
             SetupRecalibrateAndGuide(false);
-            guider.SetupGet(g => g.LastStartError).Returns(guidersReason);
+            this.guidersReason = guidersReason;
             guider.SetupGet(g => g.WhyCalibrationNoLongerFits).Returns("the rotator turned");
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
@@ -1652,14 +1658,14 @@ namespace OpenAstroAra.Test {
         public async Task On_a_plan_that_recalibrates_a_guider_whose_link_dropped_is_waited_for_and_asked_once_more() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
             // The first ask finds the link gone; the second works only when the link is back.
-            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.RecalibrateAndGuideAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns(() => {
                     callLog.Add(RecalibrateAndGuide);
                     var was = connected;
                     connected = callLog.Contains("Connect");
-                    return Task.FromResult(was && connected);
+                    return Answer(was && connected);
                 });
             SetupGuiderConnect(() => connected = true);
 
@@ -1674,15 +1680,15 @@ namespace OpenAstroAra.Test {
         public async Task On_a_plan_that_recalibrates_a_guider_that_stays_disconnected_alerts_that_it_is_not_connected() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
-            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns(() => { callLog.Add(RecalibrateAndGuide); connected = false; return Task.FromResult(false); });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
+            guider.Setup(g => g.RecalibrateAndGuideAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => { callLog.Add(RecalibrateAndGuide); connected = false; return Answer(false); });
             SetupGuiderConnect(() => { }, reconnects: false);
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, CancellationToken.None),
                 Throws.TypeOf<GuidingNotRestoredException>());
 
-            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link");
+            guider.Verify(g => g.ConnectAsync(It.IsAny<CancellationToken>()), Times.Once, "one wait for the link");
             Assert.That(published.Single().Message, Does.Contain("(the guider is not connected)"));
             Assert.That(callLog, Has.None.EqualTo("Park"));
         }
@@ -1690,7 +1696,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task On_a_plan_that_recalibrates_a_guiding_start_that_throws_after_a_good_flip_is_not_a_failed_flip() {
             var sut = AGoodFlipWithFlipSafetyOn();
-            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.RecalibrateAndGuideAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => callLog.Add(RecalibrateAndGuide))
                 .ThrowsAsync(new InvalidOperationException("the guider's settings do not match the profile"));
 
@@ -1719,7 +1725,7 @@ namespace OpenAstroAra.Test {
         public async Task A_guider_whose_link_dropped_during_the_flip_is_reconnected_before_the_second_try() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
             // The first start finds the link gone (the guider service answers false at once); the second
             // works only when the link is back.
             var asked = SetupGuidingStarts(() => connected = false, () => connected);
@@ -1737,7 +1743,7 @@ namespace OpenAstroAra.Test {
         public async Task A_guider_whose_link_is_down_when_the_flip_gets_to_it_is_waited_for_and_then_asked_as_any_other() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
             // The link drops during the flip slew.
             telescope.Setup(t => t.SetTrackingEnabled(true)).Callback(() => { callLog.Add("SetTracking(True)"); connected = false; }).Returns(true);
             SetupGuiderConnect(() => connected = true);
@@ -1758,13 +1764,13 @@ namespace OpenAstroAra.Test {
             // guider that needs longer than that one dial to come back would never be reconnected.
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
             SetupGuidingStarts(() => connected = false, () => connected);
             SetupGuiderConnect(() => connected = true);
 
             Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
 
-            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link");
+            guider.Verify(g => g.ConnectAsync(It.IsAny<CancellationToken>()), Times.Once, "one wait for the link");
             Assert.That(reconnector.Invocations, Is.Empty, "the reconnector's connect is the user's connect");
         }
 
@@ -1772,14 +1778,14 @@ namespace OpenAstroAra.Test {
         public async Task A_Stop_during_the_wait_for_the_guider_link_is_a_cancel_and_not_a_guider_alert() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
             using var cts = new CancellationTokenSource();
             var asked = SetupGuidingStarts(() => connected = false, Refused);
             // The connect is still waiting on the guider's recovery when the user presses Stop.
-            var never = new TaskCompletionSource<bool>();
-            guider.Setup(g => g.Connect()).Returns(async () => {
+            var never = new TaskCompletionSource();
+            guider.Setup(g => g.ConnectAsync(It.IsAny<CancellationToken>())).Returns(async () => {
                 await cts.CancelAsync();
-                return await never.Task;
+                await never.Task;
             });
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, cts.Token),
@@ -1793,7 +1799,7 @@ namespace OpenAstroAra.Test {
         public async Task A_guider_that_stays_disconnected_after_the_flip_alerts_that_it_is_not_connected() {
             var sut = AGoodFlipWithFlipSafetyOn();
             var connected = true;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected, Guiding = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, connected));
             SetupGuidingStarts(() => connected = false, Refused);
             SetupGuiderConnect(() => { }, reconnects: false); // waited for, and it never comes back
 
@@ -1823,8 +1829,8 @@ namespace OpenAstroAra.Test {
             // #1716's path (a Simple Mode plan): the same false answer on a Stop.
             var sut = AGoodFlipWithFlipSafetyOn();
             using var cts = new CancellationTokenSource();
-            guider.Setup(g => g.RecalibrateAndGuide(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback(() => cts.Cancel()).ReturnsAsync(false);
+            guider.Setup(g => g.RecalibrateAndGuideAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => cts.Cancel()).Returns(() => Answer(false));
 
             await Assert.ThatAsync(() => sut.MeridianFlip(SafeTarget, TimeSpan.Zero, recalibrateGuider: true, Progress, cts.Token),
                 Throws.InstanceOf<OperationCanceledException>());
@@ -1882,6 +1888,70 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog.Last(), Is.EqualTo("SetTracking(True)"), "tracking is restored right after the one try");
         }
 
+        // (what the stop of a guider that did not say what it does finds, guiding comes back after the flip)
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(null, false)] // it does not say then either
+        public async Task A_guider_that_did_not_say_what_it_does_is_asked_to_stop_before_the_flip(bool? itGuided, bool guidesAgain) {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: null));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(() => {
+                callLog.Add("StopGuiding");
+                return itGuided is { } guided ? Task.FromResult(guided)
+                    : throw new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, "the guider did not say whether it is guiding");
+            });
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+
+            Assert.That(callLog.IndexOf("StopGuiding"), Is.InRange(0, callLog.IndexOf("Flip") - 1), string.Join(", ", callLog));
+            Assert.That(callLog.Contains("StartGuiding"), Is.EqualTo(guidesAgain), string.Join(", ", callLog));
+        }
+
+        [Test]
+        public async Task A_guider_that_does_not_stop_for_the_flip_does_not_end_it_and_is_started_again_after_it() {
+            var sut = AGoodFlipWithFlipSafetyOn();
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new SequenceEntityFailedException("the guider did not stop: no answer"));
+
+            Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+
+            Assert.That(callLog, Has.Member("Flip").And.Member("StartGuiding"));
+        }
+
+        [TestCase("stops", "The guider is stopped, ")]
+        [TestCase("fails", "The guider could NOT be stopped, ")]
+        [TestCase("loses its link", "The guider is not connected, ")]
+        [TestCase("was never connected", "The guider is not connected, ")]
+        public async Task The_alert_of_a_failed_flip_says_the_guider_is_stopped_only_when_it_is(string stop, string says) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety());
+            SetupAFlipThatFails();
+            if (stop == "was never connected") {
+                guider.SetupStatus(() => new GuiderStatus(false));
+            } else if (stop != "stops") {
+                guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(stop == "fails" ? new SequenceEntityFailedException("the guider did not stop: no answer")
+                        : new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, "the guider is not connected"));
+            }
+
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+
+            Assert.That(published.Single().Message, Does.Contain(says));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Before_resumes_go_to_a_guider_that_did_not_say_what_it_does_is_asked_to_stop(bool itGuided) {
+            SetupForRestoringGuiding(Safety());
+            guider.SetupStatus(() => new GuiderStatus(true, Guiding: null));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Callback(() => callLog.Add("StopGuiding")).ReturnsAsync(itGuided);
+
+            var owed = await CreateSafetySUT().StopGuidingBeforeMountMove(CancellationToken.None);
+
+            Assert.That(callLog, Is.EqualTo(OnlyAStop));
+            Assert.That(owed, Is.EqualTo(itGuided));
+        }
+
         [Test]
         public async Task An_early_failure_does_not_claim_a_tracking_restore_or_an_unresumed_guider() {
             // StopAutoguider throws BEFORE PassMeridian: tracking was never disabled and guiding
@@ -1889,7 +1959,7 @@ namespace OpenAstroAra.Test {
             // wolf about a guider that was never stopped in the first place.
             SetupProfile(recenter: true);
             SetupSafety(Safety(enabled: false));
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("PHD2 hiccup"));
             var sut = CreateSafetySUT();
 
@@ -1909,7 +1979,7 @@ namespace OpenAstroAra.Test {
             SetupSafety(Safety(enabled: false));
             telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("PHD2 is gone"));
             var sut = CreateSafetySUT();
 
@@ -2047,9 +2117,9 @@ namespace OpenAstroAra.Test {
         public async Task The_guider_comes_back_per_meridian_guider_recal() {
             var autofocus = AutofocusLogging();
             var calibrations = new List<bool>();
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => { calibrations.Add(force); callLog.Add("StartGuiding"); })
-                .ReturnsAsync(true);
+                .Returns(() => Answer(true));
 
             var restore = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = "auto_restore" }, autofocus, null, 10);
             Assert.That(await restore.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
@@ -2097,15 +2167,16 @@ namespace OpenAstroAra.Test {
             telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
                 Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
             });
-            guider.Setup(g => g.GetCalibration(It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.GetCalibrationAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter?.Data : heldBefore ?? measuredBefore?.Data);
-            guider.Setup(g => g.GetMeasuredCalibration(It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.GetMeasuredCalibrationAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter : measuredBefore);
-            guider.Setup(g => g.SetFlipReversesDec(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-                .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})")).ReturnsAsync(guiderTakesIt);
+            guider.Setup(g => g.SetFlipReversesDecAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, CancellationToken>((on, _) => callLog.Add($"SetFlipReversesDec({on})"))
+                .Returns(guiderTakesIt ? Task.CompletedTask : Task.FromException(new SequenceEntityFailedException("method not found")));
             var calibrations = new List<bool>();
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).ReturnsAsync(true);
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).Returns(() => Answer(true));
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
             return (kept, calibrations);
         }
@@ -2220,7 +2291,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: false, autoFocus: false);
             SetupSafety(Safety(enabled: true, recalGuider: false, firstFlipConfirmed: true) with { MeridianRefocus = "never", MeridianGuiderRecal = null });
             SetupHealthyTrackingMount();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = false });
+            guider.SetupStatus(() => new GuiderStatus(false));
             var sut = CreateSafetySUT();
 
             Assert.That(await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True,
@@ -2231,7 +2302,7 @@ namespace OpenAstroAra.Test {
             // The same legacy profile WITH a guider connected still gets guiding back (the pre-field behaviour).
             callLog.Clear(); published.Clear();
             SetupHealthyTrackingMount(); // re-arm: the mock's pier side already flipped once
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = true });
+            guider.SetupStatus(() => new GuiderStatus(true, true));
             Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.True,
                 string.Join(" | ", published.Select(n => n.Title)));
             Assert.That(callLog, Does.Contain("AutoSelectGuideStar"));
@@ -2290,7 +2361,7 @@ namespace OpenAstroAra.Test {
             Assert.That(ok, Is.False);
             telescope.Verify(t => t.SetTrackingEnabled(It.IsAny<bool>()), Times.Never, "the pre-flip state is untouched");
             telescope.Verify(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()), Times.Never);
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never);
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never);
             var refused = progress.Reports.Single(r => r.Status.StartsWith("Flip refused:", StringComparison.Ordinal));
             Assert.That(refused.Status, Does.Contain("80° clearance limit"));
             Assert.That(published.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
@@ -2359,7 +2430,7 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: false);
             SetupSafety(Safety());
             SetupAFlipThatFails();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = false });
+            guider.SetupStatus(() => new GuiderStatus(true, false));
             var sut = CreateSafetySUT();
 
             var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
@@ -2378,7 +2449,7 @@ namespace OpenAstroAra.Test {
             var ok = await sut.MeridianFlip(LowTarget, TimeSpan.Zero, Progress, CancellationToken.None);
 
             Assert.That(ok, Is.False, "precondition: the flight check refused the flip");
-            guider.Verify(g => g.StopGuiding(It.IsAny<CancellationToken>()), Times.Never, "precondition: the guider was not touched");
+            guider.Verify(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()), Times.Never, "precondition: the guider was not touched");
             Assert.That(sut.GuidingLeftStopped, Is.False, "the guider is still guiding");
         }
 
@@ -2408,9 +2479,9 @@ namespace OpenAstroAra.Test {
             SetupProfile(recenter: false, settleTime: settleTime);
             SetupSafety(safety);
             SetupHealthyTrackingMount();
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = true, Guiding = guiderInASession });
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).ReturnsAsync(true);
+            guider.SetupStatus(() => new GuiderStatus(true, guiderInASession));
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).Returns(() => Answer(true));
             SetupRecalibrateAndGuide(true);
         }
 
@@ -2502,8 +2573,8 @@ namespace OpenAstroAra.Test {
         [TestCase(true)]
         public async Task Restoring_guiding_says_why_the_old_calibration_was_not_used(bool guiderInASession) {
             SetupForRestoringGuiding(Safety(), guiderInASession);
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-            guider.SetupGet(g => g.LastStartError).Returns("the guider found no guide star");
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).Returns(() => Answer(false));
+            guidersReason = "the guider found no guide star";
             guider.SetupGet(g => g.WhyCalibrationNoLongerFits).Returns("the rotator turned");
             var progress = new RecordingProgress();
 
@@ -2517,9 +2588,9 @@ namespace OpenAstroAra.Test {
         [TestCase(true)]
         public async Task Restoring_guiding_on_a_guider_that_refuses_says_why_and_reports_failure(bool recalibrate) {
             SetupForRestoringGuiding(Safety());
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).Returns(() => Answer(false));
             SetupRecalibrateAndGuide(false);
-            guider.SetupGet(g => g.LastStartError).Returns("Calibration failed: the star did not move enough.");
+            guidersReason = "Calibration failed: the star did not move enough.";
             var progress = new RecordingProgress();
 
             var ok = await CreateSafetySUT().RestoreGuiding(recalibrate, progress, CancellationToken.None);
@@ -2534,12 +2605,12 @@ namespace OpenAstroAra.Test {
             var answers = new Queue<bool>();
             answers.Enqueue(false);
             answers.Enqueue(true);
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => {
                     callLog.Add($"StartGuiding({force})");
-                    return Task.FromResult(answers.Dequeue());
+                    return Answer(answers.Dequeue());
                 });
-            guider.SetupGet(g => g.LastStartError).Returns("the guide star was lost");
+            guidersReason = "the guide star was lost";
 
             var ok = await CreateSafetySUT().RestoreGuiding(false, new RecordingProgress(), CancellationToken.None);
 
@@ -2551,7 +2622,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Restoring_guiding_on_a_guider_that_throws_says_why_and_reports_failure() {
             SetupForRestoringGuiding(Safety());
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("all equipment must be connected first"));
             var progress = new RecordingProgress();
 
@@ -2564,7 +2635,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Restoring_guiding_when_the_guider_cannot_be_read_reports_failure_and_does_not_throw() {
             SetupForRestoringGuiding(Safety());
-            guider.Setup(g => g.GetInfo()).Throws(new TimeoutException("The guider did not answer"));
+            guider.Setup(g => g.GetStatus()).Throws(new TimeoutException("The guider did not answer"));
             var progress = new RecordingProgress();
 
             var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
@@ -2577,16 +2648,16 @@ namespace OpenAstroAra.Test {
         public async Task Restoring_guiding_with_the_guider_not_connected_waits_once_for_its_link_and_says_so_when_it_stays_down() {
             // The flip's own guider step: one wait on the guider's recovery, then the start and one more try.
             SetupForRestoringGuiding(Safety());
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = false });
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).ReturnsAsync(false);
+            guider.SetupStatus(() => new GuiderStatus(false));
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => callLog.Add($"StartGuiding({force})")).Returns(() => Answer(false));
             SetupGuiderConnect(() => { }, reconnects: false);
             var progress = new RecordingProgress();
 
             var ok = await CreateSafetySUT().RestoreGuiding(false, progress, CancellationToken.None);
 
             Assert.That(ok, Is.False);
-            guider.Verify(g => g.Connect(), Times.Once, "one wait for the link, as after a flip");
+            guider.Verify(g => g.ConnectAsync(It.IsAny<CancellationToken>()), Times.Once, "one wait for the link, as after a flip");
             AssertToldGuidingDidNotStart(progress, "the guider is not connected", "the guider");
         }
 
@@ -2596,7 +2667,7 @@ namespace OpenAstroAra.Test {
         public async Task Restoring_guiding_after_the_guider_link_comes_back_starts_guiding_the_way_a_flip_does() {
             SetupForRestoringGuiding(Safety());
             var connected = false;
-            guider.Setup(g => g.GetInfo()).Returns(() => new GuiderInfo { Connected = connected });
+            guider.SetupStatus(() => new GuiderStatus(connected, false));
             SetupGuiderConnect(() => connected = true);
             var progress = new RecordingProgress();
 
@@ -2635,13 +2706,13 @@ namespace OpenAstroAra.Test {
         public async Task A_stop_while_guiding_is_restored_is_a_cancel_and_not_a_guider_failure(bool startThrows) {
             SetupForRestoringGuiding(Safety());
             using var stop = new CancellationTokenSource();
-            guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+            guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns(async (bool _, IProgress<ApplicationStatus> _, CancellationToken token) => {
                     await stop.CancelAsync();
                     if (startThrows) {
                         token.ThrowIfCancellationRequested();
                     }
-                    return false;
+                    await Answer(false);
                 });
             var sut = CreateSafetySUT();
 
@@ -2668,7 +2739,7 @@ namespace OpenAstroAra.Test {
         [TestCase(false)]
         public async Task Before_resumes_go_to_a_guider_that_is_not_guiding_is_sent_nothing_and_nothing_is_owed(bool connected) {
             SetupForRestoringGuiding(Safety());
-            guider.Setup(g => g.GetInfo()).Returns(new GuiderInfo { Connected = connected, Guiding = false });
+            guider.SetupStatus(() => new GuiderStatus(connected, false));
 
             var owed = await CreateSafetySUT().StopGuidingBeforeMountMove(CancellationToken.None);
 
@@ -2679,7 +2750,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Before_resumes_go_to_a_guider_that_will_not_stop_does_not_block_the_move_and_guiding_is_still_owed() {
             SetupForRestoringGuiding(Safety(), guiderInASession: true);
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("the guider did not answer"));
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("the guider did not answer"));
 
             var owed = await CreateSafetySUT().StopGuidingBeforeMountMove(CancellationToken.None);
 
@@ -2689,7 +2760,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Before_resumes_go_to_a_guider_that_never_answers_the_stop_holds_the_move_only_for_the_bound() {
             SetupForRestoringGuiding(Safety(), guiderInASession: true);
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // PHD2 hung
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // PHD2 hung
             var sut = CreateSafetySUT();
             sut.StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(50);
 
@@ -2703,7 +2774,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Before_resumes_go_to_a_Stop_Mount_ends_the_wait_for_a_guider_that_never_answers_and_guiding_is_still_owed() {
             SetupForRestoringGuiding(Safety(), guiderInASession: true);
-            guider.Setup(g => g.StopGuiding(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // ignores its token
+            guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task); // ignores its token
             var sut = CreateSafetySUT();
             sut.StopGuidingBeforeMoveTimeout = TimeSpan.FromMinutes(5);
             using var move = new CancellationTokenSource();

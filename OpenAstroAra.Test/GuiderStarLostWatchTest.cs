@@ -865,27 +865,27 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_guider_remembers_when_guiding_stopped_until_it_guides_again() {
-            // IGuiderMediator.GuidingStoppedUtc — the Dither's long-gap input, set from PHD2's own events.
+            // GuiderReading.GuidingStoppedUtc — the Dither's long-gap input, set from PHD2's own events.
             using var rig = new Rig(runActive: true);
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
-            Assert.That(rig.Service.GuidingStoppedUtc, Is.Null, "guiding: no stop on record");
+            Assert.That(rig.Service.GetReading().GuidingStoppedUtc, Is.Null, "guiding: no stop on record");
 
             await fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Service.GuidingStoppedUtc is not null).ConfigureAwait(false), Is.True);
-            var stopped = rig.Service.GuidingStoppedUtc!.Value;
+            Assert.That(await WaitUntilAsync(() => rig.Service.GetReading().GuidingStoppedUtc is not null).ConfigureAwait(false), Is.True);
+            var stopped = rig.Service.GetReading().GuidingStoppedUtc!.Value;
             Assert.That(stopped, Is.EqualTo(DateTimeOffset.UtcNow).Within(TimeSpan.FromSeconds(5)));
 
             await fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
             await Task.Delay(50).ConfigureAwait(false);
-            Assert.That(rig.Service.GuidingStoppedUtc, Is.EqualTo(stopped), "a second stop keeps the first time: the gap runs from the real stop");
+            Assert.That(rig.Service.GetReading().GuidingStoppedUtc, Is.EqualTo(stopped), "a second stop keeps the first time: the gap runs from the real stop");
 
             await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Service.GuidingStoppedUtc is null).ConfigureAwait(false), Is.True, "a guide step clears it");
+            Assert.That(await WaitUntilAsync(() => rig.Service.GetReading().GuidingStoppedUtc is null).ConfigureAwait(false), Is.True, "a guide step clears it");
 
             await fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Service.GuidingStoppedUtc is not null).ConfigureAwait(false), Is.True);
+            Assert.That(await WaitUntilAsync(() => rig.Service.GetReading().GuidingStoppedUtc is not null).ConfigureAwait(false), Is.True);
             await fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Service.GuidingStoppedUtc is null).ConfigureAwait(false), Is.True, "guiding_started clears it");
+            Assert.That(await WaitUntilAsync(() => rig.Service.GetReading().GuidingStoppedUtc is null).ConfigureAwait(false), Is.True, "guiding_started clears it");
         }
 
         [Test]

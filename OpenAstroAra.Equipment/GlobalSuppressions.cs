@@ -10,10 +10,9 @@ using System.Diagnostics.CodeAnalysis;
 // subscriber (DelegateExtension.InvokeAsync). CA1003's documented Cause is "a delegate
 // that returns void"; these return Task and are therefore outside the rule's stated
 // scope, and the recommended System.EventHandler<T> (which returns void) cannot express
-// awaitable handlers. IGuiderMediator.GuideEvent additionally carries the polymorphic
-// IGuideStep domain interface, which cannot derive from EventArgs.
+// awaitable handlers.
 [assembly: SuppressMessage("Design", "CA1003:Use generic event handler instances",
-    Justification = "Awaitable async events (handler returns Task) are outside CA1003's documented void-delegate cause; EventHandler<T> cannot express awaitable handlers. GuideEvent carries the polymorphic IGuideStep interface, which cannot be an EventArgs.",
+    Justification = "Awaitable async events (handler returns Task) are outside CA1003's documented void-delegate cause; EventHandler<T> cannot express awaitable handlers.",
     Scope = "namespaceanddescendants",
     Target = "~N:OpenAstroAra.Equipment.Interfaces.Mediator")]
 

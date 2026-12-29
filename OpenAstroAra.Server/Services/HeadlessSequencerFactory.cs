@@ -169,7 +169,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     public static HeadlessSequencerFactory WithDefaults(
             ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
-            IGuiderMediator? guiderMediator = null,
+            IGuiderRole? guider = null,
             IFocuserRole? focuser = null,
             ICameraRole? camera = null,
             IRotatorRole? rotator = null,
@@ -190,7 +190,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IFrameSolveFeed? frameSolveFeed = null,
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
-        Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, camera, rotator,
+        Build(safetyMonitor, telescopeMediator, guider, focuser, camera, rotator,
             switches, dome, domeFollower, filterWheel,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
@@ -205,7 +205,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     private static HeadlessSequencerFactory Build(
             ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
-            IGuiderMediator? guiderMediator = null,
+            IGuiderRole? guider = null,
             IFocuserRole? focuser = null,
             ICameraRole? camera = null,
             IRotatorRole? rotator = null,
@@ -241,7 +241,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // profile.json) is an execution-engine concern decided later.
         safetyMonitor ??= new NoSafetyMonitor();
         telescopeMediator ??= new HeadlessTelescopeMediator();
-        guiderMediator ??= new HeadlessGuiderMediator();
+        guider ??= new NoGuider();
         focuser ??= new NoFocuser();
         camera ??= new NoCamera();
         // §14e PRb — TakeExposure's capture dependency; the real CameraService-backed
@@ -303,15 +303,15 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // but registered alongside for completeness of the telescope
             // instruction surface.
             [typeof(UnparkScope)] = () => new UnparkScope(telescopeMediator),
-            [typeof(ParkScope)] = () => new ParkScope(telescopeMediator, guiderMediator),
-            [typeof(FindHome)] = () => new FindHome(telescopeMediator, guiderMediator),
+            [typeof(ParkScope)] = () => new ParkScope(telescopeMediator, guider),
+            [typeof(FindHome)] = () => new FindHome(telescopeMediator, guider),
             // #1446 — with "Center target after slew" on, the slew centres through the §28
             // CenteringService (the same executor as Center and Rotate below).
-            [typeof(SlewScopeToRaDec)] = () => new SlewScopeToRaDec(telescopeMediator, guiderMediator, profileService, centeringExecutor, autofocusExecutor),
+            [typeof(SlewScopeToRaDec)] = () => new SlewScopeToRaDec(telescopeMediator, guider, profileService, centeringExecutor, autofocusExecutor),
             // §48.4 — the §39.5 sky-flat generator emits SlewScopeToAltAz (point the mount at
             // the twilight sky patch) wrapped by a WaitForSunAltitude gate; both must resolve
             // through the factory or those generated bodies fail to load.
-            [typeof(SlewScopeToAltAz)] = () => new SlewScopeToAltAz(profileService, telescopeMediator, guiderMediator),
+            [typeof(SlewScopeToAltAz)] = () => new SlewScopeToAltAz(profileService, telescopeMediator, guider),
             // §38k-12 — focuser-bound instructions. All three take only
             // IFocuserRole; without a focuser they construct, and a run refuses.
             [typeof(MoveFocuserAbsolute)] = () => new MoveFocuserAbsolute(focuser),
@@ -329,13 +329,13 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(SetReadoutMode)] = () => new SetReadoutMode(camera),
             [typeof(DewHeater)] = () => new DewHeater(camera),
             // §38k-14 — guider instructions on the existing guider stub.
-            // StartGuiding / StopGuiding depend only on IGuiderMediator.
-            [typeof(StartGuiding)] = () => new StartGuiding(guiderMediator),
-            [typeof(StopGuiding)] = () => new StopGuiding(guiderMediator),
+            // StartGuiding / StopGuiding depend only on IGuiderRole.
+            [typeof(StartGuiding)] = () => new StartGuiding(guider),
+            [typeof(StopGuiding)] = () => new StopGuiding(guider),
             // §38k-22 — Dither additionally needs IProfileService (settings);
             // satisfied by the HeadlessProfileService stub.
             // §42.2 — a restart after a long guiding gap re-centers the target first.
-            [typeof(Dither)] = () => new Dither(guiderMediator, profileService, guidingRestartRecenter),
+            [typeof(Dither)] = () => new Dither(guider, profileService, guidingRestartRecenter),
             [typeof(MoveRotatorMechanical)] = () => new MoveRotatorMechanical(rotator),
             // §38k-17 — switch instruction. SetSwitchValue depends only on
             // ISwitchRole.
@@ -361,7 +361,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
             // JSON-resolvable and its Execute fails loudly rather than skipping focus/centering.
             [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor, telescopeMediator),
-            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotator, autofocusExecutor, equipmentConnections, guiderMediator),
+            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotator, autofocusExecutor, equipmentConnections, guider),
             // #1264 — the unguided tracking probe (run builder emits it only without a guider).
             // Executes through ITrackingProbeExecutor (TrackingProbeService in Program.cs DI); a
             // null executor keeps the prototype JSON-resolvable and its Execute fails loudly.
@@ -467,6 +467,20 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         public Task SetPortAsync(int deviceNumber, short writableIndex, double value, CancellationToken ct) => throw Unwired();
         private static EquipmentRefusedException Unwired() =>
             new(EquipmentRefusalCause.NotSupported, "This sequencer was built without switches");
+    }
+
+    // The default when no guider is handed in: the prototypes construct, and a run refuses. A step that only stops guiding
+    // before it moves the mount goes on: there is nothing to stop.
+    private sealed class NoGuider : IGuiderRole {
+        public GuiderReading GetReading() => default;
+        public Task StartGuidingAsync(bool forceCalibration, IProgress<OpenAstroAra.Core.Model.ApplicationStatus> progress, CancellationToken ct) => throw Unwired();
+        public Task StartGuidingCalibratedTonightAsync(IProgress<OpenAstroAra.Core.Model.ApplicationStatus> progress, CancellationToken ct) => throw Unwired();
+        public Task<bool> StopGuidingAsync(CancellationToken ct) => throw Unwired();
+        public Task<DitherResult> DitherAsync(CancellationToken ct) => throw Unwired();
+        public string? WhyCalibrationNoLongerFits => null;
+        public void CameraTurnAsked(double positionAngleDeg) { }
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a guider");
     }
 
     // The default when no focuser is handed in: the prototypes construct, and a run refuses.

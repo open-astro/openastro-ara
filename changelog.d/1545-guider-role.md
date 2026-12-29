@@ -1,0 +1,5 @@
+### Fixed (guider)
+- **Ara no longer says that guiding stopped when it did not** (#1545): when the guider did not stop, End Night and the unattended shutdown still said "Guider stopped", the alert of a failed meridian flip said "The guider is stopped", and the Stop Guiding step counted as done. Now each of them says that the stop failed.
+- **Ara no longer takes a silent guider for one that is not guiding** (#1545): when the guider had not said what it was doing, a go-to, a park, a meridian flip and Resume moved the mount while it could still guide. Now Ara asks the guider again before the move, and stops it when it guides.
+- **A dither counts as done only when it is** (#1545): when the connection to the guider dropped while it settled, Ara took the dither for a settled one. Now the run says that the guider did not settle, and why.
+- **You see why guiding did not start** (#1545): when a dither could not start guiding again, or the connection to the guider was gone, the run gave no reason. Now it gives the guider's own reason.

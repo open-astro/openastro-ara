@@ -281,14 +281,12 @@ public sealed partial class EquipmentReconnector : IEquipmentReconnector, IEquip
     private async Task ConnectAndSettleAsync(EquipmentRole role, bool recovery, CancellationToken ct) {
         var (type, label) = Describe(role);
         if (role == EquipmentRole.Guider) {
-            // PHD2, not Alpaca: its Connect(CancellationToken) waits out an in-flight recovery pass (#1123, #1228)
+            // PHD2, not Alpaca: its ConnectAsync waits out an in-flight recovery pass (#1123, #1228)
             // and settles itself. Nothing records a user disconnect for it, so recover and connect are the same.
-            if (_services.GetRequiredService<IGuiderService>() is not GuiderService guider) {
+            if (_services.GetRequiredService<IGuiderService>() is not IGuiderPort guider) {
                 throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, $"The {label} cannot be connected from a sequence");
             }
-            if (!await guider.Connect(ct).ConfigureAwait(false)) {
-                throw new SequenceEntityFailedException($"Failed to connect to {label}");
-            }
+            await guider.ConnectAsync(ct).ConfigureAwait(false);
             return;
         }
         var outcome = await DispatchAsync(type, recovery, ct).ConfigureAwait(false);
