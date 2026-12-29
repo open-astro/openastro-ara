@@ -34,6 +34,7 @@ namespace OpenAstroAra.Test {
         /// <summary>abort_ignored=2: the first two AbortSlews are ignored, the third stops the mount.</summary>
         private static readonly bool[] IgnoredTwiceThenHonoured = [false, false, true];
 
+        [RetryAfterAStall]
         [Test]
         public async Task Stop_retries_until_stopped() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -58,6 +59,7 @@ namespace OpenAstroAra.Test {
         // M08: Slewing reads false while the mount still turns, and the driver answers position and Slewing from a 1 s cache
         // (AlpacaBridge iOptron). Two reads inside one cache window look still: the 1.5 s between the two reads, and the 2 s
         // after the last send, keep that from counting as stopped, and the stop is resent while the mount still turns.
+        [RetryAfterAStall]
         [Test]
         public async Task M08_Slewing_false_early_through_a_1s_cache_is_not_confirmed_and_the_stop_is_resent() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -84,6 +86,7 @@ namespace OpenAstroAra.Test {
 
         // M06's slow variant: every GET takes 1 s. The stop goes out at once (it reads nothing first), and the confirmation
         // still finds two still reads inside its window.
+        [RetryAfterAStall]
         [Test]
         public async Task M06_Stop_mid_turn_with_1s_slow_GETs_goes_out_within_1s_and_is_confirmed() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);

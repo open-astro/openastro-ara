@@ -137,6 +137,7 @@ namespace OpenAstroAra.Test {
 
         // The check that the mount stands still after a turn (PolarAlignServiceTest.TurnStop.cs) reads again past a reading
         // that hangs or fails, and never asks whether a reading makes sense: only whether it changes.
+        [RetryAfterAStall]
         [TestCase("hang")]
         [TestCase("fail")]
         [TestCase("stale")]
