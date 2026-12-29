@@ -415,7 +415,7 @@ void main() {
       fontSize(
         tester,
         find.ancestor(
-          of: find.text('Include everything'),
+          of: find.text('Redact all sensitive items'),
           matching: find.byType(DropdownButton<String>),
         ),
       ),
