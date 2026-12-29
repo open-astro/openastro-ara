@@ -8232,7 +8232,7 @@ WILMA applies the chosen redaction; produces final zip
    ↓
 WILMA saves the final zip to user's Desktop OR offers it via system share sheet
    ↓
-WILMA opens https://github.com/open-astro/openastro-ara/issues/new?template=bug_report.md
+WILMA opens https://github.com/open-astro/openastro-ara/issues/new?template=bug_report.yml
    in the system browser with a pre-filled template and a reminder to attach the zip
 ```
 

@@ -21,9 +21,9 @@ ensures alignment with the design docs under `design/` and avoids duplicate work
 
 ## Reporting bugs
 
-Use the **Bug report** issue template. The fastest way to a fix is attaching the in-app bundle:
-**Help → Report a bug** (in the app) packages the daemon logs, your profile (with secrets redacted on
-export), and recent diagnostics into one zip. Strip anything you consider private before uploading.
+Use the **Bug report** form. The fastest way to a fix is the file that Ara makes: Settings → **Logs & bug report**
+(Settings → Rig → **Logs & bug report** in Simple) → **Prepare & download**. The ZIP holds the server logs and your profile. It leaves
+your private details out unless you choose "Include everything". Look through it before you add it: issues are public.
 
 ## Repository layout
 
