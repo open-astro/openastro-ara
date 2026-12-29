@@ -153,8 +153,6 @@ namespace OpenAstroAra.Test {
                 });
 
             Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => RunIsActive ? [Run] : []);
-            Sequencer.Setup(s => s.GetRunStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-                new SequenceRunStateDto(id, Guid.NewGuid(), RunIsActive ? SequenceRunState.Paused : SequenceRunState.Stopped, null, null, DateTimeOffset.UtcNow, null, 0, 1, null));
             Sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => RunIsActive ? [.. ids] : []);
             Sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) => {
@@ -174,7 +172,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>The daemon starts again: a new reaction that knows nothing of the old one.</summary>
         public void Restart(Func<ISequencerService?>? sequencer = null, Func<IDomePort?>? dome = null, ITelescopeService? telescope = null,
-                IObservingConditionsService? station = null, Func<ICenteringService?>? centering = null) {
+                IObservingConditionsService? station = null, Func<ICenteringService?>? centering = null, IGuiderService? guider = null) {
             Safety?.Dispose();
             _realStation = station is not null;
             var notifications = new Mock<INotificationService>();
@@ -193,7 +191,7 @@ namespace OpenAstroAra.Test {
                         await SafeIsSent();
                     }
                 });
-            Safety = new SafetyReactionService(_monitor.Object, station ?? _station.Object, profiles: _profiles.Object, sequencerResolver: sequencer ?? (() => Sequencer.Object),
+            Safety = new SafetyReactionService(_monitor.Object, station ?? _station.Object, profiles: _profiles.Object, sequencerResolver: sequencer ?? (() => Sequencer.Object), guider: guider,
                 telescope: telescope ?? Telescope.Object, notifications: notifications.Object, ws: apps.Object, centeringResolver: centering, goingDown: Host,
                 dome: dome ?? (() => _dome.Object), emergencyStops: () => Interlocked.Read(ref _emergencyStops),
                 shutdownLadderRuns: () => LadderRuns) {

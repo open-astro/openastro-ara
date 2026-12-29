@@ -670,7 +670,9 @@ Ara assumes you're asleep while it works:
   park only, abort + park, or notify only. The app gets a `safety.unsafe` alert before the action runs. If
   **auto-resume when safe** is on, the daemon waits your configured delay after conditions clear,
   unparks, restores tracking, and resumes the paused run — verify pointing afterwards unless your
-  sequence re-centers its target. A run that is paused *awaiting you* (e.g. after a failed flip)
+  sequence re-centers its target. If you resume the run and pause it again during that delay, it is
+  yours: Ara leaves the mount as it is. With auto-resume off, a notice tells you when it is safe again
+  that the plan stays paused. A run that is paused *awaiting you* (e.g. after a failed flip)
   is never auto-resumed. The same goes for a run that Ara paused for a lost device before or while
   the sky was unsafe: the mount is parked, so Ara tells you when it is safe again and waits. Get the
   rig ready (dome open, mount unparked), then press **Resume**.
@@ -707,7 +709,9 @@ Ara assumes you're asleep while it works:
   after 5, 10, then every 15 min; it never parks. It stands aside while the safety engine holds
   the rig, hands over as soon as you pause, resume or stop the run yourself, will not slew to a
   target that has sunk below your horizon limit, and tells you once when the daemon has no plate
-  solver. A dither that must restart guiding after a gap of 3 min or more re-centers first too.
+  solver. When the sky was also unsafe during the pause, Ara moves nothing for the star: the plan
+  goes on by auto-resume when safe, or waits for your **Resume** (not so when your safety policy
+  only notifies). A dither that must restart guiding after a gap of 3 min or more re-centers first too.
 - **Dec guiding runs away**: when the Dec error keeps growing for 10 guide frames in a row while the
   Dec corrections are at the guider's Max Dec Duration (a wrong Dec direction after a meridian flip
   does this), Ara

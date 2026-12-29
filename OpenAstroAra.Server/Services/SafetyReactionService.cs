@@ -580,16 +580,16 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 return;
             }
 
-            // Drop ids that are no longer resumable BEFORE touching the mount: a
-            // tracked run the user aborted/stopped during the countdown (or one a
-            // later abort_and_park reaction took down) must not trigger an unpark
-            // + tracking-on + "resumed" notification with nothing to resume
-            // (#731 round-3). Terminal/unknown ids are dropped permanently; a
-            // transient state-read fault keeps the id (the release path is
-            // guarded and honest, and a hiccup must not strand a resumable run).
+            // Drop the runs that Ara itself no longer holds paused BEFORE touching the
+            // mount: one the user stopped, or resumed and paused again (#2397), during
+            // the countdown (or one a later abort_and_park reaction took down) must not
+            // trigger an unpark + tracking-on + "resumed" notification with nothing to
+            // resume (#731 round-3). A run is dropped permanently; a sequencer fault
+            // keeps the ids (the release path is guarded and honest, and a hiccup must
+            // not strand a resumable run).
             var stopsBefore = _telescope?.AbortEpoch; // #2067 — a person's stop from here on ends this resume
-            ids = await FilterStillPausedAsync(ids).ConfigureAwait(false);
             var stoppedByPerson = ids.RemoveAll(WaitsAfterMountStop) > 0;
+            ids = [.. await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)];
             if (ids.Count == 0) {
                 if (stoppedByPerson) {
                     await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
@@ -631,6 +631,13 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             }
             if (await ParkAgainBehindTheDomeAsync(ids).ConfigureAwait(false)) {
                 return; // somebody closed it while the mount left its park
+            }
+
+            // #2397 — the person took the plan over while the mount left its park: it is theirs, and so is the mount.
+            ids = [.. await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)];
+            if (ids.Count == 0) {
+                await TellThatNothingWasResumedAsync().ConfigureAwait(false);
+                return;
             }
 
             // §35 refinement (PORT_TODO auto-resume pointing): best-effort re-center on the
@@ -688,11 +695,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     + pointing
                     + (unparked ? string.Empty : " NOTE: the mount did not confirm it unparked in time — check it before trusting new frames."), NotificationConditions.Unsafe).ConfigureAwait(false);
             } else {
-                // The run ended in the tiny window between the liveness filter and
-                // the release — the mount is unparked but nothing resumed; say so
-                // honestly instead of claiming a resume.
-                await NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — nothing left to resume",
-                    "Conditions cleared and the mount was unparked, but the paused sequence had already ended, so nothing was resumed.", NotificationConditions.Unsafe).ConfigureAwait(false);
+                await TellThatNothingWasResumedAsync().ConfigureAwait(false);
             }
         } catch (Exception ex) {
             LogResumeFailed(ex);
@@ -712,6 +715,12 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             }
         }
     }
+
+    // After the unpark was sent: the run ended, the person took it over, or the sequencer did not let it go on.
+    private Task TellThatNothingWasResumedAsync() =>
+        NotifyQuietlyAsync(NotificationSeverity.Warning, "Safe again — nothing was resumed",
+            "Conditions cleared, but Ara resumed no plan: it had ended, you had taken it over, or it could not go on. "
+            + "Check the plan and the mount, and press Resume if the plan is still paused.", NotificationConditions.Unsafe);
 
     internal const string PlanStaysPausedTitle = "Safe again — the plan stays paused";
 
@@ -910,30 +919,6 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Best-effort filter: a transient run-state read fault keeps the id (the release path is guarded); logged, never rethrown.")]
-    private async Task<List<Guid>> FilterStillPausedAsync(List<Guid> ids) {
-        var sequencer = _sequencerResolver?.Invoke();
-        if (sequencer is null) {
-            return ids;
-        }
-        var resumable = new List<Guid>(ids.Count);
-        foreach (var id in ids) {
-            try {
-                var state = await sequencer.GetRunStateAsync(id, CancellationToken.None).ConfigureAwait(false);
-                if (state is { State: SequenceRunState.Paused }) {
-                    resumable.Add(id);
-                } else {
-                    LogStaleRunDropped(id, state?.State);
-                }
-            } catch (Exception ex) {
-                LogRungFailed("filter_paused", ex);
-                resumable.Add(id);
-            }
-        }
-        return resumable;
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort rung: a sequencer fault on resume leaves the run paused for the user; logged, never rethrown.")]
     private async Task<int> ResumeRunsAsync(IReadOnlyCollection<Guid> ids) {
         try {
@@ -1078,9 +1063,6 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
     [LoggerMessage(EventId = 3511, Level = LogLevel.Debug, Message = "§35 unsafe reading after a monitor read hiccup — reaction already latched, not re-firing")]
     private partial void LogUnsafeDebounced();
-
-    [LoggerMessage(EventId = 3512, Level = LogLevel.Information, Message = "§35 auto-resume: tracked run {RunId} is no longer paused (state {State}) — dropped from resume tracking")]
-    private partial void LogStaleRunDropped(Guid runId, SequenceRunState? state);
 
     [LoggerMessage(EventId = 3514, Level = LogLevel.Warning, Message = "§35.1 weather read failed; weather thresholds treated as unknown this tick")]
     private partial void LogWeatherReadFailed(Exception exception);

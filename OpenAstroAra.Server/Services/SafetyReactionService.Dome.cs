@@ -437,11 +437,13 @@ public sealed partial class SafetyReactionService {
                 return;
             }
         }
-        if (ids.Count == 0 && await TellThatAnotherPauseWaitsAsync().ConfigureAwait(false)) {
+        if (ids.Count == 0 && await TellThatAPlanWaitsForThePersonAsync().ConfigureAwait(false)) {
             return; // it names the dome too
         }
         if (behindDome && DomeInTheWayOfAutoResume() is { } line) {
             await WaitForThePersonAsync(ids, line).ConfigureAwait(false);
+        } else if (ids.Count > 0) {
+            await TellThatAPlanWaitsForThePersonAsync().ConfigureAwait(false);
         }
     }
 

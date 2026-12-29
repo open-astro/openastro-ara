@@ -67,22 +67,22 @@ public sealed partial class SafetyReactionService {
         return ReadPolicies() is { AutoResumeWhenSafe: true };
     }
 
-    /// <summary>It is safe again, and this reaction has no run of its own: a run that another reaction paused still waits.</summary>
+    /// <summary>It is safe again, and a plan that Ara paused does not go on by itself: the person hears it. False when there is none.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort notice: a sequencer that cannot say sends none; logged, never rethrown.")]
-    private async Task<bool> TellThatAnotherPauseWaitsAsync() {
+    private async Task<bool> TellThatAPlanWaitsForThePersonAsync() {
         try {
             if (_sequencerResolver?.Invoke() is not { } sequencer
                     || !(await sequencer.ActiveRunIdsAsync(CancellationToken.None).ConfigureAwait(false)).Any(id => sequencer.WaitsForTheSky(id) == SkyHold.WaitsForThePerson)) {
                 return false;
             }
         } catch (Exception ex) {
-            LogRungFailed("another_pause", ex);
+            LogRungFailed("plan_waits", ex);
             return false;
         }
         await NotifyQuietlyAsync(NotificationSeverity.Warning, PlanStaysPausedTitle,
-            "The sky was unsafe while the plan was paused for a device fault, so the plan does not go on by itself. "
-            + "Get the rig ready (device connected, dome open, mount unparked), then press Resume.", NotificationConditions.Unsafe).ConfigureAwait(false);
+            "The sky was unsafe while the plan was paused, so the plan does not go on by itself. "
+            + "Get the rig ready (devices connected, dome open, mount unparked), then press Resume.", NotificationConditions.Unsafe).ConfigureAwait(false);
         return true;
     }
 }
