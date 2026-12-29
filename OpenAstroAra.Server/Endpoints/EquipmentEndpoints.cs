@@ -177,6 +177,12 @@ public static partial class EquipmentEndpoints {
         }
     }
 
+    /// <summary>Documents that the only 409 of a device command is the declared refusal of a device that is not connected
+    /// (ADR 0022).</summary>
+    private static RouteHandlerBuilder RefusedWhenNotConnected(this RouteHandlerBuilder route, RefusalCause cause) => route
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .WithDescription($"The 409 problem carries the `reason` `{cause.Token}` (ADR 0022).");
+
     /// <summary>#1663 — GET /equipment/camera: the camera status with the heater paired by serial
     /// (<see cref="DewHeaterPairing"/>). A switch-list failure leaves the field null; it never fails the status.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -576,19 +582,16 @@ public static partial class EquipmentEndpoints {
         rotator.MapPost("/reverse", async ([FromBody] RotatorReverseRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.SetReverseAsync(request, key, ct)))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).");
+            .RefusedWhenNotConnected(RefusalCatalog.RotatorNotConnected);
         rotator.MapPost("/sync", async ([FromBody] RotatorSyncRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
             await CommandWithValueAsync(() => svc.SyncAsync(request, key, ct)))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).");
+            .RefusedWhenNotConnected(RefusalCatalog.RotatorNotConnected);
         rotator.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.HaltAsync(key, ct)))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).");
+            .RefusedWhenNotConnected(RefusalCatalog.RotatorNotConnected);
 
         // ─── Dome ───
         var dome = equipment.MapGroup("/dome");
@@ -703,7 +706,10 @@ public static partial class EquipmentEndpoints {
         flat.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFlatDeviceService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         flat.MapPost("/apply", async ([FromBody] FlatPanelRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IFlatDeviceService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.ApplyFlatPanelAsync(request, key, ct)));
+            await CommandWithValueAsync(() => svc.ApplyFlatPanelAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RefusedWhenNotConnected(RefusalCatalog.FlatPanelNotConnected);
 
         // ─── Guider (PHD2) ───
         var guider = equipment.MapGroup("/guider");

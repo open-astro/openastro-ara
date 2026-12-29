@@ -22439,6 +22439,12 @@ abstract class AppLocalizations {
   /// **'No rotator is connected. Connect it, then try again.'**
   String get refusalRotatorNotConnected;
 
+  /// Refusal (flat-panel-not-connected, #2366): the cover, the light or the brightness was to change, with no flat panel connected
+  ///
+  /// In en, this message translates to:
+  /// **'No flat panel is connected. Connect it, then try again.'**
+  String get refusalFlatPanelNotConnected;
+
   /// Camera panel on a sideways phone: the cooler's target temperature, beside its slider
   ///
   /// In en, this message translates to:

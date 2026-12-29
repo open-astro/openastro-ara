@@ -1816,6 +1816,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `flat-panel-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1828,8 +1829,24 @@ paths:
               $ref: '#/components/schemas/FlatPanelRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/flatdevice/reconnect:
     post:
       tags:
@@ -17053,6 +17070,7 @@ components:
         - guide-binning-unknown
         - mount-frame-unknown
         - rotator-not-connected
+        - flat-panel-not-connected
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

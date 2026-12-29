@@ -3720,6 +3720,7 @@
   "refusalRotatorOutOfRange": "O rotador não pode girar até {target}°. Seus limites permitem de {min}° a {max}°. Mude-os em Configurações → Rig limits & bridge ou use outra rotação.",
   "refusalRotatorAngleUnreadable": "O rotador não informa para onde aponta, então o Ara não consegue mantê-lo dentro dos seus limites. Conecte-o de novo e tente outra vez.",
   "refusalRotatorNotConnected": "Nenhum rotador está conectado. Conecte-o e tente de novo.",
+  "refusalFlatPanelNotConnected": "Nenhum painel de flat está conectado. Conecte-o e tente de novo.",
   "deviceTargetShort": "Alvo",
   "deviceRefocusInPlans": "Refocar nos planos",
   "deviceKeepSharp": "Manter nítido",

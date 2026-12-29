@@ -14871,6 +14871,10 @@
   "@refusalRotatorNotConnected": {
     "description": "Refusal (rotator-not-connected, #2366): the rotator was to turn, stop, sync or reverse, with no rotator connected"
   },
+  "refusalFlatPanelNotConnected": "No flat panel is connected. Connect it, then try again.",
+  "@refusalFlatPanelNotConnected": {
+    "description": "Refusal (flat-panel-not-connected, #2366): the cover, the light or the brightness was to change, with no flat panel connected"
+  },
   "deviceTargetShort": "Target",
   "@deviceTargetShort": {
     "description": "Camera panel on a sideways phone: the cooler's target temperature, beside its slider"
