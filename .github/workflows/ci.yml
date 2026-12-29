@@ -1508,7 +1508,7 @@ jobs:
   client-build:
     # Matrix + job-level gate. Safe ONLY because these are not required
     # contexts: skipped at job level the matrix never expands, so this reports
-    # one check under the literal name below rather than three per-target ones.
+    # one check under the literal name below rather than one per target.
     # If it is ever added to the ruleset's required checks, it reproduces the
     # #1025 deadlock verbatim — report it through an always-running job like client-test instead.
     name: Client (native build) — ${{ matrix.target }}
@@ -1519,7 +1519,7 @@ jobs:
     # Native compile gate (desktop + Android + iOS). `client-test` only runs analyze + test —
     # it never compiles the platform Runner, which is how PR #599 shipped a
     # macOS client that didn't link through a green gate (see PORT_TODO
-    # "§36 CEF 149 helpers" / the #600 review). Building every target (three
+    # "§36 CEF 149 helpers" / the #600 review). Building every target (four
     # desktop + Android + iOS) catches native link/plugin regressions (webview_all platform
     # views, secure-storage backends, CMake/Xcode project drift) before
     # merge. Release mode matches what ships.
@@ -1535,6 +1535,9 @@ jobs:
             target: linux
           - os: windows-latest
             target: windows
+          # Flutter builds a Windows app only for the kind of computer it runs on (#2398).
+          - os: windows-11-arm
+            target: windows-arm64
           # #1129 — the two mobile platforms were never compiled in CI. The
           # Ubuntu image ships the Android SDK and a JDK, so no extra setup
           # actions; iOS builds unsigned (no certificates on the runner).
@@ -1582,11 +1585,22 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Setup Flutter
+        if: matrix.target != 'windows-arm64'
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc  # v2.24.0 pinned per zizmor immutable-ref policy
         with:
           flutter-version: ${{ steps.flutter-version.outputs.version }}
           channel: stable
           cache: true
+
+      # Flutter has no archive for Windows on ARM64. A checkout of its tag gets the ARM64 Dart itself.
+      - name: Setup Flutter (Windows ARM64)
+        if: matrix.target == 'windows-arm64'
+        env:
+          VERSION: ${{ steps.flutter-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 -b "$VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
       # The runner image lacks the NDK that Flutter pins (flutter.ndkVersion) and the CMake a
       # plugin's native build asks for, so each Android build downloaded about 1 GB of them.
@@ -1632,6 +1646,7 @@ jobs:
           case "$TARGET" in
             android) args=(apk) ;;
             ios) args=(ios --no-codesign) ;;
+            windows*) args=(windows) ;;
             *) args=("$TARGET") ;;
           esac
           # Gradle fetches its distribution and Kotlin from GitHub, which answers 504 at times (#1706).
@@ -1674,6 +1689,17 @@ jobs:
             echo "::error::Launcher icons are stale: run 'dart run flutter_launcher_icons' in client/openastroara_client and commit the result."
             exit 1
           fi
+
+      # #2398: made, tried on this runner and then gone with it, like the Linux packages below.
+      - name: Windows installer
+        if: startsWith(matrix.target, 'windows')
+        shell: pwsh
+        run: packaging\client\windows\build.ps1 "client\openastroara_client\build\windows\*\runner\Release" "$env:RUNNER_TEMP\windows-installer"
+
+      - name: Windows installer installs, and the app stays up
+        if: startsWith(matrix.target, 'windows')
+        shell: pwsh
+        run: packaging\client\windows\try.ps1 "$env:RUNNER_TEMP\windows-installer"
 
       # #1203: the packages hold the release bundle, so they are made before the smoke build
       # replaces it. They are tried below and then gone with the runner: no artifact, no release.

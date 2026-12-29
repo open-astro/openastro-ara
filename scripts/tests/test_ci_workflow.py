@@ -242,6 +242,20 @@ class CiRunTimeTest(unittest.TestCase):
         self.assertNotIn("ARA_SMOKE", leg["flutter build (release)"])
         self.assertIn("check-linux-smoke.py no-start ", leg["Linux release bundle has no smoke start"])
 
+    def test_the_windows_legs_make_and_try_an_installer_for_each_kind_of_computer(self):
+        # #2398. Flutter builds only for the computer it runs on, so ARM64 has a runner of its own.
+        block = job(self.text, "client-build")
+        for runner, target in (("windows-latest", "windows"), ("windows-11-arm", "windows-arm64")):
+            self.assertIn(f"          - os: {runner}\n            target: {target}\n", block)
+        leg = steps(block)
+        names = list(leg)
+        made, tried = "Windows installer", "Windows installer installs, and the app stays up"
+        self.assertLess(names.index("flutter build (release)"), names.index(made))
+        self.assertLess(names.index(made), names.index(tried))
+        for name, script in ((made, "build.ps1"), (tried, "try.ps1")):
+            self.assertIn("if: startsWith(matrix.target, 'windows')\n", leg[name])
+            self.assertIn(f"run: packaging\\client\\windows\\{script} ", leg[name])
+
     def test_the_linux_leg_smokes_every_distro_and_fails_if_one_does(self):
         leg = steps(job(self.text, "client-build"))
         step = leg["Linux packages install, and the app draws the sky, in a clean container"]
