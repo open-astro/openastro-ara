@@ -30,11 +30,11 @@ body:
       label: Versions
       description: |
         In Ara, open **Settings**, then **Software & updates**. Add a picture of that page, or copy the versions.
-      value: |
-        - Ara app:
-        - Ara Server:
-        - Guider:
-        - AlpacaBridge:
+      placeholder: |
+        Ara app:
+        Ara Server:
+        Guider:
+        AlpacaBridge:
     validations:
       required: true
   - type: textarea
