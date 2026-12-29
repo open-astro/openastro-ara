@@ -1,0 +1,2 @@
+### Fixed (guiding)
+- **After a restart of Ara Server, the guider does not guide on a calibration that is stored under the wrong side of the pier** (#2355): some mount drivers change the side as soon as the target crosses the meridian, before the mount flips. When the guider calibrated in that time and Ara Server restarted before the flip, Ara used that calibration again after the flip, and guiding corrected the wrong way. Ara now keeps this with the calibration and calibrates again. A restart in an ordinary night costs no extra calibration.

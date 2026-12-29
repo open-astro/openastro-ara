@@ -3845,3 +3845,21 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/UnattendedShutdownService.cs`, `Services/SequencerService.cs` (`WaitsBecauseOfFailure`, `StartShutdownClock`), `Services/SequencerService.PanelGuiding.cs`, `Services/SequencerService.FlipResume.cs`, `Services/EndNightService.cs`.
 
 **Related:** #2409, #1712, #2067; tests `UnattendedShutdownServiceTest`, `SequencerServiceTest`, `SequencerFlipResumeTest`.
+
+---
+
+## 2026-12-30 — The guider's calibration record says when it was made under the wrong pier side: `under_wrong_pier_side` (#2355)
+
+**Endpoint(s) or area:** `GuidingTuneRecordDto`: `guider_calibration` in `GET /api/v1/profile/calibration-state`, and `calibrated_tonight` in the Guiding step's status. No new route, reason or event.
+
+**Decision:** the record gains `under_wrong_pier_side` (bool or null). True means that the mount's driver named another pier side than the one the mount was on when the guider calibrated, so the guider stored the calibration under that side. The calibration is right until the mount flips, and wrong after the flip. Null means not known. `guiding_assistant` does not use the field.
+- After a restart the daemon reads the field from the profile until it sees a calibration complete. True: the next start of guiding calibrates again, also when the calibration is from an earlier night. False or null: the calibration is used as before.
+- A calibration that a person started in the guider is kept in the profile too, at the next guide step. One whose start of guiding failed afterwards is kept when that start ends. Before, both were in memory only.
+
+**Reasoning:** the daemon knew this only in memory. After a restart and the flip, the two sides looked the same, and the guider corrected the wrong way.
+
+**Compatibility:** additive. No client reads the field. A profile without it loads with null and costs no calibration. An older daemon drops it when it writes the profile.
+
+**Spec ref:** `Services/GuiderService.Sequencer.cs` (`CalibrationIsUnderTheWrongSide`), `Services/GuiderService.TonightCalibration.cs` (`RecordCalibratedTonight`, `KeepCalibrationOnceGuiding`), `Contracts/ProfileDtos.cs`.
+
+**Related:** #2355, #1134, #2361; tests `GuiderCalibrationSideRestartTest`, `CalibrationStateStoreTest`.

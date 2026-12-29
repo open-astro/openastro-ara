@@ -305,7 +305,7 @@ public sealed partial class GuiderService {
                 CameraAngle: ReadQuietly(() => _profileStore?.GetCalibrationState())?.CameraAngle);
             var mayStillTurn = RunWaitsForTheCamera?.Invoke() == true; // then the run's next look at the angle decides
             lock (_gate) {
-                _tonight = record;
+                _tonight = record with { UnderWrongPierSide = _calibrationUnderTheWrongSide };
                 _tonightKept = false;
                 _cameraTurned = false;
                 if (!mayStillTurn) {
@@ -320,7 +320,20 @@ public sealed partial class GuiderService {
         }
     }
 
-    /// <summary>Put tonight's calibration in the profile, when it is not there yet. After a start that guides: a guider without
+    /// <summary>#2355 — the guider guides on a calibration that no start of Ara's waited for: a person started it in the guider.
+    /// Not while a start runs, which keeps it itself at its end.</summary>
+    private void KeepCalibrationOnceGuiding() {
+        lock (_gate) {
+            if (_tonightKept) {
+                return;
+            }
+        }
+        if (!IsStartingGuiding) {
+            _ = Task.Run(KeepTonightsCalibration); // a file write: off the guider's event thread
+        }
+    }
+
+    /// <summary>Put tonight's calibration in the profile, when it is not there yet. After a start that ended: a guider without
     /// a calibration makes one by itself, and Ara only saw it complete.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store fault only loses the note across a restart; guiding runs.")]

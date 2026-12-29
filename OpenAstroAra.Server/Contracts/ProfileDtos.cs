@@ -162,7 +162,9 @@ public sealed record CameraAngleDto(double PositionAngleDeg, double DecDeg, bool
 /// <summary>The Checklist's Guiding step: when a guider calibration or a Guiding Assistant run was made, on which
 /// guide rig (guide camera, guide optics, guider mount: <c>GuidingRigKey</c>), where the mount pointed (Dec) and,
 /// for an off-axis guider, the rotator's angle then. <c>CameraAngle</c>: the last camera angle known when the guider
-/// calibrated (#2361); null = none was known, a later look did not match, or an older server wrote the record. Daemon-owned derived state.
+/// calibrated (#2361); null = none was known, a later look did not match, or an older server wrote the record.
+/// <c>UnderWrongPierSide</c>: the mount's driver named the wrong pier side when the guider calibrated, so the guider stored the
+/// calibration under that side (#2355); null = not known. Daemon-owned derived state.
 /// <para>A Guiding Assistant record of 10 minutes or more also keeps the drift-based polar error the guider measured
 /// (<c>DriftPolarErrorArcmin</c>, a lower bound when <c>DriftPolarLowerBound</c>), how long it sampled
 /// (<c>DriftSeconds</c>), when (<c>DriftAtUtc</c>) and at which Dec; a shorter run keeps the last long run's.</para></summary>
@@ -176,7 +178,8 @@ public sealed record GuidingTuneRecordDto(
     double? DriftSeconds = null,
     DateTimeOffset? DriftAtUtc = null,
     double? DriftDecDeg = null,
-    CameraAngleDto? CameraAngle = null);
+    CameraAngleDto? CameraAngle = null,
+    bool? UnderWrongPierSide = null);
 
 /// <summary>§30.7.4 calibration-state block, guider slice (e-4b-2): the §63.6 dark-library and
 /// defect-map builds stamp their entry on completion, so "when did I last build darks for this

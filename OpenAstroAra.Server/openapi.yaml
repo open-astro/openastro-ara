@@ -14690,6 +14690,10 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/CameraAngleDto'
+        under_wrong_pier_side:
+          type:
+            - 'null'
+            - boolean
     GuidingTuneSpotDto:
       required:
         - ra_hours
