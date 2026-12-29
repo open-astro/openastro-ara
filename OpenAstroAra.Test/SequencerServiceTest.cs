@@ -1547,7 +1547,16 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_start_a_persons_Resume_and_a_resume_by_Ara_each_count_as_a_run_set_going() {
             var id = Guid.NewGuid();
-            var svc = BuildService(id, BuildBody(c => c.Items.Add(WaitAnHour())), new RecordingWsBroadcaster());
+            var ws = new RecordingWsBroadcaster();
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(WaitAnHour())), ws);
+            // Resume sends this event before it opens the gate. A stop of the watch at that moment is lost with the gate, so
+            // the Resume may not be counted yet.
+            var countedAtResumed = new List<long>();
+            ws.OnPublish = type => {
+                if (type == "sequence.resumed") {
+                    countedAtResumed.Add(svc.RunsSetGoing);
+                }
+            };
             Assert.That(svc.RunsSetGoing, Is.Zero);
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             await WaitForInstructionInFlightAsync(svc, id, 0);
@@ -1563,6 +1572,7 @@ namespace OpenAstroAra.Test {
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             await svc.ResumeAsync(id, null, null, CancellationToken.None);
             Assert.That(svc.RunsSetGoing, Is.EqualTo(3), "a person's Resume");
+            Assert.That(countedAtResumed, Is.EqualTo(new long[] { 1, 2 }), "each resume counts after its gate opened");
 
             await svc.AbortAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
@@ -3238,9 +3248,11 @@ namespace OpenAstroAra.Test {
             // Ordered (type, payload) pairs for tests that assert payload fields, not just types.
             public System.Collections.Generic.IReadOnlyCollection<(string Type, JsonElement Payload)> Records => _records;
             public long CurrentSequence => _events.Count;
+            public Action<string>? OnPublish { get; set; }
             public Task PublishAsync(OpenAstroAra.Server.Contracts.WsEvents.WsEvent eventType, JsonElement payload, CancellationToken ct) {
                 _events.Enqueue(eventType);
                 _records.Enqueue((eventType, payload));
+                OnPublish?.Invoke(eventType);
                 return Task.CompletedTask;
             }
         }

@@ -2934,7 +2934,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Endpoint(s) or area:** `GET /api/v1/notifications` gains a notification when `MeridianStopWatch` stops the mount. `telescope.limit_reached` does not change. No new routes, keys or events; `openapi.yaml` does not change.
 
-**Decision:** each stop posts one `critical` notification of category `safety` with `related_entity_id` `mount.meridian_limit`. Its title is "Meridian limit reached: tracking stopped", or "Meridian limit reached: the mount did NOT stop tracking" when the mount did not take the command. Its message is the event's `detail`, and after a real stop what to do next: slew to another target before tracking goes back on. It is posted after `telescope.limit_reached`, also when that event fails. The repeated stop commands to a mount that still tracks post nothing more.
+**Decision:** each stop posts one `critical` notification of category `safety` with `related_entity_id` `mount.meridian_limit`. Its title is "Meridian limit reached: tracking stopped", or "Meridian limit reached: the mount did NOT stop tracking" when the mount did not take the command. Its message is the event's `detail`, and after a real stop what to do next: slew to another target before tracking goes back on (while a plan waits, the advice changed on 2026-12-29, #2344). It is posted after `telescope.limit_reached`, also when that event fails. The repeated stop commands to a mount that still tracks post nothing more.
 
 **Reasoning:** the event reaches only an app that is open on a live link, and the full look showed nothing for it: a user found tracking off with no reason anywhere. The clearance limit already posted a notification.
 

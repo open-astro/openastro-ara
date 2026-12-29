@@ -514,9 +514,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // BOTH paused flavors — a §58.12 awaiting-user pause is cleared by
             // the same explicit user command (that IS the user coming back).
             var takenOn = TakeOnForUser(run, SequenceRunState.Paused) || TakeOnForUser(run, SequenceRunState.PausedAwaitingUser);
-            if (takenOn || run.State == SequenceRunState.Running) { // or a pause that had not landed yet is taken back
-                Interlocked.Increment(ref _runsSetGoing);
-            }
+            var setGoing = takenOn || run.State == SequenceRunState.Running; // or a pause that had not landed yet is taken back
             if (takenOn) {
                 run.SetDescription(GuiderIsStarting(id) ? WaitsForGuiderDescription : ResumedDescription);
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
@@ -527,6 +525,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
                 if (TryBeginResumeRefinement(id, run, refinement) || TryHoldResumeForGuider(id, run)) {
+                    Interlocked.Increment(ref _runsSetGoing);
                     return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
             }
@@ -538,7 +537,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (!run.ResumeRefinementInFlight) {
                 run.PausedBehindDome = false;
                 HoldAfterStopSinceResume(id, run);
-                if (!run.OpenGateUnlessMountStopped() && takenOn) {
+                if (run.OpenGateUnlessMountStopped()) {
+                    // #2344 — counted once the gate is open: opening it drops the pause of a watch that stopped the mount a
+                    // moment ago, so that watch has to look again.
+                    if (setGoing) {
+                        Interlocked.Increment(ref _runsSetGoing);
+                    }
+                } else if (takenOn) {
                     PauseAgainAfterMountStop(id, run);
                 }
             }
@@ -940,9 +945,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // disarm below genuinely un-pauses it, so it counts as released.
                 released = true;
             }
-            if (released) {
-                Interlocked.Increment(ref _runsSetGoing);
-            }
             // Always disarm — also cancels a pause that was requested but never
             // reached a boundary; harmless on terminal runs (which don't count:
             // the returned figure feeds the safety.action_taken runs_resumed
@@ -956,6 +958,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     PauseAgainAfterMountStop(id, run);
                 }
                 continue;
+            }
+            if (released) {
+                Interlocked.Increment(ref _runsSetGoing); // after the gate, as in ResumeRunAsync
             }
             if (released && !bySafety && GoodSkyNow() != goodSky) {
                 // #2368 — the sky turned while the gate opened. The safety engine saw the run still paused, or its own pause
