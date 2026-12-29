@@ -61,6 +61,9 @@ public sealed partial class GuideDarksService {
         /// Ara tries only from this moment on (<see cref="Environment.TickCount64"/>).</summary>
         public long NextTryWithoutCamera { get; set; }
         public bool CameraStaysAway => NextTryWithoutCamera != 0;
+        /// <summary>The binning that the guider said after a try that failed; null once it did not say it. While it stays the
+        /// same, the next try waits too: the guider may never let go of its equipment.</summary>
+        public int? BinningAfterTry { get; set; }
         /// <summary>A call or a change of binning began: the darks that were loaded may be out of use.</summary>
         public bool Unloaded { get; set; }
         /// <summary>A call wrote the guider's file, or may have: the guider never said how it ended.</summary>
@@ -437,6 +440,7 @@ public sealed partial class GuideDarksService {
                 LogBinningNotRestored(changes.StartBinning, ex);
                 // Only an answer to the change itself refuses it. A camera that did not connect again may well be at that binning.
                 answered = IsBinningRefusal(ex);
+                changes.BinningAfterTry = answered ? null : (await FactsQuietlyAsync(CancellationToken.None, fresh: true).ConfigureAwait(false))?.Binning;
                 changes.NextTryWithoutCamera = Environment.TickCount64 + (long)CameraRetry.TotalMilliseconds;
             }
             // The link can drop in that call: it takes the guider's equipment off and on. A guider that is gone refused nothing.
@@ -540,7 +544,7 @@ public sealed partial class GuideDarksService {
             if (!WaitsForThisProfile()) {
                 return true;
             }
-            var (known, waiting) = await WaitsHereAsync().ConfigureAwait(false);
+            var (known, waiting) = await WaitsHereAsync(inBuild).ConfigureAwait(false);
             if (!known || waiting is null) {
                 return known; // none: what waits is of another guider profile
             }
@@ -557,7 +561,7 @@ public sealed partial class GuideDarksService {
                     claim = _rig.ClaimBuild(puttingBack: true);
                     _puttingBack = true;
                 }
-                if ((await WaitsHereAsync().ConfigureAwait(false)).Waiting != waiting) {
+                if ((await WaitsHereAsync(inBuild).ConfigureAwait(false)).Waiting != waiting) {
                     return false; // another profile was opened just before that
                 }
             }
@@ -584,18 +588,28 @@ public sealed partial class GuideDarksService {
     }
 
     /// <summary>What waits for the profile that the guider has open; not <c>Known</c> while the guider does not answer, guides
-    /// or takes darks.</summary>
-    private async Task<(bool Known, Waiting? Waiting)> WaitsHereAsync() {
+    /// or takes darks, or while the next try has to wait. A build that a person starts does not wait when the binning is known.</summary>
+    private async Task<(bool Known, Waiting? Waiting)> WaitsHereAsync(bool inBuild) {
         if (!_rig.GuiderConnected() || _rig.GuiderBusy() || !await _rig.GuiderFreeAsync(CancellationToken.None).ConfigureAwait(false)
                 || await FactsQuietlyAsync(CancellationToken.None, fresh: true).ConfigureAwait(false) is not { } facts) {
+            lock (_gate) {
+                _waiting.ForEach(w => w.Changes.BinningAfterTry = null);
+            }
             return (false, null);
         }
         lock (_gate) {
             var here = _waiting.FirstOrDefault(w => MayBeHere(w) && w.Changes.Path == facts.Library?.Path);
-            if (here is not null && facts.Binning is int now) {
-                here.Changes.Binning = now; // it can be back already: the guider took it, and its camera connected later
-            } else if (here is not null && Environment.TickCount64 < here.Changes.NextTryWithoutCamera) {
-                return (false, null); // each try takes the guider's equipment off and on
+            if (here is not null) {
+                var atOnce = false;
+                if (facts.Binning is int now) {
+                    here.Changes.Binning = now; // it can be back already: the guider took it, and its camera connected later
+                    atOnce = inBuild || now != here.Changes.BinningAfterTry || now == here.Changes.StartBinning;
+                } else {
+                    here.Changes.BinningAfterTry = null;
+                }
+                if (!atOnce && Environment.TickCount64 < here.Changes.NextTryWithoutCamera) {
+                    return (false, null); // each try takes the guider's equipment off and on
+                }
             }
             return (here is not null || facts.Library is not null, here);
         }

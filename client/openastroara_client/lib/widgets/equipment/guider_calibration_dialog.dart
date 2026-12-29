@@ -22,13 +22,15 @@ const kBuildInProgressProblemType =
     'https://openastro.net/errors/calibration-build-in-progress';
 const kGuiderNotConnectedProblemType =
     'https://openastro.net/errors/guider-not-connected';
+const kGuiderOutOfStepProblemType =
+    'https://openastro.net/errors/guider-out-of-step';
 
 /// A user-actionable message for a failed calibration action, in [l]'s language.
 /// A refusal with a `reason` (ADR 0022) has the words that Simple shows for it.
 /// The daemon's other build 409s carry a problem `type` distinguishing "another
-/// build is running" (wait) from "guider not connected" (connect it); anything
-/// else stays the neutral refresh hint: hasError also covers plain transport
-/// failures.
+/// build is running" (wait) from "guider not connected" (connect it) and "the
+/// guider does not hold this profile's settings" (apply them); anything else
+/// stays the neutral refresh hint: hasError also covers plain transport failures.
 String describeCalibrationActionError(AppLocalizations l, Object? error) {
   final refusal = Refusal.of(error);
   if (refusal?.reason != null) return failureReason(l, refusal!);
@@ -51,6 +53,9 @@ String describeCalibrationActionError(AppLocalizations l, Object? error) {
     }
     if (type == kGuiderNotConnectedProblemType) {
       return l.guiderCalNotConnected;
+    }
+    if (type == kGuiderOutOfStepProblemType) {
+      return l.guiderCalOutOfStep;
     }
     // §63.17: a 422 is the daemon itself refusing the request (e.g. a capture
     // is active during a delete). Its problem `detail` is written for humans —

@@ -8352,6 +8352,8 @@
   "@guiderCalBuildRunning": {"description": "Standard, Guider page, calibration files: a build was refused"},
   "guiderCalNotConnected": "The guider is not connected — connect it and try again.",
   "@guiderCalNotConnected": {"description": "Standard, Guider page, calibration files: a request was refused"},
+  "guiderCalOutOfStep": "The guider does not hold this profile's settings. Check the guider equipment and press “Apply to guider”, or reconnect the guider. Then try again.",
+  "@guiderCalOutOfStep": {"description": "Standard, Guider page, calibration files: a build was refused. “Apply to guider” is the button on the same page, which is not translated"},
   "guiderCalRefused": "The guider server rejected the request — stop any active capture and try again.",
   "@guiderCalRefused": {"description": "Standard, Guider page, calibration files: a request was refused without a reason"},
   "guiderCalFailed": "The last guider request failed. Tap Refresh to recheck.",

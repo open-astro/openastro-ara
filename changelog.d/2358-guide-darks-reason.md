@@ -1,0 +1,3 @@
+### Fixed (guiding)
+- **A refused guide dark build says why** (#2358): when the guider did not hold the settings of the open profile, the Guider page in Standard only said "The last guider request failed". Now it says what is wrong and what to do: press "Apply to guider", or reconnect the guider. Simple already said why.
+- **Ara no longer tries every 5 seconds to put the guide camera's binning back** (#2358): when a dark build ended early and the guider did not let go of its equipment, Ara tried again every 5 seconds, and each try could refuse a start of guiding. Now it waits a minute between tries. It still tries at once when the camera or the guider comes back, or when you start a new build.
