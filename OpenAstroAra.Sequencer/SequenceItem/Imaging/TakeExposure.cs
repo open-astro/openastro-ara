@@ -158,6 +158,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
             }
             askedBeforeStart = true;
             try {
+                if (await OwedGuiding.StartAsync(this, progress, token)) {
+                    return false; // it can calibrate for minutes: the triggers (a flip) come before the light
+                }
                 return !await imaging.WaitForColdSensor(ImageType, token, progress);
             } catch (CoolerStoppedException ex) {
                 await UserFixablePause.WaitAsync(gate, "Take exposure", ex, progress, token);
@@ -166,6 +169,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            await OwedGuiding.StartAsync(this, progress, token); // a parallel block does not ask before the start
             var sequence = new CaptureSequence(
                 ExposureTime,
                 string.IsNullOrWhiteSpace(ImageType) ? ImageTypes.LIGHT : ImageType,

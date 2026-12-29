@@ -57,9 +57,16 @@ namespace OpenAstroAra.Sequencer.Utility {
         private CancellationTokenSource _exposureInterrupt = new();
         private bool _exposureInterruptHandedOut; // the same gap for a pause that stops every exposure
         private bool _mountStopped;
+        private OwedGuiding? _guidingOwed;
 
         /// <summary>#2344 — what the run asks about the camera's angle, and what the person settled for.</summary>
         public CameraTurns CameraTurns { get; } = new();
+
+        /// <summary>#2362 — guiding that a step stopped and that the run still has to start again; null when none.</summary>
+        public OwedGuiding? GuidingOwed {
+            get { lock (_lock) { return _guidingOwed; } }
+            set { lock (_lock) { _guidingOwed = value; } }
+        }
 
         /// <summary>Cancelled by a user's pause (a person, or the daemon's safety pause), and new
         /// again on Resume: the plan's work in progress stops with it (user, 2026-11-11). An

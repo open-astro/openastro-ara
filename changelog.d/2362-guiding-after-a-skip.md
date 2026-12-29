@@ -1,0 +1,2 @@
+### Fixed (guiding)
+- **Guiding comes back after a Skip, or a Pause and Resume, while the plan waits for you to turn the camera** (#2362): Ara stops guiding for that wait. A plan that starts guiding only once then took its frames without guiding until its first dither. Now guiding starts again before the next light frame. It stays off after a Stop, after a Stop Guiding step, and when you started and stopped guiding yourself meanwhile. If the guider does not start, the plan pauses and says so; Skip then goes on without guiding.

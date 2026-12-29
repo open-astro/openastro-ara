@@ -99,15 +99,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public bool? AngleChosen { get; set; }
 
-        // #2406 — kept when a pause stops this step in the middle: it runs again after Resume, finds the guider stopped, and
-        // still owes the restart.
-        private bool stoppedGuiding;
-
-        public override void SequenceBlockInitialize() {
-            stoppedGuiding = false;
-            base.SequenceBlockInitialize();
-        }
-
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (centeringExecutor is null) {
                 // Prototype-only construction (no executor wired into the run engine) —
@@ -125,16 +116,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                         || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
                     break;
                 }
-                if (guider is not null) {
-                    stoppedGuiding |= await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
+                if (guider is not null && await Guider.StopGuiding.BeforeMountMoveAsync(guider, token)) {
+                    gate.GuidingOwed = new OwedGuiding(guider, this);
                 }
                 guider?.CameraTurnAsked(angle.PositionAngleDeg);
                 await WaitForTheCameraTurn(gate, turn, progress, token);
             }
-            if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guider!, Parent, progress, token);
-                stoppedGuiding = false;
-            }
+            await OwedGuiding.StartAsync(this, progress, token); // also when a Pause ended an earlier run of this step
         }
 
         /// <summary>NINA writes 0° on every Center and Rotate that takes the angle of its target, and its target has 0° until

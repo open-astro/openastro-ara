@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Sequencer.Connections;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -54,6 +55,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            OwedGuiding.Forget(Parent);
             //todo missing progress
             return guider.GetReading().Connected ? guider.StopGuidingAsync(token) : Task.CompletedTask;
         }

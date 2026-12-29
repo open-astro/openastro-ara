@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using Newtonsoft.Json;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
@@ -67,16 +68,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) =>
-            StartOrPause(guider, ItemUtility.GetPauseGate(this.Parent), () => CalibrateEachNight
+            StartOrPause(this, guider, ItemUtility.GetPauseGate(this.Parent), () => CalibrateEachNight
                 ? guider.StartGuidingCalibratedTonightAsync(progress, token)
                 : guider.StartGuidingAsync(ForceCalibration, progress, token), progress, token);
 
         /// <summary>Guiding comes back after a slew that stopped it, as the Start Guiding step starts it: a run whose guider
         /// does not start pauses instead of going on unguided.</summary>
-        internal static async Task RestartAfterSlew(IGuiderRole guider, ISequenceContainer? parent, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        internal static async Task RestartAfterSlew(IGuiderRole guider, ISequenceItem step, IProgress<ApplicationStatus> progress, CancellationToken token) {
             Task Start() => guider.StartGuidingAsync(false, progress, token);
-            if (ItemUtility.GetPauseGate(parent) is { } gate) {
-                await StartOrPause(guider, gate, Start, progress, token);
+            if (ItemUtility.GetPauseGate(step.Parent) is { } gate) {
+                await StartOrPause(step, guider, gate, Start, progress, token);
                 return;
             }
             try {
@@ -86,9 +87,23 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             }
         }
 
+        /// <summary>#2362 — guiding that the run owes (<see cref="OwedGuiding"/>) is settled when it is on, and also when the person
+        /// skips the step that starts it: the run then goes on without guiding.</summary>
+        internal static async Task StartOrPause(ISequenceItem step, IGuiderRole guider, PauseGate? gate, Func<Task> start, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            try {
+                await StartUntilItGuides(guider, gate, start, progress, token);
+            } catch (OperationCanceledException) when (step.Status == SequenceEntityStatus.SKIPPED) {
+                OwedGuiding.Forget(step.Parent);
+                throw;
+            }
+            if (gate is not null) {
+                gate.GuidingOwed = null;
+            }
+        }
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "A guider fault of any kind is a reason to park the run awaiting the user, with its message, not a reason to image unguided; cancellation is rethrown.")]
-        private static async Task StartOrPause(IGuiderRole guider, PauseGate? gate, Func<Task> start, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private static async Task StartUntilItGuides(IGuiderRole guider, PauseGate? gate, Func<Task> start, IProgress<ApplicationStatus> progress, CancellationToken token) {
             // A rig with a guider does not image unguided by accident: when guiding will not start the
             // run parks awaiting the user (the guider refused, lost its star, is not connected…) and
             // Resume tries again. Only a run with no pause gate (validation, standalone execution)
