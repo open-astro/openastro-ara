@@ -178,34 +178,36 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Prepare & download'), findsOneWidget);
   });
 
-  testWidgets('the sharing mode is sent to prepare; everything is the default', (tester) async {
+  testWidgets('the sharing mode is sent to prepare; private details removed is the default', (tester) async {
     // §54.3 — the mode is chosen before the bundle is built.
     final api = _FakeBugReportClient();
     await tester.pumpWidget(_host(api));
-    expect(find.text('Include everything'), findsOneWidget, reason: 'the spec default');
+    expect(find.text('Redact all sensitive items'), findsOneWidget, reason: 'reports are public');
 
     // Explicit pumps, as in the test below: the busy spinner animates while the dialog is open.
     await tester.tap(find.widgetWithText(FilledButton, 'Prepare & download'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(api.lastMode, 'full');
+    expect(api.lastMode, 'redacted');
+    // The PII gate's wording follows the mode the daemon built with.
+    expect(find.textContaining('scrubbed'), findsNWidgets(2), reason: 'profile and system-info bullets say what was scrubbed');
+    expect(find.textContaining('username scrubbed from its path'), findsOneWidget);
+    expect(find.textContaining('full profile'), findsNothing);
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     await tester.tap(find.byType(DropdownButton<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Redact all sensitive items').last);
+    await tester.tap(find.text('Include everything').last);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Prepare & download'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(api.lastMode, 'redacted');
+    expect(api.lastMode, 'full');
     expect(api.prepareCalls, 2);
-    // The PII gate's wording follows the mode the daemon built with.
-    expect(find.textContaining('scrubbed'), findsNWidgets(2), reason: 'profile and system-info bullets say what was scrubbed');
-    expect(find.textContaining('username scrubbed from its path'), findsOneWidget);
-    expect(find.textContaining('full profile'), findsNothing);
+    expect(find.textContaining('full profile'), findsOneWidget);
+    expect(find.textContaining('scrubbed'), findsNothing);
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -239,10 +241,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    // The PII disclosure dialog is shown before any download; full mode names the full profile.
+    // The PII disclosure dialog is shown before any download.
     expect(find.text('Before you share this bug report'), findsOneWidget);
-    expect(find.textContaining('full profile'), findsOneWidget);
-    expect(find.textContaining('scrubbed'), findsNothing);
     expect(api.prepareCalls, 1);
     expect(api.downloadCalls, 0);
 
@@ -305,13 +305,11 @@ void main() {
       final log = _MemLog();
       await tester.pumpWidget(_host(_FakeBugReportClient(), log: log, simple: simple));
 
-      Future<void> report(String? sharing) async {
-        if (sharing != null) {
-          await tester.tap(find.byType(DropdownButton<String>));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text(sharing).last);
-          await tester.pumpAndSettle();
-        }
+      Future<void> report(String sharing) async {
+        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(sharing).last);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Prepare & download'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -322,7 +320,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       }
 
-      await report(null);
+      await report('Include everything');
       await report('Coarse GPS only');
       expect(log.texts, [_MemLog.line, _MemLog.line], reason: 'the other modes keep it');
 
@@ -622,7 +620,7 @@ void main() {
   testWidgets("the card's own words are in Brazilian Portuguese", (tester) async {
     await tester.pumpWidget(_host(_FakeBugReportClient(), simple: true, locale: const Locale('pt', 'BR')));
     await tester.pumpAndSettle();
-    for (final words in ['Enviar um relatório de erro', 'Abrange: ', 'Compartilhar: ', 'Última noite (setup inteiro)', 'Incluir tudo', 'Preparar e baixar']) {
+    for (final words in ['Enviar um relatório de erro', 'Abrange: ', 'Compartilhar: ', 'Última noite (setup inteiro)', 'Remover todos os itens sensíveis', 'Preparar e baixar']) {
       expect(find.text(words), findsOneWidget, reason: words);
     }
     expect(find.text('Send me a bug report'), findsNothing);

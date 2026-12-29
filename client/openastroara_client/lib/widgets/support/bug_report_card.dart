@@ -80,8 +80,8 @@ String _sourceLabel(AppLocalizations l, String source) => switch (source) {
 
 class _BugReportCardState extends ConsumerState<BugReportCard> {
   bool _busy = false;
-  // §54.3 — the spec's default is "Include everything"; the user picks before preparing.
-  String _mode = 'full';
+  // Reports go to a public place, so the exact site and the like go in only when the user picks that.
+  String _mode = 'redacted';
 
   /// Simple Mode's extra Sharing choice: only this device's log, no rig needed.
   static const _clientLogOnly = 'client_log';
@@ -333,7 +333,7 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
                       isDense: !simple,
                       isExpanded: true,
                       style: theme.textTheme.bodySmall,
-                      onChanged: _busy ? null : (v) => setState(() => _mode = v ?? 'full'),
+                      onChanged: _busy ? null : (v) => setState(() => _mode = v ?? 'redacted'),
                       items: [
                         for (final m in _sharingModes(l))
                           DropdownMenuItem(

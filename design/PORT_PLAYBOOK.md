@@ -8273,9 +8273,9 @@ plus `profile.json`, `system-info.json` and a `manifest.json` that lists every f
 │  GitHub issues are PUBLIC. Anyone can see this info.  │
 │                                                       │
 │  Sharing mode:                                        │
-│   ● Include everything (best for debugging) — default │
+│   ○ Include everything (best for debugging)           │
 │   ○ Coarse GPS only (round to ~111 km, city-level)    │
-│   ○ Redact all sensitive items                        │
+│   ● Redact all sensitive items — default (2026-12-28) │
 │   ○ Let me edit the zip first                         │
 │                                                       │
 │  [Cancel]              [Continue with selection]      │
