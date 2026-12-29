@@ -17,6 +17,7 @@ import 'state/simple_mode_state.dart';
 import 'screens/first_run_screen.dart';
 import 'screens/launch_profile_screen.dart';
 import 'screens/offline_launch_screen.dart';
+import 'util/app_licenses.dart';
 import 'util/reduce_motion.dart';
 import 'widgets/shutdown_window.dart';
 import 'widgets/simple_snack_bar_messenger.dart';
@@ -52,6 +53,7 @@ Future<void> main(List<String> args) async {
   ClientErrorHandlers.install(errorLog);
   unawaited(_noteLaunch(errorLog));
   registerAlbumArtLicenses();
+  registerBundledAssetLicenses();
   runApp(rootFor(args, errorLog));
 }
 
