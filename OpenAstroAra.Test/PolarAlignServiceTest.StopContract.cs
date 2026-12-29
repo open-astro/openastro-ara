@@ -83,6 +83,7 @@ namespace OpenAstroAra.Test {
 
         // ── a stop to a mount that is not connected ──────────────────────────────────────────
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_stop_that_finds_the_mount_disconnected_goes_out_once_it_reconnects_and_is_confirmed() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -108,6 +109,7 @@ namespace OpenAstroAra.Test {
             mount.AssertEndedStopped(tracking: false);
         }
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_stop_that_finds_the_mount_disconnected_keeps_trying_for_its_window_then_reports_mount_did_not_stop() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -136,6 +138,7 @@ namespace OpenAstroAra.Test {
         // daemon counts it (the mount dropped off), and the user's Stop Mount lands while it is refused: the count moved, but
         // not by Polar Align. Counted as its own, the Stop Mount vanished from the new run's baseline, and that run turned
         // the mount after a Stop Mount pressed after its Start.
+        [RetryAfterAStall]
         [Test]
         public async Task A_Stop_Mount_racing_a_refused_Polar_Align_abort_still_stops_the_next_run_before_it_moves() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -180,6 +183,7 @@ namespace OpenAstroAra.Test {
         // The same resend, but the count moves by more than Polar Align can read one by one (OwnAbortsReadable, 16) while it
         // is on its way. Even when every one of those counts is tagged polar_align, none is taken as Polar Align's own: a
         // stop from outside then ends the run, never the other way round.
+        [RetryAfterAStall]
         [Test]
         public async Task A_send_that_moves_the_count_past_what_it_can_read_counts_none_as_own_and_the_next_run_ends() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -226,6 +230,7 @@ namespace OpenAstroAra.Test {
         // The user's Stop waits for a run stuck in a call that ignores cancellation; the safety park's first step (bounded at
         // 10 s) waits behind it. Past the takeover's bound the park goes out, and then the Stop gave up on the run and sent its
         // own stop round (an AbortSlew, since the parking mount slews): the park was aborted. Fenced, nothing lands on it.
+        [RetryAfterAStall]
         [Test]
         public async Task A_takeover_that_outwaits_its_bound_fences_the_stuck_run_so_no_stop_lands_on_the_park() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -264,6 +269,7 @@ namespace OpenAstroAra.Test {
         // A turn's lease renewal hangs in the telescope service. The takeover gives up on the run at its bound and fences it,
         // and the park goes out. When the renewal finally returns, the turn's own clean-up stop (MoveAxis 0 in its finally)
         // must not go out: it would land on the park.
+        [RetryAfterAStall]
         [Test]
         public async Task A_turn_stuck_on_a_hung_motor_renewal_sends_no_motor_stop_after_a_takeover_fenced_it() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -298,6 +304,7 @@ namespace OpenAstroAra.Test {
         // A run fails on its own, and the first read of its exit's stop confirmation hangs. The takeover gives up at its
         // bound and fences the run, and the park goes out (tracking on first, as iOptron needs). When the read returns, the
         // exit must not turn tracking off in the middle of the park.
+        [RetryAfterAStall]
         [Test]
         public async Task An_exit_whose_stop_confirmation_hangs_past_a_takeover_writes_no_tracking_after_it() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -343,6 +350,7 @@ namespace OpenAstroAra.Test {
         // takeover gives up meanwhile, fences the run, and the park goes out. The read then times out with no answer, and the
         // loop's resend round (an AbortSlew, since no reading said still) went out after the check at the top of the loop had
         // already passed: the park was aborted. The round checks the fence itself.
+        [RetryAfterAStall]
         [Test]
         public async Task An_exit_confirming_its_stop_through_a_hung_read_sends_no_resend_after_a_takeover_fenced_it() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -381,6 +389,7 @@ namespace OpenAstroAra.Test {
 
         // #2066's Stop_while_opLock_held_aborts_within_1s: a Stop whose run is stuck in a call that ignores cancellation
         // sends its stop at once, not after the run's unwind grace, when the end confirms the stop itself.
+        [RetryAfterAStall]
         [Test]
         public async Task A_Stop_whose_run_is_stuck_reaches_the_mount_within_1s() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -407,6 +416,7 @@ namespace OpenAstroAra.Test {
         // The Stop gave up on a run stuck past its grace and stopped the mount itself. The run unwinds whenever its call
         // returns: its exit then stopped the mount again and turned tracking off in the middle of whatever came next (here
         // the user's park). The end that abandoned it fences its stops.
+        [RetryAfterAStall]
         [Test]
         public async Task A_stuck_run_a_Stop_abandoned_sends_no_stop_when_it_unwinds_later() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);

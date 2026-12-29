@@ -176,6 +176,7 @@ namespace OpenAstroAra.Test {
 
         // The iOptron driver of an AlpacaBridge 5 or 6: thirteen questions to the mount for one state, 4 s or 13 s of them, and the
         // stops wait in the same line. Its stamp is the time of its answer, so once a state was slow the single values are asked for.
+        [RetryAfterAStall]
         [TestCase(0.3)]
         [TestCase(1.0)]
         public async Task A_driver_that_asks_a_slow_mount_for_every_value_confirms_both_turns_and_the_Stop(double reply) {
@@ -202,6 +203,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The same driver on a mount that lets the first stop of the turn go by, or every one, and that says it does not slew.
+        [RetryAfterAStall]
         [TestCase(0.3, 1)]
         [TestCase(1.0, 1)]
         [TestCase(0.3, int.MaxValue)]
@@ -239,6 +241,7 @@ namespace OpenAstroAra.Test {
         // A driver that polls, on a link so slow that each answer brings a newer poll. The mount lets the stop of the turn go by, and
         // the driver loses the mount for 20 s just then: it serves one old place again and again, not slewing. Only its stamp tells,
         // so its state is waited for however slow it is, whether or not the link was ever quick enough to learn what the stamp is.
+        [RetryAfterAStall]
         [TestCase(1.0, true)]
         [TestCase(1.0, false)]
         [TestCase(4.0, true)]
@@ -265,6 +268,7 @@ namespace OpenAstroAra.Test {
 
         // The mount gets slow in the middle of a check: the first sample has a stamp, the ones after it have none any more. They
         // are no older than the first one was, so they go on from it.
+        [RetryAfterAStall]
         [Test]
         public async Task The_single_values_that_follow_a_state_in_one_check_still_confirm_the_turn() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);

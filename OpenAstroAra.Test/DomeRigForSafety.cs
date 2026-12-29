@@ -285,7 +285,13 @@ namespace OpenAstroAra.Test {
             };
         }
 
-        public Task ToldAsync(string title) => UntilAsync(() => Notices.Any(n => n.Title == title), "the notice \"" + title + "\"");
+        /// <summary>After "dome closed" it also waits until the closing has ended, a moment later: what the person does next counts then.</summary>
+        public async Task ToldAsync(string title) {
+            await UntilAsync(() => Notices.Any(n => n.Title == title), "the notice \"" + title + "\"");
+            if (title == SafetyReactionService.DomeClosedTitle) {
+                await Safety.Closing.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
 
         public static async Task UntilAsync(Func<bool> condition, string what) {
             var sw = Stopwatch.StartNew();

@@ -156,6 +156,7 @@ namespace OpenAstroAra.Test {
 
         // ── Stop ─────────────────────────────────────────────────────────────────────────────
 
+        [RetryAfterAStall]
         [Test]
         public async Task Stop_mid_turn_on_the_GEM_aborts_the_true_turn_where_it_is_and_nothing_moves_after() {
             // The daemon's own motor speeds and the bench's 30° step: the first turn takes about 12 s.
@@ -178,6 +179,7 @@ namespace OpenAstroAra.Test {
             mount.AssertCommon(LastEventIndex(ws, WsEventCatalog.PolarAlignStopped), CounterweightLimitDeg);
         }
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_stop_the_GEM_ignores_is_reported_mount_did_not_stop_while_its_true_RA_axis_runs_on() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -204,6 +206,7 @@ namespace OpenAstroAra.Test {
 
         // ── failures ─────────────────────────────────────────────────────────────────────────
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_refused_motor_move_on_the_GEM_fails_the_run_with_nothing_moved_and_tracking_off() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);

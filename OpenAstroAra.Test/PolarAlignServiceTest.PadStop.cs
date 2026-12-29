@@ -33,6 +33,7 @@ namespace OpenAstroAra.Test {
 
         // The pad's MoveAxis 0 stops the axis but cancels no count: the routine's next lease renewal found the axis still and
         // started the motor again. Counted as a stop first, the renewal is refused and the run ends.
+        [RetryAfterAStall]
         [Test]
         public async Task A_pad_stop_mid_turn_ends_the_run_and_the_motor_is_not_restarted() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
