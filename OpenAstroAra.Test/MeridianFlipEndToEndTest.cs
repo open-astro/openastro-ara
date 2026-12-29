@@ -22,7 +22,6 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
@@ -468,7 +467,7 @@ namespace OpenAstroAra.Test {
             }
 
             // The camera: a frame takes no real time, and the night moves on by its exposure.
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(),
                     It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
                 .Returns((CaptureSequence capture, CancellationToken _, IProgress<ApplicationStatus> _, string _) => {
@@ -488,7 +487,7 @@ namespace OpenAstroAra.Test {
                     if (number == _plan.PauseDuringFrame) {
                         _ = Sequencer!.PauseAsync(SequenceId, null, CancellationToken.None);
                     }
-                    return Task.FromResult(new Mock<IExposureData>().Object);
+                    return Task.CompletedTask;
                 });
 
             // The plan's own go-to of its target (Simple Mode's "Slew to RA/Dec", centred).
@@ -522,7 +521,7 @@ namespace OpenAstroAra.Test {
             }
 
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
-                meridianFlipExecutor: executor, camera: camera.Object, imagingMediator: imaging.Object,
+                meridianFlipExecutor: executor, camera: camera.Object, imaging: imaging.Object,
                 centeringExecutor: planCentering.Object, filterWheel: filterWheel.Object,
                 guider: plan.DitherEvery > 0 || plan.StartsGuiding ? guiderMediator : null);
             MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };

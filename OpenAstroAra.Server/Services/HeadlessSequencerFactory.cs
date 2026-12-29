@@ -16,6 +16,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer;
 using OpenAstroAra.Sequencer.Conditions;
@@ -178,7 +179,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IDomeFollower? domeFollower = null,
             IFilterWheelRole? filterWheel = null,
             IProfileService? profileService = null,
-            IImagingMediator? imagingMediator = null,
+            IImagingRole? imaging = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
             ICenteringExecutor? centeringExecutor = null,
             IAutofocusExecutor? autofocusExecutor = null,
@@ -192,7 +193,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IEquipmentConnections? equipmentConnections = null) =>
         Build(safetyMonitor, telescopeMediator, guider, focuser, camera, rotator,
             switches, dome, domeFollower, filterWheel,
-            profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
+            profileService, imaging, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
             guidingRestartRecenter, equipmentConnections, constructorOverrides: null);
 
@@ -214,7 +215,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IDomeFollower? domeFollower = null,
             IFilterWheelRole? filterWheel = null,
             IProfileService? profileService = null,
-            IImagingMediator? imagingMediator = null,
+            IImagingRole? imaging = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
             ICenteringExecutor? centeringExecutor = null,
             IAutofocusExecutor? autofocusExecutor = null,
@@ -244,10 +245,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         guider ??= new NoGuider();
         focuser ??= new NoFocuser();
         camera ??= new NoCamera();
-        // §14e PRb — TakeExposure's capture dependency; the real CameraService-backed
-        // IImagingMediator swaps in via Program.cs DI, this stub only enables prototype
-        // construction (clone/validate — never executed headless without real wiring).
-        imagingMediator ??= new HeadlessImagingMediator();
+        imaging ??= new NoImaging();
         rotator ??= new NoRotator();
         switches ??= new UnwiredSwitches();
         dome ??= new NoDome();
@@ -322,7 +320,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // takes no camera: Alpaca has no such setting (ADR 0003).
             // §14e PRb — the capture instruction itself; NINA-imported bodies + the §38.7
             // starter templates resolve to it via the §38k-6 namespace remap.
-            [typeof(OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)] = () => new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(camera, imagingMediator),
+            [typeof(OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)] = () => new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(camera, imaging),
             [typeof(CoolCamera)] = () => new CoolCamera(camera),
             [typeof(WarmCamera)] = () => new WarmCamera(camera),
             [typeof(SetUSBLimit)] = () => new SetUSBLimit(),
@@ -511,6 +509,14 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         public Task DisableFollowingAsync(CancellationToken ct) => throw Unwired();
         private static EquipmentRefusedException Unwired() =>
             new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a dome");
+    }
+
+    // The default when no imaging is handed in: the prototypes construct, and a run refuses.
+    private sealed class NoImaging : IImagingRole {
+        public Task CaptureImage(CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus>? progress, string targetName = "") => throw Unwired();
+        public Task<bool> WaitForColdSensor(string imageType, CancellationToken token, IProgress<ApplicationStatus>? progress) => throw Unwired();
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a camera that takes frames");
     }
 
     // The default when no camera is handed in: the prototypes construct, and a run refuses.

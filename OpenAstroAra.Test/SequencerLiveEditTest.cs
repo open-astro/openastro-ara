@@ -486,7 +486,7 @@ namespace OpenAstroAra.Test {
                 Factory = HeadlessSequencerFactory.WithDefaults(filterWheel: wheel, profileService: profile);
                 var camera = new Moq.Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
                 camera.Setup(c => c.GetReading()).Returns(() => new OpenAstroAra.Sequencer.Connections.CameraReading(CameraConnected));
-                var imaging = new Moq.Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
+                var imaging = new Moq.Mock<OpenAstroAra.Sequencer.Connections.IImagingRole>();
                 imaging.Setup(m => m.CaptureImage(Moq.It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), Moq.It.IsAny<CancellationToken>(),
                         Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<string>()))
                     .Returns(async (OpenAstroAra.Equipment.Model.CaptureSequence s, CancellationToken _, IProgress<OpenAstroAra.Core.Model.ApplicationStatus>? _, string _) => {
@@ -496,7 +496,6 @@ namespace OpenAstroAra.Test {
                             FirstStarted.TrySetResult();
                             await ReleaseFirst.Task;
                         }
-                        return new Moq.Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object;
                     });
                 var stock = Factory.Items.OfType<TakeExposure>().ToList();
                 foreach (var s in stock) Factory.Items.Remove(s);

@@ -27,7 +27,7 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Test {
 
     /// <summary>
-    /// §28 — the plate-solve capture seam (<c>IImagingMediator.CaptureAndPrepareImage</c>) that
+    /// §28 — the plate-solve capture seam (<c>IPlateSolveCamera.CaptureAndPrepareImage</c>) that
     /// <c>CaptureSolver</c> depends on. It used to throw NotSupported unconditionally, which failed
     /// every centering caller on its first exposure.
     /// </summary>

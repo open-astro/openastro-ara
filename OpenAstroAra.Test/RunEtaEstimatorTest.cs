@@ -22,7 +22,6 @@ using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading.Tasks;
@@ -272,7 +271,7 @@ namespace OpenAstroAra.Test {
             var bias = new SequentialContainer();
             var camera = new Mock<ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new CameraReading(true)); // Validate() runs on attach
-            var exposure = new TakeExposure(camera.Object, new Mock<IImagingMediator>().Object) { ExposureTime = 0 };
+            var exposure = new TakeExposure(camera.Object, new Mock<IImagingRole>().Object) { ExposureTime = 0 };
             bias.Add(exposure);
             Assert.That(RunEtaEstimator.EstimateTotalSeconds(bias), Is.EqualTo(0), "a zero exposure (unset/invalid) is zero, not the nominal");
             var wait = new SequentialContainer();

@@ -23,7 +23,6 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Server;
@@ -208,13 +207,13 @@ namespace OpenAstroAra.Test {
             foreach (var (slot, name) in slots.Index()) {
                 profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo(name, 0, (short)slot));
             }
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             imaging.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
                 .Callback((CaptureSequence shot, CancellationToken _, IProgress<ApplicationStatus>? _, string target) =>
                     done.Enqueue($"{shot.ExposureTime} s {shot.Binning.X}x{shot.Binning.Y} {shot.ImageType} of {target}"))
-                .ReturnsAsync(Mock.Of<IExposureData>());
+                .Returns(Task.CompletedTask);
             var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, telescopeMediator: mount.Object,
-                filterWheel: wheel.Object, imagingMediator: imaging.Object, profileService: profile);
+                filterWheel: wheel.Object, imaging: imaging.Object, profileService: profile);
             var id = await UploadAsync(body);
             var sequencer = new SequencerService(new SequenceBodyDeserializer(factory), sequencesResolver: () => sequences);
 

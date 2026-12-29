@@ -173,7 +173,7 @@ namespace OpenAstroAra.Equipment.Model {
         public DateOnly? Night { get; set; }
 
         /// <summary>A plan's exposure that waits for a cold sensor before it starts
-        /// (<see cref="OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator.WaitForColdSensor"/>): the capture does not
+        /// (<c>IImagingRole.WaitForColdSensor</c>): the capture does not
         /// wait itself but throws <see cref="OpenAstroAra.Core.Model.SequenceItemNotReadyException"/>.</summary>
         [XmlIgnore]
         public bool WaitsInPlan { get; set; }

@@ -16,9 +16,8 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -122,7 +121,7 @@ namespace OpenAstroAra.Test {
 
         private LinearSceneFrameSource scene = null!;
         private FakeFlatDeviceService panel = null!;
-        private Mock<IImagingMediator> imagingMock = null!;
+        private Mock<IImagingRole> imagingMock = null!;
         private List<CaptureSequence> captured = null!;
         private List<string> capturedTargets = null!;
 
@@ -132,14 +131,14 @@ namespace OpenAstroAra.Test {
             panel = new FakeFlatDeviceService();
             captured = new List<CaptureSequence>();
             capturedTargets = new List<string>();
-            imagingMock = new Mock<IImagingMediator>();
+            imagingMock = new Mock<IImagingRole>();
             imagingMock
                 .Setup(x => x.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
                 .Callback<CaptureSequence, CancellationToken, IProgress<ApplicationStatus>?, string>((s, _, _, target) => {
                     captured.Add(s);
                     capturedTargets.Add(target);
                 })
-                .ReturnsAsync((IExposureData)null!);
+                .Returns(Task.CompletedTask);
         }
 
         private sealed class MemoryTrainingStore : IFlatTrainingStore {
@@ -181,7 +180,7 @@ namespace OpenAstroAra.Test {
         public async Task A_disk_lost_mid_set_reaches_the_runs_pause_instead_of_failing_the_set() {
             imagingMock
                 .Setup(x => x.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
-                .Returns(() => Task.FromException<IExposureData>(new StoreUnavailableException("The storage disk isn't there.")));
+                .Returns(() => Task.FromException(new StoreUnavailableException("The storage disk isn't there.")));
             await Assert.ThrowsAsync<StoreUnavailableException>(() =>
                 CreateSUT().CaptureFlatSetAsync(Request(), new Progress<ApplicationStatus>(), CancellationToken.None),
                 "UserFixablePause parks the run awaiting the user; a swallowed false would just fail this filter");
@@ -368,7 +367,6 @@ namespace OpenAstroAra.Test {
                 .Returns(async () => {
                     await cts.CancelAsync();
                     cts.Token.ThrowIfCancellationRequested();
-                    return (IExposureData)null!;
                 });
 
             await Assert.CatchAsync<OperationCanceledException>(
@@ -645,7 +643,6 @@ namespace OpenAstroAra.Test {
                 .Returns(async () => {
                     await cts.CancelAsync();
                     cts.Token.ThrowIfCancellationRequested();
-                    return (IExposureData)null!;
                 });
 
             await Assert.CatchAsync<OperationCanceledException>(

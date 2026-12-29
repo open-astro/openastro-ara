@@ -96,7 +96,7 @@ namespace OpenAstroAra.Test {
         public async Task The_exposure_hands_the_target_name_to_the_capture() {
             var camera = new Mock<ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new CameraReading(true)); // Validate() runs on attach
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var (_, exposure, _) = ClientBuiltTree(new TakeExposure(camera.Object, imaging.Object));
 
             await exposure.Execute(new Progress<ApplicationStatus>(), CancellationToken.None);

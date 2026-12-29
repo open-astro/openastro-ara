@@ -15,9 +15,7 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
@@ -68,12 +66,12 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_lost_camera_parks_the_exposure_and_resume_takes_the_frame() {
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var calls = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(() => ++calls == 1
                     ? throw new CameraUnavailableException("The camera stopped responding — it may have dropped off USB or lost power.")
-                    : Task.FromResult(new Mock<IExposureData>().Object));
+                    : Task.CompletedTask);
             var item = new TakeExposure(ConnectedCamera().Object, imaging.Object) { ExposureTime = 0.001, ImageType = "BIAS" };
             var gate = Attach(item);
             string? status = null;
@@ -91,12 +89,12 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_stopped_cooler_parks_the_light_and_resume_takes_the_frame() {
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var calls = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(() => ++calls == 1
                     ? throw new CoolerStoppedException(CameraService.CoolerStoppedText)
-                    : Task.FromResult(new Mock<IExposureData>().Object));
+                    : Task.CompletedTask);
             var item = new TakeExposure(ConnectedCamera().Object, imaging.Object) { ExposureTime = 0.001 };
             var gate = Attach(item);
             var paused = new TaskCompletionSource();

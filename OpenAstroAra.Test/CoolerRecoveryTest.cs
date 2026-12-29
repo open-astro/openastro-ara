@@ -19,7 +19,6 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Imaging;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
@@ -149,7 +148,7 @@ namespace OpenAstroAra.Test {
 
         private void RevivesOnTheNextWrite() => camera.OnCoolerWrite = on => camera.PowerPct = on ? 90 : 0;
 
-        private Task<IExposureData> Capture(string type = "LIGHT", double seconds = 0.01, CancellationToken ct = default) =>
+        private Task Capture(string type = "LIGHT", double seconds = 0.01, CancellationToken ct = default) =>
             svc.CaptureImage(new CaptureSequence { ExposureTime = seconds, ImageType = type }, ct, new Statuses(statuses), "M42");
 
         private string Writes => string.Join(",", camera.CoolerWrites.Select(on => on ? "on" : "off"));

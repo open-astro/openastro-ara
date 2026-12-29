@@ -2250,7 +2250,7 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Reasoning:** 2026-11-19: the Uranus-C Pro had no 12 V. The driver accepted `CoolerOn = true` and read it back false at 0 % power for hours, and nothing told the user. The drift monitor (§42.2) disarms while `CoolerOn` reads off, so it could not see this.
 
-**Spec ref:** `Services/CoolerResponseWatch.cs`, `Services/CameraService.cs` (`ReadTick`, `SetCoolerAsync`), `Services/CameraService.Mediator.cs` (`RegulateTemperatureAsync`), `Contracts/EquipmentDtos.cs`; client `models/camera_status.dart`, `screens/simple/simple_shell.dart`.
+**Spec ref:** `Services/CoolerResponseWatch.cs`, `Services/CameraService.cs` (`ReadTick`, `SetCoolerAsync`), `Services/CameraService.Sequencer.cs` (`RegulateTemperatureAsync`), `Contracts/EquipmentDtos.cs`; client `models/camera_status.dart`, `screens/simple/simple_shell.dart`.
 
 **Related:** #2076, #1076, #1210
 

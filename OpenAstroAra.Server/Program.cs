@@ -911,7 +911,7 @@ public partial class Program {
         // so the existing preview/thumbnail/download endpoints serve the new frame immediately.
         // Registered here (not with the other device services above) because it needs the
         // profileDir-scoped IFrameRepository/IProfileStore. One singleton backs the REST
-        // ICameraService AND the Sequencer's ICameraRole + IImagingMediator (§14e PRb), so the
+        // ICameraService AND the Sequencer's ICameraRole + IImagingRole (§14e PRb), so the
         // TakeExposure instruction captures through the same pipeline as the REST endpoint.
         builder.Services.AddSingleton<CameraService>(sp => WithFrameGuiding(sp,
             new CameraService(
@@ -1032,7 +1032,7 @@ public partial class Program {
             new FlatCaptureService(
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<FlatCaptureService>>(),
                 sp.GetRequiredService<IAnalysisFrameSource>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IImagingRole>(),
                 sp.GetRequiredService<IFlatDeviceService>(),
                 // Remembered flat solutions + the installed filter that keys them.
                 new FlatTrainingStore(sp.GetRequiredService<IAraDatabase>()),
@@ -1380,10 +1380,10 @@ public partial class Program {
         // #1545 — the FocuserService is the Sequencer's focuser too, and the port autofocus uses.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IFocuserRole>(sp => sp.GetRequiredService<FocuserService>());
         builder.Services.AddSingleton<IFocuserPort>(sp => sp.GetRequiredService<FocuserService>());
-        // #1545 — the CameraService is the Sequencer's camera too, and it backs IImagingMediator: TakeExposure
+        // #1545 — the CameraService is the Sequencer's camera and takes its frames (IImagingRole): TakeExposure
         // validates against the live camera and captures through the §14e pipeline into the §28 catalog.
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ICameraRole>(sp => sp.GetRequiredService<CameraService>());
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IImagingRole>(
             sp => sp.GetRequiredService<CameraService>());
         // #1545 / ADR 0023 — the router serves the Sequencer's role and the daemon's own port, so SwitchFilter
         // drives the live wheel. An Alpaca wheel's filters import into IProfileService.ActiveProfile on connect
@@ -1446,7 +1446,7 @@ public partial class Program {
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
                 filterWheel: sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFilterWheelRole>(),
                 profileService: sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>(),
-                imagingMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(),
+                imaging: sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IImagingRole>(),
                 meridianFlipExecutor: sp.GetRequiredService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>(),
                 // §28/§38 — CenteringService doubles as the sequencer's centering seam, so an
                 // imported CenterAndRotate drives the same solve→sync→re-slew loop as REST/flip.
