@@ -80,6 +80,7 @@ void main() {
   test('the licenses page has every other bundled sky catalog', () {
     expectCredits('Deep-sky catalogs from VizieR', [
       'CDS, Strasbourg',
+      'Source: CDS/VizieR',
       'Sharpless 1959',
       'Rodgers, Campbell & Whiteoak 1960',
       'Lynds 1962',

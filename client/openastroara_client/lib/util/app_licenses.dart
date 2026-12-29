@@ -46,6 +46,7 @@ const Map<String, List<String>> _assetCredits = {
   ],
   'Deep-sky catalogs from VizieR': [
     'These catalogs come from VizieR (CDS, Strasbourg Observatory, France) and are converted to the OpenNGC columns.',
+    'Source: CDS/VizieR. Terms: https://cds.unistra.fr/legals/',
     'Sharpless (Sh2): Sharpless 1959, ApJS 4, 257. The row of Sh2-155 is edited.',
     'RCW: Rodgers, Campbell & Whiteoak 1960, MNRAS 121, 103 (VizieR VII/216), with the constellation boundaries of Roman 1987 (VizieR VI/42) and names from SIMBAD, operated at CDS, Strasbourg, France.',
     'Lynds dark nebulae (LDN): Lynds 1962, ApJS 7, 1.',
