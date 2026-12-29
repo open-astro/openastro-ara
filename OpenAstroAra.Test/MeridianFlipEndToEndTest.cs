@@ -19,7 +19,6 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -509,12 +508,12 @@ namespace OpenAstroAra.Test {
 
             // The filter wheel: a change takes no time and is on record. The profile knows the plan's filters,
             // as it does once a wheel has connected.
-            var filterWheel = new Mock<IFilterWheelMediator>();
-            filterWheel.Setup(f => f.GetInfo()).Returns(new FilterWheelInfo { Connected = true });
+            var filterWheel = new Mock<IFilterWheelRole>();
+            filterWheel.Setup(f => f.GetReading()).Returns(new FilterWheelReading(true, null));
             filterWheel.Setup(f => f.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns((FilterInfo filter, IProgress<ApplicationStatus> _, CancellationToken _) => {
                     Note("filter " + filter.Name);
-                    return Task.FromResult(filter);
+                    return Task.CompletedTask;
                 });
             if (plan.FilterFrames is not null) {
                 for (short slot = 0; slot < Filters.Count; slot++) {
@@ -524,7 +523,7 @@ namespace OpenAstroAra.Test {
 
             var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: _telescope, profileService: _profile,
                 meridianFlipExecutor: executor, camera: camera.Object, imagingMediator: imaging.Object,
-                centeringExecutor: planCentering.Object, filterWheelMediator: filterWheel.Object,
+                centeringExecutor: planCentering.Object, filterWheel: filterWheel.Object,
                 guider: plan.DitherEvery > 0 || plan.StartsGuiding ? guiderMediator : null);
             MeridianFlipTrigger NewFlipTrigger() => new(_profile, _telescope, executor) { RecalibrateGuider = plan.RecalibrateGuiderAtFlip };
             // The flip trigger goes last: the client adds its Dither trigger ahead of it.

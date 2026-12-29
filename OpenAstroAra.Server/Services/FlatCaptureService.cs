@@ -56,7 +56,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
     private readonly IFlatDeviceService? _flatDevice;
     private readonly IFlatTrainingStore? _training;
     // The filter in the light path keys the remembered solution (SwitchFilter ran before this set).
-    private readonly Func<IFilterWheelMediator?>? _filterWheel;
+    private readonly Func<IFilterWheelPort?>? _filterWheel;
 
     // Test seam: the panel-on poll sleeps through this (tests assert without real waits).
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
@@ -67,7 +67,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
         IImagingMediator? imaging = null,
         IFlatDeviceService? flatDevice = null,
         IFlatTrainingStore? training = null,
-        Func<IFilterWheelMediator?>? filterWheel = null) {
+        Func<IFilterWheelPort?>? filterWheel = null) {
         _logger = logger ?? NullLogger<FlatCaptureService>.Instance;
         _frames = frames;
         _imaging = imaging;
@@ -207,10 +207,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
         return await FlatExposureSolver.SolveAsync(limits, start, maxBrightness > 0 ? startBrightness : null, Probe, token).ConfigureAwait(false);
     }
 
-    private string InstalledFilter() {
-        var info = _filterWheel?.Invoke()?.GetInfo();
-        return info is { Connected: true, IsMoving: false } ? info.SelectedFilter?.Name ?? "" : "";
-    }
+    private string InstalledFilter() => _filterWheel?.Invoke()?.GetInstalledFilter() ?? "";
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The remembered solution only seeds the first probe; a catalog fault must degrade to solving from scratch, never fail the flat set. Logged.")]

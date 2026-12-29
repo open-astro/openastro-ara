@@ -117,7 +117,7 @@ namespace OpenAstroAra.Test {
                 await wheel.ReportInstalledAsync(4, CancellationToken.None);
                 Assert.That((await wheel.GetAsync(CancellationToken.None))!.Runtime,
                     Is.EqualTo(new FilterWheelStateDto("idle", 4)));
-                Assert.That(wheel.GetInfo().SelectedFilter?.Name, Is.EqualTo("Ha"));
+                Assert.That(wheel.GetReading().Filter?.Name, Is.EqualTo("Ha"));
             }
             // A new daemon session remembers what is in the train.
             using var next = NewWheel();
@@ -142,8 +142,8 @@ namespace OpenAstroAra.Test {
             await wheel.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None);
             Assert.That((await wheel.GetAsync(CancellationToken.None))!.Runtime.State, Is.EqualTo("idle"));
             Assert.That(_ws.Events.Any(e => e.EventType == WsEventCatalog.FilterWheelManualSwap), Is.False);
-            var reached = await wheel.ChangeFilter(Filter("L", 0)).WaitAsync(TimeSpan.FromSeconds(2));
-            Assert.That(reached.Name, Is.EqualTo("L"));
+            await wheel.ChangeFilter(Filter("L", 0)).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.That(wheel.GetInstalledFilter(), Is.EqualTo("L"));
         }
 
         [Test]
@@ -154,16 +154,15 @@ namespace OpenAstroAra.Test {
             var change = wheel.ChangeFilter(Filter("R", 1), new Progress<ApplicationStatus>(s => statuses.Add(s.Status)));
             await Task.Delay(200);
             Assert.That(change.IsCompleted, Is.False, "no time limit: the run waits for the person");
-            Assert.That(wheel.GetInfo().IsMoving, Is.True);
+            Assert.That(wheel.GetInstalledFilter(), Is.Null);
 
             await wheel.ReportInstalledAsync(3, CancellationToken.None); // wrong filter: still waiting
             await Task.Delay(100);
             Assert.That(change.IsCompleted, Is.False);
 
             await wheel.ReportInstalledAsync(1, CancellationToken.None);
-            var reached = await change.WaitAsync(TimeSpan.FromSeconds(2));
-            Assert.That(reached.Name, Is.EqualTo("R"));
-            Assert.That(wheel.GetInfo().IsMoving, Is.False);
+            await change.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.That(wheel.GetInstalledFilter(), Is.EqualTo("R"));
             Assert.That(statuses, Has.Some.Contains("install the R filter"));
         }
 
@@ -294,7 +293,6 @@ namespace OpenAstroAra.Test {
             Assert.That(router.ManualSelected, Is.False);
             Assert.That(manual.RetainedDevice, Is.Null);
             Assert.That((await router.GetAsync(CancellationToken.None))!.DeviceId, Is.EqualTo("efw-1"));
-            Assert.That(router.GetInfo().DeviceId, Is.EqualTo("efw-1"));
         }
 
         [Test]

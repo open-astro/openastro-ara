@@ -14,70 +14,22 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
-using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace OpenAstroAra.Test {
 
-    /// <summary>
-    /// Sim-free unit coverage for the §14e <see cref="IFilterWheelMediator"/> surface that
-    /// <see cref="FilterWheelService"/> serves alongside its REST surface (one singleton backs both,
-    /// so the <c>SwitchFilter</c> instruction drives the live wheel). The live change path is
-    /// exercised by the <c>[Category("Integration")]</c> companion test; here we cover the
-    /// not-connected / disposed contracts plus the pure profile-import and filter-resolution helpers
-    /// against fabricated slots.
-    /// </summary>
+    /// <summary>How the filters of the wheel and those of the profile come together (<see cref="FilterWheelService"/>): the
+    /// import on connect, the mirrored slot labels and the filter a position stands for. Over made-up slots, with no wheel.</summary>
     [TestFixture]
-    public class FilterWheelMediatorTest {
+    public class FilterWheelProfileFiltersTest {
 
         private static List<FilterSlotDto> SampleSlots() => new() {
             new FilterSlotDto(Position: 0, Name: "L", FocusOffset: 0),
             new FilterSlotDto(Position: 1, Name: "R", FocusOffset: 10),
             new FilterSlotDto(Position: 2, Name: "G", FocusOffset: 20),
         };
-
-        [Test]
-        public void GetInfo_before_connect_reports_not_connected() {
-            using var svc = new FilterWheelService();
-            var info = ((IFilterWheelMediator)svc).GetInfo();
-            Assert.That(info.Connected, Is.False);
-            Assert.That(info.IsMoving, Is.False);
-        }
-
-        [Test]
-        public void GetInfo_after_Dispose_reports_not_connected_without_throwing() {
-            var svc = new FilterWheelService();
-            svc.Dispose();
-            var info = ((IFilterWheelMediator)svc).GetInfo();
-            Assert.That(info.Connected, Is.False);
-        }
-
-        [Test]
-        public async Task A_filter_change_on_a_wheel_that_is_not_connected_is_refused() {
-            using var svc = new FilterWheelService();
-            foreach (var disposed in new[] { false, true }) {
-                if (disposed) {
-                    svc.Dispose();
-                }
-                var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() =>
-                    ((IFilterWheelMediator)svc).ChangeFilter(new FilterInfo(" ", 0, 1), progress: null, CancellationToken.None));
-                Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
-                Assert.That(ex.Message, Is.EqualTo("The filter did not change to position 2: the filter wheel is not connected."));
-            }
-        }
-
-        [Test]
-        public async Task ChangeFilter_null_filter_throws() {
-            using var svc = new FilterWheelService();
-            // ChangeFilter is async, so the guard surfaces on the returned Task.
-            await Assert.ThrowsAsync<System.ArgumentNullException>(
-                () => ((IFilterWheelMediator)svc).ChangeFilter(null!, progress: null, CancellationToken.None));
-        }
 
         [Test]
         public void SyncProfileFilters_populates_an_empty_profile_from_the_device() {

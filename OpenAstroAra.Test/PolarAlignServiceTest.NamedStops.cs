@@ -301,7 +301,7 @@ namespace OpenAstroAra.Test {
         // reported. The run's "not confirmed" then lands after all that: the run tells it, once.
         [Test]
         public async Task A_late_exit_that_cannot_confirm_its_stop_after_the_stop_path_read_it_is_reported_once() {
-            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var mount = PolledGemAt(-4.0);
             var ws = new WsRecorder();
             var grace = new HeldClock();
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -334,7 +334,7 @@ namespace OpenAstroAra.Test {
         // path, which must tell it when it marks the run reported: told once, by the stop path, never by neither.
         [Test]
         public async Task An_exit_finding_that_lands_while_the_stop_path_reports_the_end_is_told_once_by_the_stop_path() {
-            var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
+            var mount = PolledGemAt(-4.0);
             var ws = new WsRecorder();
             var grace = new HeldClock();
             var endReporting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

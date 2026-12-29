@@ -414,7 +414,7 @@ namespace OpenAstroAra.Test {
             using var wheels = await ConnectedAsync(wheel);
             using var it = await FlatsThatMove.BeginAsync((_, ct) => {
                 wheel.PositionScript = () => (short)(Volatile.Read(ref turning) ? -1 : 0);
-                return ((IFilterWheelMediator)wheels).ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
+                return wheels.ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
             });
             await FakeMountRig.WaitForAsync(() => wheel.PositionScript is not null, "the filter change");
             await Task.Delay(150);
@@ -437,7 +437,7 @@ namespace OpenAstroAra.Test {
             using var wheels = await ConnectedAsync(wheel);
             using var it = await FlatsThatMove.BeginAsync((_, ct) => {
                 wheel.PositionScript = () => (short)Volatile.Read(ref position);
-                return ((IFilterWheelMediator)wheels).ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
+                return wheels.ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
             });
             await FakeMountRig.WaitForAsync(() => wheel.PositionScript is not null, "the filter change");
             await Task.Delay(150);
@@ -454,7 +454,7 @@ namespace OpenAstroAra.Test {
         private static async Task<FilterWheelService> ConnectedAsync(FakeFilterWheelDevice wheel) {
             var wheels = new FilterWheelService { DeviceFactory = _ => wheel };
             await wheels.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false)), null, CancellationToken.None);
-            await FakeMountRig.WaitForAsync(() => ((IFilterWheelMediator)wheels).GetInfo().Connected, "the filter wheel");
+            await FakeMountRig.WaitForAsync(() => wheels.GetReading().Connected, "the filter wheel");
             return wheels;
         }
 

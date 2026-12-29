@@ -421,7 +421,7 @@ namespace OpenAstroAra.Test {
                 return Stamp(since.Elapsed);
             }, onValue: () => {
                 all.Signal();
-                if (!all.Wait(HoweverBusy / 4)) {
+                if (!all.Wait(TimeSpan.FromSeconds(9))) { // a test that passes never waits this long
                     Interlocked.Increment(ref alone);
                 }
             });

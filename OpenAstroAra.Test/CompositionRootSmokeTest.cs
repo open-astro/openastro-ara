@@ -22,6 +22,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
 using System;
@@ -548,9 +549,9 @@ namespace OpenAstroAra.Test {
                 .GetValue(app.Services.GetRequiredService<CameraService>());
             Assert.That(resolve?.Invoke(), Is.SameAs(app.Services.GetRequiredService<SwitchService>()));
         }
-        // #1298 — the filter wheel mediator is the router in front of the live Alpaca wheel and the
+        // #1298 — the filter wheel of the sequencer is the router in front of the live Alpaca wheel and the
         // manual wheel, and it is the SAME singleton the REST endpoints use.
-        [Test] public void FilterWheel_mediator_is_the_live_service() => AssertLive<IFilterWheelMediator, FilterWheelRouter>();
+        [Test] public void The_filter_wheel_of_the_sequencer_is_the_live_service() => AssertLive<IFilterWheelRole, FilterWheelRouter>();
 
         [Test]
         public void FilterWheel_rest_service_is_the_same_router() {
@@ -641,7 +642,8 @@ namespace OpenAstroAra.Test {
             AssertSame<IFocuserService, IFocuserPort>();
             AssertSame<ICameraService, OpenAstroAra.Sequencer.Connections.ICameraRole>();
             AssertSame<ICameraService, IImagingMediator>();
-            AssertSame<IFilterWheelService, IFilterWheelMediator>();
+            AssertSame<IFilterWheelService, IFilterWheelRole>();
+            AssertSame<IFilterWheelService, IFilterWheelPort>();
             AssertSame<IRotatorService, OpenAstroAra.Sequencer.Connections.IRotatorRole>();
             AssertSame<IRotatorService, IRotatorPort>();
             AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
