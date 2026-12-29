@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/rotator_status.dart';
@@ -66,5 +68,36 @@ void main() {
     c.read(_link.notifier).set(true);
     await pumpEventQueue();
     expect(c.read(turnsByHandProvider), isTrue);
+  });
+
+  test('a rig that did not answer once is asked again', () {
+    fakeAsync((time) {
+      var asked = 0;
+      final c = app((_) async {
+        if (++asked == 1) throw DioException(requestOptions: RequestOptions());
+        return info();
+      });
+      time.flushMicrotasks();
+      expect((asked, c.read(turnsByHandProvider)), (1, false));
+      time.elapse(const Duration(seconds: 1));
+      expect((asked, c.read(turnsByHandProvider)), (2, true));
+      time.elapse(const Duration(hours: 1));
+      expect(asked, 2, reason: 'it answered');
+    });
+  });
+
+  test('a rig that never answers is not asked in a busy loop', () {
+    fakeAsync((time) {
+      var asked = 0;
+      final c = app((_) async {
+        asked++;
+        throw DioException(requestOptions: RequestOptions());
+      });
+      time.elapse(const Duration(seconds: 10));
+      expect(asked, inInclusiveRange(2, 7), reason: 'the waits get longer');
+      expect(c.read(turnsByHandProvider), isFalse);
+      time.elapse(const Duration(hours: 1));
+      expect(asked, lessThan(15));
+    });
   });
 }
