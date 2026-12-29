@@ -197,6 +197,10 @@ The Checklist tab has a **Smart Focus** step between Connect equipment and Polar
   10 s, and keeps the exposure that found more stars for the rest of that run. Your setting does not
   change, and a frame with enough stars costs no extra time. A start that shows no stars at all gets
   one longer frame before Ara gives up; a very blurred one does not, as more time does not sharpen it.
+  After a full sweep on a telescope with a central obstruction (SCT, Maksutov, RC, Newtonian) Ara also
+  checks the collimation in the out-of-focus pictures: below 5 % is good, 5 to 15 % is slight, more is
+  significant. When it says **at least**, one side of the stars' rings is brighter, as from a tilted mirror.
+  The real error can then be larger than the number, so a "slight" can be more than slight.
 - **Guide camera** — a live focus readout, not an autofocus: guide scopes and off-axis guiders have
   hand-turned helical focusers. **Start** shows a live view from the guide camera with HFR, star
   count, peak and FWHM per frame, an HFR trend and the best HFR seen so far; turn the focuser slowly

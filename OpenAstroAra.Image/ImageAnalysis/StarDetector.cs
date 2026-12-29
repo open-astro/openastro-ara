@@ -80,7 +80,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
             double threshold = median + k * Math.Max(1.0, sigma);
 
             var stars = FindStars(work, width, height, threshold, background: median,
-                maxStars: parameters.MaxNumberOfStars, out var clippedStars, token);
+                maxStars: parameters.MaxNumberOfStars, measureShadow: parameters.IsAutoFocus, out var clippedStars, token);
 
             // Highest-quality stars first (a capped FindStars already returns brightest-first —
             // this sort is then a no-op — but the uncapped path measures in scan order). With a
@@ -144,7 +144,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         // pays the full two-pass centroid/HFR/moments measurement for thousands of blobs it then
         // discards. Uncapped (≤ 0) measures inline exactly as before, so no candidate list accumulates.
         private static List<DetectedStar> FindStars(ReadOnlySpan<ushort> pixels, int width, int height,
-                double threshold, double background, int maxStars, out int clippedStars, CancellationToken token) {
+                double threshold, double background, int maxStars, bool measureShadow, out int clippedStars, CancellationToken token) {
             var stars = new List<DetectedStar>();
             var candidates = maxStars > 0 ? new List<(int[] Blob, ushort Peak)>() : null;
             // BitArray (1 bit/pixel) over bool[] (1 byte/pixel): ~6 MB vs ~50 MB for a 50 MP frame —
@@ -226,7 +226,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
                 if (candidates != null) {
                     candidates.Add((blob.ToArray(), blobPeak));
                 } else {
-                    var star = Measure(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(blob), pixels, width, background, ref clippedStars);
+                    var star = Measure(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(blob), pixels, width, background, measureShadow, ref clippedStars);
                     if (star != null) {
                         stars.Add(star);
                     }
@@ -240,7 +240,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
                 candidates.Sort((a, b) => b.Peak.CompareTo(a.Peak));
                 foreach (var (candidate, _) in candidates) {
                     token.ThrowIfCancellationRequested();
-                    var star = Measure(candidate, pixels, width, background, ref clippedStars);
+                    var star = Measure(candidate, pixels, width, background, measureShadow, ref clippedStars);
                     if (star != null) {
                         stars.Add(star);
                         if (stars.Count >= maxStars) {
@@ -257,7 +257,7 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         // needed. HFR = Σ f·dist / Σ f, the radius that flux-weights to the star's spread. A saturated peak
         // is rejected — its clipped-flat core biases both centroid and HFR. The same second pass folds in
         // the flux-weighted second-moment tensor that yields the §59 Smart Focus shape features.
-        private static DetectedStar? Measure(ReadOnlySpan<int> blob, ReadOnlySpan<ushort> pixels, int width, double background, ref int clippedStars) {
+        private static DetectedStar? Measure(ReadOnlySpan<int> blob, ReadOnlySpan<ushort> pixels, int width, double background, bool measureShadow, ref int clippedStars) {
             double sumF = 0, sumX = 0, sumY = 0, sumV = 0;
             ushort peak = 0;
             foreach (int p in blob) {
@@ -294,9 +294,9 @@ namespace OpenAstroAra.Image.ImageAnalysis {
 
             var (outerDiameter, innerDiameter, shadowDepth, radialSkew, rimCore) =
                 DonutGeometry(blob, pixels, width, cx, cy, background);
-            // Only the stars that the collimation verdict reads: it takes as long as all the rest of a big donut.
+            // Only the stars that the collimation verdict after an autofocus reads: it takes as long as all the rest of a big donut.
             var (shadowOffsetX, shadowOffsetY, outlineDiameter, lopsidedX, lopsidedY) =
-                CollimationEvaluator.IsNearCentre(Math.Round(cx), Math.Round(cy), width, pixels.Length / width)
+                measureShadow && CollimationEvaluator.IsNearCentre(Math.Round(cx), Math.Round(cy), width, pixels.Length / width)
                     ? DonutShadow.Measure(blob, pixels, width, background)
                     : default;
 
