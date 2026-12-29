@@ -13960,6 +13960,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.';
 
   @override
+  String get refusalRotatorNotConnected =>
+      'No rotator is connected. Connect it, then try again.';
+
+  @override
   String get deviceTargetShort => 'Target';
 
   @override
@@ -29051,6 +29055,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalRotatorAngleUnreadable =>
       'O rotador não informa para onde aponta, então o Ara não consegue mantê-lo dentro dos seus limites. Conecte-o de novo e tente outra vez.';
+
+  @override
+  String get refusalRotatorNotConnected =>
+      'Nenhum rotador está conectado. Conecte-o e tente de novo.';
 
   @override
   String get deviceTargetShort => 'Alvo';

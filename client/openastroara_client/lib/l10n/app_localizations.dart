@@ -22403,6 +22403,12 @@ abstract class AppLocalizations {
   /// **'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.'**
   String get refusalRotatorAngleUnreadable;
 
+  /// Refusal (rotator-not-connected, #2366): the rotator was to turn, stop, sync or reverse, with no rotator connected
+  ///
+  /// In en, this message translates to:
+  /// **'No rotator is connected. Connect it, then try again.'**
+  String get refusalRotatorNotConnected;
+
   /// Camera panel on a sideways phone: the cooler's target temperature, beside its slider
   ///
   /// In en, this message translates to:

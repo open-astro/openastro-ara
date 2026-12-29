@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
@@ -102,10 +103,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void MoveAsync_when_not_connected_throws_InvalidOperation() {
+        public void MoveAsync_when_not_connected_is_refused() {
             using var svc = new RotatorService();
-            Assert.Throws<InvalidOperationException>(
+            var refusal = Assert.Throws<RefusalException>(
                 () => { _ = svc.MoveAsync(new RotatorMoveRequestDto(90), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.RotatorNotConnected));
         }
 
         [Test]
@@ -161,9 +163,10 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task HaltAsync_when_not_connected_throws_InvalidOperation() {
+        public async Task HaltAsync_when_not_connected_is_refused() {
             using var svc = new RotatorService();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.HaltAsync(null, CancellationToken.None));
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => svc.HaltAsync(null, CancellationToken.None));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.RotatorNotConnected));
         }
 
         [Test]

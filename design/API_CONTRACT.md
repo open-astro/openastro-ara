@@ -3767,6 +3767,26 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-29 — A rotator that is not connected is a 409 `rotator-not-connected`, not a 500 (#2366)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/rotator/move`, `/reverse`, `/sync` and `/halt`; the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- With no rotator connected each of the four answers 409 with the `reason` `rotator-not-connected`. Nothing is sent. Before, the answer was a 500.
+- An angle that is not in [0, 360) on `/move` or `/sync` is a 400 without a `reason`. Before, it was a 500. The angle is checked first, so it is a 400 with no rotator connected too.
+- A daemon that shuts down still answers 5xx, and so does a halt that the driver does not take.
+- The rotator is the first device class of #2366. The flat panel, the dome, the focuser and the camera's exposure abort follow, one per change.
+
+**Reasoning:** a 500 told the person to look in the logs, and all they had to do was to connect the rotator.
+
+**Compatibility:** an app from before this change shows `detail`. An app from after it, on an older rig, still gets the 500.
+
+**Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`CommandWithValueAsync`, which the filter change uses too), `Services/RotatorService.cs`; client `lib/services/refusal.dart`, `lib/util/friendly_error.dart`.
+
+**Related:** #2366, #1847, ADR 0022; tests `DeviceCommandAnswersTest`, `RefusalHandlerTest`, client `simple_rotator_window_test`, `equipment_rotator_panel_test`.
+
+---
+
 ## 2026-12-29 — The stop before the meridian comes again after a start or a Resume, and a camera question that is over (#2344)
 
 **Endpoint(s) or area:** the events `telescope.limit_reached` and `sequence.paused`, `GET /api/v1/notifications`. No new routes, keys or events.

@@ -1,0 +1,2 @@
+### Fixed (rotator)
+- **A rotator that is not connected is named, not reported as an error of the rig** (#2366): when a turn, a stop, a sync or a reverse reached the rig after the rotator was gone, Ara said "Your rig hit an error. Support → Logs has the details." Now it says that no rotator is connected and to connect it, in English and in Brazilian Portuguese. For a script: the four rotator commands answer 409 with the `reason` `rotator-not-connected`, and an angle outside 0° to 360° answers 400. Both were a 500.

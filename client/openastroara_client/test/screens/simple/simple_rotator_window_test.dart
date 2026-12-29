@@ -17,11 +17,16 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
+import '../../support/refused_answer.dart';
+
 /// A rotator that records what it was asked to do.
 class _Rotator extends RotatorNotifier {
   _Rotator(this.json);
   final Map<String, dynamic> json;
   final calls = <String>[];
+
+  /// What a refused command throws.
+  Object error = StateError('Rotator is moving');
 
   /// The rotator refuses the next move.
   bool refuse = false;
@@ -34,7 +39,7 @@ class _Rotator extends RotatorNotifier {
   @override
   Future<bool> move(double targetAngleDeg, {bool useSkyAngle = false}) async {
     calls.add('move ${targetAngleDeg.toStringAsFixed(1)}${useSkyAngle ? ' sky' : ''}');
-    if (refuse) throw StateError('Rotator is moving');
+    if (refuse) throw error;
     return true;
   }
 
@@ -44,7 +49,7 @@ class _Rotator extends RotatorNotifier {
   @override
   Future<bool> sync(double skyAngleDeg) async {
     calls.add('sync ${skyAngleDeg.toStringAsFixed(1)}');
-    if (refuseSync) throw StateError('Rotator is moving');
+    if (refuseSync) throw error;
     return true;
   }
 
@@ -54,7 +59,7 @@ class _Rotator extends RotatorNotifier {
   @override
   Future<bool> halt() async {
     calls.add('halt');
-    if (refuseHalt) throw StateError('Rotator did not answer');
+    if (refuseHalt) throw error;
     return true;
   }
 }
@@ -490,6 +495,22 @@ void main() {
     await tester.pump();
     final pill = c.read(simpleMessagesProvider).single;
     expect((pill.kind, pill.title), (SimpleMessageKind.error, "Couldn't move the rotator"));
+  });
+
+  testWidgets('a move, a sync or a stop the rig refuses because no rotator is connected says so in a pill (#2366)', (tester) async {
+    for (final (runtime, act) in [('idle', _go), ('idle', _sync), ('moving', _hub)]) {
+      final (c, r) = await _pump(tester, _wire(runtime: runtime));
+      r
+        ..refuse = true
+        ..refuseSync = true
+        ..refuseHalt = true
+        ..error = refusedAnswer('rotator-not-connected');
+      if (runtime == 'idle') await _turn(tester, 17.5);
+      await tester.tap(act);
+      await tester.pump();
+      expect(r.calls, hasLength(1));
+      expect(c.read(simpleMessagesProvider).single.detail, 'No rotator is connected. Connect it, then try again.');
+    }
   });
 
   testWidgets('a rotator that never starts moving says so in a pill after 3 s', (tester) async {

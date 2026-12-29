@@ -214,6 +214,9 @@ public sealed partial class RotatorService {
     private static RefusalException AngleUnreadable() => new(RefusalCatalog.RotatorAngleUnreadable,
         "The rotator does not report its mechanical angle, so Ara cannot keep it inside the profile's limits. It was not moved.");
 
+    // A REST command's form; NotConnected() is the one of a plan and the daemon's own routines.
+    private static RefusalException NoRotatorConnected() => new(RefusalCatalog.RotatorNotConnected, "rotator is not connected");
+
     // The sequencer's form of a refusal (it cannot see the contract's type).
     private static RotatorRangeException ForSequence(RefusalException refusal) => new(refusal.Message, refusal);
 

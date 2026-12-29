@@ -1228,6 +1228,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `rotator-not-connected`, or on a profile with rotator limits `rotator-out-of-range` (with `target_deg`, `min_deg` and `max_deg`) or `rotator-angle-unreadable`.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1240,12 +1241,29 @@ paths:
               $ref: '#/components/schemas/RotatorMoveRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/rotator/reverse:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1258,12 +1276,23 @@ paths:
               $ref: '#/components/schemas/RotatorReverseRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/rotator/sync:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1276,20 +1305,47 @@ paths:
               $ref: '#/components/schemas/RotatorSyncRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/rotator/halt:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/rotator/reconnect:
     post:
       tags:
@@ -16992,6 +17048,7 @@ components:
         - dome-not-open
         - guide-binning-unknown
         - mount-frame-unknown
+        - rotator-not-connected
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

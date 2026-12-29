@@ -22,6 +22,8 @@ import 'package:openastroara/state/equipment/rotator_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 
+import '../../../support/refused_answer.dart';
+
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
   final List<AraServer> _stored;
@@ -313,6 +315,26 @@ void main() {
     api.answer!.completeError(StateError('x'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Não foi possível mover: '), findsOneWidget);
+  });
+
+  testWidgets('a command the rig refuses because no rotator is connected says so in Brazilian Portuguese (#2366)', (tester) async {
+    for (final (command, act) in [
+      ('move', find.widgetWithText(FilledButton, 'Mover')),
+      ('sync', find.widgetWithText(OutlinedButton, 'Sincronizar')),
+      ('halt', find.byKey(const Key('rotator-stop'))),
+      ('reverse', find.byType(Switch).first),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      final api = await _pump(tester, _status(), locale: const Locale('pt', 'BR'));
+      api.answer = Completer();
+      await tester.enterText(find.byType(TextField), '270');
+      await tester.tap(act);
+      await tester.pump();
+      expect(sent(api, command), isTrue, reason: api.calls.toString());
+      api.answer!.completeError(refusedAnswer('rotator-not-connected'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nenhum rotador está conectado. Conecte-o'), findsOneWidget, reason: command);
+    }
   });
 
   testWidgets('no device connected shows the empty state + Connect…',

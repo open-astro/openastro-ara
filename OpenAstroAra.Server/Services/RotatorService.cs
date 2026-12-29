@@ -132,7 +132,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
                 "TargetAngleDeg must be in [0, 360).");
         }
         if (client is null) {
-            throw new InvalidOperationException("rotator is not connected");
+            throw NoRotatorConnected();
         }
         var useSkyAngle = request.UseSkyAngle;
         // ASCOM rotator Move APIs take a float; the cast from the DTO's double loses ~1e-5° at most,
@@ -149,7 +149,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         ArgumentNullException.ThrowIfNull(request);
         var client = _lifecycle.ConnectedDevice();
         if (client is null) {
-            throw new InvalidOperationException("rotator is not connected");
+            throw NoRotatorConnected();
         }
         var reverse = request.Reverse;
         Interlocked.Increment(ref _moveStamp); // reverse remaps the angles: a limited move under way sends nothing more
@@ -168,7 +168,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
                 "SkyAngleDeg must be in [0, 360).");
         }
         if (client is null) {
-            throw new InvalidOperationException("rotator is not connected");
+            throw NoRotatorConnected();
         }
         var angle = (float)request.SkyAngleDeg;
         _ = Task.Run(() => SyncInBackground(client, angle), CancellationToken.None);
@@ -181,7 +181,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     public async Task<OperationAcceptedDto> HaltAsync(string? idempotencyKey, CancellationToken ct) {
         var client = _lifecycle.ConnectedDevice();
         if (client is null) {
-            throw new InvalidOperationException("rotator is not connected");
+            throw NoRotatorConnected();
         }
         Interlocked.Increment(ref _haltStamp); // first: a limited move under way sends nothing more
         await Task.Run(() => client.Halt(), CancellationToken.None).ConfigureAwait(false);

@@ -13960,6 +13960,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The rotator does not say where it points, so Ara cannot keep it inside your limits. Connect it again, then try again.';
 
   @override
+  String get refusalRotatorNotConnected =>
+      'No rotator is connected. Connect it, then try again.';
+
+  @override
   String get deviceTargetShort => 'Target';
 
   @override
