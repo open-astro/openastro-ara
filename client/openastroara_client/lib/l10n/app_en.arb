@@ -6943,6 +6943,10 @@
   "@collimationSlight": {
     "description": "Collimation card after autofocus: headline"
   },
+  "collimationSlightOrMore": "Miscollimation detected, slight or more",
+  "@collimationSlightOrMore": {
+    "description": "Collimation card after autofocus: headline when the measured size is only a lower limit"
+  },
   "collimationSignificant": "Significant miscollimation — collimate before continuing",
   "@collimationSignificant": {
     "description": "Collimation card after autofocus: headline"
@@ -6961,6 +6965,19 @@
         "type": "int"
       }
     }
+  },
+  "collimationAtLeast": "at least {offset}",
+  "@collimationAtLeast": {
+    "description": "Collimation card after autofocus: takes the place of the number in collimationDetail and collimationSemantics when the measured size is only a lower limit",
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
+  "collimationCanBeMore": "It can be more than slight: check the collimation before you continue.",
+  "@collimationCanBeMore": {
+    "description": "Collimation card after autofocus: under the headline collimationSlightOrMore"
   },
   "collimationPicture": "Measured in the picture taken at focuser position {position}. On the other side of focus it can point the other way.",
   "@collimationPicture": {

@@ -353,6 +353,27 @@ void main() {
       expect(find.textContaining('na posição 29800 do focalizador', skipOffstage: false), findsOneWidget);
       expect(tester.takeException(), isNull);
 
+      // #2363 a size that is a lower limit, with the longest words of the card.
+      final least = CollimationVerdict(
+        severity: CollimationSeverity.slight,
+        offsetPercent: 9.4,
+        directionDegrees: 180,
+        starsUsed: 14,
+        focuserPosition: 29800,
+        atLeast: true,
+        atUtc: DateTime.utc(2026, 12, 30),
+      );
+      for (final (locale, words) in [
+        (const Locale('en'), ['Miscollimation detected, slight or more', 'is at least 9.4 % of', 'It can be more than slight: check the collimation']),
+        (const Locale('pt', 'BR'), ['Descolimação detectada, leve ou maior', 'deslocado pelo menos 9,4 %', 'Pode ser mais do que leve: confira a colimação']),
+      ]) {
+        await show(least, locale: locale);
+        for (final text in words) {
+          expect(find.textContaining(text, skipOffstage: false), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      }
+
       await show(null);
       expect(find.byType(CollimationCard, skipOffstage: false), findsNothing);
       await show(
@@ -362,6 +383,25 @@ void main() {
       expect(find.byType(CollimationCard, skipOffstage: false), findsNothing, reason: 'it belongs to the run before');
     });
   }
+
+  testWidgets('#2363 Simple on a large screen: a size that is a lower limit says "at least"', (tester) async {
+    await _pump(
+      tester,
+      focuser: _focuser(),
+      run: weak,
+      collimation: CollimationVerdict(
+        severity: CollimationSeverity.slight,
+        offsetPercent: 9.4,
+        directionDegrees: 180,
+        starsUsed: 14,
+        atLeast: true,
+        atUtc: DateTime.utc(2026, 12, 30),
+      ),
+    );
+    expect(find.text('Miscollimation detected, slight or more', skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('is at least 9.4 % of', skipOffstage: false), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('every run state keeps the Tools heading, pills and buttons, without the one-line descriptions', (tester) async {
     // Measured 2026-11-16 at 1024x768: with the descriptions an iPad scrolled

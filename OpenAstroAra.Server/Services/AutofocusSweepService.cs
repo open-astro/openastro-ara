@@ -841,7 +841,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             if (verdict.Severity == CollimationSeverity.Insufficient) {
                 return; // no confident read (in-focus, too few near-centre donut stars, stars that do not agree, or lopsided rings)
             }
-            LogCollimation(verdict.Severity, verdict.OffsetPercent, verdict.DirectionDegrees, verdict.StarsUsed);
+            LogCollimation(verdict.Severity, verdict.AtLeast ? "at least " : string.Empty, verdict.OffsetPercent, verdict.DirectionDegrees, verdict.StarsUsed);
             await PublishCollimationAsync(verdict, at).ConfigureAwait(false);
             if (verdict.Severity is CollimationSeverity.Slight or CollimationSeverity.Significant) {
                 await NotifyCollimationAsync(verdict, at).ConfigureAwait(false);
@@ -866,6 +866,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 ["direction_degrees"] = Math.Round(verdict.DirectionDegrees, 1),
                 ["stars_used"] = verdict.StarsUsed,
                 ["focuser_position"] = focuserPosition,
+                ["at_least"] = verdict.AtLeast,
             };
             using var doc = JsonDocument.Parse(payload.ToJsonString());
             await _ws.PublishAsync(WsEventCatalog.AutofocusCollimationVerdict, doc.RootElement.Clone(), CancellationToken.None).ConfigureAwait(false);
@@ -884,7 +885,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
 
     // Only the actionable bands notify the user (§59.10): Slight → a warning, Significant → critical with the
     // "collimate before continuing" recommendation. The clock face is that of the picture, and the picture is named:
-    // the eyepiece view would need the optical train's mirror flips.
+    // the eyepiece view would need the optical train's mirror flips. A size that is a lower limit is said as "at least",
+    // and "slight" then as what it is: the least it can be.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the completed sweep. Log-and-recover boundary.")]
     private async Task NotifyCollimationAsync(CollimationVerdict verdict, int focuserPosition) {
@@ -893,16 +895,21 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         }
         try {
             bool significant = verdict.Severity == CollimationSeverity.Significant;
+            bool canBeMoreThanSlight = verdict.AtLeast && !significant;
             var hour = ClockHour(verdict.DirectionDegrees);
             var message = string.Create(CultureInfo.InvariantCulture,
-                $"Collimation check after autofocus: the dark middle of the out-of-focus stars is {verdict.OffsetPercent:0.#}% of the star's width off center, toward {hour} o'clock in the picture taken at focuser position {focuserPosition} ({verdict.StarsUsed} stars). On the other side of focus it can point the other way.")
-                + (significant ? " Recommended to collimate before continuing." : string.Empty);
+                $"Collimation check after autofocus: the dark middle of the out-of-focus stars is {(verdict.AtLeast ? "at least " : string.Empty)}{verdict.OffsetPercent:0.#}% of the star's width off center, toward {hour} o'clock in the picture taken at focuser position {focuserPosition} ({verdict.StarsUsed} stars). On the other side of focus it can point the other way.")
+                + (significant ? " Recommended to collimate before continuing."
+                    : canBeMoreThanSlight ? " It can be more than slight: check the collimation before you continue."
+                    : string.Empty);
             await _notifications.CreateAsync(new NotificationDto(
                 Id: Guid.NewGuid(),
                 PostedUtc: DateTimeOffset.UtcNow,
                 Severity: significant ? NotificationSeverity.Critical : NotificationSeverity.Warning,
                 Category: NotificationCategory.Equipment,
-                Title: significant ? "Significant miscollimation detected" : "Slight miscollimation detected",
+                Title: significant ? "Significant miscollimation detected"
+                    : canBeMoreThanSlight ? "Miscollimation detected, slight or more"
+                    : "Slight miscollimation detected",
                 Message: message,
                 Read: false,
                 Dismissed: false,
@@ -1098,8 +1105,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Autofocus: failed to record the §59.2 Smart Focus calibration — the sweep still succeeded")]
     private partial void LogCalibrationRecordFailed(Exception ex);
 
-    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Autofocus collimation ({Severity}): centroid offset {OffsetPercent:0.#}% of donut diameter toward {DirectionDegrees:0.#}° in the image frame, from {StarsUsed} donut stars")]
-    private partial void LogCollimation(CollimationSeverity severity, double offsetPercent, double directionDegrees, int starsUsed);
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "Autofocus collimation ({Severity}): centroid offset {AtLeast}{OffsetPercent:0.#}% of donut diameter toward {DirectionDegrees:0.#}° in the image frame, from {StarsUsed} donut stars")]
+    private partial void LogCollimation(CollimationSeverity severity, string atLeast, double offsetPercent, double directionDegrees, int starsUsed);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Autofocus: §59.10 collimation evaluation failed on a completed sweep — the sweep still succeeded")]
     private partial void LogCollimationFailed(Exception ex);

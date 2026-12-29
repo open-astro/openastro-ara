@@ -9708,6 +9708,12 @@ abstract class AppLocalizations {
   /// **'Slight miscollimation detected'**
   String get collimationSlight;
 
+  /// Collimation card after autofocus: headline when the measured size is only a lower limit
+  ///
+  /// In en, this message translates to:
+  /// **'Miscollimation detected, slight or more'**
+  String get collimationSlightOrMore;
+
   /// Collimation card after autofocus: headline
   ///
   /// In en, this message translates to:
@@ -9719,6 +9725,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The dark middle of the out-of-focus stars is {offset} % of the star\'s width off center, toward {hour} o\'clock in the picture ({count, plural, =1{1 star} other{{count} stars}}).'**
   String collimationDetail(String offset, int hour, int count);
+
+  /// Collimation card after autofocus: takes the place of the number in collimationDetail and collimationSemantics when the measured size is only a lower limit
+  ///
+  /// In en, this message translates to:
+  /// **'at least {offset}'**
+  String collimationAtLeast(String offset);
+
+  /// Collimation card after autofocus: under the headline collimationSlightOrMore
+  ///
+  /// In en, this message translates to:
+  /// **'It can be more than slight: check the collimation before you continue.'**
+  String get collimationCanBeMore;
 
   /// Collimation card after autofocus: which picture the clock position belongs to
   ///

@@ -53,7 +53,7 @@ namespace OpenAstroAra.Test {
             return f;
         }
 
-        private static StarDetectionParams NormalParams() => new StarDetectionParams { Sensitivity = 8.0, NoiseReduction = 0 };
+        private static StarDetectionParams NormalParams() => new StarDetectionParams { Sensitivity = 8.0, NoiseReduction = 0, IsAutoFocus = true };
 
         private static DetectedStar DetectOne(ushort[] frame, int w, int h) {
             var result = StarDetector.Detect(frame, w, h, NormalParams());

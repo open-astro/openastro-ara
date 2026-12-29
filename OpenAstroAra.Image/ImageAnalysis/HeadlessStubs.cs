@@ -38,6 +38,9 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         public int InnerCropRatio { get; set; }
         public int OuterCropRatio { get; set; }
         public bool UseROI { get; set; }
+
+        /// <summary>A frame of an autofocus. Only then the detector measures the dark middle of wide stars, for the
+        /// §59.10 collimation check (<see cref="DetectedStar.DonutOutlineDiameter"/> and what goes with it).</summary>
         public bool IsAutoFocus { get; set; }
         public int MaxNumberOfStars { get; set; }
         public string? PixelSampling { get; set; }
@@ -136,7 +139,8 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         /// <summary>§59.10 — diameter (pixels) of the doughnut's outer outline, the length the shadow's offset is
         /// compared to; 0 when the star has no closed, round ring with a shadow in it. Unlike
         /// <see cref="DonutInnerDiameter"/>, which reads a profile about the star's centre, it still finds a shadow
-        /// that lies well off the centre. Measured only near the middle of the picture, 0 elsewhere.</summary>
+        /// that lies well off the centre. Measured only near the middle of the picture and with
+        /// <see cref="StarDetectionParams.IsAutoFocus"/>, 0 elsewhere.</summary>
         public double DonutOutlineDiameter { get; set; }
 
         /// <summary>§59.10 — X component (pixels, image frame) of how lopsided the ring's brightness is: the centre of

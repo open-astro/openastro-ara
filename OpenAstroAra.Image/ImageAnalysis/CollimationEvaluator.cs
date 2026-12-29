@@ -39,12 +39,17 @@ namespace OpenAstroAra.Image.ImageAnalysis {
     /// <param name="StarsUsed">How many near-centre donut stars fed the average.</param>
     /// <param name="Lopsided">No verdict, and one side of the rings is brighter than <see cref="CollimationSeverity.Good"/>
     /// allows: a mirror may be tilted. Another picture of the same sweep must not overrule this with "good".</param>
+    /// <param name="AtLeast"><paramref name="OffsetPercent"/> is a lower limit: the ring's brighter side shows a tilted
+    /// mirror, and then both the shadow and the light read too small. The real offset, and so the severity,
+    /// can be larger. That holds for a tilted mirror alone: an obstruction that also sits off centre the other way can make
+    /// the real shift of the shadow smaller.</param>
     public readonly record struct CollimationVerdict(
         CollimationSeverity Severity,
         double OffsetPercent,
         double DirectionDegrees,
         int StarsUsed,
-        bool Lopsided = false);
+        bool Lopsided = false,
+        bool AtLeast = false);
 
     /// <summary>
     /// §59.10 collimation health — a free byproduct of a Smart Focus calibration (PORT_PLAYBOOK.md §59.10). A
@@ -133,12 +138,14 @@ namespace OpenAstroAra.Image.ImageAnalysis {
             double shadowTowardLight = light.Percent > 0 ? ((shadow.X * light.X) + (shadow.Y * light.Y)) / light.Percent : 0;
             if (light.IsAtLeast(SlightThresholdPercent / ShadowPerLopsided) && shadowTowardLight > -LopsidedLimitPercent
                     && ShadowPerLopsided * light.Percent > shadow.Percent) {
-                return Verdict(ShadowPerLopsided * light.Percent, light, used);
+                return Verdict(ShadowPerLopsided * light.Percent, light, used, atLeast: true);
             }
             bool clear = shadow.Percent < SlightThresholdPercent
                 ? light.Percent < LopsidedLimitPercent
                 : shadow.IsAtLeast(SlightThresholdPercent);
-            return clear ? Verdict(shadow.Percent, shadow, used)
+            // Coma also dims the far edge of the ring, so the shadow's own size reads too small as well.
+            bool tilted = shadowTowardLight > 0 && light.IsAtLeast(LopsidedLimitPercent);
+            return clear ? Verdict(shadow.Percent, shadow, used, atLeast: tilted)
                 : Insufficient(used, lopsided: light.Percent >= LopsidedLimitPercent);
         }
 
@@ -164,11 +171,11 @@ namespace OpenAstroAra.Image.ImageAnalysis {
             internal bool IsAtLeast(double percent) => Percent - (2.0 * _standardError) >= percent;
         }
 
-        private static CollimationVerdict Verdict(double percent, Average toward, int used) =>
+        private static CollimationVerdict Verdict(double percent, Average toward, int used, bool atLeast) =>
             new(percent < SlightThresholdPercent ? CollimationSeverity.Good
                     : percent <= SignificantThresholdPercent ? CollimationSeverity.Slight
                     : CollimationSeverity.Significant,
-                percent, Math.Atan2(toward.Y, toward.X) * (180.0 / Math.PI), used);
+                percent, Math.Atan2(toward.Y, toward.X) * (180.0 / Math.PI), used, AtLeast: atLeast);
 
         /// <summary>Is a star at this place near enough to the middle of the picture to say anything about collimation?</summary>
         internal static bool IsNearCentre(double x, double y, int width, int height) {
