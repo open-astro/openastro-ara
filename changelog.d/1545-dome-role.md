@@ -1,0 +1,5 @@
+### Fixed (dome)
+- **A dome that did not say whether it has a shutter is no longer left open in the rain** (#1545): when that one question failed right after the connect, Ara took it for a dome without a shutter. In bad weather it parked the mount, did not close the dome and did not say so. Now Ara asks again until the dome answers, closes the dome when it can, and tells you when it cannot.
+- **The dome keeps following the mount after it connects again** (#1545): right after a connect the dome has not said yet whether it can turn. Ara could take that for a no and switch "Follow the mount" off for the rest of the night. Now it waits for the answer.
+- **No light starts while the dome may still be turning** (#1545): while the dome follows the mount, a dome that did not say whether it turns, or that turned with a shutter fault, counted as standing still. Now the light waits, up to the time in your dome settings, and Ara sends such a dome no new move.
+- **A dome step in a plan that fails says why** (#1545): the dome is not connected, it says that it cannot do it, or its geometry is not set.

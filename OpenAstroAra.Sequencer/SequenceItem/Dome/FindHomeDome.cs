@@ -15,7 +15,7 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -27,11 +27,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
     [JsonObject(MemberSerialization.OptIn)]
     public class FindHomeDome : SequenceItem, IValidatable {
 
-        public FindHomeDome(IDomeMediator domeMediator) {
-            this.domeMediator = domeMediator;
+        public FindHomeDome(IDomeRole dome) {
+            this.dome = dome;
         }
 
-        private FindHomeDome(FindHomeDome cloneMe) : this(cloneMe.domeMediator) {
+        private FindHomeDome(FindHomeDome cloneMe) : this(cloneMe.dome) {
             CopyMetaData(cloneMe);
         }
 
@@ -39,7 +39,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             return new FindHomeDome(this);
         }
 
-        private IDomeMediator domeMediator;
+        private readonly IDomeRole dome;
         private IList<string> issues = new List<string>();
 
         public IList<string> Issues {
@@ -50,18 +50,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             }
         }
 
-        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (!await domeMediator.FindHome(token)) {
-                throw new SequenceEntityFailedException(Loc.Instance["LblDomeCannotFindHome"]);
-            }
-        }
+        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => dome.FindHomeAsync(token);
 
         public bool Validate() {
             var i = new List<string>();
-            if (!domeMediator.GetInfo().Connected) {
+            var reading = dome.GetReading();
+            if (!reading.Connected) {
                 i.Add(Loc.Instance["LblDomeNotConnected"]);
-            }
-            if (!domeMediator.GetInfo().CanFindHome) {
+            } else if (reading.CanFindHome is not { } can) {
+                i.Add("The dome has not said yet whether it can find its home position");
+            } else if (!can) {
                 i.Add(Loc.Instance["LblDomeCannotFindHome"]);
             }
 

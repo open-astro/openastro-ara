@@ -17,6 +17,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -29,13 +30,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
     [JsonObject(MemberSerialization.OptIn)]
     public class SynchronizeDome : SequenceItem, IValidatable {
 
-        public SynchronizeDome(IDomeMediator domeMediator, IDomeFollower domeFollower, ITelescopeMediator telescopeMediator) {
-            this.domeMediator = domeMediator;
+        public SynchronizeDome(IDomeRole dome, IDomeFollower domeFollower, ITelescopeMediator telescopeMediator) {
+            this.dome = dome;
             this.domeFollower = domeFollower;
             this.telescopeMediator = telescopeMediator;
         }
 
-        private SynchronizeDome(SynchronizeDome cloneMe) : this(cloneMe.domeMediator, cloneMe.domeFollower, cloneMe.telescopeMediator) {
+        private SynchronizeDome(SynchronizeDome cloneMe) : this(cloneMe.dome, cloneMe.domeFollower, cloneMe.telescopeMediator) {
             CopyMetaData(cloneMe);
         }
 
@@ -43,7 +44,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             return new SynchronizeDome(this);
         }
 
-        private readonly IDomeMediator domeMediator;
+        private readonly IDomeRole dome;
         private readonly IDomeFollower domeFollower;
         private readonly ITelescopeMediator telescopeMediator;
         private IList<string> issues = ImmutableList<string>.Empty;
@@ -68,7 +69,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
 
         public bool Validate() {
             var i = new List<string>();
-            if (!domeMediator.GetInfo().Connected) {
+            if (!dome.GetReading().Connected) {
                 i.Add(Loc.Instance["LblDomeNotConnected"]);
             }
             if (!telescopeMediator.GetInfo().Connected) {

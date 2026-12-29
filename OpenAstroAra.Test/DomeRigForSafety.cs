@@ -12,9 +12,7 @@
 
 using Moq;
 using NUnit.Framework;
-using OpenAstroAra.Equipment.Equipment.MyDome;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -36,7 +34,7 @@ namespace OpenAstroAra.Test {
 
         private static readonly OperationAcceptedDto Accepted = new(Guid.NewGuid(), "test", DateTimeOffset.UtcNow, null);
 
-        private readonly Mock<IDomeMediator> _dome = new();
+        private readonly Mock<IDomePort> _dome = new();
         private readonly List<string> _log = new();
         private readonly List<NotificationDto> _notices = new();
         private int _parkedReads;
@@ -81,10 +79,11 @@ namespace OpenAstroAra.Test {
         public volatile bool DomeConnected = true;
         /// <summary>Not connected because it stopped answering, not because the person disconnected it.</summary>
         public volatile bool DomeLost;
-        public volatile bool DomeHasShutter = true;
+        /// <summary>Whether the dome says that it can move a shutter; null = it has not said.</summary>
+        public bool? DomeHasShutter { get; set; } = true;
         public volatile string DomeId = "dome-1";
-        private int _shutter = (int)ShutterState.ShutterOpen;
-        public ShutterState Shutter { get => (ShutterState)Volatile.Read(ref _shutter); set => Volatile.Write(ref _shutter, (int)value); }
+        private int _shutter = (int)DomeShutter.Open;
+        public DomeShutter Shutter { get => (DomeShutter)Volatile.Read(ref _shutter); set => Volatile.Write(ref _shutter, (int)value); }
         /// <summary>What a command to the shutter waits for before the shutter arrives.</summary>
         public Func<Task> Moving { get; set; } = () => Task.CompletedTask;
         /// <summary>Asked for each command: not null = the shutter does not arrive, and why.</summary>
@@ -142,16 +141,12 @@ namespace OpenAstroAra.Test {
                 new TelescopeDto("t1", "Mount", EquipmentConnectionState.Connected, null,
                     new TelescopeStateDto("idle", null, null, Tracking: false, Parked: MountParked, AtHome: false)));
 
-            _dome.Setup(d => d.GetInfo()).Returns(() => new DomeInfo {
-                Connected = DomeConnected, DeviceId = DomeId, CanSetShutter = DomeConnected && DomeHasShutter,
-                ShutterStatus = DomeConnected ? Shutter : ShutterState.ShutterNone,
-            });
-            _dome.Setup(d => d.CloseShutter(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => MoveAsync("close", ShutterState.ShutterClosing, ShutterState.ShutterClosed, ct));
-            _dome.Setup(d => d.OpenShutter(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => MoveAsync("open", ShutterState.ShutterOpening, ShutterState.ShutterOpen, ct));
-            _dome.As<IDomeService>().Setup(d => d.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new DomeDto(DomeId, "Dome",
-                DomeConnected ? EquipmentConnectionState.Connected : DomeLost ? EquipmentConnectionState.Error : EquipmentConnectionState.Disconnected,
-                DomeConnected ? new DomeCapabilitiesDto(DomeHasShutter, false, false, false, false) : null, new DomeStateDto("idle", null, false, false, false)));
-            _dome.As<IDomeService>().Setup(d => d.AbortSlewAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            _dome.Setup(d => d.GetStatus()).Returns(() => DomeConnected
+                ? new DomeStatus(EquipmentConnectionState.Connected, "Dome", Shutter, CanSetShutter: DomeHasShutter)
+                : new DomeStatus(DomeLost ? EquipmentConnectionState.Error : EquipmentConnectionState.Disconnected));
+            _dome.Setup(d => d.CloseShutterAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => MoveAsync("close", DomeShutter.Closing, DomeShutter.Closed, ct));
+            _dome.Setup(d => d.OpenShutterAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => MoveAsync("open", DomeShutter.Opening, DomeShutter.Open, ct));
+            _dome.Setup(d => d.AbortSlewAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .Returns(() => {
                     Note("dome stop");
                     return Task.FromResult(Accepted);
@@ -178,7 +173,7 @@ namespace OpenAstroAra.Test {
         private bool _realStation;
 
         /// <summary>The daemon starts again: a new reaction that knows nothing of the old one.</summary>
-        public void Restart(Func<ISequencerService?>? sequencer = null, Func<IDomeMediator?>? dome = null, ITelescopeService? telescope = null,
+        public void Restart(Func<ISequencerService?>? sequencer = null, Func<IDomePort?>? dome = null, ITelescopeService? telescope = null,
                 IObservingConditionsService? station = null, Func<ICenteringService?>? centering = null) {
             Safety?.Dispose();
             _realStation = station is not null;
@@ -211,7 +206,7 @@ namespace OpenAstroAra.Test {
             };
         }
 
-        private async Task<bool> MoveAsync(string command, ShutterState onTheWay, ShutterState arrived, CancellationToken ct) {
+        private async Task MoveAsync(string command, DomeShutter onTheWay, DomeShutter arrived, CancellationToken ct) {
             Note(command);
             if (ShutterFails(command) is { } failure) {
                 throw failure;
@@ -219,7 +214,6 @@ namespace OpenAstroAra.Test {
             Shutter = onTheWay;
             await Moving().WaitAsync(ct);
             Shutter = arrived;
-            return true;
         }
 
         private async Task<OperationAcceptedDto> ParkAnswersAsync() {
