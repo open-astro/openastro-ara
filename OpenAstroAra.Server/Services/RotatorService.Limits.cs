@@ -33,7 +33,7 @@ namespace OpenAstroAra.Server.Services;
 /// while it turns: a rotator with an end stop of its own may go the other way round, and is stopped. Without limits none of
 /// this runs and the moves are the ones in the other two files.
 /// </summary>
-public sealed partial class RotatorService : IRotatorFraming {
+public sealed partial class RotatorService {
 
     // More steps than any range needs (358 degrees is 4): a rotator that reports "stopped" without turning ends here.
     private const int MaxSteps = 12;
@@ -64,7 +64,7 @@ public sealed partial class RotatorService : IRotatorFraming {
     internal RotatorRange? Limits => _profiles is null ? null : RotatorRange.From(_profiles.GetRigSetup());
 
     /// <summary>What a move asks for, in the terms the caller used.</summary>
-    private enum AskedAngle { Mechanical, Sky, Relative, Framing }
+    private enum AskedAngle { Mechanical, Sky, Framing }
 
     /// <summary><see cref="TargetDeg"/> is the mechanical angle to reach; null while that is not known, because the way
     /// the sky angle runs is not. Then <see cref="SkyDeg"/> is the sky angle that is wanted.</summary>
@@ -241,8 +241,8 @@ public sealed partial class RotatorService : IRotatorFraming {
         }
     }
 
-    // The sequencer's move: waits until the rotator stands at the target, and answers its angle.
-    private async Task<float> MoveWithinLimitsAsync(IRotatorDevice client, RotatorRange range, float asked, AskedAngle kind,
+    // The sequencer's move: waits until the rotator stands at the target.
+    private async Task MoveWithinLimitsAsync(IRotatorDevice client, RotatorRange range, float asked, AskedAngle kind,
             CancellationToken ct) {
         LimitedMove move;
         try {
@@ -253,7 +253,7 @@ public sealed partial class RotatorService : IRotatorFraming {
         // An angle the limits leave out is no fault of the rotator: the plan pauses with the reason.
         await TurnAsync(client, move, faultWhen: ex => ex is not RefusalException { Cause: var cause } || cause != RefusalCatalog.RotatorOutOfRange,
             waitAtTarget: true, ct).ConfigureAwait(false);
-        return ReportSettled(client, useMechanical: kind == AskedAngle.Mechanical);
+        ReportSettled(client);
     }
 
     private async Task TurnAsync(IRotatorDevice client, LimitedMove move, Func<Exception, bool> faultWhen, bool waitAtTarget,
@@ -368,10 +368,4 @@ public sealed partial class RotatorService : IRotatorFraming {
         }
         SendNext(client, new LimitedMove(range, targetDeg, 0, false, moveStamp, haltStamp), targetOnly: true);
     }
-
-    /// <inheritdoc/>
-    Task<float> IRotatorFraming.TurnToFramingAsync(float deltaDeg, CancellationToken ct) =>
-        LimitedRotator() is { } limited
-            ? MoveWithinLimitsAsync(limited.Client, limited.Range, deltaDeg, AskedAngle.Framing, ct)
-            : MoveRelative(deltaDeg, ct);
 }

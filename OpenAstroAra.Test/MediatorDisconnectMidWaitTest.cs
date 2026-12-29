@@ -99,7 +99,7 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.State == EquipmentConnectionState.Connected,
                 TimeSpan.FromSeconds(15), "rotator never connected");
 
-            var move = ((IRotatorMediator)svc).MoveMechanical(90f, CancellationToken.None);
+            var move = svc.MoveToMechanicalAsync(90f, CancellationToken.None);
             await Task.Delay(MidWait);
             Assert.That(move.IsCompleted, Is.False, "the wait is still confirming against the never-settling device");
             await svc.DisconnectAsync(null, CancellationToken.None);

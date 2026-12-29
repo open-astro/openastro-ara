@@ -17,7 +17,6 @@ using ASCOM.Common.Alpaca;
 using ASCOM.Common.DeviceInterfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
@@ -170,7 +169,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         Func<IFilterWheelPort?>? filterWheel = null,
         IFrameQualitySink? frameQuality = null,
         ISavedLightSink? savedLights = null,
-        Func<IRotatorMediator?>? rotator = null,
+        Func<IRotatorPort?>? rotator = null,
         Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? domeFollower = null,
         Func<IDewHeaterSwitch?>? dewHeater = null) {
         _domeFollower = domeFollower;
@@ -229,8 +228,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // wheel. Func<>: the filter-wheel mediator is registered after this service in Program.cs.
     private readonly Func<IFilterWheelPort?>? _filterWheel;
     // The rotator's mechanical angle at capture, for the ROTATOR card and the catalog — matching
-    // flats turn the camera back to it. Func<>: the rotator mediator is registered after this service.
-    private readonly Func<IRotatorMediator?>? _rotator;
+    // flats turn the camera back to it. Func<>: the rotator is registered after this service.
+    private readonly Func<IRotatorPort?>? _rotator;
     // #1689 — waits for the dome to reach the scope before a light, while the dome follows the mount.
     private readonly Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? _domeFollower;
     // #1545 — the plan's Dew Heater step: Alpaca has the camera's heater on a switch of its own. Func<> for the
@@ -307,20 +306,17 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     }
 
     // Snapshotted after readout like the focuser: the rotator does not move during an exposure.
+    // Null when nobody knows the angle, so ROTATOR is omitted and the catalog column stays null.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Recording rotator angle is best-effort metadata; a mediator/transport fault must not fail a capture whose image is already downloaded. Log-and-recover boundary.")]
-    private double? ReadRotatorMechanical() {
+        Justification = "Recording rotator angle is best-effort metadata; a rotator fault must not fail a capture whose image is already downloaded. Log-and-recover boundary.")]
+    internal double? ReadRotatorMechanical() {
         try {
-            return RotatorMechanicalFrom(_rotator?.Invoke()?.GetInfo());
+            return _rotator?.Invoke()?.GetMechanicalAngle();
         } catch (Exception ex) {
             LogRotatorSnapshotFailed(ex);
             return null;
         }
     }
-
-    // Null when no rotator is connected, so ROTATOR is omitted and the catalog column stays null.
-    internal static double? RotatorMechanicalFrom(RotatorInfo? info) =>
-        info is { Connected: true } && float.IsFinite(info.MechanicalPosition) ? info.MechanicalPosition : null;
 
     // The set-point the cooler was regulating to, or null when it was off (or there is none):
     // SetCCDTemperature still reads back the last target with the cooler off, and flats must

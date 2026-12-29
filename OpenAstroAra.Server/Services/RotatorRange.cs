@@ -15,8 +15,6 @@
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Globalization;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -140,13 +138,4 @@ internal readonly record struct RotatorRange(double MinDeg, double MaxDeg) {
         var up = Wrap(angleDeg - MinDeg);
         return up > SpanDeg + (360 - SpanDeg) / 2 ? up - 360 : up;
     }
-}
-
-/// <summary>What the rotator service offers a framing: the same frame can be reached at two angles.</summary>
-internal interface IRotatorFraming {
-    /// <summary>Turns the camera by <paramref name="deltaDeg"/> on the sky, for a frame that is as good turned by 180
-    /// degrees. No limits: the relative move, unchanged. With limits: the shorter of the two that stays in the range.</summary>
-    /// <exception cref="OpenAstroAra.Equipment.Equipment.MyRotator.RotatorRangeException">Neither angle is allowed, or the
-    /// rotator's angle cannot be read.</exception>
-    Task<float> TurnToFramingAsync(float deltaDeg, CancellationToken ct);
 }

@@ -53,6 +53,7 @@ namespace OpenAstroAra.Test {
         [TestCase("SafetyMonitor")]
         [TestCase("Switch")]
         [TestCase("Focuser")]
+        [TestCase("Rotator")]
         [TestCase("Dome")]
         [TestCase("Camera")]
         [TestCase("FilterWheel")]

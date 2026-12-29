@@ -49,7 +49,7 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly MainCameraPointingSolver _solver;
-    private readonly Func<IRotatorMediator?> _rotator;
+    private readonly Func<IRotatorPort?> _rotator;
 
     public VerifyPositionService(
             IProfileService profileService,
@@ -63,7 +63,7 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
             filterWheel, profileStore, camera)) {
     }
 
-    public VerifyPositionService(MainCameraPointingSolver solver, Func<IRotatorMediator?>? rotator = null) {
+    public VerifyPositionService(MainCameraPointingSolver solver, Func<IRotatorPort?>? rotator = null) {
         _solver = solver;
         _rotator = rotator ?? (() => null);
     }
@@ -111,22 +111,22 @@ public sealed class VerifyPositionService : IVerifyPositionService, IDisposable 
             // The sequencer pauses on this type, so the throw sites stay; Check words it for the person at the mount.
             throw new RefusalException(RefusalCatalog.StorageUnavailable, ex.Message);
         }
-        return Describe(result, mount, intended, exposure, SyncRotator(result, _rotator()));
+        return Describe(result, mount, intended, exposure, await SyncRotatorAsync(result, _rotator(), ct).ConfigureAwait(false));
     }
 
     /// <summary>#1650 — syncs a connected, still rotator to a good solve's position angle; the angle
     /// synced to, or null when nothing was (a refused sync is logged). Internal static for tests.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort side step: a rotator sync that throws (driver or HTTP error) must not lose the good solve the caller asked for; logged and reported as no sync. CA1031's log-and-recover boundary applies.")]
-    internal static double? SyncRotator(PlateSolveResult result, IRotatorMediator? rotator) {
+    internal static async Task<double?> SyncRotatorAsync(PlateSolveResult result, IRotatorPort? rotator, CancellationToken ct) {
         if (!result.Success || result.Coordinates is null || !double.IsFinite(result.PositionAngle)
-                || rotator?.GetInfo() is not { Connected: true, IsMoving: false }) {
+                || rotator is not { IsConnected: true }) {
             return null;
         }
         try {
-            rotator.Sync((float)result.PositionAngle);
+            await rotator.SyncSkyAsync((float)result.PositionAngle, ct).ConfigureAwait(false);
             return result.PositionAngle;
-        } catch (Exception ex) {
+        } catch (Exception ex) when (!ct.IsCancellationRequested) {
             // The check's answer matters more than the rotator's sync: keep it.
             Logger.Warning($"Verify Position: the rotator refused the sync to {result.PositionAngle:0.##}°: {ex.Message}");
             return null;

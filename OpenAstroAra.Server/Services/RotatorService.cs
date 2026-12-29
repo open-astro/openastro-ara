@@ -27,8 +27,8 @@ namespace OpenAstroAra.Server.Services;
 /// connects to a discovered Alpaca Rotator, serves its live runtime (state + mechanical/sky angle)
 /// over the §6 REST surface, and rotates it via <see cref="MoveAsync"/> (a §60.5 202-Accepted
 /// background operation). Its lifecycle (generation supersede, §32.4 background-refresh cache,
-/// Halt-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). REST-only — the <c>IRotatorMediator</c>
-/// unification is the follow-up.
+/// Halt-before-disconnect) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011). What a plan and the daemon's
+/// own routines ask of it is in RotatorService.Sequencer.cs.
 /// </summary>
 public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
@@ -289,16 +289,19 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         readError = null;
         try { moving = c.IsMoving; } catch (Exception) { moving = false; }
         double? mechanical;
-        try { mechanical = c.MechanicalPosition; } catch (Exception) { mechanical = null; }
+        try { mechanical = Known(c.MechanicalPosition); } catch (Exception) { mechanical = null; }
         double? sky;
         // Position is the essential read: a streak of failures is a degraded fault (§42.3 second channel).
-        try { sky = c.Position; }
+        try { sky = Known(c.Position); }
         catch (ASCOM.NotImplementedException) { sky = null; } // not a fault: the driver has no Position
         catch (Exception ex) { sky = null; readError = ex.Message; }
         bool reverse;
         try { reverse = c.Reverse; } catch (Exception) { reverse = false; }
         return new RotatorStateDto(moving ? "moving" : "idle", mechanical, sky, reverse);
     }
+
+    // NaN is a driver's way to say that it has no angle now.
+    private static double? Known(float angleDeg) => float.IsFinite(angleDeg) ? angleDeg : null;
 
     // Whether the rotator supports the Reverse property and its minimum step size in degrees.
     // Per-field tolerant — an unsupported property yields a safe default rather than failing the connect.
@@ -333,7 +336,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     }
 
     // §42.2 — one best-effort re-issue of the same move before the drift fault fires.
-    // Deliberately a raw device call (not the REST/mediator move paths, whose Command()
+    // Deliberately a raw device call (not the move paths of REST or a plan, whose Command()
     // recording would restart the episode and erase the one-recommand budget); the watch
     // already re-armed its settle window.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
