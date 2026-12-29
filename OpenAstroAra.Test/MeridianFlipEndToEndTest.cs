@@ -1592,6 +1592,28 @@ namespace OpenAstroAra.Test {
             Assert.That(failure.Message.Contains("The guider is stopped", StringComparison.Ordinal), Is.EqualTo(moment != "announce"));
         }
 
+        // #2409 — the pause of that Stop Mount has no clock. A Resume that is held because the mount does not track gives the run back
+        // to the usual rule: a countdown, which a sign of the person starts again.
+        [Test]
+        public async Task A_Resume_that_is_held_after_a_Stop_Mount_during_the_meridian_wait_has_a_countdown_that_a_sign_starts_again() {
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(-20)) {
+                PauseMinutes = 5, StallAfterFrame = 1, StallUntil = TimeSpan.FromSeconds(-30), FirstFlipConfirmed = true, UnattendedShutdown = true,
+            });
+            await night.StartAsync();
+            await night.WaitForAsync(s => s.ReasonText?.StartsWith("Passing meridian", StringComparison.Ordinal) == true, "the run to report the meridian wait");
+            await night.PressStopMountAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            Assert.That(night.Shutdown!.IsCountingDown, Is.False, "precondition");
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            var held = await night.RunStateAsync();
+            Assert.That(held.CurrentInstructionDescription, Does.StartWith("The mount is not tracking after the failed meridian flip"), "precondition: the Resume was held");
+            Assert.That(night.Shutdown.IsCountingDown, Is.True);
+
+            night.Shutdown.NotifyUserActivity("notification.dismiss");
+            Assert.That(night.Shutdown.IsCountingDown, Is.True);
+        }
+
         // The other way round: nobody is there when a reaction of the daemon stops the mount, so the clock runs as after any failed flip.
         [Test]
         public async Task A_flip_that_a_reaction_stopped_starts_the_shutdown_clock() {

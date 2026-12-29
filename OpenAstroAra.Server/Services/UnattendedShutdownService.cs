@@ -33,9 +33,12 @@ namespace OpenAstroAra.Server.Services;
 /// mount in safe rest; a <c>WaitForUser</c> prompt the plan asked for does not
 /// count), this service starts a countdown (profile
 /// <c>safety.unattended_shutdown_wait_minutes</c>, default 30). Any sign of the
-/// user coming back cancels it; if the full window elapses unattended, the rig
-/// is put to bed gracefully so a sleeping user's equipment doesn't sit powered
-/// and cold all night.
+/// user coming back starts the full window again, for as long as the run still
+/// waits because of the failure (#2409): one tap must not leave the rig
+/// powered all night. If the full window elapses unattended, the rig is put to
+/// bed gracefully so a sleeping user's equipment doesn't sit powered and cold
+/// all night. A notice comes 5 minutes before. After a shutdown that ran to its
+/// end only a new pause starts a countdown.
 ///
 /// What counts as "the user came back" (per the playbook): dismissing or
 /// marking-read a notification, any explicit sequence lifecycle command, an
@@ -81,14 +84,18 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
 
     private readonly TimeProvider _time;
     private readonly object _lock = new();
-    // True from the first failure until the user shows up (or a countdown finds the run no longer waiting).
-    // Further failures in that period join the first one's clock, or its finished ladder, instead of
-    // starting their own: a rig that keeps failing must still be put to bed once.
-    private bool _periodOpen;
+    // Non-null from the first failure until the run no longer waits. Further failures in that period join the
+    // first one's clock, or its finished ladder, instead of starting their own: a rig that keeps failing must
+    // still be put to bed once.
+    private Period? _period;
     private DateTimeOffset _shutdownAt;
+    // The daemon stops: nothing starts any more.
+    private bool _stopped;
     // Non-null while a countdown is pending. One at a time: a second
     // awaiting-user entry while a countdown is already running joins it (the
     // first failure started the clock; the user is equally absent for both).
+    [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+        Justification = "Dispose ends the countdown through EndForGood, which cancels and disposes it.")]
     private CancellationTokenSource? _pending;
     // True from the moment an elapsed countdown disarms itself until its ladder
     // finishes. A second awaiting-user entry in that window is dropped: the
@@ -100,8 +107,24 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "Owned by CountdownAsync, which disposes its local reference in a finally after nulling this field; disposing here would race that owner.")]
     private CancellationTokenSource? _ladderCts;
+    // The newest countdown. It waits for the one before it, whose abandoned ladder may still finish its step.
     private Task? _worker;
-    private Guid _sequenceId;
+    // The "soon" notice of the pending countdown. It is taken back with it: its time is then no longer true.
+    private Task<Guid?>? _soonNotice;
+
+    /// <summary>One wait of a run for the person because of a failure. Read and written under <see cref="_lock"/>.</summary>
+    private sealed class Period(Guid sequenceId, Guid runId) {
+        public Guid SequenceId { get; } = sequenceId;
+        public Guid RunId { get; } = runId;
+        /// <summary>The failures that joined: an answer about the run from before the last one is out of date.</summary>
+        public int Joined { get; set; }
+        /// <summary>A wait too short for a notice 5 minutes before its end had its notice.</summary>
+        public bool ToldOfShortWait { get; set; }
+        /// <summary>The ladder ran to its end: the rig is in bed.</summary>
+        public bool ShutDown { get; set; }
+        /// <summary>A sign of the person came after that.</summary>
+        public bool Answered { get; set; }
+    }
 
     // ─── test seams (the ClientSessionService knob pattern) ───
     /// <summary>Maps the profile's wait_minutes to the actual delay; tests compress it.</summary>
@@ -120,6 +143,13 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
 
     /// <summary>The wait when the profile cannot be read; the same as a new profile's default.</summary>
     internal const int DefaultWaitMinutes = 30;
+
+    /// <summary>#2409 — how long before the shutdown its notice comes.</summary>
+    internal static readonly TimeSpan NoticeBefore = TimeSpan.FromMinutes(5);
+
+    /// <summary>#2409 — a wait that is no longer than <see cref="NoticeBefore"/> gets its notice this long after the sign of
+    /// the person: a Resume, Stop or Abort has ended the wait by then, and nothing is said.</summary>
+    internal static readonly TimeSpan ShortWaitNoticeAfter = TimeSpan.FromSeconds(10);
 
     public UnattendedShutdownService(
             IProfileStore? profiles = null,
@@ -161,14 +191,45 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     }
 
     /// <summary>
-    /// A run just suspended awaiting the user — start the countdown (no-op when
+    /// A run just suspended awaiting the user — start the countdown (no clock when
     /// the profile disables the shutdown, or a countdown is already pending).
     /// Called from the engine thread (SequencerService.OnPauseEntered), so it
     /// must return fast: the wait runs on a background task.
     /// </summary>
+    /// <param name="sequenceId">The sequence of the run.</param>
+    /// <param name="runId">The run.</param>
+    /// <param name="newPause">False = the run never went on since its last pause: after a finished shutdown that starts
+    /// nothing (#2409).</param>
+    public void NotifyRunPausedAwaitingUser(Guid sequenceId, Guid runId, bool newPause = true) {
+        var wait = ReadWait();
+        DateTimeOffset at;
+        lock (_lock) {
+            if (_stopped) return;
+            if (_period is { } open) {
+                open.Joined++;
+                // The first failure already started the clock (or its ladder already put the rig to bed), and the
+                // user is equally absent for every later one. After the ladder it takes a sign of the user and a
+                // new pause.
+                if (_pending is not null || _executing || (open.ShutDown && !(open.Answered && newPause))) return;
+            }
+            // Also with the shutdown off: once it is turned on, a sign of the user starts the clock of this wait.
+            _period = new Period(sequenceId, runId);
+            if (wait is null) {
+                LogCountdownDisabled(sequenceId);
+                return;
+            }
+            StartCountdownLocked(_period, wait.Value, first: true);
+            at = _shutdownAt;
+        }
+        LogCountdownStarted(sequenceId, runId, wait.Value);
+        _ = PostNoticeAsync(sequenceId, "Unattended shutdown scheduled",
+            $"The sequence needs you. If nobody responds, the equipment will be shut down at {Clock(at)}.");
+    }
+
+    /// <summary>The profile's wait, or null when the unattended shutdown is off.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown/countdown.")]
-    public void NotifyRunPausedAwaitingUser(Guid sequenceId, Guid runId) {
+    private TimeSpan? ReadWait() {
         SafetyPoliciesDto? safety = null;
         try {
             safety = _profiles?.GetSafetyPolicies();
@@ -178,87 +239,199 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
             // (the safe direction for an unattended failure) with the default wait.
             LogPolicyReadFailed(ex);
         }
-        if (safety is { UnattendedShutdownEnabled: false }) {
-            LogCountdownDisabled(sequenceId);
-            return;
-        }
-        var wait = WaitFromMinutes(Math.Max(1, safety?.UnattendedShutdownWaitMinutes ?? DefaultWaitMinutes));
-
-        DateTimeOffset at;
-        lock (_lock) {
-            // The first failure already started the clock (or its ladder already put the rig to bed), and the
-            // user is equally absent for every later one. Only user activity starts a new period.
-            if (_periodOpen) return;
-            _periodOpen = true;
-            var cts = new CancellationTokenSource();
-            _pending = cts;
-            _sequenceId = sequenceId;
-            at = _shutdownAt = _time.GetUtcNow() + wait;
-            _worker = Task.Run(() => CountdownAsync(sequenceId, runId, wait, cts), CancellationToken.None);
-        }
-        LogCountdownStarted(sequenceId, runId, wait);
-        _ = AnnounceCountdownAsync(sequenceId, at);
+        return safety is { UnattendedShutdownEnabled: false }
+            ? null
+            : WaitFromMinutes(Math.Max(1, safety?.UnattendedShutdownWaitMinutes ?? DefaultWaitMinutes));
     }
 
-    private void ClosePeriod() {
-        lock (_lock) { _periodOpen = false; }
+    private CancellationTokenSource StartCountdownLocked(Period period, TimeSpan wait, bool first) {
+        var cts = new CancellationTokenSource();
+        var token = cts.Token; // here: a sign of the user may dispose the source before the task runs
+        var at = _shutdownAt = _time.GetUtcNow() + wait;
+        var before = _worker;
+        _pending = cts;
+        _worker = Task.Run(() => CountdownAsync(period, wait, at, first, before, cts, token), CancellationToken.None);
+        return cts;
     }
+
+    private static string Clock(DateTimeOffset at) =>
+        at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort notice: failing to post it must not affect the countdown.")]
-    private async Task AnnounceCountdownAsync(Guid sequenceId, DateTimeOffset at) {
+    private async Task<Guid?> PostNoticeAsync(Guid sequenceId, string title, string message) {
         try {
-            if (_notifications is null) return;
+            if (_notifications is null) return null;
+            var id = Guid.NewGuid();
             await _notifications.CreateAsync(new NotificationDto(
-                Id: Guid.NewGuid(),
+                Id: id,
                 PostedUtc: DateTimeOffset.UtcNow,
                 Severity: NotificationSeverity.Warning,
                 Category: NotificationCategory.Safety,
-                Title: "Unattended shutdown scheduled",
-                Message: $"The sequence needs you. If nobody responds, the equipment will be shut down at {at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.",
+                Title: title,
+                Message: message,
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,
                 Payload: null,
                 RelatedEntityType: "sequence",
                 RelatedEntityId: sequenceId.ToString()), CancellationToken.None).ConfigureAwait(false);
+            return id;
         } catch (Exception ex) {
             LogStepFailed("countdown-notification", ex);
+            return null;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort: a notice that cannot be taken back must not affect the countdown.")]
+    private async Task TakeNoticeBackAsync(Task<Guid?> notice) {
+        try {
+            // Yields first: the caller holds the lock.
+            if (await notice.ConfigureAwait(ConfigureAwaitOptions.ForceYielding) is { } id && _notifications is not null) {
+                await _notifications.DismissAsync(id, new NotificationActionRequestDto("countdown-ended"), CancellationToken.None).ConfigureAwait(false);
+            }
+        } catch (Exception ex) {
+            LogStepFailed("countdown-notification-dismiss", ex);
         }
     }
 
     /// <summary>
     /// Evidence the user is back (an explicit API command, a notification
-    /// dismiss/mark-read, a fresh WS connection, a §27 connect). Cancels any
-    /// pending countdown; harmless when none is running.
+    /// dismiss/mark-read, a fresh WS connection, a §27 connect). Starts the full
+    /// wait again when the run still waits because of a failure (#2409), and
+    /// ends the countdown when it does not; harmless when none is running.
+    /// Several commands call this before they change the run: whatever ends the
+    /// wait calls again after it (<see cref="NotifyRunEnded"/> for a run that ends).
     /// </summary>
     public void NotifyUserActivity(string source) {
-        CancellationTokenSource? toCancel;
-        CancellationTokenSource? toAbandon;
-        Guid cancelledSequenceId;
-        lock (_lock) {
-            toCancel = _pending;
-            _pending = null;
-            _periodOpen = false;
-            cancelledSequenceId = _sequenceId;
-            toAbandon = _executing ? _ladderCts : null;
+        while (true) {
+            Period? period;
+            int joined;
+            lock (_lock) {
+                if (_stopped || _period is null) return;
+                period = _period;
+                joined = period.Joined;
+                if (period.ShutDown) {
+                    period.Answered = true; // the rig is in bed: only a new pause starts a countdown
+                    return;
+                }
+            }
+            // The sequencer and the profile are asked outside the lock: the sequencer has locks of its own.
+            var waits = StillWaits(period);
+            var wait = waits ? ReadWait() : null;
+
+            CancellationTokenSource? ended;
+            CancellationTokenSource? abandoned;
+            CancellationTokenSource? started = null;
+            lock (_lock) {
+                if (_stopped) return;
+                if (!ReferenceEquals(_period, period) || period.ShutDown || period.Joined != joined) {
+                    continue; // a failure or the end of the ladder came meanwhile: ask again
+                }
+                (ended, abandoned) = TakeRunningLocked();
+                if (wait is not null) {
+                    started = StartCountdownLocked(period, wait.Value, first: false);
+                } else if (!waits) {
+                    _period = null;
+                }
+            }
+            End(source, period.SequenceId, ended, abandoned);
+            if (started is not null) {
+                LogCountdownStartedAgain(source, period.SequenceId, wait!.Value);
+                // The wait may have ended after the question above, and its own call may have come before this countdown.
+                if (!StillWaits(period)) {
+                    EndCountdown(source, period, started, joined);
+                }
+            }
+            return;
         }
-        if (toCancel is not null) {
-            LogCountdownCancelled(source, cancelledSequenceId);
+    }
+
+    /// <summary>#2409 — the run ended (Stop, Abort, or the daemon's own stop), so nobody is waited for. A ladder that already
+    /// puts the rig to bed goes on.</summary>
+    public void NotifyRunEnded(Guid runId) {
+        Period? period;
+        CancellationTokenSource? pending;
+        int joined;
+        lock (_lock) {
+            period = _period;
+            pending = _pending;
+            joined = period?.Joined ?? 0;
+        }
+        if (period?.RunId == runId && pending is not null) {
+            EndCountdown("run-ended", period, pending, joined);
+        }
+    }
+
+    /// <summary>End Night, or the daemon stops: the countdown ends, or its ladder is abandoned, and nothing starts again.</summary>
+    public void EndForGood(string source) => EndForGood(source, stopped: false);
+
+    private void EndForGood(string source, bool stopped) {
+        CancellationTokenSource? ended;
+        CancellationTokenSource? abandoned;
+        Guid sequenceId;
+        lock (_lock) {
+            _stopped |= stopped;
+            sequenceId = _period?.SequenceId ?? Guid.Empty;
+            _period = null;
+            (ended, abandoned) = TakeRunningLocked();
+        }
+        End(source, sequenceId, ended, abandoned);
+    }
+
+    // Not when another countdown took its place, or a failure joined it since the run was asked: that one is owed its clock.
+    private void EndCountdown(string source, Period period, CancellationTokenSource countdown, int joined) {
+        lock (_lock) {
+            if (!ReferenceEquals(_pending, countdown) || period.Joined != joined) return;
+            TakePendingLocked();
+            _period = null;
+        }
+        End(source, period.SequenceId, countdown, abandoned: null);
+    }
+
+    /// <summary>#2409 — the person turned the shutdown off during the countdown: nothing is announced or shut down. The period
+    /// stays open, so a sign of the user starts the clock once it is on again.</summary>
+    private bool EndIfTurnedOff(Period period, CancellationTokenSource ownCts) {
+        if (ReadWait() is not null) return false;
+        lock (_lock) {
+            if (!ReferenceEquals(_pending, ownCts)) return true;
+            TakePendingLocked();
+        }
+        End("turned-off", period.SequenceId, ownCts, abandoned: null);
+        return true;
+    }
+
+    private (CancellationTokenSource? Ended, CancellationTokenSource? Abandoned) TakeRunningLocked() =>
+        (TakePendingLocked(), _executing ? _ladderCts : null);
+
+    private CancellationTokenSource? TakePendingLocked() {
+        var pending = _pending;
+        _pending = null;
+        if (_soonNotice is { } notice) {
+            _soonNotice = null;
+            _ = TakeNoticeBackAsync(notice);
+        }
+        return pending;
+    }
+
+    private void End(string source, Guid sequenceId, CancellationTokenSource? ended, CancellationTokenSource? abandoned) {
+        if (ended is not null) {
+            LogCountdownCancelled(source, sequenceId);
             try {
-                toCancel.Cancel();
+                ended.Cancel();
             } finally {
-                toCancel.Dispose();
+                ended.Dispose();
             }
         }
-        if (toAbandon is not null) {
+        if (abandoned is not null) {
             // The user came back MID-LADDER (the teardown can run ~30 min
             // through the cooler ramp). Abandon the remaining steps so the
             // ladder never takes equipment down underneath a user who is now
             // driving it — the in-flight step finishes, nothing further runs.
-            LogLadderAbandoned(source, cancelledSequenceId);
+            LogLadderAbandoned(source, sequenceId);
             try {
-                toAbandon.Cancel();
+                abandoned.Cancel();
             } catch (ObjectDisposedException) {
                 // The ladder finished (and disposed its CTS) in this instant —
                 // there is nothing left to abandon.
@@ -266,15 +439,65 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         }
     }
 
+    /// <summary>Whether the run still waits for the person because of a failure. Yes when it cannot be asked: the end of the
+    /// countdown asks again, and does nothing without an answer.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown/countdown.")]
-    private async Task CountdownAsync(Guid sequenceId, Guid runId, TimeSpan wait, CancellationTokenSource ownCts) {
-        LeftMoves.Leave();
+    private bool StillWaits(Period period) {
         try {
-            await Task.Delay(wait, ownCts.Token).ConfigureAwait(false);
+            return _sequencerResolver?.Invoke()?.WaitsBecauseOfFailure(period.SequenceId, period.RunId) == true;
+        } catch (Exception ex) {
+            LogRunNotAsked(period.SequenceId, ex);
+            return true;
+        }
+    }
+
+    /// <summary>#2409 — tells the person of the shutdown while there is still time. Nothing is said when the countdown ended or
+    /// the run went on.</summary>
+    private async Task TellOfTheShutdownAsync(Period period, TimeSpan wait, DateTimeOffset at, CancellationTokenSource ownCts) {
+        if (!StillWaits(period)) return;
+        var notice = new TaskCompletionSource<Guid?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) {
+            if (!ReferenceEquals(_pending, ownCts)) return;
+            if (wait <= NoticeBefore) {
+                // Closing the notice is a sign of the person too, and the next one would come at once.
+                if (period.ToldOfShortWait) return;
+                period.ToldOfShortWait = true;
+            }
+            _soonNotice = notice.Task;
+        }
+        notice.SetResult(await PostNoticeAsync(period.SequenceId, "Unattended shutdown soon",
+            $"The sequence still needs you. The equipment will be shut down at {Clock(at)}. Touch anything in the app, for example close this notice, to get more time.")
+            .ConfigureAwait(false));
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown/countdown.")]
+    private async Task CountdownAsync(Period period, TimeSpan wait, DateTimeOffset at, bool first, Task? before,
+            CancellationTokenSource ownCts, CancellationToken token) {
+        LeftMoves.Leave();
+        var (sequenceId, runId) = (period.SequenceId, period.RunId);
+        try {
+            var left = wait;
+            // A short first wait was announced a moment ago.
+            if (wait > NoticeBefore || !first) {
+                var until = wait > NoticeBefore ? wait - NoticeBefore : wait < ShortWaitNoticeAfter ? wait : ShortWaitNoticeAfter;
+                await Task.Delay(until, _time, token).ConfigureAwait(false);
+                left -= until;
+                if (EndIfTurnedOff(period, ownCts)) return;
+                _ = TellOfTheShutdownAsync(period, wait, at, ownCts);
+            }
+            await Task.Delay(left, _time, token).ConfigureAwait(false);
         } catch (OperationCanceledException) {
             return; // the user came back
+        } finally {
+            // An abandoned ladder still finishes its step: no second one beside it, and a stop of the daemon waits for it.
+            if (before is not null) {
+                await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
         }
+
+        if (EndIfTurnedOff(period, ownCts)) return;
 
         // The window elapsed. Disarm the pending slot but hold _executing so a
         // later awaiting-user entry can NOT start a second countdown while this
@@ -293,6 +516,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
             }
             _pending.Dispose();
             _pending = null;
+            _soonNotice = null; // its time came true
             _executing = true;
             ladderCts = new CancellationTokenSource();
             _ladderCts = ladderCts;
@@ -301,14 +525,16 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         try {
             // Re-verify the run is STILL awaiting the user: a resume/abort that
             // raced the timer's last tick (or any path that didn't route through
-            // NotifyUserActivity) must not shut a now-running rig down.
+            // NotifyUserActivity) must not shut a now-running rig down. Nor a
+            // run that a Stop Mount holds since the last tick: the notice asks
+            // the same question, so no shutdown comes without one (#2409).
             try {
-                var state = _sequencerResolver?.Invoke() is { } seq
-                    ? await seq.GetRunStateAsync(sequenceId, CancellationToken.None).ConfigureAwait(false)
-                    : null;
-                if (state is null || state.RunId != runId || state.State != SequenceRunState.PausedAwaitingUser) {
+                var seq = _sequencerResolver?.Invoke();
+                var state = seq is null ? null : await seq.GetRunStateAsync(sequenceId, CancellationToken.None).ConfigureAwait(false);
+                if (state is null || state.RunId != runId || state.State != SequenceRunState.PausedAwaitingUser
+                        || !seq!.WaitsBecauseOfFailure(sequenceId, runId)) {
                     LogCountdownStale(sequenceId, state?.State);
-                    ClosePeriod(); // nobody is owed: the next failure is a new one
+                    ClosePeriod(period); // nobody is owed: the next failure is a new one
                     return;
                 }
             } catch (Exception ex) {
@@ -317,11 +543,13 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
                 // escalation already made the failure loud); a wrong shutdown
                 // tears down a rig that resumed imaging.
                 LogStateRecheckFailed(sequenceId, ex);
-                ClosePeriod();
+                ClosePeriod(period);
                 return;
             }
 
-            await ExecuteShutdownAsync(sequenceId, ladderCts.Token).ConfigureAwait(false);
+            if (await ExecuteShutdownAsync(sequenceId, ladderCts.Token).ConfigureAwait(false)) {
+                EndPeriodAfterShutdown(period);
+            }
         } finally {
             lock (_lock) {
                 _executing = false;
@@ -331,6 +559,30 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         }
     }
 
+    // Not when a sign of the user started the clock again meanwhile: that countdown asks for itself.
+    private void ClosePeriod(Period period) {
+        lock (_lock) {
+            if (ReferenceEquals(_period, period) && _pending is null) {
+                _period = null;
+            }
+        }
+    }
+
+    /// <summary>The rig is in bed. A sign of the user during the last step had nothing left to stop, so the countdown it
+    /// started ends too.</summary>
+    private void EndPeriodAfterShutdown(Period period) {
+        CancellationTokenSource? ended = null;
+        lock (_lock) {
+            _executing = false; // with the line below: a failure after this one is not part of the ladder
+            period.ShutDown = true;
+            if (ReferenceEquals(_period, period) && _pending is not null) {
+                period.Answered = true;
+                (ended, _) = TakeRunningLocked();
+            }
+        }
+        End("shutdown-done", period.SequenceId, ended, abandoned: null);
+    }
+
     /// <summary>
     /// The §58.12 ladder, run through the shared <see cref="ShutdownLadder"/>. Every step is
     /// best-effort: a dead device mid-ladder must not stop the remaining equipment from being put to
@@ -338,11 +590,11 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     /// mid-ladder cancels it, and the teardown must never continue underneath
     /// a user who just came back and started driving the rig (the resumed
     /// sequence believes it is Running; disconnecting its camera under it is a
-    /// race, not safety). The in-flight step always finishes.
+    /// race, not safety). The in-flight step always finishes. False = it was abandoned.
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown/countdown.")]
-    internal async Task ExecuteShutdownAsync(Guid sequenceId, CancellationToken abandon = default) {
+    internal async Task<bool> ExecuteShutdownAsync(Guid sequenceId, CancellationToken abandon = default) {
         LogShutdownStarted(sequenceId);
         var summary = new System.Text.StringBuilder();
         var abandoned = false;
@@ -373,7 +625,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         if (!Abandoned()) {
             var warm = await _ladder.WarmCoolerAsync(abandon).ConfigureAwait(false);
             summary.Append(warm.Text);
-            if (warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled) && !Abandoned()) {
+            if (!Abandoned() && warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled)) {
                 summary.Append((await _ladder.DisconnectCameraAsync().ConfigureAwait(false)).Text);
             }
         }
@@ -410,6 +662,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         } catch (Exception ex) {
             LogStepFailed("summary-notification", ex);
         }
+        return !abandoned;
     }
 
     // IHostedService — nothing to start; on daemon shutdown cancel a pending
@@ -417,12 +670,12 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     Task IHostedService.StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     Task IHostedService.StopAsync(CancellationToken cancellationToken) {
-        // A deliberate daemon stop counts as attention: cancel a still-pending
+        // A deliberate daemon stop starts nothing again: cancel a still-pending
         // countdown AND abandon an in-flight ladder at its next step boundary
         // (an abandoned mid-ramp cooler stays ON at its set-point — the camera
         // keeps its own TEC powered across the daemon exiting, so this is no
         // worse than ARA never having started the warm-up).
-        NotifyUserActivity("daemon-shutdown");
+        EndForGood("daemon-shutdown", stopped: true);
         Task? worker;
         lock (_lock) { worker = _worker; }
         // Then await the worker inside the host's shutdown window (mirroring
@@ -444,13 +697,19 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
         }
     }
 
-    public void Dispose() => NotifyUserActivity("dispose");
+    public void Dispose() => EndForGood("dispose", stopped: true);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN countdown started for sequence {SequenceId} run {RunId}: {Wait} unattended before the rig is put to bed")]
     private partial void LogCountdownStarted(Guid sequenceId, Guid runId, TimeSpan wait);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN countdown cancelled — user activity via {Source} (sequence {SequenceId})")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN countdown cancelled — {Source} (sequence {SequenceId})")]
     private partial void LogCountdownCancelled(string source, Guid sequenceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN countdown starts again — user activity via {Source}, sequence {SequenceId} still waits: {Wait} unattended before the rig is put to bed")]
+    private partial void LogCountdownStartedAgain(string source, Guid sequenceId, TimeSpan wait);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "UNATTENDED_SHUTDOWN could not ask whether sequence {SequenceId} still waits — the countdown goes on")]
+    private partial void LogRunNotAsked(Guid sequenceId, Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "UNATTENDED_SHUTDOWN ladder abandoned mid-flight — user activity via {Source} (sequence {SequenceId}); remaining steps skipped")]
     private partial void LogLadderAbandoned(string source, Guid sequenceId);
@@ -458,7 +717,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN disabled by profile — no countdown for sequence {SequenceId}")]
     private partial void LogCountdownDisabled(Guid sequenceId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN countdown for sequence {SequenceId} expired but the run is no longer awaiting the user (state {State}) — no action")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "UNATTENDED_SHUTDOWN countdown for sequence {SequenceId} expired but the run no longer awaits the user because of a failure (state {State}) — no action")]
     private partial void LogCountdownStale(Guid sequenceId, SequenceRunState? state);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "UNATTENDED_SHUTDOWN could not re-verify the run state for sequence {SequenceId} — declining to shut down")]

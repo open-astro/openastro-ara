@@ -8838,7 +8838,7 @@ Triggers from **any** urgent-severity equipment-impacting failure where the sequ
 
 **The countdown:** when an urgent failure fires and the sequence enters `paused_awaiting_user` state, server starts a 30-minute countdown (profile `unattended_shutdown_wait_minutes`; new profiles default to 30, stored ones keep their value), and posts a notice with the time the rig shuts down. A step the plan asked for (`WaitForUser`) does not start it, and further failures before the user shows up join the same countdown (or the ladder that already ran) instead of starting another.
 
-What resets the countdown (= "user has come back"):
+What starts the full wait again (= "user has come back"), for as long as the run still waits because of the failure (#2409):
 - User acknowledges the urgent notification via WILMA (tap [Acknowledge])
 - User issues any explicit API command (resume / abort / skip / Stop Mount / emergency stop / equipment control)
 - User opens a new WebSocket connection from any WILMA device
@@ -8847,6 +8847,8 @@ What does NOT count as user attention:
 - WILMA polling `/state` in the background
 - Pre-existing WebSocket connections that have been quiet (heartbeat pings only)
 - Background automated processes
+
+A restart is silent. One notice comes 5 minutes before the shutdown (with a wait of 5 minutes or less: shortly after the first restart, once until the run pauses anew). Resume, Stop and Abort end the wait, and no countdown is left. A pause by a person, a `WaitForUser` step, a run that a person's Stop Mount holds and a profile with the shutdown off get none. A person who comes back during the shutdown stops it, and the full wait starts again while the run still waits. After a finished shutdown only a new pause starts a countdown.
 
 If the whole wait elapses unattended, **graceful shutdown executes**.
 
@@ -8957,7 +8959,7 @@ Beyond the §46.3 catalog entries (`meridian_flip.imminent` info, `meridian_flip
 | `POST` | `/api/v1/meridian-flip/skip` | Skip the upcoming flip; advance to next target instead |
 | `POST` | `/api/v1/profile/safety/first-flip/confirm` | User confirms the profile's completed flip (§58.8, #1589); `/api/v1/profile/safety/first-flip/rearm` asks again |
 | `GET` | `/api/v1/preflight/today` | Pre-sleep checklist data (§58.14) |
-| `POST` | `/api/v1/unattended-shutdown/acknowledge` | User acknowledges urgent failure, cancels countdown |
+| `POST` | `/api/v1/unattended-shutdown/acknowledge` | User acknowledges urgent failure, the full wait starts again while the run still waits |
 
 All mutating endpoints require `Idempotency-Key` (§60.5).
 

@@ -622,7 +622,7 @@ const List<Setting> settingsRegistry = [
     id: 'safety.policies.unattended_shutdown_enabled',
     tier: SettingTier.advanced,
     label: 'Put the rig to bed if nobody responds',
-    description: 'When a run pauses awaiting your attention (a failed meridian flip overnight) and nobody responds within the wait window, Ara puts the rig to bed: guider stopped, mount parked, equipment disconnected, cooler warmed gently, camera disconnected last. Dismissing the alert, any command, or opening the app cancels the countdown. Disabling is allowed but not recommended.',
+    description: 'When a run pauses awaiting your attention (a failed meridian flip overnight) and nobody responds within the wait window, Ara puts the rig to bed: guider stopped, mount parked, equipment disconnected, cooler warmed gently, camera disconnected last. Closing the alert, any command, or opening the app starts the wait again for as long as the run still waits for you; Resume or Stop ends it. A notice comes 5 minutes before the shutdown. Disabling is allowed but not recommended.',
     keywords: [
       'unattended',
       'shutdown',
@@ -649,7 +649,7 @@ const List<Setting> settingsRegistry = [
     id: 'safety.policies.unattended_shutdown_wait_minutes',
     tier: SettingTier.advanced,
     label: 'Unattended shutdown wait (min)',
-    description: 'Minutes of unattended silence after a paused-awaiting-you failure before the graceful shutdown executes. 30 is the default — long enough to step outside and come back; 5 suits battery rigs.',
+    description: 'Minutes of unattended silence after a paused-awaiting-you failure before the graceful shutdown executes. Each sign of you starts the full wait again. 30 is the default — long enough to step outside and come back; 5 suits battery rigs.',
     keywords: [
       'unattended',
       'shutdown',

@@ -112,10 +112,10 @@ public sealed partial class SequencerService {
             if (guiding) {
                 await NotifyFlipResumeAsync(NotificationSeverity.Info, StillPausedTitle, StillPausedMessage).ConfigureAwait(false);
             }
-            // The tap on the panel stopped the clock. A plan's own prompt and the user's own pause never had one, and Stop Mount
-            // ended it for good (#2067).
-            if (run.State == SequenceRunState.PausedAwaitingUser && run.Gate.PendingKind == PauseKind.AwaitingUser && !run.HeldByMountStop) {
-                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+            // The person who tapped on the panel still gets the full wait, however long the calibration took. Only a countdown
+            // moves: a shutdown that has begun stops the guider itself, and that end is no sign of the person.
+            if (_unattendedShutdown?.IsCountingDown == true && WaitsBecauseOfFailure(run)) {
+                _unattendedShutdown.NotifyUserActivity("guider.start_ended");
             }
         }
     }

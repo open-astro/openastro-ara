@@ -119,7 +119,7 @@ namespace OpenAstroAra.Test {
         private sealed class Bench : IDisposable {
             public readonly Guid Id = Guid.NewGuid();
             public readonly OrderedEvents Events = new();
-            public readonly UnattendedShutdownService Shutdown = new();
+            public readonly UnattendedShutdownService Shutdown;
             public readonly Mock<ITelescopeMediator> Mount = new();
             public readonly SequencerService Svc;
             /// <summary>What a re-centre does; by default it works at once.</summary>
@@ -155,6 +155,7 @@ namespace OpenAstroAra.Test {
                         It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                     .Returns(() => { Interlocked.Increment(ref _centred); return Centre(); });
                 Mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true });
+                Shutdown = new UnattendedShutdownService(sequencerResolver: () => Svc);
                 Svc = new SequencerService(new SequenceBodyDeserializer(factory), Events, () => plan, checkpoint: null,
                     unattendedShutdown: Shutdown, centeringResolver: () => centering.Object, telescopeResolver: () => Mount.Object,
                     telescopeServiceResolver: () => { DuringAResume(); return null; });
@@ -287,6 +288,24 @@ namespace OpenAstroAra.Test {
             await resumed.WaitAsync(Soon);
             await HeldStep.NextReached.Task.WaitAsync(Soon);
             Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the user is there: the clock of a rig nobody looks after must not run");
+        }
+
+        // #2409 — the same for a Stop or an Abort: nobody is waited for.
+        [Test]
+        public async Task An_Abort_just_before_the_shutdown_clock_starts_leaves_no_clock() {
+            using var bench = new Bench();
+            await bench.StartAsync();
+            var told = bench.Events.OnNextPaused(() => Task.CompletedTask); // the clock is started before the event
+            bench.Shutdown.WaitFromMinutes = minutes => { // read as the clock is about to start
+                bench.Svc.AbortAsync(bench.Id, null, CancellationToken.None).Wait(Soon);
+                return TimeSpan.FromMinutes(minutes);
+            };
+
+            await bench.HoldForUserAsync();
+            HeldStep.Release.SetResult();
+
+            await told.WaitAsync(Soon);
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False);
         }
 
         // The clock starts after the state, so a Resume that follows the state at once has no clock to stop yet. It takes the

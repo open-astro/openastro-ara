@@ -29,12 +29,12 @@ namespace OpenAstroAra.Test {
 
     /// <summary>
     /// §58.12 — <see cref="UnattendedShutdownService"/>: the awaiting-user
-    /// countdown, the "user came back" cancellation, the stale-state guard, and
+    /// countdown, its end when the user came back and the run goes on, the stale-state guard, and
     /// the graceful-shutdown ladder over fully mocked equipment. All waits are
     /// compressed to milliseconds through the internal knobs.
     /// </summary>
     [TestFixture]
-    public class UnattendedShutdownServiceTest {
+    public partial class UnattendedShutdownServiceTest {
 
         private Mock<IProfileStore> profiles = null!;
         private Mock<ISequencerService> sequencer = null!;
@@ -80,6 +80,8 @@ namespace OpenAstroAra.Test {
             sequencer = new Mock<ISequencerService>();
             sequencer.Setup(s => s.GetRunStateAsync(SeqId, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(RunState(SequenceRunState.PausedAwaitingUser));
+            stillWaits = () => true;
+            sequencer.Setup(s => s.WaitsBecauseOfFailure(SeqId, RunId)).Returns(() => stillWaits());
 
             guider = new Mock<IGuiderRole>();
             guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true));
@@ -203,11 +205,12 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task User_activity_cancels_the_countdown_before_it_fires() {
+        public async Task User_activity_that_ends_the_wait_cancels_the_countdown_before_it_fires() {
             using var sut = CreateSUT();
             sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
             Assert.That(sut.IsCountingDown, Is.True);
 
+            stillWaits = () => false;
             sut.NotifyUserActivity("sequencer.resume");
             Assert.That(sut.IsCountingDown, Is.False);
 
@@ -320,6 +323,7 @@ namespace OpenAstroAra.Test {
             var clock = new FakeClock();
             using var sut = CreateSUTOnClock(clock);
             sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
+            stillWaits = () => false;
             sut.NotifyUserActivity("sequencer.resume");
             clock.Now += TimeSpan.FromMinutes(20);
 
@@ -469,6 +473,7 @@ namespace OpenAstroAra.Test {
                 () => focuser.Invocations.Count > 0,
                 "the ladder is stalled at the focuser step");
 
+            stillWaits = () => false;
             sut.NotifyUserActivity("sequencer.resume"); // the user is back
             gate.SetResult(new OperationAcceptedDto(Guid.NewGuid(), "focuser.disconnect", DateTimeOffset.UtcNow, null));
             await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "the ladder wraps up");
@@ -498,6 +503,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => { lock (coolerCalls) return coolerCalls.Count > 0; },
                 "the ramp has started");
 
+            stillWaits = () => false;
             sut.NotifyUserActivity("equipment.POST");
             await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "the ladder wraps up");
 
@@ -507,6 +513,7 @@ namespace OpenAstroAra.Test {
                     "no cooler-OFF call — the user keeps their cooling");
             }
             Assert.That(published[0].Message, Does.Contain("cooler left ON"));
+            Assert.That(published[0].Title, Is.EqualTo("Unattended shutdown abandoned"), "the rig is not in bed: a run that still waits gets its countdown (#2409)");
         }
 
         [Test]

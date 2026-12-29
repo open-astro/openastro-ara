@@ -198,7 +198,7 @@ namespace OpenAstroAra.Test {
             goingDown.Dispose();
         }
 
-        private EndNightService CreateSUT(double warmTimeScale = 6000, RigOccupancy? occupancy = null) {
+        private EndNightService CreateSUT(double warmTimeScale = 6000, RigOccupancy? occupancy = null, UnattendedShutdownService? unattended = null) {
             // #2143 — composed like Program.cs: End Night's ladder leaves End Night alone.
             var ladder = new ShutdownLadder(profiles.Object, guider.Object, telescope.Object, camera.Object,
                 filterWheel.Object, focuser.Object, rotator.Object, flatDevice.Object, occupancy: occupancy, routine: RigOccupancy.EndNight) {
@@ -210,7 +210,7 @@ namespace OpenAstroAra.Test {
                 TrackingOffPoll = TimeSpan.FromMilliseconds(5),
             };
             var sut = new EndNightService(ladder, poweroff, () => sequencer.Object, notifications.Object, ws.Object,
-                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops), hostBusy: () => hostBusy(), goingDown: goingDown) {
+                restart: restart, emergencyStops: () => Interlocked.Read(ref emergencyStops), hostBusy: () => hostBusy(), goingDown: goingDown, unattended: unattended) {
                 AbortWait = TimeSpan.FromSeconds(2),
                 AbortPoll = TimeSpan.FromMilliseconds(10),
             };
@@ -243,6 +243,22 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
             Assert.That(status.Steps.Select(s => s.State), Is.All.EqualTo(EndNightStepStates.Done));
             Assert.That(status.Steps.Select(s => s.Id), Is.EqualTo(EndNightStepIds.All));
+        }
+
+        // #2409 — any other command starts the countdown of a run that still waits again. End Night puts the rig to bed itself.
+        [Test]
+        public async Task End_Night_ends_the_countdown_of_the_unattended_shutdown_for_good() {
+            var (sequence, run) = (Guid.NewGuid(), Guid.NewGuid());
+            sequencer.Setup(s => s.WaitsBecauseOfFailure(sequence, run)).Returns(true); // the abort did not reach the run yet
+            using var unattended = new UnattendedShutdownService(sequencerResolver: () => sequencer.Object);
+            unattended.NotifyRunPausedAwaitingUser(sequence, run);
+            Assert.That(unattended.IsCountingDown, Is.True, "precondition");
+            var sut = CreateSUT(unattended: unattended);
+
+            sut.Start(shutDownHost: false);
+
+            Assert.That(unattended.IsCountingDown, Is.False);
+            await FinishedAsync(sut);
         }
 
         [Test]

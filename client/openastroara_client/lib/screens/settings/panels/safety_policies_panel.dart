@@ -376,8 +376,9 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           hint:
               'If a run pauses awaiting your attention and nobody responds '
               'within the wait window, Ara parks the mount, warms the '
-              'cooler and disconnects the equipment. Any command — or simply '
-              'opening the app — cancels the countdown.',
+              'cooler and disconnects the equipment. Any command, or simply '
+              'opening the app, starts the wait again for as long as the run '
+              'still waits for you. Resume or Stop ends it.',
           value: s.unattendedShutdownEnabled,
           onChanged: n.setUnattendedShutdownEnabled,
         ),

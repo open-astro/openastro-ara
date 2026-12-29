@@ -184,7 +184,7 @@ public sealed partial class EndNightService : IDisposable {
             status = StatusLocked();
         }
         // An explicit user command: the unattended countdown (or its ladder) must not race this one on the rig.
-        _unattended?.NotifyUserActivity("end-night");
+        _unattended?.EndForGood("end-night");
         LogStarted(runId, shutDownHost, restartHost, mount ?? "home and park");
         return status;
     }

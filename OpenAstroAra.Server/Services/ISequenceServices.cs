@@ -217,8 +217,8 @@ public interface ISequencerService {
     bool StartBeginsNothing(Guid id);
 
     /// <summary>#1589 — a start of guiding from the guider panel has ended. A paused run stays paused: the user is told so
-    /// when the start worked, and a run held by a failure gets its unattended-shutdown clock back, which the tap on the
-    /// panel had cancelled.</summary>
+    /// when the start worked, and a run held by a failure gets its full unattended-shutdown wait again: a calibration takes
+    /// minutes.</summary>
     Task PanelGuidingStartEndedAsync(bool guiding, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
@@ -260,6 +260,11 @@ public interface ISequencerService {
     /// <summary>#2067 — whether run <paramref name="id"/> waits for a person's Resume because a person stopped the mount
     /// (<see cref="HoldRunsAfterMountStopAsync"/>).</summary>
     bool WaitsAfterMountStop(Guid id) => false;
+
+    /// <summary>#2409 — whether run <paramref name="runId"/> of <paramref name="id"/> waits for the person because of a failure:
+    /// not for a pause of theirs, a plan's own prompt, or a run that their Stop Mount holds. Only such a wait has an
+    /// unattended-shutdown countdown.</summary>
+    bool WaitsBecauseOfFailure(Guid id, Guid runId) => false;
 
     /// <summary>
     /// §42.2 — which of <paramref name="ids"/> are still under daemon pause custody (a safety or

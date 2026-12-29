@@ -803,7 +803,8 @@ Ara assumes you're asleep while it works:
   calibrating again only where a plan would, but the run stays paused. Ara says so when guiding
   works; press **Resume** to go on. The guider panels in both looks show that the run is paused, with a
   **Resume** button. If you press Resume while the guider still calibrates, Ara waits
-  for it and moves nothing meanwhile. If nobody resumes the run, the unattended shutdown still comes.
+  for it and moves nothing meanwhile. If nobody resumes the run, the unattended shutdown still comes: its
+  full wait starts again when the start of guiding ends.
 - **Guiding after a flip:** the first flip on a mount makes a full guider calibration (a few
   minutes). Ara compares it with the one from before the flip and saves whether this mount needs
   Dec reversed, as the guider's **Meridian flip reverses Dec**. Later flips reuse the calibration.
@@ -903,11 +904,21 @@ Ara assumes you're asleep while it works:
     you guide again.
   - **Pause while Resume is still moving the mount or plate-solving:** the mount finishes that
     move, then the run stays paused. A safety pause at that moment is kept the same way.
-- **Unattended shutdown**: if a failure pauses a run and nobody responds within the
-  configured window (30 min on a new profile), the daemon puts the rig to bed — guider stopped, mount
-  parked, accessories disconnected, cooler warmed gently at your ramp rate, camera last — and
-  leaves a morning summary. Any sign of you (opening the app, dismissing the alert, any command)
-  cancels the countdown. A plan's own wait-for-user step doesn't start it. Configurable under Settings → Safety → Policies.
+- **Unattended shutdown**: if a failure pauses a run and nobody responds within the configured window
+  (30 min on a new profile), the daemon puts the rig to bed — guider stopped, mount parked,
+  accessories disconnected, cooler warmed gently at your ramp rate, camera last — and leaves a morning
+  summary. Any sign of you (opening the app, closing the alert, any command) starts the full wait
+  again, for as long as the run still waits for you: one tap does not leave the rig powered all night.
+  **Resume** or **Stop** ends the countdown. When the app that controls the rig connects again by
+  itself, or reads in the background, that is no sign of you. A second app that only watches is one
+  each time it connects, so close it before you go to bed. Ara tells you the time of the shutdown when
+  the countdown starts, and again 5 minutes before it; a new start of the wait says nothing. With a
+  wait of 5 minutes or less, the second notice comes soon after your first sign instead, and only once
+  until the run pauses for a new failure. If you interrupt a shutdown that has begun, it stops, and
+  the full wait starts again while the run still waits. After a finished shutdown nothing counts down
+  until a run pauses for a new failure. Your own Pause, a plan's own wait-for-user step and a run held
+  by your **Stop Mount** have no countdown. Configurable under Settings → Unattended running → When to
+  stop; turning it off also stops a countdown that already runs.
 - **A question before gear moves**: while a plan runs, Park, Home, a filter change, a rotator turn, the
   dome and the flat panel ask first, in both looks. Ara also asks when the rig cannot say whether a
   plan runs. Stop never asks.

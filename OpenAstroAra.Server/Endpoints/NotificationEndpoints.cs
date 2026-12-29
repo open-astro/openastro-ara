@@ -43,7 +43,7 @@ public static class NotificationEndpoints {
                 async (Guid id, [FromBody] NotificationActionRequestDto request, INotificationService svc,
                         HttpContext http, CancellationToken ct) => {
                     // §58.12 — dismissing a notification is the playbook's "tap
-                    // [Acknowledge]": the user is back, cancel any shutdown countdown.
+                    // [Acknowledge]": the user is back, a shutdown countdown starts again.
                     http.RequestServices.GetService<UnattendedShutdownService>()
                         ?.NotifyUserActivity("notification.dismiss");
                     var updated = await svc.DismissAsync(id, request, ct);
