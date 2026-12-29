@@ -14,6 +14,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
@@ -63,6 +64,19 @@ namespace OpenAstroAra.Test {
             public override object Clone() => new FrameInHand(this);
         }
 
+        /// <summary>A light: with one still to come the plan needs a mount that tracks.</summary>
+        private sealed class Light : SequenceItem, IExposureItem {
+            public Light() { }
+            private Light(Light cloneMe) : base(cloneMe) { }
+            public double ExposureTime { get; set; }
+            public int Gain { get; set; }
+            public int Offset { get; set; }
+            public string ImageType { get; set; } = "LIGHT";
+            public BinningMode Binning { get; set; } = new(1, 1);
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => Task.CompletedTask;
+            public override object Clone() => new Light(this);
+        }
+
         private RealMountAndDome gear = null!;
         private DomeRigForSafety rig = null!;
         private SequencerService sequencer = null!;
@@ -87,15 +101,16 @@ namespace OpenAstroAra.Test {
             gear.Dispose();
         }
 
-        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false) {
+        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false) {
             var factory = HeadlessSequencerFactory.WithDefaults();
             factory.Items.Add(new FrameInHand());
+            factory.Items.Add(new Light());
             var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
             if (aimed) {
                 target.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByDegree(10.7), Angle.ByDegree(41.3), Epoch.J2000));
             }
             target.Items.Add(withFrame ? new FrameInHand() : new WaitForTimeSpan { Time = 2 });
-            target.Items.Add(new Annotation { Name = "after the pause" });
+            target.Items.Add(withLight ? new Light() : new Annotation { Name = "after the pause" });
             var root = new SequentialContainer { Name = "Night" };
             root.Items.Add(target);
             using var body = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
@@ -662,6 +677,72 @@ namespace OpenAstroAra.Test {
             Assert.That(sequencer.WaitsAfterMountStop(id), Is.True);
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 0)));
             Assert.That(gear.Mount.Fake.Parks, Is.EqualTo(1), "only the weather's own park");
+        }
+
+        /// <summary>#2406 — Ara stopped the tracking before the meridian while the plan waited for the person. Their Resume turns it on
+        /// again, and it rains before the mount is seen to track. The flip is always due, and says when it was asked.</summary>
+        private async Task<Mock<IMeridianFlipTrigger>> ItRainsDuringTheResumeAfterAMeridianStopAsync(bool closes) {
+            await StartAsync(withFrame: true, withLight: true, aimed: true);
+            var flip = new Mock<IMeridianFlipTrigger>();
+            flip.Setup(f => f.Forecast(It.IsAny<DateTimeOffset>())).Returns(new MeridianFlipForecast(MeridianFlipStates.NoneTonight, null));
+            flip.Setup(f => f.FlipDueBefore(It.IsAny<ISequenceItem?>())).Returns(true);
+            var target = (DeepSkyObjectContainer)FrameInHand.Running!.Parent!;
+            flip.Setup(f => f.Parent).Returns(target);
+            target.Triggers.Add(flip.Object);
+            await sequencer.PauseAsync(id, null, CancellationToken.None);
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+            Assert.That(await sequencer.StopTrackingWhileAPersonIsAwaitedAsync(() => ((ITelescopeMediator)gear.Mount.Service).SetTrackingEnabled(false), CancellationToken.None), Is.True);
+            gear.Mount.Fake.OnTrackingWrite = _ => gear.Mount.Fake.TrackingOn = false; // it does not track yet
+            await ResumeAsync();
+            await UntilAsync(s => s?.State == SequenceRunState.Running, "the Resume");
+            if (closes) {
+                await ItRainsAsync();
+                return flip;
+            }
+            gear.Mount.Fake.AtParkScript = () => false;
+            await rig.WeatherAsync(safe: false);
+            await PausedAsync();
+            return flip;
+        }
+
+        private async Task ResumeLeavesTheParkAsync(Mock<IMeridianFlipTrigger> flip) {
+            var centredAtTheFlip = -1;
+            flip.Setup(f => f.Run(It.IsAny<ISequenceContainer>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => centredAtTheFlip = Volatile.Read(ref centred)).Returns(Task.CompletedTask);
+            gear.Driver.Attach(gear.Mount.Fake);
+
+            await ResumeAsync();
+            await CompletedAsync();
+
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "unparked and tracking again, once");
+            Assert.That(centred, Is.EqualTo(1), "and back on the target before the next frame");
+            Assert.That(centredAtTheFlip, Is.EqualTo(1), "the flip is asked there, before any other step");
+        }
+
+        // The way on is out of the park, not another try to turn tracking on.
+        [Test]
+        public async Task Rain_during_the_Resume_after_a_stop_before_the_meridian_leaves_a_plan_that_the_next_Resume_takes_out_of_the_park() {
+            var flip = await ItRainsDuringTheResumeAfterAMeridianStopAsync(closes: true);
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
+
+            await ResumeLeavesTheParkAsync(flip);
+        }
+
+        // The person presses Resume in the rain, before the mount reads parked: that try finds no tracking. It is still the weather's
+        // park that the mount is in when it is safe again.
+        [Test]
+        public async Task A_Resume_in_the_rain_that_found_no_tracking_does_not_lose_the_way_out_of_the_park() {
+            var flip = await ItRainsDuringTheResumeAfterAMeridianStopAsync(closes: false);
+            sequencer.TrackingConfirmTimeout = TimeSpan.FromMilliseconds(100);
+            await ResumeAsync();
+            await UntilAsync(s => s?.State == SequenceRunState.PausedAwaitingUser, "the hold");
+            gear.Mount.Fake.AtParkScript = () => gear.Driver.Parked;
+            await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
+            await rig.WeatherAsync(safe: true);
+
+            await ResumeLeavesTheParkAsync(flip);
         }
 
         // A long frame outlasts the shower: the mount leaves its park only when the frame has ended.

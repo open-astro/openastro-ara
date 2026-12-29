@@ -29,6 +29,17 @@ import '../state/notifications/rig_notices_state.dart';
         _seconds(l, n.payload['used_ms'] as num),
       ),
     ),
+  // #2406 — with the flip off the rig's own words stay.
+  RigCondition.meridianLimit when n.payload['plan_waits'] == true =>
+    n.payload['tracking_stopped'] == true
+        ? (
+            title: l.noticeMeridianPlanWaits,
+            message: '${l.limitStoppedPlanWaits} ${l.limitDidntMove}',
+          )
+        : (
+            title: l.noticeMeridianNotStopped,
+            message: '${l.limitNotStoppedPlanWaits} ${l.limitDidntMove}',
+          ),
   _ => (title: n.title, message: n.message),
 };
 

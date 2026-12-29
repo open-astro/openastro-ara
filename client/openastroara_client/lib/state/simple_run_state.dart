@@ -2516,9 +2516,10 @@ final simpleMountStoppedProvider =
     );
 
 /// #2044 — the rig stopped tracking at a mount limit (`telescope.limit_reached`:
-/// the meridian, with the flip off): an error pill, and while the plan it
-/// paused stays paused, the same sentence as the run's reason (run state has
-/// no pause reason, as for [SimpleMountStoppedNotifier]).
+/// the meridian, with the flip off, or on while the plan waits for a person):
+/// an error pill, and while the plan stays paused, the same sentence as the
+/// run's reason (run state has no pause reason, as for
+/// [SimpleMountStoppedNotifier]).
 class SimpleMountLimitNotifier extends Notifier<String?> {
   @override
   String? build() {
@@ -2532,17 +2533,22 @@ class SimpleMountLimitNotifier extends Notifier<String?> {
         return;
       }
       final l = l10nFor(ref.read(appLocaleProvider));
+      // #2406 — the flip is on, and the plan waited for the person already.
+      final planWaits = p.planWaits ?? false;
       final text = [
-        p.trackingStopped
-            ? l.limitStoppedMeridian(p.minutes)
-            : l.limitNotStoppedMeridian(p.minutes),
+        switch ((p.trackingStopped, planWaits)) {
+          (true, true) => l.limitStoppedPlanWaits,
+          (true, false) => l.limitStoppedMeridian(p.minutes),
+          (false, true) => l.limitNotStoppedPlanWaits,
+          (false, false) => l.limitNotStoppedMeridian(p.minutes),
+        },
         if (p.runsPaused > 0) l.limitPlanPaused,
         l.limitDidntMove,
       ].join(' ');
       ref
           .read(simpleMessagesProvider.notifier)
           .show(SimpleMessageKind.error, text, origin: SimpleStatusOrigin.mount);
-      state = p.runsPaused > 0 ? text : null;
+      state = p.runsPaused > 0 || planWaits ? text : null;
     });
     ref.listen(sequenceRunStateProvider, (prev, next) {
       if (simpleRunPaused(prev?.value?.state) && !simpleRunPaused(next.value?.state)) {

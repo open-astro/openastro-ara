@@ -190,6 +190,8 @@ public sealed partial class SequencerService {
         if (safety is not null) {
             await safety.TellThatThePlanGoesOnAsync().ConfigureAwait(false);
         }
+        var stoodStill = run.StoppedBeforeMeridian;
+        run.StoppedBeforeMeridian = false; // #2406 — the mount tracks again
         run.PausedTarget = null;
         run.SetDescription(ResumedDescription);
         if (target is null || run.Root is not ISequenceContainer root || !ReferenceEquals(target, FindActiveTarget(root))) {
@@ -203,6 +205,9 @@ public sealed partial class SequencerService {
         } catch (Exception ex) {
             LogResumeRefinementProbeFailed(ex, id);
             refocus = false;
+        }
+        if (stoodStill && NextFlipTrigger(root) is { } flip && IsFor(flip, target)) {
+            AskFlipFirstAlsoInAStep(run, flip); // #2406 — looked at once the mount is back on the target
         }
         // The mount points where its park left it, so the pointing is confirmed by plate solve whatever the tap asked.
         await ResumeRefinementAsync(id, run, target, recenter, refocus).ConfigureAwait(false);

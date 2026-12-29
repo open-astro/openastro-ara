@@ -3784,3 +3784,26 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/MeridianStopWatch.cs`, `Services/SequencerService.CameraTurn.cs`, `Services/ISequenceServices.cs` (`RunsSetGoing`), `Utility/CameraTurns.cs`, `Services/SequencePlanBuilder.cs`, `Services/TargetRecenter.cs`.
 
 **Related:** #2344, #2044, #2406; tests `MeridianStopWatchTest`, `SequencerCameraTurnTest`, `SequencerServiceTest`.
+
+---
+
+## 2026-12-30 — The stop before the meridian while a plan waits for a person, with the flip on (#2406)
+
+**Endpoint(s) or area:** the event `telescope.limit_reached`, `GET /api/v1/notifications`, `POST /api/v1/sequences/{id}/resume`. No new routes or keys.
+
+**Decision:**
+- With `meridian_flip_auto` true, `MeridianStopWatch` stops tracking and guiding at `meridian_pause_min` before the meridian when every active run waits for a person. That is a person's Pause, a `WaitForUser` step, a `camera_turn` question, a failure that needs the user, and a daemon pause that nothing in the daemon ends any more (a full disk, the clearance limit, a device that did not come back, Dec guiding that ran away). A run that goes on, a flip under way, a Resume that brings the mount back and a pause that the daemon can end itself are left alone. So is a `SwitchFilter` step that waits for a hand swap on the manual filter wheel: that run stays `running`. A wait that begins when the target is past the meridian already, before the flip, is not covered either.
+- The stop comes a quarter of a minute later than `meridian_pause_min`, so the flip trigger surely finds the flip due on Resume.
+- The event has a new field `plan_waits` (nullable boolean): true for this stop, false with the flip off. `limit` stays `stop_before_meridian`, and `runs_paused` is 0, because the run waited already.
+- The notification keeps `related_entity_id` `mount.meridian_limit`. Its `payload` is `{ "plan_waits": true, "tracking_stopped": bool }`. With the flip off it has no payload, as before.
+- `resume` after this stop turns tracking on first and waits until the mount is seen to track. A slew that is under way, such as the person's own go-to, ends first. A flip that is due then comes before anything else, with no re-center before it, also when the plan waited in a step before the block that carries the flip trigger. It goes to the plan's target, also when the step that waited is the go-to to that target, and waits until that target is `minutes_after_meridian` past the meridian. When a person moved the mount to a place that crosses the meridian before the target does, the target is centered again first, as the flip would be refused there. When none is due, the target is centered again also when the body says `recenter: false`, because the sky moved on over a mount that stood still. That can bring a mount that the person moved away back to where a flip is due: the flip then comes before the next step, except after a `camera_turn` question, whose own go-to does the centering. When tracking does not come back on, the run goes to `paused_awaiting_user` with the reason in `current_instruction_description`, and no frame is taken. A tracking command that the mount did not follow is taken back, and tracking that a person turns on after that stays on.
+- The daemon does not resume such a run by itself: only a person's Resume turns the tracking on again.
+- When bad weather parked the mount before the tracking was back, on a rig where the weather leaves the plan to the person (a dome), the next `resume` unparks the mount and goes back to the target first, as after every such pause. A flip that is due there comes before any other step.
+
+**Reasoning:** the flip trigger, which makes this stop otherwise, is asked only between two steps of a plan, and it skips a mount that does not track.
+
+**Compatibility:** an older app ignores `plan_waits` and says "Tracking stopped N min before the meridian." without the word on Resume. A newer app with an older daemon reads no `plan_waits` and shows the flip-off text.
+
+**Spec ref:** `Services/MeridianStopWatch.cs`, `Services/SequencerService.MeridianStop.cs`, `Services/ISequenceServices.cs` (`StopTrackingWhileAPersonIsAwaitedAsync`, `LeaveToThePerson`), `Utility/PauseGate.cs` (`AskFirst`), `Trigger/MeridianFlip/MeridianFlipTrigger.cs`, `Contracts/WsEvents/TelescopePayloads.cs`.
+
+**Related:** #2406, #2344, #2044, #2369, #2409; tests `MeridianStopWatchTest`, `SequencerMeridianStopTest`, `MeridianFlipEndToEndHeldTest`.

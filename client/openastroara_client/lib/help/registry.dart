@@ -514,7 +514,10 @@ const Map<String, Help> helpRegistry = {
     body:
         'Ara stops tracking this long before the meridian so it can flip before the mount stops on its own.\n\n'
         'Pick 5, 10, 15, 20 or 30 minutes. At that moment imaging stops, the run waits for the target to cross the meridian, and then flips. There is no off setting. '
-        'If your mount stops tracking on its own near the meridian, or the scope or camera can touch the pier, pick a longer time.',
+        'If your mount stops tracking on its own near the meridian, or the scope or camera can touch the pier, pick a longer time.\n\n'
+        'It also holds while a plan waits for you: after your Pause, at a Wait for User step, or when something failed and needs you. Ara then stops tracking and guiding, tells you, and the plan stays paused. '
+        'Press Resume: tracking goes on again, and a flip that is due comes before the next frame. '
+        'A pause that Ara ends by itself, such as for a lost guide star or a device that Ara connects again, is not covered. Nor is a plan that waits for you to change the filter on a manual filter wheel. The mount then tracks on. Turn on the clearance limit if the camera can reach the mount.',
     relatedSettings: ['safety.policies.meridian_flip_auto'],
   ),
   'safety.policies.minutes_after_meridian': Help(

@@ -30,15 +30,16 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Test {
 
     /// <summary>#2044 Testing Decision 7 — with the flip off and "Stop before meridian" set, the watch stops tracking
-    /// and pauses the runs once when the meridian is that close; never with the flip on, and never a slew or a park.</summary>
+    /// and pauses the runs once when the meridian is that close, and never slews or parks. With the flip on only while a plan waits for a
+    /// person (#2406).</summary>
     [TestFixture]
     public class MeridianStopWatchTest {
 
         private const double Lst = 3.0; // hours
 
-        private static SafetyPoliciesDto Safety(bool flipAuto, int? stopBefore) =>
+        private static SafetyPoliciesDto Safety(bool flipAuto, int? stopBefore, int pause = 0) =>
             new(OnUnsafe: "pause_and_park", AutoResumeWhenSafe: true, ResumeDelayMin: 10,
-                MeridianFlipAuto: flipAuto, MeridianPauseMin: 0, MeridianRecenter: true,
+                MeridianFlipAuto: flipAuto, MeridianPauseMin: pause, MeridianRecenter: true,
                 MeridianRecalGuider: true, OnAltitudeLimit: "skip_target",
                 ParkIfNoMoreTargets: true, OnGuiderLost: "pause_and_retry",
                 GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: true,
@@ -62,6 +63,8 @@ namespace OpenAstroAra.Test {
             public int EventsBeforeNotice { get; private set; }
             public MeridianStopWatch Watch { get; }
             public TelescopeInfo Info { get; set; }
+            /// <summary>A plan waits for a person, as the sequencer sees it.</summary>
+            public bool PlanWaits { get; set; }
 
             public Rig(SafetyPoliciesDto safety, TelescopeInfo info, IReadOnlyList<Guid>? paused = null, IGuiderService? guider = null) {
                 Profiles.Setup(p => p.GetSafetyPolicies()).Returns(safety);
@@ -70,6 +73,8 @@ namespace OpenAstroAra.Test {
                 Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(true);
                 Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                     .ReturnsAsync(paused ?? [Guid.NewGuid()]);
+                Sequencer.Setup(s => s.StopTrackingWhileAPersonIsAwaitedAsync(It.IsAny<Func<bool>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((Func<bool> stop, CancellationToken _) => PlanWaits ? stop() : null);
                 Ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
                     .Callback<WsEvent, JsonElement, CancellationToken>((e, p, _) => Published.Add((e.Token, p)))
                     .Returns(Task.CompletedTask);
@@ -93,6 +98,7 @@ namespace OpenAstroAra.Test {
 
             rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Once);
             rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Once);
+            rig.Sequencer.Verify(s => s.LeaveToThePerson(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), false), Times.Once, "only the person ends this pause (#2406)");
             Assert.That(rig.Published, Has.Count.EqualTo(1));
             var (token, payload) = rig.Published[0];
             Assert.That(token, Is.EqualTo("telescope.limit_reached"));
@@ -162,6 +168,66 @@ namespace OpenAstroAra.Test {
             rig.Mount.Verify(m => m.SetTrackingEnabled(It.IsAny<bool>()), Times.Never);
             rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never);
             Assert.That(rig.Published, Is.Empty);
+        }
+
+        // #2406 — the flip trigger is asked only between two steps, so while a plan waits for a person nothing else stops the mount.
+        [Test]
+        public async Task With_the_flip_on_a_plan_that_waits_for_a_person_is_stopped_once_and_told_to_press_Resume() {
+            var rig = new Rig(Safety(flipAuto: true, stopBefore: null, pause: 10), Tracking(9.9)) { PlanWaits = true };
+            await rig.Watch.TickAsync(CancellationToken.None);
+            rig.Mount.Verify(m => m.SetTrackingEnabled(It.IsAny<bool>()), Times.Never, "a little later than the setting: the flip is surely due on Resume");
+            rig.Info = Tracking(9);
+            await rig.Watch.TickAsync(CancellationToken.None);
+            await rig.Watch.TickAsync(CancellationToken.None); // the person turned tracking back on: they are not fought
+
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Once);
+            rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Never, "the plan is paused already");
+            var payload = rig.Published.Single().Payload;
+            Assert.That(payload.GetProperty("limit").GetString(), Is.EqualTo("stop_before_meridian"));
+            Assert.That(payload.GetProperty("minutes").GetInt32(), Is.EqualTo(10));
+            Assert.That(payload.GetProperty("runs_paused").GetInt32(), Is.Zero);
+            Assert.That(payload.GetProperty("plan_waits").GetBoolean(), Is.True);
+            var notice = rig.Notices.Single();
+            Assert.That(notice.Title, Is.EqualTo("Tracking stopped before the meridian: the plan waits for you"));
+            Assert.That(notice.Message, Is.EqualTo("Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: "
+                + "Ara turns tracking on again, and a meridian flip that is due comes before the next frame. Ara didn't move the mount."));
+            Assert.That(notice.RelatedEntityId, Is.EqualTo("mount.meridian_limit"));
+            Assert.That(notice.Payload!.Value.GetRawText(), Is.EqualTo("""{"plan_waits":true,"tracking_stopped":true}"""), "the app says it in its own language");
+        }
+
+        [Test]
+        public async Task With_the_flip_on_a_plan_that_starts_to_wait_inside_the_window_is_stopped_then() {
+            var rig = new Rig(Safety(flipAuto: true, stopBefore: null, pause: 10), Tracking(9));
+            await rig.Watch.TickAsync(CancellationToken.None);
+            rig.Mount.Verify(m => m.SetTrackingEnabled(It.IsAny<bool>()), Times.Never, "the flip trigger looks after a plan that goes on");
+            Assert.That(rig.Published, Is.Empty);
+            Assert.That(rig.Notices, Is.Empty);
+
+            (rig.PlanWaits, rig.Info) = (true, Tracking(3));
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Once);
+            Assert.That(rig.Notices, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task With_the_flip_on_a_stop_that_was_not_taken_is_sent_again_until_it_is_or_the_plan_goes_on([Values] bool personResumes) {
+            var rig = new Rig(Safety(flipAuto: true, stopBefore: null, pause: 10), Tracking(9)) { PlanWaits = true };
+            var takes = false;
+            rig.Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(() => takes);
+            await rig.Watch.TickAsync(CancellationToken.None);
+            Assert.That(rig.Notices.Single().Message, Is.EqualTo("The mount did not stop tracking before the meridian while the plan waits for you; "
+                + "Ara keeps trying, but stop it by hand. Ara didn't move the mount."));
+            await rig.Watch.TickAsync(CancellationToken.None);
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(2));
+
+            (takes, rig.PlanWaits) = (!personResumes, !personResumes);
+            await rig.Watch.TickAsync(CancellationToken.None);
+            rig.PlanWaits = true;
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(personResumes ? 2 : 3));
+            Assert.That(rig.Notices, Has.Count.EqualTo(1));
         }
 
         [TestCase(11.0)]

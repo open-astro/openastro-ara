@@ -614,6 +614,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }).ConfigureAwait(false);
         // #2368 — the bad weather parks the mount too, and then nobody used it.
         var (why, needsThePerson) = WaitsForTheSky(pausedRuns) == SkyHold.None ? (null, true) : await StillPausedAsync(pausedRuns).ConfigureAwait(false);
+        if (needsThePerson) {
+            LeaveToThePersonQuietly(pausedRuns);
+        }
         await NotifyFaultQuietlyAsync(fault.DeviceType, needsThePerson ? ReleasedSeverity(pausedRuns) : NotificationSeverity.Info, "Mount stopped tracking",
             why is not null ? $"'{label}' stopped tracking, and Ara does not turn it back on now. {why}"
             : $"'{label}' was used while Ara was turning tracking back on, so Ara stopped. "
@@ -877,6 +880,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered, disconnectsAtFault, cameraStayedGone).ConfigureAwait(false);
             return;
         }
+        LeaveARunawayToThePerson(fault);
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
         await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{what} — sequence paused",
             $"{Reported(fault, label)}: {paused.Count} run(s) paused so no unguided frame burns sky time. "
@@ -941,6 +945,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                     ? guided || _guiderEpisodes?.Invoke()?.GuidedWhenLost(followUp) == true
                     : _guiderEpisodes?.Invoke()?.GuidedWhenLost(followUp) == true;
                 _guiderEpisodes?.Invoke()?.Paused(followUp, paused);
+                LeaveARunawayToThePerson(followUp);
                 LogGuiderFollowUp(followUp.Details ?? EquipmentFaultHub.WireToken(followUp.Kind));
                 current = followUp;
                 continue;
@@ -972,6 +977,13 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, $"{back} — sequence resumed",
             $"{doing}; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
+
+        // #2406 — Ara does not start guiding again on the calibration that ran away: that waits for the person.
+        void LeaveARunawayToThePerson(EquipmentFaultEvent guiderFault) {
+            if (guiderFault.Details == "dec_runaway") {
+                LeaveToThePersonQuietly(paused, alsoAdoptable: true);
+            }
+        }
     }
 
     // What the guider reported, in words. A lost guide camera says why, as far as the guider told until now (#1871).
@@ -1059,7 +1071,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             // park too, so it stays best-effort and the outcome is reported honestly.
             parked = await ParkQuietlyAsync().ConfigureAwait(false);
         } else {
-            paused = (await PauseActiveRunsAsync().ConfigureAwait(false)).Count;
+            var held = await PauseActiveRunsAsync().ConfigureAwait(false);
+            LeaveToThePersonQuietly(held);
+            paused = held.Count;
         }
         await PublishActionAsync(fault, "escalated", persistAs: $"escalated:{terminal}", extra: p => {
             p["terminal"] = terminal;

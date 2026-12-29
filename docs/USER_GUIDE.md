@@ -249,7 +249,8 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   The run looks too. When it has centered a target and the camera is off the angle by more than your rotation
   tolerance, it pauses before the first frame and tells you how many degrees to turn. **Rotate camera** in that message
   shows the degrees left; **Resume** checks again and goes on. **Use this angle** images this target as the camera is.
-  With the meridian flip off, **Stop before meridian** also holds while the plan waits, and again after Resume.
+  **Stop before meridian** also holds while the plan waits. With the meridian flip off, it holds again after Resume. With
+  the flip on, Resume turns tracking on and flips before the first frame if it is time.
   An off-axis guider turns with the camera, so its calibration is wrong after a turn. Ara compares the camera's angle at
   each centering, and in each picture of **Rotate camera**, with the angle it had when the guider calibrated. After a turn
   of more than 1° (more for a target near the pole) it calibrates the guider again at the next start of guiding. You do
@@ -788,6 +789,14 @@ Ara assumes you're asleep while it works:
   minutes; there is no off setting. Where the camera or rotator can reach the tripod or pier, or the
   mount stops tracking on its own near the meridian, pick a longer time. Simple Mode's Mount window
   has the same choice.
+  It also holds while a plan waits for you: after your Pause, at a *Wait for User* step, at the question to
+  turn the camera, or when something failed and needs you. Ara then stops tracking and guiding, tells you, and
+  the plan stays paused. Press **Resume** to go on: Ara turns tracking on again, and a flip that is due comes
+  before the next frame. If tracking does not come back on, the plan takes no frame and says why. If you
+  turn tracking on yourself, Ara does not stop it again before that meridian. A pause that Ara ends by itself, such as for a
+  lost guide star or a device that it connects again, is not covered. Nor is a plan that waits for you to change
+  the filter on a **Manual filter wheel**: that plan is not paused. Nor is a wait that begins after the target crossed the
+  meridian, before the flip. In these cases the mount tracks on, and only the clearance limit below stops it.
 - **Set a clearance limit where the camera can reach the mount** (#1589). Near the zenith a long
   imaging train or a rotator can swing into the pier or tripod even before any flip is due.
   Turn on **Clearance limit** under **Settings → Unattended running → When to stop** and set

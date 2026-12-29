@@ -23,6 +23,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -34,13 +35,17 @@ namespace OpenAstroAra.Server.Services;
 /// the mount; when the target is N minutes or less before the meridian and the mount tracks, it stops tracking
 /// (<see cref="ITelescopeMediator.SetTrackingEnabled"/>), pauses the active runs
 /// (<see cref="ISequencerService.PauseActiveRunsAsync(CancellationToken)"/>) and publishes
-/// <see cref="WsEventCatalog.TelescopeLimitReached"/>. It runs with or without a plan, never slews or parks, and
-/// does nothing with the flip on. One trip per approach: it re-arms once the target is outside the window again
+/// <see cref="WsEventCatalog.TelescopeLimitReached"/>. It runs with or without a plan and never slews or parks.
+/// <para>#2406 — with the flip on it stops only a mount whose plan waits for a person, at <c>meridian_pause_min</c>: the flip
+/// trigger, which stops there otherwise, is asked only between two steps. The plan stays as it is, and its next Resume turns
+/// tracking on and flips first (<see cref="ISequencerService.StopTrackingWhileAPersonIsAwaitedAsync"/>).</para>
+/// One trip per approach: it re-arms once the target is outside the window again
 /// (past the meridian, or a slew elsewhere), so a user who turns tracking back on inside the window is not fought. It
 /// re-arms too when a run was started or resumed since (#2344): the plan's go-to turns tracking on again, and nothing else
 /// would stop that mount before the pier.
 /// <para>Three watches share the job and none covers another's case: the flip trigger stops before the meridian with
-/// the flip on (<c>meridian_pause_min</c>), this one with the flip off (<c>stop_before_meridian_min</c>), and
+/// the flip on (<c>meridian_pause_min</c>), this one with the flip off (<c>stop_before_meridian_min</c>) or on while the
+/// plan waits for a person, and
 /// <see cref="MountClearanceWatch"/> at the clearance altitude with either. As that one does, this watch stops guiding
 /// too (a guider chasing the star would push the mount on), and a stop the mount did not take is sent again each tick,
 /// past the meridian too, until it is taken, tracking reads off or the mount points elsewhere: the mount never tracks
@@ -63,11 +68,16 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     private readonly IWsBroadcaster? _ws;
     private readonly ILogger<MeridianStopWatch> _logger;
     private readonly TimeSpan _interval;
+    // #2406 — with the flip on the stop comes this many minutes later than the setting says: the flip trigger, which reads the
+    // same position, then finds the flip due when the person resumes, also when the two readings differ a little.
+    private const double FlipSurelyDueMin = 0.25;
+
     // How far (RA or Dec, degrees) the mount may read from where the failed stop found it and still be on the same target.
     private const double SameTargetDeg = 1.0;
 
     private readonly IGuiderService? _guider;
     private readonly INotificationService? _notifications;
+    private bool _flipOn;
     private bool _tripped;
     // The sequencer's RunsSetGoing when the watch tripped.
     private long _runsSetGoingAtTrip;
@@ -105,20 +115,28 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     /// <summary>One look at the profile and the mount (internal for tests).</summary>
     internal async Task TickAsync(CancellationToken ct) {
         var policies = _profiles.GetSafetyPolicies();
-        var stopBefore = !policies.MeridianFlipAuto && policies.StopBeforeMeridianMin is int n && n > 0 ? n : (int?)null;
-        if (stopBefore is null) {
+        var flipOn = policies.MeridianFlipAuto;
+        var stopBefore = (flipOn ? policies.MeridianPauseMin : policies.StopBeforeMeridianMin) is int n && n > 0 ? n : (int?)null;
+        if (stopBefore is null || flipOn != _flipOn) {
+            _flipOn = flipOn;
             _tripped = false;
             _stopOwedAt = null;
+        }
+        if (stopBefore is null) {
             return;
         }
         var info = _telescope.GetInfo();
+        var sequencer = _sequencer();
         if (_stopOwedAt is { } owedAt) {
             // The last stop did not take: the mount still tracks toward (or past) the meridian.
             if (info.Connected && info.TrackingEnabled && !info.AtPark && SameTarget(info.Coordinates, owedAt)) {
                 if (info.Slewing) {
                     return;
                 }
-                var taken = _telescope.SetTrackingEnabled(false);
+                if (await StopTrackingAsync(flipOn, sequencer, ct).ConfigureAwait(false) is not bool taken) {
+                    _stopOwedAt = null; // the person resumed: the flip trigger is asked again
+                    return;
+                }
                 await StopGuidingQuietlyAsync().ConfigureAwait(false);
                 LogStopRepeated(taken);
                 if (taken) {
@@ -134,37 +152,54 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             _tripped = false;
             return;
         }
-        var sequencer = _sequencer();
+        if (flipOn && minutes > stopBefore.Value - FlipSurelyDueMin) {
+            return;
+        }
         var runsSetGoing = sequencer?.RunsSetGoing ?? 0;
         if ((_tripped && runsSetGoing == _runsSetGoingAtTrip) || !info.TrackingEnabled || info.Slewing || info.AtPark) {
             return;
         }
+        if (await StopTrackingAsync(flipOn, sequencer, ct).ConfigureAwait(false) is not bool stopped) {
+            return; // the flip is on and no plan waits for a person: the flip trigger looks after this mount
+        }
         _tripped = true;
         _runsSetGoingAtTrip = runsSetGoing;
-        var stopped = _telescope.SetTrackingEnabled(false);
         _stopOwedAt = stopped ? null : info.Coordinates;
         await StopGuidingQuietlyAsync().ConfigureAwait(false);
-        var paused = sequencer is not null ? (await sequencer.PauseActiveRunsAsync(ct).ConfigureAwait(false)).Count : 0;
-        var detail = Detail(stopBefore.Value, stopped, paused);
+        var paused = 0;
+        if (!flipOn && sequencer is not null) {
+            var held = await sequencer.PauseActiveRunsAsync(ct).ConfigureAwait(false);
+            sequencer.LeaveToThePerson(held, alsoAdoptable: false); // the person may switch the flip on before Resume
+            paused = held.Count;
+        }
+        var detail = flipOn ? WaitDetail(stopped) : Detail(stopBefore.Value, stopped, paused);
         LogTripped(detail);
         // The event goes out first: an app that shows it knows the notice that follows is about the same stop.
         try {
             if (_ws is not null) {
-                var payload = new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, stopBefore.Value, stopped, paused, detail);
+                var payload = new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, stopBefore.Value, stopped, paused, detail, PlanWaits: flipOn);
                 await _ws.PublishAsync(WsEventCatalog.TelescopeLimitReached,
                     JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.TelescopeLimitReachedPayload),
                     ct).ConfigureAwait(false);
             }
         } finally {
-            await NotifyQuietlyAsync(stopped, paused, detail).ConfigureAwait(false);
+            await NotifyQuietlyAsync(flipOn, stopped, paused, detail).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Whether the mount took the stop; null when the flip is on and no plan waits for a person, so nothing was sent.</summary>
+    private async Task<bool?> StopTrackingAsync(bool flipOn, ISequencerService? sequencer, CancellationToken ct) {
+        bool Stop() => _telescope.SetTrackingEnabled(false);
+        return !flipOn ? Stop()
+            : sequencer is null ? null
+            : await sequencer.StopTrackingWhileAPersonIsAwaitedAsync(Stop, ct).ConfigureAwait(false);
     }
 
     // The event reaches only an app that is open on a live link. The notice stays in the list, so an app opened in the
     // morning, and Full's bell, say why the mount stopped, as they do for the clearance limit.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort step: a notification store fault must not end the watch's tick; logged, never rethrown.")]
-    private async Task NotifyQuietlyAsync(bool trackingStopped, int runsPaused, string detail) {
+    private async Task NotifyQuietlyAsync(bool flipOn, bool trackingStopped, int runsPaused, string detail) {
         if (_notifications is null) {
             return;
         }
@@ -178,16 +213,16 @@ public sealed partial class MeridianStopWatch : BackgroundService {
                 Severity: NotificationSeverity.Critical,
                 Category: NotificationCategory.Safety,
                 Title: trackingStopped
-                    ? "Meridian limit reached: tracking stopped"
+                    ? flipOn ? "Tracking stopped before the meridian: the plan waits for you" : "Meridian limit reached: tracking stopped"
                     : "Meridian limit reached: the mount did NOT stop tracking",
                 Message: detail
-                    + (!trackingStopped ? ""
+                    + (!trackingStopped || flipOn ? ""
                         : planWaits ? " Skip this target, or wait until it is past the meridian. Then resume the plan."
                         : " Slew to another target before you turn tracking back on."),
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,
-                Payload: null,
+                Payload: flipOn ? JsonElement.Parse(new JsonObject { ["plan_waits"] = true, ["tracking_stopped"] = trackingStopped }.ToJsonString()) : null,
                 RelatedEntityType: NotificationConditions.RelatedEntityType,
                 RelatedEntityId: NotificationConditions.MeridianLimit), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
@@ -236,6 +271,12 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             ? string.Create(CultureInfo.InvariantCulture, $"Tracking stopped {minutes} min before the meridian (meridian flip off).")
             : string.Create(CultureInfo.InvariantCulture, $"The mount did not stop tracking {minutes} min before the meridian (meridian flip off); Ara keeps trying, but stop it by hand."))
         + (runsPaused > 0 ? " Plan paused." : "") + " Ara didn't move the mount.";
+
+    // #2406 — no minutes: a plan that starts to wait inside the window is stopped later than the setting says.
+    internal static string WaitDetail(bool trackingStopped) =>
+        trackingStopped
+            ? "Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame. Ara didn't move the mount."
+            : "The mount did not stop tracking before the meridian while the plan waits for you; Ara keeps trying, but stop it by hand. Ara didn't move the mount.";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): {Detail}")]
     private partial void LogTripped(string detail);

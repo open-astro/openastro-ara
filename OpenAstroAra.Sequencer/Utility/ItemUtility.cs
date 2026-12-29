@@ -90,6 +90,18 @@ namespace OpenAstroAra.Sequencer.Utility {
             HorizonTarget(block) is not null
             || block.GetItemsSnapshot().Any(item => item.Status != SequenceEntityStatus.DISABLED && GoToTarget(item) is not null);
 
+        /// <summary>#2406 — the go-to of a target's running block has run or runs, or the block has none: the mount is not left where
+        /// something before the block took it. A go-to that a pause cut short counts, although it stands as one still to come.</summary>
+        public static bool HasGoneToItsTarget(ISequenceContainer block) =>
+            LastMove(block, null) is not null || NextGoToStep(block) is null or SequenceItem.SequenceItem { LastRunFinished: false };
+
+        /// <summary>#2406 — a go-to of the running block runs, or a pause cut it short: it runs again when the run goes on.</summary>
+        public static bool GoesToItsTargetNext(ISequenceContainer block) =>
+            block.GetItemsSnapshot().Any(item => item is ISequenceContainer inner
+                ? inner.Status == SequenceEntityStatus.RUNNING && GoesToItsTargetNext(inner)
+                : GoToTarget(item) is not null && item is { Status: SequenceEntityStatus.RUNNING }
+                    or SequenceItem.SequenceItem { Status: SequenceEntityStatus.CREATED, LastRunFinished: false });
+
         /// <summary>The coordinates a go-to step goes to; null for every other step.</summary>
         public static Coordinates? GoToTarget(ISequenceItem item) => item switch {
             SlewScopeToRaDec goTo => goTo.Coordinates?.Coordinates,
@@ -164,19 +176,21 @@ namespace OpenAstroAra.Sequencer.Utility {
         }
 
         /// <summary>The first go-to of the container that has not run yet, also inside the containers in it.</summary>
-        private static Coordinates? NextGoTo(ISequenceContainer container) {
+        private static ISequenceItem? NextGoToStep(ISequenceContainer container) {
             foreach (var item in container.GetItemsSnapshot()) {
-                var target = item switch {
-                    { Status: SequenceEntityStatus.CREATED } and not ISequenceContainer => GoToTarget(item),
-                    ISequenceContainer { Status: SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING } inner => NextGoTo(inner),
+                var step = item switch {
+                    { Status: SequenceEntityStatus.CREATED } and not ISequenceContainer when GoToTarget(item) is not null => item,
+                    ISequenceContainer { Status: SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING } inner => NextGoToStep(inner),
                     _ => null,
                 };
-                if (target is not null) {
-                    return target;
+                if (step is not null) {
+                    return step;
                 }
             }
             return null;
         }
+
+        private static Coordinates? NextGoTo(ISequenceContainer container) => NextGoToStep(container) is { } step ? GoToTarget(step) : null;
 
         /// <summary>
         /// The target an item belongs to: the nearest DSO container's target name, else the nearest

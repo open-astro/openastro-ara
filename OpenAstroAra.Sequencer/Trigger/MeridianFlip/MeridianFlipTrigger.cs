@@ -84,6 +84,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // same flow. Anything else that wants the answer (Resume, a forecast, a status read) calls FlipDueNow,
         // which leaves this field alone; a new caller of ShouldTrigger must not, or Execute reads its answer.
         private bool _onlyGuidingIsOwed;
+        // #2406 — the same handoff from FlipDueBefore: where the go-to that comes next takes the mount. The step that asked for the
+        // person runs again after the flip, so the plan names no target for where the mount stands meanwhile.
+        private Coordinates? _nextGoTo;
 
         public MeridianFlipTrigger(IProfileService profileService, ITelescopeMediator telescopeMediator, IMeridianFlipExecutor executor) : base() {
             this.profileService = profileService;
@@ -239,6 +242,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             }
             var onlyGuidingIsOwed = _onlyGuidingIsOwed && _guidingOwed;
             _onlyGuidingIsOwed = false;
+            var nextGoTo = _nextGoTo;
+            _nextGoTo = null;
             if (_flipOwed && FailedFlipRestLine(telescopeMediator.GetInfo()) is { } stillAtRest) {
                 // #1589 — ShouldTrigger sent the run here because the failed flip left the mount at rest and
                 // it still is. The executor is not asked (it would only refuse): the run waits for the user
@@ -265,7 +270,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 return;
             }
             // The block this flip runs in names the target, also in the plans Ara's client builds (no deep-sky container).
-            var target = ItemUtility.RetrieveTargetCoordinates(context);
+            var target = nextGoTo ?? ItemUtility.RetrieveTargetCoordinates(context);
             if (target == null) {
                 target = telescopeMediator.GetCurrentPosition();
                 Logger.Warning("No target information available for flip. Taking current telescope coordinates instead for the flip.");
@@ -303,10 +308,10 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 throw new InvalidOperationException("Meridian flip aborted: unknown (NaN) time to meridian flip.");
             }
 
-            var timeToFlip = CalculateMinimumTimeRemaining(timeToMeridian);
-            if (timeToFlip > TimeSpan.FromHours(2)) {
-                //Assume a delayed flip when the time is more than two hours and flip immediately
-                timeToFlip = TimeSpan.Zero;
+            var timeToFlip = TimeUntilTheMountsPlaceCanFlip(timeToMeridian);
+            // A go-to that comes next can lead back before the meridian (the mount never got to its target): then the flip waits longer.
+            if (TimeUntilTargetCanFlip(target, beforeFlip) is { } targetsOwn && (nextGoTo is not null || targetsOwn < timeToFlip)) {
+                timeToFlip = targetsOwn;
             }
 
             bool success;
@@ -383,6 +388,41 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             if (_guidingOwed) {
                 // An earlier flip of this trigger stopped the guider; this one found it stopped and left it alone.
                 await BringGuidingBack(context, progress, token);
+            }
+        }
+
+        private TimeSpan TimeUntilTheMountsPlaceCanFlip(double timeToMeridianFlipHours) {
+            var left = CalculateMinimumTimeRemaining(timeToMeridianFlipHours);
+            //Assume a delayed flip when the time is more than two hours and flip immediately
+            return left > TimeSpan.FromHours(2) ? TimeSpan.Zero : left;
+        }
+
+        public bool TargetCrossesAfterTheMount() {
+            if (ItemUtility.RetrieveTargetCoordinates(Parent) is not { } target || (target.RA == 0 && target.Dec == 0)) {
+                return false;
+            }
+            var mount = telescopeMediator.GetInfo();
+            return !double.IsNaN(mount.TimeToMeridianFlip) && TimeUntilTargetCanFlip(target, mount) is { } targetsOwn
+                && targetsOwn > TimeUntilTheMountsPlaceCanFlip(mount.TimeToMeridianFlip);
+        }
+
+        /// <summary>#2406 — the mount stood still while the run waited for a person, so it points before the meridian where its
+        /// target was then. The flip goes to the target, and that may be past the meridian for hours: waiting for the mount's own
+        /// place to cross would lose good sky for nothing. Null = the mount is at the target: its own time counts, as in NINA.</summary>
+        private TimeSpan? TimeUntilTargetCanFlip(Coordinates target, TelescopeInfo mount) {
+            if (mount.Coordinates is not { } at || double.IsNaN(mount.SiderealTime)) {
+                return null;
+            }
+            try {
+                var place = target.Transform(Epoch.JNOW);
+                if ((at - place).Distance.Degree <= 1) {
+                    return null;
+                }
+                var hoursPast = AstroUtil.EuclidianModulus(mount.SiderealTime - place.RA + 12, 24) - 12;
+                var left = TimeSpan.FromMinutes(MinutesAfterMeridian) - TimeSpan.FromHours(hoursPast);
+                return left > TimeSpan.Zero ? left + TimeSpan.FromSeconds(1) : TimeSpan.Zero; // never short of the profile's minutes
+            } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or TypeInitializationException) {
+                return null;
             }
         }
 
@@ -544,7 +584,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// <see cref="Execute"/> that follows on the same flow, so only the engine's RunTriggers calls it; any other
         /// reader asks <see cref="FlipDueNow"/>.</summary>
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
-            var flipDue = FlipIsDue(previousItem, nextItem) && !GoToLeadsAway(nextItem);
+            var flipDue = FlipDueBefore(previousItem, nextItem);
+            _nextGoTo = null;
             // #1589 — with guiding owed the trigger runs also when no flip is due: Execute brings guiding
             // back before the next frame.
             _onlyGuidingIsOwed = !flipDue && _guidingOwed;
@@ -552,6 +593,14 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         }
 
         public bool FlipDueNow() => FlipIsDue(null, null);
+
+        public bool FlipDueBefore(ISequenceItem? nextItem) {
+            _onlyGuidingIsOwed = false; // the Execute that follows is for the flip
+            _nextGoTo = NextGoTo(nextItem);
+            return FlipDueBefore(null, nextItem);
+        }
+
+        private bool FlipDueBefore(ISequenceItem? previousItem, ISequenceItem? nextItem) => FlipIsDue(previousItem, nextItem) && !GoToLeadsAway(nextItem);
 
         /// <summary>How far in hour angle a go-to has to lead for the meridian to be out of the way: the mount is at it when a
         /// flip is due, and a go-to with its centring takes minutes.</summary>
@@ -561,11 +610,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// done. The trigger is asked again right after the go-to. Any other step first may take long while the mount
         /// tracks on: then the flip does not wait. Never for a mount at rest, where the run has to wait for the user.</summary>
         private bool GoToLeadsAway(ISequenceItem? nextItem) {
-            var step = nextItem;
-            while (step is ISequenceContainer block and not ParallelContainer) {
-                step = block.GetItemsSnapshot().FirstOrDefault(x => x.Status == SequenceEntityStatus.CREATED);
-            }
-            if (step is null || ItemUtility.GoToTarget(step) is not { } goTo) {
+            if (NextGoTo(nextItem) is not { } goTo) {
                 return false;
             }
             var mount = telescopeMediator.GetInfo();
@@ -579,6 +624,15 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             Logger.Info(string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Meridian Flip - The next step is a go-to {minutes:0} min of hour angle away. It comes first, then the flip is evaluated again"));
             return true;
+        }
+
+        /// <summary>Where the next step takes the mount; null when it is no go-to to a target.</summary>
+        private static Coordinates? NextGoTo(ISequenceItem? nextItem) {
+            var step = nextItem;
+            while (step is ISequenceContainer block and not ParallelContainer) {
+                step = block.GetItemsSnapshot().FirstOrDefault(x => x.Status == SequenceEntityStatus.CREATED);
+            }
+            return step is null ? null : ItemUtility.GoToTarget(step);
         }
 
         private bool FlipIsDue(ISequenceItem? previousItem, ISequenceItem? nextItem) {

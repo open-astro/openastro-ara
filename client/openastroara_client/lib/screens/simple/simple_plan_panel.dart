@@ -3634,7 +3634,7 @@ class SimpleRunPanel extends ConsumerWidget {
                   context.l10n.planMountStopped,
                   style: kSimpleText.copyWith(color: AraColors.accentBusy),
                 ),
-              // #2044 — the meridian stop (flip off) paused it.
+              // #2044 — why the mount stopped at the meridian limit.
               if (paused && limitReason != null)
                 Text(
                   limitReason,
@@ -4011,7 +4011,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
       rows: [
         if (paused && mountStopped)
           PhoneNote(l10n.planMountStopped, color: AraColors.accentBusy),
-        // #2044 — the meridian stop (flip off) paused it.
+        // #2044 — why the mount stopped at the meridian limit.
         if (paused && limitReason != null)
           PhoneCell(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

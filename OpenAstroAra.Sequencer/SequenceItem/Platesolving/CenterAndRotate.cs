@@ -99,6 +99,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public bool? AngleChosen { get; set; }
 
+        // #2406 — kept when a pause stops this step in the middle: it runs again after Resume, finds the guider stopped, and
+        // still owes the restart.
+        private bool stoppedGuiding;
+
+        public override void SequenceBlockInitialize() {
+            stoppedGuiding = false;
+            base.SequenceBlockInitialize();
+        }
+
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (centeringExecutor is null) {
                 // Prototype-only construction (no executor wired into the run engine) —
@@ -106,7 +115,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 throw new SequenceEntityFailedException("Center-and-rotate is not wired for sequence execution on this daemon.");
             }
             var gate = ItemUtility.GetPauseGate(Parent);
-            var stoppedGuiding = false;
             while (true) {
                 var target = Coordinates?.Coordinates
                     ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
@@ -125,6 +133,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
             if (stoppedGuiding) {
                 await Guider.StartGuiding.RestartAfterSlew(guider!, Parent, progress, token);
+                stoppedGuiding = false;
             }
         }
 

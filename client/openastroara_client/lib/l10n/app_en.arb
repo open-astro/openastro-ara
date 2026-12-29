@@ -12776,6 +12776,14 @@
     "description": "Error pill: the rig asked the mount to stop tracking before the meridian and the mount did not",
     "placeholders": {"n": {"type": "int"}}
   },
+  "limitStoppedPlanWaits": "Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.",
+  "@limitStoppedPlanWaits": {
+    "description": "Error pill and notification (#2406): the meridian flip is on, the plan waits for the person, and the rig stopped tracking before the meridian. Resume is the button"
+  },
+  "limitNotStoppedPlanWaits": "The mount didn't stop tracking before the meridian while the plan waits for you. Stop it by hand.",
+  "@limitNotStoppedPlanWaits": {
+    "description": "As limitStoppedPlanWaits, when the mount did not take the stop"
+  },
   "limitPlanPaused": "Plan paused.",
   "@limitPlanPaused": {
     "description": "Added to the meridian stop pill when the plan was paused"
@@ -13197,6 +13205,10 @@
   "@noticeSkyFlatsOtherPlan": {"description": "Notification: flats that Ara starts by itself after a night (twilight sky or panel) were not started, or were ended, because another plan runs"},
   "noticeSkyFlatsOtherPlanDetail": "You can start them from Calibration when the other plan is over.",
   "@noticeSkyFlatsOtherPlanDetail": {"description": "The text under noticeSkyFlatsOtherPlan"},
+  "noticeMeridianPlanWaits": "Tracking stopped before the meridian: the plan waits for you",
+  "@noticeMeridianPlanWaits": {"description": "Title of the notification with limitStoppedPlanWaits under it"},
+  "noticeMeridianNotStopped": "The mount did NOT stop tracking before the meridian",
+  "@noticeMeridianNotStopped": {"description": "Title of the notification with limitNotStoppedPlanWaits under it"},
   "rigNoticesReview": "Review",
   "@rigNoticesReview": {"description": "Button on a message: opens the list of the rig's notifications"},
   "surveyPictureCredit": "DSS2 color survey (CDS hips2fits)",
