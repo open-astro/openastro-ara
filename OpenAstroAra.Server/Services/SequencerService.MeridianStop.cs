@@ -42,7 +42,8 @@ public sealed partial class SequencerService {
 
     internal const string TrackingOnDescription = "Resumed — turning the mount's tracking on again";
 
-    /// <summary>Held by the stop and by a Resume, one at a time: a stop never lands on a run that a person just took on.</summary>
+    /// <summary>Held by the stop and by a Resume, one at a time: a stop never lands on a run that a person just took on.
+    /// Not reentrant: nothing that runs under it may await <see cref="ResumeAsync"/> or <c>ResumeRunsAsync</c>.</summary>
     private readonly SemaphoreSlim _stopOrResume = new(1, 1);
 
     /// <summary>How long a Resume waits until the mount is seen to track: as the fault reaction's own re-enable (tests shorten it).</summary>
