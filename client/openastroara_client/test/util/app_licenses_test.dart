@@ -36,6 +36,23 @@ void main() {
     ]);
   });
 
+  test('the licenses page has the notices of the libraries inside the engine', () {
+    expectCredits('Libraries in the Stellarium Web Engine', [
+      'NumFOCUS Foundation',
+      'Ben Hoyt',
+      'James McLaughlin',
+      'SGI FREE SOFTWARE LICENSE B',
+      'Martin Mitáš',
+      'Mikko Mononen',
+      'Sean Barrett',
+      'Troy D. Hanson',
+      'Copyright (c) 2010, Google Inc.',
+      'Jean-loup Gailly and Mark Adler',
+      'SIL OPEN FONT LICENSE',
+      'David Vallado',
+    ]);
+  });
+
   test('the licenses page has the planetarium sky data and the Moon picture licence', () {
     expectCredits('Stellarium sky data', [
       'Minor Planet Center',
@@ -80,6 +97,6 @@ void main() {
   });
 
   test('the app adds the bundled credits when it starts', () {
-    expect(File('lib/main.dart').readAsStringSync(), contains('  registerBundledAssetLicenses();'));
+    expect(File('lib/main.dart').readAsStringSync(), contains('\n  registerBundledAssetLicenses();'));
   });
 }

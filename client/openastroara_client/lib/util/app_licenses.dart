@@ -23,7 +23,9 @@ const Map<String, List<String>> _assetCredits = {
     'Copyright (c) 2022 Stellarium Labs SRL. Licensed under the GNU Affero General Public License, version 3. The full text is below.',
     'OpenAstro Ara ships a changed build. Its complete source, with the libraries built into it (folder ext_src): https://github.com/open-astro/stellarium-web-engine (tag ara-v2)',
     'Original project: https://github.com/Stellarium/stellarium-web-engine',
-    'The Object.assign code in static/js/polyfill.js is taken from https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/assign',
+  ],
+  'Libraries in the Stellarium Web Engine': [
+    'ERFA, inih, json-parser, libtess2, MD4C, NanoVG, SGP4, stb, uthash, WebP, zlib and the Noto Sans font are built into the engine. Their notices are below.',
   ],
   'Stellarium sky data': [
     'The stars, deep-sky objects, comets, minor planets, satellites and pictures of the planetarium are the test data of the Stellarium Web Engine: https://github.com/Stellarium/stellarium-web-engine',
@@ -67,6 +69,7 @@ const Map<String, List<String>> _assetCredits = {
 /// The full licence texts that ship beside the files they cover.
 const Map<String, String> _licenceTexts = {
   'Stellarium Web Engine': 'assets/stellarium/LICENSE-AGPL-3.0.txt',
+  'Libraries in the Stellarium Web Engine': 'assets/stellarium/LICENSES-engine-libraries.txt',
   'Roboto font': 'assets/stellarium/static/fonts/LICENSE-Apache-2.0.txt',
 };
 
@@ -79,7 +82,8 @@ void registerBundledAssetLicenses() {
         final String text;
         try {
           text = await rootBundle.loadString(asset);
-        } catch (_) {
+        } catch (e) {
+          debugPrint('The licence text $asset is missing: $e');
           continue; // The credit above still names the licence.
         }
         yield LicenseEntryWithLineBreaks([name], text);

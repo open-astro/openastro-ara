@@ -135,9 +135,6 @@ flutter:
     - assets/stellarium/skydata/surveys/sso/sun/Norder0/Dir0/
     - assets/stellarium/static/
     - assets/stellarium/static/fonts/
-    - assets/stellarium/static/imgs/
-    - assets/stellarium/static/imgs/symbols/
-    - assets/stellarium/static/js/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

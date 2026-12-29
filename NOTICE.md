@@ -61,6 +61,7 @@ Credited here per their terms:
 
 The app lists these on its licenses page (`client/openastroara_client/lib/util/app_licenses.dart`), with the engine and the catalogs above. Paths are under `client/openastroara_client/assets/stellarium/`.
 
+- **Libraries inside the engine** — their notices are in `LICENSES-engine-libraries.txt`. The source of SGP4 (David Vallado and others) states no licence.
 - **Offline sky data** (`skydata/`) — the `test-skydata` set of the Stellarium Web Engine: stars, deep-sky objects, comet and minor planet orbits (Minor Planet Center), satellites, and the pictures of the Milky Way, the Sun (Stellarium) and the horizon (Stellarium's Guéreins landscape, darkened for Ara). The files state no licence of their own.
 - **Moon picture** (`skydata/surveys/sso/moon/`) — Oleg Pluton a.k.a. Helleformer, **CC BY 4.0**, made from public domain NASA data.
 - **Western sky culture** (`skydata/skycultures/western/`) — Stellarium's team, text and data **CC BY-SA**; constellation illustrations by Johan Meuris, **Free Art License**.
