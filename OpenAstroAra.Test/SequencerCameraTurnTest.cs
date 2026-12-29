@@ -18,6 +18,8 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
@@ -46,6 +48,10 @@ namespace OpenAstroAra.Test {
             public Guid Plan { get; } = Guid.NewGuid();
             public double CameraAngle { get; set; } = 2.6;
             public int GoTos;
+            /// <summary>The mount at the target: every go-to turns its tracking on, as the telescope service does.</summary>
+            public TelescopeInfo Mount { get; } = new() {
+                Connected = true, TrackingEnabled = true, SiderealTime = 3, Coordinates = new Coordinates(Angle.ByHours(3.4), Angle.ByDegree(30), Epoch.JNOW),
+            };
             public Mock<ICenteringService> Centering { get; } = new();
             public Mock<IRotationAssistService> Readout { get; } = new();
             public ConcurrentQueue<NotificationDto> Notifications { get; } = new();
@@ -54,22 +60,25 @@ namespace OpenAstroAra.Test {
             public UnattendedShutdownService Shutdown { get; } = new();
             public SequencerService Service { get; }
 
-            public Rig() {
+            public Rig(params (string Name, double Angle)[] more) {
                 var executor = new Mock<ICenteringExecutor>();
                 executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => {
                         Interlocked.Increment(ref GoTos);
+                        Mount.TrackingEnabled = true;
                         return new CenteringResult(Camera: new CameraAngle(CameraAngle, 1));
                     });
                 var factory = HeadlessSequencerFactory.WithDefaults(centeringExecutor: executor.Object);
                 var root = new SequentialContainer { Name = "plan" };
-                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M 31" };
-                target.Target.TargetName = "M 31";
-                target.Items.Add(new CenterAndRotate {
-                    Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(0.71), Angle.ByDegree(41.3), Epoch.J2000)), PositionAngle = 35,
-                });
-                target.Items.Add(new Annotation { Name = "a frame" });
-                root.Items.Add(target);
+                foreach (var ((name, angle), i) in more.Prepend(("M 31", 35)).Select((t, i) => (t, i))) {
+                    var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = name };
+                    target.Target.TargetName = name;
+                    target.Items.Add(new CenterAndRotate {
+                        Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(0.71 + i), Angle.ByDegree(41.3), Epoch.J2000)), PositionAngle = angle,
+                    });
+                    target.Items.Add(new Annotation { Name = "a frame" });
+                    root.Items.Add(target);
+                }
                 using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
                 var body = doc.RootElement.Clone();
                 var store = new Mock<ISequenceService>();
@@ -105,6 +114,35 @@ namespace OpenAstroAra.Test {
             public async Task<SequenceCameraTurnDto> UntilAsked() {
                 await Service.StartAsync(Plan, new SequenceStartRequestDto(false, null, false), null, CancellationToken.None);
                 return (await Until(SequenceRunState.PausedAwaitingUser)).CameraTurn!;
+            }
+
+            /// <summary>The daemon's own watch on <see cref="Mount"/>, with the meridian flip off.</summary>
+            public MeridianStopWatch MeridianWatch(int stopBeforeMin) {
+                var profiles = new InMemoryProfileStore();
+                profiles.PutSafetyPolicies(profiles.GetSafetyPolicies() with { MeridianFlipAuto = false, StopBeforeMeridianMin = stopBeforeMin });
+                return new MeridianStopWatch(profiles, MountPort(), () => Service, null, NullLogger<MeridianStopWatch>.Instance, notifications: Inbox());
+            }
+
+            /// <summary>The same for the clearance limit. The site is at the pole, so <see cref="Mount"/> stands 30° high.</summary>
+            public MountClearanceWatch ClearanceWatch(double limitDeg) {
+                var profiles = new InMemoryProfileStore();
+                profiles.PutSiteSettings(profiles.GetSiteSettings() with { LatitudeDeg = 89.9, LongitudeDeg = 0 });
+                profiles.PutSafetyPolicies(profiles.GetSafetyPolicies() with { ClearanceLimitEnabled = true, ClearanceMaxAltitudeDeg = limitDeg });
+                return new MountClearanceWatch(MountPort(), profiles, () => Service, notifications: Inbox());
+            }
+
+            private ITelescopeMediator MountPort() {
+                var mount = new Mock<ITelescopeMediator>();
+                mount.Setup(m => m.GetInfo()).Returns(Mount);
+                mount.Setup(m => m.SetTrackingEnabled(false)).Callback(() => Mount.TrackingEnabled = false).Returns(true);
+                return mount.Object;
+            }
+
+            private INotificationService Inbox() {
+                var notifications = new Mock<INotificationService>();
+                notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                    .Callback<NotificationDto, CancellationToken>((n, _) => Notifications.Enqueue(n));
+                return notifications.Object;
             }
 
             public Task<OperationAcceptedDto> Resume(SequenceResumeRequestDto? how = null) => Service.ResumeAsync(Plan, how, null, CancellationToken.None);
@@ -247,6 +285,90 @@ namespace OpenAstroAra.Test {
             await rig.Resume();
 
             await rig.Until(SequenceRunState.Completed);
+        }
+
+        // The limit stopped the mount while the run waited, and Resume's go-to turns tracking on again inside the same window.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task The_stop_before_the_meridian_holds_again_after_the_answer_to_the_question(bool keepsTheAngle) {
+            using var rig = new Rig(("M 33", 120));
+            await rig.UntilAsked();
+            using var watch = rig.MeridianWatch(stopBeforeMin: 10);
+            await watch.TickAsync(CancellationToken.None);
+            Assert.That(rig.Mount.TrackingEnabled, Is.True, "24 minutes before the meridian");
+            rig.Mount.SiderealTime = 3.25; // 9 minutes before it
+            await watch.TickAsync(CancellationToken.None);
+            Assert.That(rig.Mount.TrackingEnabled, Is.False, "the limit holds while the run waits");
+            var told = rig.Notifications.Single(n => n.RelatedEntityId == NotificationConditions.MeridianLimit);
+            Assert.That(told.Message, Does.Not.Contain("Plan paused").And.EndWith("Skip this target, or wait until it is past the meridian. Then resume the plan."), "the plan waited already");
+            Assert.That((await rig.Until(SequenceRunState.PausedAwaitingUser)).CameraTurn, Is.Not.Null, "and it goes on asking");
+            await watch.TickAsync(CancellationToken.None);
+
+            rig.CameraAngle = keepsTheAngle ? rig.CameraAngle : 35;
+            await rig.Resume(keepsTheAngle ? new SequenceResumeRequestDto(null, null, KeepCameraAngle: true) : null);
+            await rig.Until(SequenceRunState.PausedAwaitingUser, s => s.CameraTurn?.TargetName == "M 33");
+            Assert.That(rig.Mount.TrackingEnabled, Is.True, "the go-to turned it on");
+            await watch.TickAsync(CancellationToken.None);
+
+            Assert.That(rig.Mount.TrackingEnabled, Is.False, "nothing else stops this mount before the pier");
+            Assert.That(rig.Notifications.Count(n => n.RelatedEntityId == NotificationConditions.MeridianLimit), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task The_clearance_limit_holds_while_the_run_waits_and_after_the_go_to_of_Resume() {
+            using var rig = new Rig(("M 33", 120));
+            await rig.UntilAsked();
+            using var watch = rig.ClearanceWatch(limitDeg: 20);
+
+            Assert.That(await watch.TickAsync(), Is.True);
+            Assert.That(rig.Mount.TrackingEnabled, Is.False);
+            Assert.That((await rig.Until(SequenceRunState.PausedAwaitingUser)).CameraTurn, Is.Not.Null, "it goes on asking");
+            await watch.TickAsync();
+
+            rig.CameraAngle = 35;
+            await rig.Resume();
+            await rig.Until(SequenceRunState.PausedAwaitingUser, s => s.CameraTurn?.TargetName == "M 33");
+
+            Assert.That(await watch.TickAsync(), Is.True);
+            Assert.That(rig.Mount.TrackingEnabled, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)] // a pause on top of the question: the step is not in hand any more
+        public async Task A_skipped_target_is_not_asked_about_any_more(bool pausedOnTop) {
+            using var rig = new Rig(("M 33", 35));
+            await rig.UntilAsked();
+            if (pausedOnTop) {
+                await rig.Service.PauseAsync(rig.Plan, null, CancellationToken.None);
+                await Task.Delay(200);
+                Assert.That((await rig.Until(SequenceRunState.PausedAwaitingUser)).CameraTurn, Is.Not.Null, "a pause alone does not answer it");
+            }
+
+            await rig.Service.SkipTargetAsync(rig.Plan, null, CancellationToken.None);
+
+            var after = await rig.Until(SequenceRunState.PausedAwaitingUser, s => s.CameraTurn is null);
+            Assert.That(rig.Service.WaitsForTheCamera, Is.False);
+            after = await rig.Until(SequenceRunState.PausedAwaitingUser, s => s.CurrentInstructionDescription?.Contains("M 31", StringComparison.Ordinal) != true);
+            Assert.That(after.CurrentInstructionDescription, Is.EqualTo("Paused. Press Resume to go on with the plan"));
+            for (var i = 0; i < 100 && rig.Paused.Count < 2; i++) {
+                await Task.Delay(10);
+            }
+            Assert.That(rig.Paused.Last().GetProperty("camera_turn").ValueKind, Is.EqualTo(JsonValueKind.Null), "an open app hears it too");
+            Assert.That(rig.GoTos, Is.EqualTo(1), "nothing moves before Resume");
+
+            await rig.Resume();
+            Assert.That((await rig.Until(SequenceRunState.PausedAwaitingUser, s => s.CameraTurn is not null)).CameraTurn!.TargetName, Is.EqualTo("M 33"));
+        }
+
+        [Test]
+        public async Task A_skipped_go_to_says_that_the_run_only_waits_for_Resume() {
+            using var rig = new Rig();
+            await rig.UntilAsked();
+
+            await rig.Service.SkipAsync(rig.Plan, null, CancellationToken.None);
+
+            var after = await rig.Until(SequenceRunState.PausedAwaitingUser, s => s.CurrentInstructionDescription?.Contains("M 31", StringComparison.Ordinal) != true);
+            Assert.That((after.CameraTurn, after.CurrentInstructionDescription), Is.EqualTo(((SequenceCameraTurnDto?)null, "Paused. Press Resume to go on with the plan")));
         }
 
         [Test]

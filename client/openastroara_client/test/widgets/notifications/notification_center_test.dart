@@ -122,8 +122,8 @@ void main() {
     // As MeridianStopWatch posts it.
     const why =
         'Tracking stopped 10 min before the meridian (meridian flip off). Plan '
-        "paused. Ara didn't move the mount. Slew to another target before you "
-        'turn tracking back on and resume the plan.';
+        "paused. Ara didn't move the mount. Skip this target, or wait until it is "
+        'past the meridian. Then resume the plan.';
     await _pump(
       tester,
       _FakeClient([

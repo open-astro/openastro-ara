@@ -292,6 +292,8 @@ public sealed partial class SequencerService {
     /// prompt start the §58.12 unattended clock, as OnPauseEntered does.</summary>
     private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer? target) {
         run.SkippedFlip = null; // the mount is in use: a target skipped meanwhile left nothing to undo
+        // #2344 — a watch that stopped the mount meanwhile did not end the re-center, and its last go-to turned tracking on again.
+        Interlocked.Increment(ref _runsSetGoing);
         // #2067 — whatever Resume did last, the gate stays shut after a person's stop. The pause that Stop Mount asks for may
         // still be on its way here.
         if (HoldAfterStopSinceResume(id, run)) {

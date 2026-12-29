@@ -115,7 +115,7 @@ namespace OpenAstroAra.Test {
             Assert.That(notice.Category, Is.EqualTo(NotificationCategory.Safety));
             Assert.That(notice.Title, Is.EqualTo("Meridian limit reached: tracking stopped"));
             Assert.That(notice.Message, Is.EqualTo("Tracking stopped 10 min before the meridian (meridian flip off). Plan paused. "
-                + "Ara didn't move the mount. Slew to another target before you turn tracking back on and resume the plan."));
+                + "Ara didn't move the mount. Skip this target, or wait until it is past the meridian. Then resume the plan."));
             Assert.That((notice.RelatedEntityType, notice.RelatedEntityId), Is.EqualTo(("condition", "mount.meridian_limit")));
             Assert.That(rig.EventsBeforeNotice, Is.EqualTo(1), "an app that showed the live event knows the notice for the same stop");
         }
@@ -206,6 +206,23 @@ namespace OpenAstroAra.Test {
             rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(2));
             rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
             Assert.That(rig.Published, Has.Count.EqualTo(2));
+        }
+
+        // #2344 — Start and Resume send the mount to the target again, and that turns tracking on inside the same window.
+        [Test]
+        public async Task A_run_that_was_started_or_resumed_since_the_stop_is_stopped_again_and_a_person_who_only_turns_tracking_on_is_not() {
+            var rig = new Rig(Safety(flipAuto: false, stopBefore: 10), Tracking(9));
+            await rig.Watch.TickAsync(CancellationToken.None);
+            await rig.Watch.TickAsync(CancellationToken.None); // the person turned tracking back on
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Once);
+
+            rig.Sequencer.Setup(s => s.RunsSetGoing).Returns(1);
+            await rig.Watch.TickAsync(CancellationToken.None);
+            await rig.Watch.TickAsync(CancellationToken.None);
+
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(2));
+            rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+            Assert.That(rig.Notices, Has.Count.EqualTo(2));
         }
 
         // One failed tracking write must not let the mount track on into the pier: the stop is sent again each tick, past the

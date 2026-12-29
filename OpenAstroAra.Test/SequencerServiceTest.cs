@@ -1543,6 +1543,45 @@ namespace OpenAstroAra.Test {
             await WaitForTerminalAsync(svc, id);
         }
 
+        // #2344 — a watch that stopped the mount looks again after each of these: the plan's go-to turns tracking on.
+        [Test]
+        public async Task A_start_a_persons_Resume_and_a_resume_by_Ara_each_count_as_a_run_set_going() {
+            var id = Guid.NewGuid();
+            var ws = new RecordingWsBroadcaster();
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(WaitAnHour())), ws);
+            // Resume sends this event before it opens the gate. A stop of the watch at that moment is lost with the gate, so
+            // the Resume may not be counted yet.
+            var countedAtResumed = new List<long>();
+            ws.OnPublish = type => {
+                if (type == "sequence.resumed") {
+                    countedAtResumed.Add(svc.RunsSetGoing);
+                }
+            };
+            Assert.That(svc.RunsSetGoing, Is.Zero);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            await WaitForInstructionInFlightAsync(svc, id, 0);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(1), "a start");
+
+            var paused = await svc.PauseActiveRunsAsync(CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(1), "a pause is none");
+            await svc.ResumeRunsAsync(paused, CancellationToken.None);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(2), "a resume by Ara");
+
+            await svc.PauseAsync(id, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(3), "a person's Resume");
+            Assert.That(countedAtResumed, Is.EqualTo(new long[] { 1, 2 }), "each resume counts after its gate opened");
+
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(3), "a Resume of a run that ended sets nothing going");
+            svc.NoteRecenterEnded();
+            Assert.That(svc.RunsSetGoing, Is.EqualTo(4), "a re-center turned tracking on");
+        }
+
         [Test]
         public async Task PauseActiveRunsAsync_pauses_the_running_run_and_ResumeRunsAsync_releases_it() {
             // §35 safety bulk pause/resume: PauseActiveRunsAsync arms the gate on the
@@ -3209,9 +3248,11 @@ namespace OpenAstroAra.Test {
             // Ordered (type, payload) pairs for tests that assert payload fields, not just types.
             public System.Collections.Generic.IReadOnlyCollection<(string Type, JsonElement Payload)> Records => _records;
             public long CurrentSequence => _events.Count;
+            public Action<string>? OnPublish { get; set; }
             public Task PublishAsync(OpenAstroAra.Server.Contracts.WsEvents.WsEvent eventType, JsonElement payload, CancellationToken ct) {
                 _events.Enqueue(eventType);
                 _records.Enqueue((eventType, payload));
+                OnPublish?.Invoke(eventType);
                 return Task.CompletedTask;
             }
         }

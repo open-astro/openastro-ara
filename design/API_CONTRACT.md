@@ -2934,7 +2934,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Endpoint(s) or area:** `GET /api/v1/notifications` gains a notification when `MeridianStopWatch` stops the mount. `telescope.limit_reached` does not change. No new routes, keys or events; `openapi.yaml` does not change.
 
-**Decision:** each stop posts one `critical` notification of category `safety` with `related_entity_id` `mount.meridian_limit`. Its title is "Meridian limit reached: tracking stopped", or "Meridian limit reached: the mount did NOT stop tracking" when the mount did not take the command. Its message is the event's `detail`, and after a real stop what to do next: slew to another target before tracking goes back on. It is posted after `telescope.limit_reached`, also when that event fails. The repeated stop commands to a mount that still tracks post nothing more.
+**Decision:** each stop posts one `critical` notification of category `safety` with `related_entity_id` `mount.meridian_limit`. Its title is "Meridian limit reached: tracking stopped", or "Meridian limit reached: the mount did NOT stop tracking" when the mount did not take the command. Its message is the event's `detail`, and after a real stop what to do next: slew to another target before tracking goes back on (while a plan waits, the advice changed on 2026-12-29, #2344). It is posted after `telescope.limit_reached`, also when that event fails. The repeated stop commands to a mount that still tracks post nothing more.
 
 **Reasoning:** the event reaches only an app that is open on a live link, and the full look showed nothing for it: a user found tracking off with no reason anywhere. The clearance limit already posted a notification.
 
@@ -3764,3 +3764,23 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/TelescopeService.cs` (`SlewAdmittedAsync`, `InMountFrameAsync`), `Services/TelescopeService.Mediator.cs` (`ResolveEquatorialSystemAsync`, `MapSlewEpoch`, `TransformBestEffort`), `Contracts/EquipmentDtos.cs`, `Contracts/Refusals/RefusalCatalog.cs`.
 
 **Related:** #2367, #1124, ADR 0022, ADR 0026; tests `TelescopePersonGotoFrameTest`, client `test/state/sky_atlas/sky_goto_state_test.dart`, `tool/page_logic/mount_moves.test.js`.
+
+---
+
+## 2026-12-29 — The stop before the meridian comes again after a start or a Resume, and a camera question that is over (#2344)
+
+**Endpoint(s) or area:** the events `telescope.limit_reached` and `sequence.paused`, `GET /api/v1/notifications`. No new routes, keys or events.
+
+**Decision:**
+- `MeridianStopWatch` (flip off, `stop_before_meridian_min` set) also re-arms when a run was started or resumed since its last stop, by a person or by the daemon, and when a re-center for a run ended since then (a Resume, the safety resume, the star-lost recovery). If the mount then tracks inside the window, the watch stops it again, pauses the runs, and sends the event and the notification again. A person who only turns tracking on is not stopped again, as before.
+- While a plan waits, the notification says "Skip this target, or wait until it is past the meridian. Then resume the plan." It says so also when `runs_paused` is 0 because the run waited for the user already. Without a plan it still says to slew to another target.
+- A run that waits with a `camera_turn` question sends `sequence.paused` once more, with `camera_turn` null and a new `current_instruction_description`, when the step or the target that asked is over. The run stays `paused_awaiting_user` until Resume.
+- `current_block_name` keeps the target in hand while a run is paused between two steps. Before, it was null then, and the client did not show Skip this target.
+
+**Reasoning:** the go-to of a plan turns tracking on. After a stop by the watch, Resume sent the mount back into the same window, and the watch had already used its one stop.
+
+**Compatibility:** no change for a client. It can see `telescope.limit_reached` more than once for one target.
+
+**Spec ref:** `Services/MeridianStopWatch.cs`, `Services/SequencerService.CameraTurn.cs`, `Services/ISequenceServices.cs` (`RunsSetGoing`), `Utility/CameraTurns.cs`, `Services/SequencePlanBuilder.cs`, `Services/TargetRecenter.cs`.
+
+**Related:** #2344, #2044, #2406; tests `MeridianStopWatchTest`, `SequencerCameraTurnTest`, `SequencerServiceTest`.

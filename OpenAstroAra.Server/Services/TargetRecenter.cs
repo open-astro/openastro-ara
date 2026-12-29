@@ -110,7 +110,11 @@ public sealed partial class TargetRecenter {
         if (target is null) {
             return TargetRecenterResult.Of(TargetRecenterOutcome.NotAttempted);
         }
-        return await RecenterAsync(target, timeout, ct, stopsSince).ConfigureAwait(false);
+        try {
+            return await RecenterAsync(target, timeout, ct, stopsSince).ConfigureAwait(false);
+        } finally {
+            sequencer.NoteRecenterEnded();
+        }
     }
 
     /// <param name="target">Where to center.</param>

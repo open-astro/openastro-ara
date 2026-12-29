@@ -1,0 +1,4 @@
+### Fixed
+- **The stop before the meridian holds again after you resume or start a plan** (mount limits, #2344): with the meridian flip off and Stop before meridian set, Ara stopped the mount once for each target. A Resume, "Use this angle" or a new start then went back to the same target and tracked on, past the meridian, with nothing to stop it. Now Ara stops the mount again and says so. The notification now says what helps while a plan waits: skip the target, or wait until it is past the meridian, then resume the plan.
+- **A plan does not ask you to turn the camera for a target that is over** (Sequencer, #2344): after a skip, or when the target set while the plan waited, the plan now says that it only waits for Resume.
+- **Skip this target stays on the screen while a plan is paused** (Sequencer, #2344): the button went away when the pause came between two frames.

@@ -55,6 +55,24 @@ namespace OpenAstroAra.Test {
             Assert.That(result.Outcome, Is.EqualTo(TargetRecenterOutcome.Recentered));
         }
 
+        // #2344 — its go-to turned tracking on, and a run that stays paused after it is not started or resumed.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_end_of_a_re_center_for_a_waiting_run_is_told_to_the_sequencer(bool solved) {
+            var run = Guid.NewGuid();
+            var sequencer = new Mock<ISequencerService>();
+            sequencer.Setup(s => s.GetActiveTargetCoordinatesAsync(run, It.IsAny<CancellationToken>())).ReturnsAsync(Target);
+            var centering = Centering(_ => {
+                sequencer.Verify(s => s.NoteRecenterEnded(), Times.Never);
+                return solved ? Task.FromResult(new PlateSolveResult()) : throw new InvalidOperationException("no stars");
+            });
+
+            var result = await new TargetRecenter(() => centering.Object).RecenterActiveTargetAsync(sequencer.Object, [run], TimeSpan.FromSeconds(5), CancellationToken.None);
+
+            Assert.That(result.Outcome, Is.EqualTo(solved ? TargetRecenterOutcome.Recentered : TargetRecenterOutcome.Failed));
+            sequencer.Verify(s => s.NoteRecenterEnded(), Times.Once);
+        }
+
         [Test]
         public async Task A_target_below_the_horizon_limit_is_never_slewed_to() {
             var centering = Centering(_ => Task.FromResult(new PlateSolveResult()));

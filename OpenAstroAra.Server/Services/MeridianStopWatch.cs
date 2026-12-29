@@ -36,7 +36,9 @@ namespace OpenAstroAra.Server.Services;
 /// (<see cref="ISequencerService.PauseActiveRunsAsync(CancellationToken)"/>) and publishes
 /// <see cref="WsEventCatalog.TelescopeLimitReached"/>. It runs with or without a plan, never slews or parks, and
 /// does nothing with the flip on. One trip per approach: it re-arms once the target is outside the window again
-/// (past the meridian, or a slew elsewhere), so a user who turns tracking back on inside the window is not fought.
+/// (past the meridian, or a slew elsewhere), so a user who turns tracking back on inside the window is not fought. It
+/// re-arms too when a run was started or resumed since (#2344): the plan's go-to turns tracking on again, and nothing else
+/// would stop that mount before the pier.
 /// <para>Three watches share the job and none covers another's case: the flip trigger stops before the meridian with
 /// the flip on (<c>meridian_pause_min</c>), this one with the flip off (<c>stop_before_meridian_min</c>), and
 /// <see cref="MountClearanceWatch"/> at the clearance altitude with either. As that one does, this watch stops guiding
@@ -67,6 +69,8 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     private readonly IGuiderService? _guider;
     private readonly INotificationService? _notifications;
     private bool _tripped;
+    // The sequencer's RunsSetGoing when the watch tripped.
+    private long _runsSetGoingAtTrip;
     // Where the mount pointed when its tracking did not stop; null when nothing is owed.
     private Coordinates? _stopOwedAt;
 
@@ -130,14 +134,17 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             _tripped = false;
             return;
         }
-        if (_tripped || !info.TrackingEnabled || info.Slewing || info.AtPark) {
+        var sequencer = _sequencer();
+        var runsSetGoing = sequencer?.RunsSetGoing ?? 0;
+        if ((_tripped && runsSetGoing == _runsSetGoingAtTrip) || !info.TrackingEnabled || info.Slewing || info.AtPark) {
             return;
         }
         _tripped = true;
+        _runsSetGoingAtTrip = runsSetGoing;
         var stopped = _telescope.SetTrackingEnabled(false);
         _stopOwedAt = stopped ? null : info.Coordinates;
         await StopGuidingQuietlyAsync().ConfigureAwait(false);
-        var paused = _sequencer() is { } sequencer ? (await sequencer.PauseActiveRunsAsync(ct).ConfigureAwait(false)).Count : 0;
+        var paused = sequencer is not null ? (await sequencer.PauseActiveRunsAsync(ct).ConfigureAwait(false)).Count : 0;
         var detail = Detail(stopBefore.Value, stopped, paused);
         LogTripped(detail);
         // The event goes out first: an app that shows it knows the notice that follows is about the same stop.
@@ -162,6 +169,9 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             return;
         }
         try {
+            // A plan goes back to its own target on Resume, wherever the person slewed. A run that waited for the user already
+            // was not paused by this stop, and does the same.
+            var planWaits = runsPaused > 0 || _sequencer()?.HasUnfinishedRun == true;
             await _notifications.CreateAsync(new NotificationDto(
                 Id: Guid.NewGuid(),
                 PostedUtc: DateTimeOffset.UtcNow,
@@ -171,8 +181,9 @@ public sealed partial class MeridianStopWatch : BackgroundService {
                     ? "Meridian limit reached: tracking stopped"
                     : "Meridian limit reached: the mount did NOT stop tracking",
                 Message: detail
-                    + (trackingStopped ? " Slew to another target before you turn tracking back on" : "")
-                    + (trackingStopped ? runsPaused > 0 ? " and resume the plan." : "." : ""),
+                    + (!trackingStopped ? ""
+                        : planWaits ? " Skip this target, or wait until it is past the meridian. Then resume the plan."
+                        : " Slew to another target before you turn tracking back on."),
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,

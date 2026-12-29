@@ -144,8 +144,8 @@ public sealed record SequenceRunStateDto(
     // #1875 — the plan's own count: the sum of every served plan row's done count (GET /sequences/{id}/plan),
     // not the session's frames. A client re-reads the plan when it or CurrentBlockName changes.
     int PlanFramesDone = 0,
-    // #1875 — the name of the plan entry whose block holds the running instruction; null when it is in
-    // none (the run's own start and end steps). Unlike CurrentTargetName it names a target-less block (Flats).
+    // #1875 — the name of the plan entry whose block is in hand, also while the run is paused between two of its
+    // steps; null when none is (the run's own start and end steps). Unlike CurrentTargetName it names a target-less block (Flats).
     string? CurrentBlockName = null,
     // #1185 — flats that Ara started by itself after a night: they do not stand in the way of a plan that a person
     // starts, which ends them first. False for every run that a person started.

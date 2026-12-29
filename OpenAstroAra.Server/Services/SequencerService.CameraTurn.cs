@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -33,6 +34,20 @@ public sealed partial class SequencerService {
     internal bool WaitsForTheCamera => _runs.Values.Any(r => IsAbortableRun(r.State) && r.Gate.CameraTurns.Pending is not null);
 
     private static bool IsPaused(SequenceRunState state) => state is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser;
+
+    internal const string CameraQuestionOverDescription = "Paused. Press Resume to go on with the plan";
+
+    /// <summary>The run still waits, but the step or the target that asked for the camera is over (a Skip, a target that set,
+    /// dawn). Its words must not ask a person to turn the camera for it: Resume does not look at the angle any more.</summary>
+    private void SayTheCameraQuestionIsOver(Guid id, RunState run) {
+        if (!run.AskedForTheCamera || run.Gate.CameraTurns.Pending is not null) {
+            return;
+        }
+        run.AskedForTheCamera = false;
+        run.SetDescription(CameraQuestionOverDescription);
+        _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
+        WriteCheckpointIfOwner(run, id);
+    }
 
     /// <summary>The readout and the plan's own centering both take pictures with the main camera.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",

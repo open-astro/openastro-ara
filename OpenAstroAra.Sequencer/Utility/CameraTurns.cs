@@ -63,6 +63,7 @@ namespace OpenAstroAra.Sequencer.Utility {
         private readonly object _lock = new();
         private readonly List<Kept> _kept = [];
         private CameraTurn? _pending;
+        private Func<bool>? _isOver;
 
         /// <summary>What the run asks now; null = nothing.</summary>
         public CameraTurn? Pending {
@@ -105,14 +106,25 @@ namespace OpenAstroAra.Sequencer.Utility {
                 Math.Round(AstroUtil.EuclidianModulus(camera.PositionAngleDeg, 360), 2), turn, tolerance, rotatorNotConnected);
         }
 
-        /// <summary>The run waits with <paramref name="turn"/> from now on.</summary>
-        internal void Ask(CameraTurn turn) {
-            lock (_lock) { _pending = turn; }
+        /// <summary>The run waits with <paramref name="turn"/> from now on. <paramref name="isOver"/>: whether the target that asks
+        /// has ended.</summary>
+        internal void Ask(CameraTurn turn, Func<bool> isOver) {
+            lock (_lock) { (_pending, _isOver) = (turn, isOver); }
+        }
+
+        /// <summary>Takes the question back when its target ended while another pause held the run: the step that asked was not in
+        /// hand then, and could not do it.</summary>
+        public void WithdrawIfOver() {
+            lock (_lock) {
+                if (_pending is not null && _isOver?.Invoke() == true) {
+                    (_pending, _isOver) = (null, null);
+                }
+            }
         }
 
         /// <summary>The question is over: the run goes on, or its target ended.</summary>
         internal void Withdraw() {
-            lock (_lock) { _pending = null; }
+            lock (_lock) { (_pending, _isOver) = (null, null); }
         }
 
         /// <summary>The person images this target at the angle the camera has now. False when nothing is asked.</summary>
@@ -122,7 +134,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                     return false;
                 }
                 _kept.Add(new Kept(asked.Target, asked.PositionAngleDeg));
-                _pending = null;
+                (_pending, _isOver) = (null, null);
                 return true;
             }
         }
