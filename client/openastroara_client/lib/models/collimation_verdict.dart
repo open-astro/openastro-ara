@@ -39,6 +39,10 @@ class CollimationVerdict {
   /// is that picture's: a shadow off the axis changes sides when the focuser
   /// crosses focus. Null from a daemon that does not say.
   final int? focuserPosition;
+
+  /// [offsetPercent] is a lower limit: the rings show a tilted mirror, and the
+  /// size then reads too small (#2363). False from a daemon that does not say.
+  final bool atLeast;
   final DateTime atUtc;
 
   const CollimationVerdict({
@@ -47,12 +51,13 @@ class CollimationVerdict {
     required this.directionDegrees,
     required this.starsUsed,
     this.focuserPosition,
+    this.atLeast = false,
     required this.atUtc,
   });
 
   /// Parse the WS payload `{severity, offset_percent, direction_degrees,
-  /// stars_used, focuser_position}`; null when the severity is missing or "insufficient" (no
-  /// verdict, not "fine") or the offset is not a number.
+  /// stars_used, focuser_position, at_least}`; null when the severity is missing or
+  /// "insufficient" (no verdict, not "fine") or the offset is not a number.
   static CollimationVerdict? fromPayload(
     Map<String, dynamic> p, {
     required DateTime at,
@@ -69,6 +74,7 @@ class CollimationVerdict {
       directionDegrees: dir is num && dir.isFinite ? dir.toDouble() : 0,
       starsUsed: stars is num ? stars.toInt() : 0,
       focuserPosition: position is num ? position.toInt() : null,
+      atLeast: p['at_least'] == true,
       atUtc: at,
     );
   }
@@ -81,15 +87,24 @@ class CollimationVerdict {
     return hour == 0 ? 12 : hour;
   }
 
+  /// "Slight" is then only the least it can be, and must not read as all of it.
+  bool get canBeMoreThanSlight => atLeast && severity == CollimationSeverity.slight;
+
+  /// The size as a number, or as "at least" that number.
+  String size(AppLocalizations l) {
+    final number = l.decimal(offsetPercent, 1);
+    return atLeast ? l.collimationAtLeast(number) : number;
+  }
+
   /// One line for the headline.
   String headline(AppLocalizations l) => switch (severity) {
     CollimationSeverity.good => l.collimationGood,
-    CollimationSeverity.slight => l.collimationSlight,
+    CollimationSeverity.slight => atLeast ? l.collimationSlightOrMore : l.collimationSlight,
     CollimationSeverity.significant => l.collimationSignificant,
   };
 
   /// The measurement in words.
-  String detail(AppLocalizations l) => l.collimationDetail(l.decimal(offsetPercent, 1), clockHour, starsUsed);
+  String detail(AppLocalizations l) => l.collimationDetail(size(l), clockHour, starsUsed);
 }
 
 /// What a decentered donut usually means for this optical design (§59.10):

@@ -660,6 +660,33 @@ void main() {
     expect(find.textContaining('focuser position'), findsNothing, reason: 'nothing to turn');
   });
 
+  testWidgets('#2363 Full: a size that is a lower limit says "at least", in both languages', (t) async {
+    final semantics = t.ensureSemantics();
+    final verdict = CollimationVerdict(
+      severity: CollimationSeverity.slight,
+      offsetPercent: 10,
+      directionDegrees: 0,
+      starsUsed: 9,
+      atLeast: true,
+      atUtc: DateTime.utc(2026, 12, 30),
+    );
+    for (final (locale, headline, size, advice, spoken) in [
+      (const Locale('en'), 'Miscollimation detected, slight or more', 'is at least 10.0 % of',
+          'It can be more than slight: check the collimation before you continue.', 'at least 10.0 percent off center'),
+      (_ptBr, 'Descolimação detectada, leve ou maior', 'deslocado pelo menos 10,0 % da',
+          'Pode ser mais do que leve: confira a colimação antes de continuar.', 'deslocado pelo menos 10,0 por cento'),
+    ]) {
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_harness(locale: locale, autofocus: AutofocusLive(run: _completed, focusedThisSession: true, collimation: verdict)));
+      await t.pump();
+      expect(find.text(headline), findsOneWidget);
+      expect(find.textContaining(size), findsOneWidget);
+      expect(find.text(advice), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(spoken)), findsOneWidget);
+    }
+    semantics.dispose();
+  });
+
   testWidgets('#1139 a good verdict reads green with nothing to do', (t) async {
     final verdict = CollimationVerdict(
       severity: CollimationSeverity.good,

@@ -561,7 +561,8 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'lado quando o focalizador passa pelo foco; por isso o cartão diz em que posição do focalizador foi tirada a '
         'imagem medida.\n\n'
         'Um espelho inclinado também deixa um lado dos anéis mais claro. Em donuts pequenos, o Ara calcula o desvio a '
-        'partir disso; ele pode então ser maior do que o cartão diz.\n\n'
+        'partir disso. Quando o Ara vê um espelho inclinado, o cartão diz "pelo menos", porque o '
+        'desvio real pode ser maior.\n\n'
         'Sem avaliação não quer dizer que está bom: o Ara não diz nada quando há menos de cinco donuts nítidos perto '
         'do centro ou quando eles não concordam entre si. Um telescópio muito descolimado pode não deixar nenhum '
         'donut nítido. Refratores e campos em foco não formam donut e não recebem avaliação.',

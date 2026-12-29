@@ -910,6 +910,28 @@ namespace OpenAstroAra.Test {
             Assert.That(posted[0].Message, Does.Contain("collimate before continuing"));
         }
 
+        // lopsidedX of 1.5 and 2.4 px on 20 px rings: the light says 10.5 % and 16.8 %, and the shadow is hidden.
+        [TestCase(0.0, 1.5, true, "Miscollimation detected, slight or more", "is at least 10.5% of the star's width", "It can be more than slight: check the collimation before you continue.")]
+        [TestCase(0.0, 2.4, true, "Significant miscollimation detected", "is at least 16.8% of the star's width", "Recommended to collimate before continuing.")]
+        [TestCase(2.0, 0.0, false, "Slight miscollimation detected", "is 10% of the star's width", "it can point the other way.")]
+        public async Task A_size_that_is_a_lower_limit_says_so_in_the_event_and_the_notification(
+                double shadowX, double lopsidedX, bool atLeast, string title, string size, string end) {
+            var (ws, events) = CapturingWs();
+            var (notif, posted) = CapturingNotifications();
+            using var svc = SurfacingSvc(ws, notif, DonutStars(8, 200, 100, 100, offsetX: shadowX, offsetY: 0.0, lopsidedX: lopsidedX));
+
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+
+            var verdict = events.Single(e => e.Type == WsEventCatalog.AutofocusCollimationVerdict).Payload;
+            Assert.That(posted, Has.Count.EqualTo(1));
+            using (Assert.EnterMultipleScope()) {
+                Assert.That(verdict.GetProperty("at_least").GetBoolean(), Is.EqualTo(atLeast));
+                Assert.That(posted[0].Title, Is.EqualTo(title));
+                Assert.That(posted[0].Message, Does.Contain(size));
+                Assert.That(posted[0].Message, Does.EndWith(end));
+            }
+        }
+
         [Test]
         public async Task A_good_verdict_broadcasts_but_does_not_notify() {
             var (ws, events) = CapturingWs();

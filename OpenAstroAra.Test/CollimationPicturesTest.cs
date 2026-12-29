@@ -67,7 +67,9 @@ namespace OpenAstroAra.Test {
         [TestCase(20, 0.20, -120, CollimationSeverity.Significant)]
         public void A_shadow_off_centre_is_read_with_its_size_and_side(double defocus, double shift, double degrees, CollimationSeverity expected) {
             var scope = new DonutSky { Shadow = Toward(degrees, shift), StarCount = 150 };
-            AssertReads(Read(scope.Picture(defocus)), expected, shift * 100, degrees);
+            var verdict = Read(scope.Picture(defocus));
+            AssertReads(verdict, expected, shift * 100, degrees);
+            Assert.That(verdict.AtLeast, Is.False, "no mirror is tilted, so the shadow shows all of it");
         }
 
         [Test]
@@ -81,7 +83,18 @@ namespace OpenAstroAra.Test {
             // The shadow lies against the coma. By geometry 4 px of it put the shadow 1.5 × (1 - 0.35²) × 4 / 2 / 16 px = 16% off.
             // A picture shows less, because the far edge of the ring is dim: 13% without seeing, and about 10% with it.
             var scope = new DonutSky { TiltComa = Toward(90, 4), StarCount = 70, FaintestFlux = 400_000 };
-            AssertReads(Read(scope.Picture(16)), CollimationSeverity.Slight, 10, -90);
+            var verdict = Read(scope.Picture(16));
+            AssertReads(verdict, CollimationSeverity.Slight, 10, -90);
+            Assert.That(verdict.AtLeast, Is.True, "a mirror that is 16% off must not read as exactly 10%");
+        }
+
+        [Test]
+        public void A_tilted_mirror_is_a_lower_limit_in_steady_air_too([Values(1, 2, 3, 4)] int seed) {
+            // By geometry 16% off. In steady air the shadow itself shows about 11%, a little more than the light says.
+            var scope = new DonutSky { TiltComa = Toward(90, 3), Seeing = 1, StarCount = 70, FaintestFlux = 400_000, Seed = seed };
+            var verdict = Read(scope.Picture(12));
+            Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Slight), $"{verdict}");
+            Assert.That(verdict.AtLeast, Is.True, $"{verdict}");
         }
 
         [TestCase(8, 4)]
@@ -91,6 +104,20 @@ namespace OpenAstroAra.Test {
             var verdict = Read(scope.Picture(defocus));
             Assert.That(verdict.Severity, Is.EqualTo(CollimationSeverity.Slight), $"{verdict}");
             Assert.That(AngleBetween(verdict.DirectionDegrees, -90), Is.LessThan(12), $"{verdict}");
+        }
+
+        [Test]
+        public void Only_a_picture_of_an_autofocus_has_its_dark_middles_measured() {
+            // Nothing else reads them, and measuring them takes as long as all the rest of a big doughnut.
+            var frame = new DonutSky { StarCount = 150 }.Picture(12);
+            var autofocus = AutofocusSweepService.DefaultMetric(frame, CancellationToken.None);
+            var plan = StarDetector.Detect(frame.Pixels.Span, frame.Width, frame.Height, CameraService.AnalysisDetectionParams());
+            using (Assert.EnterMultipleScope()) {
+                Assert.That(autofocus.StarList.Count(s => s.DonutOutlineDiameter > 0), Is.GreaterThanOrEqualTo(CollimationEvaluator.MinStars));
+                Assert.That(plan.StarList.Count(s => s.DonutOutlineDiameter > 0), Is.Zero);
+                Assert.That(plan.DetectedStars, Is.EqualTo(autofocus.DetectedStars));
+                Assert.That(plan.AverageHFR, Is.EqualTo(autofocus.AverageHFR));
+            }
         }
 
         [Test]

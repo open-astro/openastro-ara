@@ -5849,6 +5849,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get collimationSlight => 'Slight miscollimation detected';
 
   @override
+  String get collimationSlightOrMore =>
+      'Miscollimation detected, slight or more';
+
+  @override
   String get collimationSignificant =>
       'Significant miscollimation — collimate before continuing';
 
@@ -5862,6 +5866,15 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return 'The dark middle of the out-of-focus stars is $offset % of the star\'s width off center, toward $hour o\'clock in the picture ($_temp0).';
   }
+
+  @override
+  String collimationAtLeast(String offset) {
+    return 'at least $offset';
+  }
+
+  @override
+  String get collimationCanBeMore =>
+      'It can be more than slight: check the collimation before you continue.';
 
   @override
   String collimationPicture(int position) {

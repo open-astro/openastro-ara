@@ -3784,3 +3784,19 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/MeridianStopWatch.cs`, `Services/SequencerService.CameraTurn.cs`, `Services/ISequenceServices.cs` (`RunsSetGoing`), `Utility/CameraTurns.cs`, `Services/SequencePlanBuilder.cs`, `Services/TargetRecenter.cs`.
 
 **Related:** #2344, #2044, #2406; tests `MeridianStopWatchTest`, `SequencerCameraTurnTest`, `SequencerServiceTest`.
+
+---
+
+## 2026-12-30 — The collimation verdict says when its size is a lower limit: `at_least` (#2363)
+
+**Endpoint(s) or area:** the event `autofocus.collimation_verdict`, and the notification that goes with it. No new routes, no stored field.
+
+**Decision:** the payload gains `at_least` (bool). It is true when the rings are clearly brighter on the shadow's side (coma of a tilted mirror). `offset_percent` then reads too small, both from the brighter side (the 2026-12-27 entry on `focuser_position`) and from the shadow itself. It is a lower limit for a tilted mirror alone: an obstruction that also sits off center the other way can make the real shift of the shadow smaller. `severity` is the band of that number, with the limits as before, so it is the least it can be: a `slight` with `at_least` can be `significant`. False means that Ara saw no clear tilt, not that the size is exact. The notification and the card then say "at least X %". For such a `slight` they also say "slight or more" and that the collimation should be checked before the person continues.
+
+**Reasoning:** a mirror that was 16 % off read as 10 %, "slight", and nothing outside the help text said that it can be more.
+
+**Compatibility:** additive. An older client ignores the field. A client that finds none shows the size as before.
+
+**Spec ref:** `OpenAstroAra.Image/ImageAnalysis/CollimationEvaluator.cs`, `Services/AutofocusSweepService.cs` (`PublishCollimationAsync`, `NotifyCollimationAsync`); client `lib/models/collimation_verdict.dart`, `lib/widgets/focus/collimation_dial.dart`.
+
+**Related:** #2363, #1134; tests `CollimationEvaluatorTest`, `AutofocusSweepServiceTest`, `CollimationPicturesTest`, `collimation_verdict_test`, `focusing_pane_test`, `simple_focus_panel_test`.
