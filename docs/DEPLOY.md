@@ -2,7 +2,7 @@
 
 This guide covers running `OpenAstroAra.Server` on a Raspberry Pi. Reference platform is **Raspberry Pi 4 (4 GB+) or Pi 5** on **64-bit Debian Trixie** or newer. Other ARM64 SBCs (Orange Pi 5, Rock Pi, etc.) running Trixie arm64 work best-effort. Bookworm is not supported: its glibc (2.36) is too old for the bundled astrometry libraries, so the package refuses to install there (`libc6 (>= 2.38)`) rather than installing and failing at boot.
 
-The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows, and Linux desktops. Each release has a ready-made package for the daemon on apt ([RELEASES.md](RELEASES.md#the-package-and-the-apt-repository)). There is no ready-made app yet: build the client yourself from the same release ([RUNNING.md](RUNNING.md)); the app warns when their versions differ.
+The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows, and Linux desktops. Each release has a ready-made package for the daemon on apt ([RELEASES.md](RELEASES.md#the-package-and-the-apt-repository)). For Linux the app is ready-made too ([INSTALL_APP.md](INSTALL_APP.md)). For the others, build it yourself from the same release ([RUNNING.md](RUNNING.md)). The app warns when their versions differ.
 
 ---
 

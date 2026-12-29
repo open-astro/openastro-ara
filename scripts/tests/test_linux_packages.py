@@ -161,6 +161,49 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([p.name for p in (root / "told").iterdir()], ["checksum"])
 
 
+class BundleTest(unittest.TestCase):
+    """packaging/client/check-bundle.sh, with a readelf and an objdump that do as told."""
+
+    def check(self, needs="libc.so.6", glibc="2.39", files=("openastroara", "lib/libdartjni.so")):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in files:
+                (root / "bundle" / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / "bundle" / name).write_bytes(b"\x7fELF")
+                (root / "bundle" / name).chmod(0o755)
+            (root / "bundle" / "notes.txt").write_text("text")
+            (root / "bin").mkdir()
+            for name, says in (("readelf", f"NEEDED [{needs}]"), ("objdump", f"(GLIBC_2.2.5) a\n(GLIBC_{glibc}) b")):
+                (root / "bin" / name).write_text(f"#!/bin/sh\necho '{says}'\n")
+                (root / "bin" / name).chmod(0o755)
+            run = subprocess.run(["bash", str(CLIENT / "check-bundle.sh"), str(root / "bundle")],
+                                 env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}, capture_output=True, text=True)
+            return run, {str(p.relative_to(root / "bundle")) for p in (root / "bundle").rglob("*") if p.is_file()}
+
+    def test_a_good_bundle_passes_and_loses_only_the_java_library(self):
+        run, left = self.check()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(left, {"openastroara", "notes.txt"})
+
+    def test_a_bundle_that_other_computers_cannot_start_fails(self):
+        for told, says in (({"needs": "libjvm.so"}, "needs libjvm.so"), ({"glibc": "2.40"}, "needs GLIBC_2.40, above 2.39"),
+                           ({"files": ()}, "no program in")):
+            with self.subTest(**told):
+                if "files" in told:
+                    told = {"files": ("lib/libdartjni.so",)}  # only the one that is deleted
+                run, _ = self.check(**told)
+                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+                self.assertIn(says, run.stdout)
+
+
+class InstallPageTest(unittest.TestCase):
+    def test_the_install_page_names_what_the_app_needs_on_each_distro(self):
+        page = (REPO_ROOT / "docs" / "INSTALL_APP.md").read_text()
+        for family, command in (("debian", "apt install"), ("fedora", "dnf install"), ("arch", "pacman -S --needed")):
+            with self.subTest(family=family):
+                self.assertEqual(re.search(rf"^ *sudo {command} (.+)$", page, re.M)[1].split(), runtime.packages(TABLE, family))
+
+
 class LayoutTest(unittest.TestCase):
     CONFIG = yaml.safe_load((CLIENT / "nfpm.yaml").read_text())
 

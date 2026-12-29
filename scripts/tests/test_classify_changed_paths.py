@@ -163,6 +163,7 @@ class ClassifyTest(unittest.TestCase):
         for p in (
             "docs/RUNNING.md",
             "scripts/linux-smoke.sh",
+            "scripts/linux-smoke-all.sh",
             "scripts/linux-smoke-container.sh",
             "scripts/linux-smoke-gbm.c",
             "scripts/linux-smoke-close.py",
@@ -171,6 +172,8 @@ class ClassifyTest(unittest.TestCase):
             "scripts/check-linux-smoke.py",
             "scripts/version.py",
             "packaging/client/build.sh",
+            "packaging/client/check-bundle.sh",
+            "packaging/client/install-build-deps.sh",
             "packaging/client/nfpm.yaml",
             "packaging/client/aur/PKGBUILD",
         ):

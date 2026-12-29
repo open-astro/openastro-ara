@@ -152,6 +152,7 @@ SCRIPT_RULES = {
     "scripts/generate-3rd-party-licenses.py": frozenset({"dotnet"}),
     # The Linux smoke in client-build (#1202).
     "scripts/linux-smoke.sh": frozenset({"client"}),
+    "scripts/linux-smoke-all.sh": frozenset({"client"}),
     "scripts/linux-smoke-container.sh": frozenset({"client"}),
     "scripts/linux-smoke-gbm.c": frozenset({"client"}),
     "scripts/linux-smoke-close.py": frozenset({"client"}),

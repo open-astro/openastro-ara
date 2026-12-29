@@ -4,8 +4,8 @@ This page says how OpenAstro Ara is versioned and released. The scheme is
 AlpacaBridge's (its `docs/beta-channel.md`). A release is a git tag,
 plain-language notes and the full source on GitHub, and a ready-made package of
 Ara Server for the rig on <https://apt.openastro.net>. Everything is free for
-everyone. There is no ready-made app yet: you build the app yourself (see
-[RUNNING.md](RUNNING.md)).
+everyone. The Linux app is ready-made too ([INSTALL_APP.md](INSTALL_APP.md)). For
+other systems you build the app yourself (see [RUNNING.md](RUNNING.md)).
 
 Development stays on `master`. Each minor or major release is cut onto a stable
 branch `stable/X.Y`, tested as a beta, hardened with bug fixes only, and then
@@ -243,12 +243,19 @@ A GitHub Release for tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, marked pre-release) holds
   `third_party/astap`), unpacking into one folder `openastro-ara-<semver>/`.
   `scripts/source-archive.sh` builds it, the same way every time.
 - **`openastro-ara-<semver>-source.tar.gz.sha256`**: its checksum.
+- **`openastroara-client-<semver>-linux-x86_64.tar.gz`**: the ready-made Linux app, with
+  its `.sha256`. [INSTALL_APP.md](INSTALL_APP.md) says how to install it. It comes some
+  minutes after the rest.
 
 GitHub also adds its own "Source code (zip)" and "(tar.gz)" links to every
 release. **Do not use them**: they leave out the submodules, so the build fails.
 
-There is no ready-made app yet. CI makes the Linux app's packages on each client pull
-request, tries them and throws them away (see [below](#the-linux-packages-of-the-app)).
+There is no ready-made app for Windows, macOS, Android and iOS yet.
+
+The app never holds up the rest: `release.yml` publishes the Release and starts apt
+without waiting for it. If its build fails, the run is red and the Release has no app.
+Then choose "Re-run failed jobs": that builds the app again and adds it. An app that is
+already on the Release stays, because two builds of one commit do not give the same file.
 
 **The server package is not on the GitHub Release.** It is only on apt (next
 section).
@@ -303,8 +310,10 @@ again for it.
 ### The Linux packages of the app
 
 `packaging/client/build.sh` makes a tarball, a `.deb`, a `.rpm` and an Arch package of the
-app from a release build ([RUNNING.md](RUNNING.md#linux)). **Nothing publishes them**: no
-workflow uploads them, and they are not signed. Publishing them is a maintainer's
+app from a release build ([RUNNING.md](RUNNING.md#linux)). CI makes them on each client pull
+request, tries them on each supported distro and throws them away. `release.yml` does the same
+for a release and puts **only the tarball** on it. Nothing publishes the packages, and they are
+not signed. A `.deb` never goes on a GitHub Release. Publishing the packages is a maintainer's
 decision that is still to come.
 
 `packaging/client/aur/PKGBUILD` is the recipe for the Arch User Repository. It installs the
@@ -322,7 +331,7 @@ release:
 
 ## Building a release
 
-You need this for the app, or to build the server yourself. Either download the
+You need this for the app on a system other than Linux, or to build a part yourself. Either download the
 tarball and check it:
 
 ```bash

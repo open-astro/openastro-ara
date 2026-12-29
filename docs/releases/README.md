@@ -58,7 +58,11 @@ start), run there:
 It can take a few hours before this version is there. It needs a 64-bit ARM
 computer with Debian 13 (trixie) or newer.
 
-**The app.** There is no ready-made app yet, so build it from this release.
+**The app.** For Linux, download `openastroara-client-X.Y.Z-linux-x86_64.tar.gz` and its
+`.sha256` from the Assets and follow docs/INSTALL_APP.md. It can come some minutes after
+these notes.
+
+For other systems there is no ready-made app yet, so build it from this release.
 Download `openastro-ara-X.Y.Z-source.tar.gz` and its `.sha256` from the Assets, or
 clone the tag:
 

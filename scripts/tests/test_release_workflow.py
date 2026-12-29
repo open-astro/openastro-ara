@@ -80,18 +80,18 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn('      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"\n', on)
         self.assertIn("  workflow_dispatch:\n    inputs:\n      tag:\n", on)
 
-    def test_only_the_publish_job_can_write_and_only_on_a_tag_push(self):
+    def test_only_the_publish_jobs_can_write_and_only_on_a_tag_push(self):
         self.assertIn("\npermissions: {}\n", self.text)
-        self.assertEqual(job_ids(self.text), ["build", "package", "publish", "apt"])
-        publish = job(self.text, "publish")
-        for job_id in ("build", "package"):
+        self.assertEqual(job_ids(self.text), ["build", "package", "publish", "apt", "linux-app", "publish-apps"])
+        for job_id in ("build", "package", "linux-app"):
             self.assertIn("    permissions:\n      contents: read\n", job(self.text, job_id))
             self.assertNotRegex(job(self.text, job_id), r"(?m)^\s+[a-z-]+: write")
         self.assertIn("    permissions: {}\n", job(self.text, "apt"))
-        self.assertIn("    if: github.event_name == 'push'\n", publish)
-        self.assertIn("      contents: write", publish)
-        # The publish job runs no repository code: no checkout, only the build job's artifact.
-        for job_id in ("publish", "apt"):
+        for job_id in ("publish", "publish-apps"):
+            self.assertIn("    if: github.event_name == 'push'\n", job(self.text, job_id))
+            self.assertEqual(re.findall(r"(?m)^\s+(\S+): write", job(self.text, job_id)), ["contents"])
+        # These run no repository code: no checkout, only the artifacts of the jobs before them.
+        for job_id in ("publish", "publish-apps", "apt"):
             self.assertNotIn("actions/checkout", job(self.text, job_id))
         for job_id in job_ids(self.text):
             self.assertNotRegex(job(self.text, job_id), r"(?m)^\s+(id-token|attestations|packages): write")
@@ -146,11 +146,22 @@ class ReleaseWorkflowTest(unittest.TestCase):
         # On a public repository anybody can download an artifact, so the package must not be one either.
         uploads = [name for job_id in job_ids(self.text) for name, step in self.steps[job_id].items()
                    if "actions/upload-artifact@" in step]
-        self.assertEqual(uploads, ["Keep the release files for the publish job"])
+        self.assertEqual(uploads, ["Keep the release files for the publish job", "Keep the app for the publish-apps job"])
         self.assertIn("          path: release/\n          if-no-files-found: error\n          retention-days: 1 ",
                       self.steps["build"][uploads[0]])
-        for job_id in ("build", "publish"):
+        for job_id in ("build", "publish", "publish-apps"):
             self.assertNotIn(".deb", job(self.text, job_id))
+        # The app's own .deb is made next to its tarball. Only the tarball gets into the artifact.
+        self.assertIn("          path: app/\n", self.steps["linux-app"][uploads[1]])
+        with tempfile.TemporaryDirectory() as tmp:
+            packages = Path(tmp) / "packages"
+            packages.mkdir()
+            for name in (self.APP, "openastroara-client_1.0.0~beta1_amd64.deb", "openastroara-client-1.0.0~beta1-1.x86_64.rpm"):
+                (packages / name).write_bytes(b"app")
+            r = self.run_step("Take the tarball", tmp, {"SEMVER": "1.0.0-beta.1", "RUNNER_TEMP": tmp}, "linux-app")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            taken = {p.name: p.read_bytes() for p in (Path(tmp) / "app").iterdir()}
+        self.assertEqual(taken, self.app_files())
 
     def test_the_names_that_the_apt_repository_looks_for_stay(self):
         # open-astro/apt-openastro-net releases a tag only when this job passed for it, and builds
@@ -171,7 +182,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                        "digest": "sha256:" + hashlib.sha256(content).hexdigest()}
                       for name, content in attached.items()]
             (Path(tmp) / "view.json").write_text(json.dumps({"isDraft": draft, "assets": assets}))
-            view = f'case "$*" in *" --json isDraft,assets") cat "{tmp}/view.json"; exit 0;; *) exit 2;; esac'
+            view = f'case "$*" in *" --json isDraft,assets"|*" --json assets") cat "{tmp}/view.json"; exit 0;; *) exit 2;; esac'
         gh = bin_dir / "gh"
         gh.write_text(f'#!/bin/sh\n[ "$1 $2" != "release view" ] || {{ {view}; }}\necho "$*" >> "{tmp}/gh.log"\n')
         gh.chmod(0o755)
@@ -256,6 +267,75 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertEqual(gh, [])
                 self.assertIn("release the next version instead", r.stdout)
+
+    APP = "openastroara-client-1.0.0-beta.1-linux-x86_64.tar.gz"
+
+    def app_files(self, content=b"app"):
+        return {self.APP: content, self.APP + ".sha256": f"{hashlib.sha256(content).hexdigest()}  {self.APP}\n".encode()}
+
+    def publish_apps(self, tmp, attached, damage=False):
+        """Runs the step that adds the apps, and returns its result, the files it sent and its folder's content."""
+        apps = Path(tmp) / "apps"
+        apps.mkdir()
+        for name, content in self.app_files().items():
+            (apps / name).write_bytes(content)
+        if damage:
+            (apps / self.APP).write_bytes(b"cut off")
+        self.fake_gh(tmp, attached)
+        r = self.run_step("Add the apps to the release", tmp,
+                          {"RELEASE_TAG": "v1.0.0-beta.1", "GITHUB_REPOSITORY": "open-astro/openastro-ara"}, "publish-apps")
+        log = Path(tmp) / "gh.log"
+        gh = log.read_text().splitlines() if log.exists() else []
+        self.assertLess(len(gh), 2, gh)
+        for command in gh:
+            self.assertTrue(command.startswith("release upload v1.0.0-beta.1 --repo open-astro/openastro-ara --clobber "), command)
+        sent = gh[0].split(" --clobber ")[1].split() if gh else []
+        return r, sent, {p.name: p.read_bytes() for p in apps.iterdir()}
+
+    def test_the_server_package_never_waits_for_an_app(self):
+        for job_id in ("publish", "apt"):
+            self.assertNotRegex(re.search(r"(?m)^    needs: .*$", job(self.text, job_id))[0], "app")
+        self.assertIn("    needs: [publish, linux-app]\n", job(self.text, "publish-apps"))
+
+    def test_the_linux_app_is_checked_packed_and_started_before_it_is_kept(self):
+        names = list(self.steps["linux-app"])
+        order = ["Build the app", "Check the app and pack it", "Install and start the app on each distro", "Take the tarball",
+                 "Keep the app for the publish-apps job"]
+        self.assertEqual(names[-5:], order)
+        self.assertNotIn("ARA_SMOKE", self.steps["linux-app"]["Build the app"])
+        # A newer Ubuntu would raise the glibc that the app needs.
+        self.assertIn("    runs-on: ubuntu-24.04\n", job(self.text, "linux-app"))
+        self.assertIn("          cache: false ", self.steps["linux-app"]["Setup Flutter"])
+
+    def test_a_second_run_adds_only_the_app_files_that_are_missing(self):
+        whole, checksum = self.app_files(), self.APP + ".sha256"
+        source = self.files()
+        for attached, sent in ((source, [self.APP, checksum]),
+                               ({**source, **whole}, []),
+                               ({**source, self.APP: self.CUT_OFF, checksum: whole[checksum]}, [self.APP]),
+                               ({**source, self.APP: whole[self.APP], checksum: self.CUT_OFF}, [checksum])):
+            with self.subTest(attached=sorted(attached), sent=sent), tempfile.TemporaryDirectory() as tmp:
+                r, got, _ = self.publish_apps(tmp, attached)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(got, sent)
+
+    def test_an_app_that_people_may_have_is_not_replaced_and_its_checksum_fits_it(self):
+        # Two builds of one commit do not give the same bytes.
+        first = self.app_files(b"the build of the first run")
+        checksum = self.APP + ".sha256"
+        for attached, sent in ((first, []), ({self.APP: first[self.APP]}, [checksum]),
+                               ({**first, checksum: self.app_files()[checksum]}, [checksum])):
+            with self.subTest(sent=sent), tempfile.TemporaryDirectory() as tmp:
+                r, got, folder = self.publish_apps(tmp, attached)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(got, sent)
+                self.assertEqual(folder[checksum], first[checksum])
+
+    def test_an_app_that_was_damaged_on_the_way_is_not_sent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, sent, _ = self.publish_apps(tmp, {}, damage=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(sent, [])
 
     BRANCH_CHECK = "Require the tag on a branch it may be released from"
 

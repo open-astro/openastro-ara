@@ -249,36 +249,38 @@ class CiRunTimeTest(unittest.TestCase):
         # Nobody can download them: they are tried and then gone.
         self.assertNotIn("upload-artifact", job(self.text, "client-build"))
         self.assertIn("if: matrix.target == 'linux'\n", step)
-        rows = re.search(r"DISTROS: \|\n((?: {12}\S.*\n)+)", step)[1].split("\n")[:-1]
+        self.assertIn('scripts/linux-smoke-all.sh client/openastroara_client/build/linux/x64/release/bundle "$RUNNER_TEMP/linux-packages"\n', step)
+        script = (REPO_ROOT / "scripts" / "linux-smoke-all.sh").read_text()
+        table = re.search(r"^distros='\n((?:\S.*\n)+)'$", script, re.M)[1]
+        rows = table.splitlines()
         self.assertEqual([r.split()[0] for r in rows], ["debian", "fedora", "arch"])
-        self.assertIn("debian ubuntu:24.04", [r.strip() for r in rows])
+        self.assertIn("debian ubuntu:24.04", rows)
         for row in rows:
-            self.assertRegex(row.strip(), r"^(debian ubuntu:\d+\.\d+|fedora fedora:\d+|arch archlinux:base-\d{8}\.\d[\d.]*)$", "an image with a moving tag")
-        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "scripts").mkdir()
-            smoke = root / "scripts" / "linux-smoke.sh"
-            # Reads its input too, as a container could: the rows after it must still come.
-            # Each waits for the other one to start: one after the other would never end.
-            smoke.write_text(
-                '#!/bin/sh\ncat >/dev/null\ntouch "$RUNNER_TEMP/on-$2"\nfor _ in $(seq 100); do\n'
-                '  [ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && break\n  sleep 0.1\ndone\n'
-                '[ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && [ "$4" = "$RUNNER_TEMP/linux-packages" ] && echo "smoked $1 $2"\n[ "$1" != bad ]\n'
-            )
-            smoke.chmod(0o755)
-            for distros, passes in (("good a:1\ngood b:2\n", True), ("bad a:1\ngood b:2\n", False)):
-                with self.subTest(distros=distros), tempfile.TemporaryDirectory() as temp:
-                    run = subprocess.run(
-                        ["bash", "-c", script],
-                        cwd=root,
-                        env={"PATH": "/usr/bin:/bin", "GITHUB_SHA": "abc", "DISTROS": distros, "RUNNER_TEMP": temp},
-                        capture_output=True,
-                        text=True,
-                    )
-                    self.assertEqual(run.returncode == 0, passes, run.stderr)
-                    self.assertEqual(run.stdout.count("smoked "), 2)
-                    self.assertEqual("::error::The Linux app did not pass on a:1" in run.stdout, not passes)
+            self.assertRegex(row, r"^(debian ubuntu:\d+\.\d+|fedora fedora:\d+|arch archlinux:base-\d{8}\.\d[\d.]*)$", "an image with a moving tag")
+        for distros, passes in (("good a:1\ngood b:2\n", True), ("bad a:1\ngood b:2\n", False)):
+            with self.subTest(distros=distros), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "scripts").mkdir()
+                (root / "scripts" / "linux-smoke-all.sh").write_text(script.replace(table, distros))
+                smoke = root / "scripts" / "linux-smoke.sh"
+                # Reads its input too, as a container could: the rows after it must still come.
+                # Each waits for the other one to start: one after the other would never end.
+                smoke.write_text(
+                    '#!/bin/sh\ncat >/dev/null\ntouch "on-$2"\nfor _ in $(seq 100); do\n'
+                    '  [ "$(ls | grep -c "^on-")" = 2 ] && break\n  sleep 0.1\ndone\n'
+                    '[ "$(ls | grep -c "^on-")" = 2 ] && [ "$3 $4" = "the-bundle the-packages" ] && echo "smoked $1 $2"\n[ "$1" != bad ]\n'
+                )
+                smoke.chmod(0o755)
+                run = subprocess.run(
+                    ["bash", "scripts/linux-smoke-all.sh", "the-bundle", "the-packages"],
+                    cwd=root,
+                    env={"PATH": "/usr/bin:/bin", "TMPDIR": tmp},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(run.returncode == 0, passes, run.stderr)
+                self.assertEqual(run.stdout.count("smoked "), 2)
+                self.assertEqual("::error::The Linux app did not pass on a:1" in run.stdout, not passes)
 
     def test_the_astap_build_is_skipped_on_a_cache_hit(self):
         server = steps(job(self.text, "server-build"))

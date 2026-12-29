@@ -9,12 +9,13 @@ one run: version files, plain-language notes, the release PR, the tag, a check t
 Release published with the right notes and source tarball, and the merge down. The process and its
 rules are in `docs/RELEASES.md`; read it first. Where this file and that doc disagree, the doc wins.
 
-**What a release is.** An annotated tag, the notes file and `openastro-ara-<semver>-source.tar.gz` (all
-submodules included) with its `.sha256`, which `release.yml` checks and publishes. The server package
+**What a release is.** An annotated tag, the notes file, `openastro-ara-<semver>-source.tar.gz` (all
+submodules included) and the ready-made Linux app `openastroara-client-<semver>-linux-x86_64.tar.gz`,
+each with its `.sha256`, which `release.yml` checks and publishes. The server package
 goes out **only on apt**: `release.yml` builds it as a check, and the apt repository builds its own from
 the tag and publishes it. Never attach a package to the GitHub Release, never build one by hand for
-users, and never move a tag that is out: ship the next version. There is no ready-made app yet, so do
-not attach one.
+users, and never move a tag that is out: ship the next version. `release.yml`
+adds the app after the rest. Never attach one by hand: if its build failed, re-run the failed jobs.
 
 The user may pass a version or a mode (`/bump-release beta`, `/bump-release 1.0.0-beta.2`,
 `/bump-release 1.0.0`, `/bump-release hotfix`). Without one, the version is what
@@ -128,7 +129,7 @@ Today's date in `YYYY-MM-DD`. Then:
 3. `client/openastroara_client/pubspec.yaml`: `version: <display>+<build>`, where `<build>` is one
    more than the highest build number used so far. Builds made by hand for a phone
    (`--build-number`) can be above the number in the file, and Android does not install a lower one
-   over them, so ask the maintainer. Do not edit any other line of the file.
+   over them, so ask the maintainer. The first beta takes build 100 (#2400). Do not edit any other line of the file.
 4. `client/openastroara_client/lib/version/ara_version.dart`: `const String kAraAppVersion = '<display>';`.
    The app shows this constant, not the platform's version (Apple platforms can drop `-beta.N`).
    Do not edit any other line of the file.
