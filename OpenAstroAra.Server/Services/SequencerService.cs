@@ -74,10 +74,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     private readonly SequenceBodyDeserializer _deserializer;
     // §58.12 — the unattended-shutdown countdown. Notified when a failure
     // (PauseKind.AwaitingUser, not a plan's own Prompt) suspends a run
-    // (starts the clock) and on every explicit lifecycle
-    // command (the user is back — cancels it). AbortActiveRunsAsync and the
-    // hosted-service shutdown path deliberately do NOT notify: those are the
-    // daemon's own automated actions, not user attention.
+    // (starts the clock), on every explicit lifecycle
+    // command (the user is back — the full wait starts again, #2409) and when a
+    // run is stopped (nobody is waited for). AbortActiveRunsAsync and the
+    // hosted-service shutdown path deliberately do NOT notify of the user: those
+    // are the daemon's own automated actions, not user attention.
     private readonly UnattendedShutdownService? _unattendedShutdown;
     // §42.5 — mirrors CaptureSessionScope enter/exit so the fault log can stamp
     // the active run session from watch/timer contexts the AsyncLocal never reaches.
@@ -651,7 +652,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 && run.TryPause(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser, pausedTarget, mountStops))) {
             AnnouncePause(sequenceId, run, needsUser: kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
         } else if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser && run.State == SequenceRunState.PausedAwaitingUser) {
-            // #1712 — a plan's prompt already holds the run there with no clock; a failure still starts it (repeats join).
+            // #1712 — a plan's prompt already holds the run there with no clock; a failure still starts it (repeats join). After a
+            // finished shutdown a "Skip this target" comes here too: that wait had its clock.
             StartShutdownClock(sequenceId, run);
             SayTheCameraQuestionIsOver(sequenceId, run);
         }
@@ -663,12 +665,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (run.HeldByMountStop) {
             return;
         }
-        _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+        _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId, newPause: run.TakeClockOfThisWait());
         if (run.State == SequenceRunState.Running) {
             // A Resume followed the state at once and took the run on before the clock was there to stop (TakeOnForUser).
             _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
         } else if (run.HeldByMountStop) {
             EndCountdownAfterMountStop();
+        } else if (run.State != SequenceRunState.PausedAwaitingUser) {
+            _unattendedShutdown?.NotifyRunEnded(run.RunId); // a Stop or Abort got in first
         }
     }
 
@@ -848,6 +852,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         await PauseActiveRunsAsync(ct).ConfigureAwait(false);
         EndGuiderStartAfterMountStop(); // after the pause: a plan's own start then ends as a paused step, not as one that failed
     }
+
+    public bool WaitsBecauseOfFailure(Guid id, Guid runId) =>
+        _runs.TryGetValue(id, out var run) && run.RunId == runId && WaitsBecauseOfFailure(run);
+
+    // A plan's own prompt and the user's own pause have no unattended clock, and Stop Mount ended it for good (#2067).
+    private static bool WaitsBecauseOfFailure(RunState run) =>
+        run.State == SequenceRunState.PausedAwaitingUser && run.Gate.PendingKind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser
+            && !run.HeldByMountStop;
 
     public bool WaitsAfterMountStop(Guid id) => _runs.TryGetValue(id, out var run) && run.HeldByMountStop && IsAbortableRun(run.State);
 
@@ -1367,6 +1379,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         run.SetReason(null, null); // #1596 — before the state, so a Stopped status never carries it
         _lettingGo[run] = id; // before the state too: a plan that starts right after it waits for the last step
         run.State = desired;
+        _unattendedShutdown?.NotifyRunEnded(run.RunId); // after the state: a sign of the person meanwhile starts no countdown (#2409)
         try {
             await run.Cts.CancelAsync();
         } catch (ObjectDisposedException) {
@@ -2289,8 +2302,19 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// setter): pause/resume change nothing in the tree, and the ETA cache's TTL covers the
         /// frame that announces them. Do not route this through the setter to "fix" that.
         /// </summary>
-        public bool TryTransition(SequenceRunState from, SequenceRunState to) =>
-            Interlocked.CompareExchange(ref _state, (int)to, (int)from) == (int)from;
+        public bool TryTransition(SequenceRunState from, SequenceRunState to) {
+            if (Interlocked.CompareExchange(ref _state, (int)to, (int)from) != (int)from) {
+                return false;
+            }
+            Volatile.Write(ref _waitHadItsClock, 0);
+            return true;
+        }
+
+        private int _waitHadItsClock;
+
+        /// <summary>#2409 — true for the first unattended-shutdown clock of this wait, false for what asks after it while the run
+        /// never went on: after a finished shutdown only a new pause starts a clock.</summary>
+        public bool TakeClockOfThisWait() => Interlocked.Exchange(ref _waitHadItsClock, 1) == 0;
 
         /// <summary>
         /// Pauses the run (or lets a pause ask for the user). What a Resume needs, the target of the pause and the mount's
@@ -2461,6 +2485,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 }
                 ReleaseResumeRefinementClaim();
                 return paused;
+            }
+        }
+
+        /// <summary>#2409 — a Resume that is held settled the pause that stood, and the run now waits because of the failed flip. After
+        /// a Stop Mount during the flip or the go-to back the gate still said "a prompt", which has no unattended clock. Not when
+        /// another Resume took the run on meanwhile.</summary>
+        public void HoldForUserAfterTheFlip() {
+            lock (_refinementEnd) {
+                if (State == SequenceRunState.PausedAwaitingUser && !ResumeRefinementInFlight) {
+                    Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
+                }
             }
         }
 

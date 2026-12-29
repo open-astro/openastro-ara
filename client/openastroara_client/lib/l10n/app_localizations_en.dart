@@ -10249,6 +10249,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.';
 
   @override
+  String get safetyUnattendedShutdownHint =>
+      'If a run pauses awaiting your attention and nobody responds within the wait window, Ara parks the mount, warms the cooler and disconnects the equipment. Any command, or simply opening the app, starts the wait again for as long as the run still waits for you. Resume or Stop ends it.';
+
+  @override
   String get refusalNoTargetInHand =>
       'The plan is not on a target right now, so there is none to skip.';
 

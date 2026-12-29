@@ -27,6 +27,7 @@ using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -174,7 +175,7 @@ namespace OpenAstroAra.Test {
 
             public Guid Id { get; } = Guid.NewGuid();
             public SequencerService Svc { get; }
-            public UnattendedShutdownService Shutdown { get; } = new();
+            public UnattendedShutdownService Shutdown { get; }
             public InMemoryProfileStore Store { get; } = new();
             public FlipRoutine Routine { get; }
             public Autofocus Focus { get; } = new();
@@ -419,6 +420,7 @@ namespace OpenAstroAra.Test {
 
                 _ws = new RecordingWs(_events);
                 _told = new RunEventLog(_ws);
+                Shutdown = new UnattendedShutdownService(sequencerResolver: () => Svc);
                 Svc = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told,
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
@@ -509,7 +511,67 @@ namespace OpenAstroAra.Test {
             var told = bench.Alerts.Where(a => a.Title == SequencerService.FlipHoldTitle).ToList();
             Assert.That(told, Has.Count.EqualTo(1), "one alert for the tap");
             Assert.That(told[0].Message, Is.EqualTo(line + "."));
-            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the tap stopped the unattended clock; the run still waits, so it starts again");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the run still waits, so the unattended clock runs on");
+        }
+
+        // #2409 — the morning after: the shutdown parked the mount, so the first Resume is held. That is no new pause.
+        [Test]
+        public async Task A_Resume_that_is_held_after_a_finished_unattended_shutdown_starts_no_countdown() {
+            using var bench = new Bench();
+            bench.Shutdown.WaitFromMinutes = _ => TimeSpan.FromMilliseconds(50);
+            var paused = await bench.RunUntilTheFlipFailedAsync();
+            await Poll.UntilAsync(() => Task.FromResult(!bench.Shutdown.IsCountingDown && !bench.Shutdown.IsShuttingDown), TimeSpan.FromSeconds(15), "the shutdown");
+            bench.Shutdown.WaitFromMinutes = minutes => TimeSpan.FromMinutes(minutes);
+            bench.Mount = new TelescopeInfo { Connected = false };
+
+            await bench.ResumeAsync();
+
+            Assert.That((await bench.StateAsync()).State, Is.EqualTo(paused.State), "precondition: the Resume was held");
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.Some.EqualTo(SequencerService.FlipHoldTitle), "precondition");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False);
+        }
+
+        // The other way to go on that morning: "Skip this target" walks the engine to the next entry, where the same pause holds it.
+        [Test]
+        public async Task A_skip_after_a_finished_unattended_shutdown_starts_no_countdown() {
+            using var bench = new Bench(nextTarget: true);
+            bench.Shutdown.WaitFromMinutes = _ => TimeSpan.FromMilliseconds(50);
+            await bench.RunUntilTheFlipFailedAsync();
+            await Poll.UntilAsync(() => Task.FromResult(!bench.Shutdown.IsCountingDown && !bench.Shutdown.IsShuttingDown), TimeSpan.FromSeconds(15), "the shutdown");
+            bench.Shutdown.WaitFromMinutes = minutes => TimeSpan.FromMinutes(minutes);
+            bench.Shutdown.NotifyUserActivity("ws.connect");
+
+            await SkipTheTargetAsync(bench);
+            await Task.Delay(500); // the engine walks on behind the skip
+
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False);
+        }
+
+        // Stop Mount ended the countdown for good. A Resume after it gives the run back to the usual rule, also when it is held, and
+        // also when the stop came while Resume brought the mount back: that pause was the person's own.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_Resume_that_is_held_after_Stop_Mount_starts_the_countdown(bool whileTheMountComesBack) {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            if (whileTheMountComesBack) {
+                bench.GoTo = async token => {
+                    await Task.Delay(Timeout.Infinite, token);
+                    return true;
+                };
+                await bench.ResumeAsync();
+                await bench.WaitForAsync(s => s.State == SequenceRunState.Running && bench.Sent.Length == 2, "the go-to to be on its way");
+            }
+            await StopMountAsync(bench);
+            await bench.WaitForAsync(s => s.State == SequenceRunState.PausedAwaitingUser, "the run to wait for the user");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False, "precondition");
+            bench.Mount = new TelescopeInfo { Connected = false };
+
+            await bench.ResumeAsync();
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True);
+
+            bench.Shutdown.NotifyUserActivity("notification.dismiss");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "a sign of the person starts it again");
         }
 
         [Test]
@@ -619,7 +681,7 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
             }
 
-            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the tap stopped the clock; the run still waits for the user");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the run still waits for the user");
         }
 
         [Test]

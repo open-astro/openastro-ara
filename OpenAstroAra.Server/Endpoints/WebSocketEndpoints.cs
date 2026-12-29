@@ -177,7 +177,7 @@ public static partial class WebSocketEndpoints {
             }
         }
         // §58.12 — a WebSocket from a client WITHOUT an existing §27 session is
-        // "someone opened WILMA": cancel any unattended-shutdown countdown. A
+        // "someone opened WILMA": an unattended-shutdown countdown starts again. A
         // socket that re-attaches an existing session (boundSessionId set) is
         // WILMA's own automatic reconnect after a network blip — NOT human
         // attention; counting it would let flaky Wi-Fi silently defeat the

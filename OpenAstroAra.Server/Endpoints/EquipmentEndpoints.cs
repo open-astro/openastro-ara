@@ -241,8 +241,8 @@ public static partial class EquipmentEndpoints {
     public static IEndpointRouteBuilder MapEquipmentEndpoints(this IEndpointRouteBuilder app) {
         var equipment = app.MapGroup("/api/v1/equipment").WithTags("Equipment");
         // §58.12 — any explicit equipment COMMAND (connect, slew, park, cooler,
-        // Stop Mount, ...) is the user back at the rig: cancel a pending
-        // unattended-shutdown countdown. GETs are excluded on purpose — WILMA's
+        // Stop Mount, ...) is the user back at the rig: a pending
+        // unattended-shutdown countdown starts again. GETs are excluded on purpose — WILMA's
         // background status polling must never masquerade as attention.
         equipment.AddEndpointFilter(async (ctx, next) => {
             if (!HttpMethods.IsGet(ctx.HttpContext.Request.Method)) {

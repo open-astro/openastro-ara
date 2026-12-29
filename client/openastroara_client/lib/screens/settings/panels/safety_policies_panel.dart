@@ -373,11 +373,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         ),
         SettingsSwitchRow(
           label: 'Put the rig to bed if nobody responds',
-          hint:
-              'If a run pauses awaiting your attention and nobody responds '
-              'within the wait window, Ara parks the mount, warms the '
-              'cooler and disconnects the equipment. Any command — or simply '
-              'opening the app — cancels the countdown.',
+          hint: context.l10n.safetyUnattendedShutdownHint,
           value: s.unattendedShutdownEnabled,
           onChanged: n.setUnattendedShutdownEnabled,
         ),

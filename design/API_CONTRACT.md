@@ -3800,3 +3800,25 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `OpenAstroAra.Image/ImageAnalysis/CollimationEvaluator.cs`, `Services/AutofocusSweepService.cs` (`PublishCollimationAsync`, `NotifyCollimationAsync`); client `lib/models/collimation_verdict.dart`, `lib/widgets/focus/collimation_dial.dart`.
 
 **Related:** #2363, #1134; tests `CollimationEvaluatorTest`, `AutofocusSweepServiceTest`, `CollimationPicturesTest`, `collimation_verdict_test`, `focusing_pane_test`, `simple_focus_panel_test`.
+
+---
+
+## 2026-12-30 — The unattended shutdown counts again after a sign of the person (#2409)
+
+**Endpoint(s) or area:** the countdown of the unattended shutdown (§58.12) and its notifications. No new route, field or event; `openapi.yaml` does not change.
+
+**Decision:**
+- A sign of the person (a command, a notification that is dismissed or marked read, a fresh connection of the app) starts the full wait again, for as long as the run is `paused_awaiting_user` because of a failure. Before, it ended the countdown for good. What counts as a sign does not change: not a GET, and not a reconnect with an existing session.
+- `resume`, `stop`, `abort`, Emergency Stop and End Night leave no countdown. A `resume` that is held ("Sequence still paused") leaves the run waiting, so the full wait counts from that tap.
+- A pause by a person, a `WaitForUser` step, a run that a person's Stop Mount holds, and a profile with `unattended_shutdown_enabled: false` get no countdown from a sign.
+- The first countdown posts "Unattended shutdown scheduled" as before. A restart posts nothing. "Unattended shutdown soon" (`warning`, category `safety`) comes 5 minutes before the shutdown with its time. With a wait of 5 minutes or less it comes 10 s after a restart, once until the run pauses anew. When the countdown starts again or ends before the shutdown, the daemon dismisses that notice, because its time is no longer true.
+- `unattended_shutdown_enabled` set to `false` during a countdown stops it: no notice and no shutdown. The write itself is no sign. Once it is on again, the next sign starts the full wait.
+- A sign during the shutdown ends it at the next step, as before, and the full wait starts again while the run still waits. After a shutdown that ran to its end a sign starts nothing, and neither does a `resume` that is held: only a new pause does.
+
+**Reasoning:** one tap in the evening left the rig powered and tracking all night when the person did not come back a second time.
+
+**Compatibility:** no change of shape. A client that touched the rig once to stop the countdown must now press `resume` or `stop`, or turn the unattended shutdown off.
+
+**Spec ref:** `Services/UnattendedShutdownService.cs`, `Services/SequencerService.cs` (`WaitsBecauseOfFailure`, `StartShutdownClock`), `Services/SequencerService.PanelGuiding.cs`, `Services/SequencerService.FlipResume.cs`, `Services/EndNightService.cs`.
+
+**Related:** #2409, #1712, #2067; tests `UnattendedShutdownServiceTest`, `SequencerServiceTest`, `SequencerFlipResumeTest`.

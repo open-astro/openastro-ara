@@ -10249,6 +10249,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.';
 
   @override
+  String get safetyUnattendedShutdownHint =>
+      'If a run pauses awaiting your attention and nobody responds within the wait window, Ara parks the mount, warms the cooler and disconnects the equipment. Any command, or simply opening the app, starts the wait again for as long as the run still waits for you. Resume or Stop ends it.';
+
+  @override
   String get refusalNoTargetInHand =>
       'The plan is not on a target right now, so there is none to skip.';
 
@@ -25297,6 +25301,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get safetyAutoResumeDomeHint =>
       'Com cúpula, o plano só continua sozinho se a cúpula estiver totalmente aberta. O Ara nunca a abre: abra-a você e toque em Retomar.';
+
+  @override
+  String get safetyUnattendedShutdownHint =>
+      'Se uma sequência pausar à espera da sua atenção e ninguém responder dentro do tempo de espera, o Ara estaciona a montagem, aquece a câmera e desconecta o equipamento. Qualquer comando, ou simplesmente abrir o app, recomeça a espera enquanto a sequência ainda precisar de você. Retomar ou Parar encerra a espera.';
 
   @override
   String get refusalNoTargetInHand =>

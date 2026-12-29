@@ -2771,6 +2771,7 @@
   "refusalBahtinovFocusActive": "A leitura de Bahtinov está em andamento. Conclua-a, tire a máscara e tente de novo.",
   "refusalDomeNotOpen": "{dome, select, closed{A cúpula está fechada. Abra-a e toque em Retomar.} not_seen{O Ara não consegue ver se a cúpula está aberta. Abra-a por completo, conecte-a de novo e toque em Retomar.} still_unsafe{Ainda está inseguro. Quando ficar seguro de novo, abra a cúpula e toque em Retomar.} other{A cúpula não está totalmente aberta. Abra-a por completo e toque em Retomar.}}",
   "safetyAutoResumeDomeHint": "Com cúpula, o plano só continua sozinho se a cúpula estiver totalmente aberta. O Ara nunca a abre: abra-a você e toque em Retomar.",
+  "safetyUnattendedShutdownHint": "Se uma sequência pausar à espera da sua atenção e ninguém responder dentro do tempo de espera, o Ara estaciona a montagem, aquece a câmera e desconecta o equipamento. Qualquer comando, ou simplesmente abrir o app, recomeça a espera enquanto a sequência ainda precisar de você. Retomar ou Parar encerra a espera.",
   "refusalNoTargetInHand": "O plano não está em um alvo agora, então não há nenhum para pular.",
   "refusalFrameCatalogUnavailable": "O Ara no seu setup não consegue adicionar quadros à biblioteca dele agora. Reinicie o Ara no seu setup e tente de novo.",
   "refusalOffsetCalibrationActive": "Uma calibração dos offsets de foco está em andamento. Pare-a, ou espere ela terminar, e tente de novo.",

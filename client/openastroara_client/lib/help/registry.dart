@@ -2090,9 +2090,12 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.unattended_shutdown_wait_min',
     title: 'Unattended shutdown wait',
     body:
-        'After the last sequence finishes (or fails) with nobody connected, the rig waits this many minutes before '
-        'running the end-of-night shutdown (park, warm the camera, close covers). The wait is your window to reconnect '
-        'and keep going; once it expires the night is considered over and the equipment protects itself.',
+        'When a failure pauses a run and it waits for you, Ara waits this many minutes for a sign of you, then puts '
+        'the rig to bed: it stops the guider, parks the mount, warms the camera and disconnects the equipment. Opening '
+        'the app, closing the alert or any command starts the full wait again for as long as the run still waits for '
+        'you. Resume or Stop ends it. A notice comes 5 minutes before the shutdown.\n\n'
+        'After the shutdown nothing counts down until a run pauses for a new failure. A pause of your own, a step that '
+        'waits for you on purpose, and Stop Mount start no countdown.',
   ),
   'session.filenames.datetime_token': Help(
     key: 'session.filenames.datetime_token',

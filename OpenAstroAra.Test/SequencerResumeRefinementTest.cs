@@ -623,20 +623,28 @@ namespace OpenAstroAra.Test {
             var notifications = new Mock<INotificationService>();
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
                 .Callback<NotificationDto, CancellationToken>((n, _) => told.Enqueue(n)).Returns(Task.FromResult<NotificationDto>(null!));
-            using var shutdown = new UnattendedShutdownService();
+            SequencerService? sequencer = null;
+            var clock = new HandMovedClock();
+            using var shutdown = new UnattendedShutdownService(sequencerResolver: () => sequencer, time: clock);
             var (svc, _, af) = BuildService(id, bodyBuilder: FocusNextBody, shutdown: shutdown, notifications: notifications.Object);
+            sequencer = svc;
             af.Converge = false;
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
             shutdown.NotifyUserActivity("equipment.post"); // the tap on Guide, as the endpoint filter reports it
-            Assert.That(shutdown.IsCountingDown, Is.False, "precondition");
+            clock.Now += TimeSpan.FromMinutes(4); // the calibration
 
             await svc.PanelGuidingStartEndedAsync(guiding, CancellationToken.None);
 
-            Assert.That(shutdown.IsCountingDown, Is.True, "nobody has resumed the run yet");
+            Assert.That(shutdown.ShutdownAt, Is.EqualTo(clock.Now + TimeSpan.FromMinutes(30)), "nobody has resumed the run yet: the full wait from here");
             Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
             Assert.That(told.Where(n => n.Message == "Guiding works. The run is still paused: press Resume.").Count(), Is.EqualTo(guiding ? 1 : 0));
             await svc.AbortAsync(id, null, CancellationToken.None);
+        }
+
+        private sealed class HandMovedClock : TimeProvider {
+            public DateTimeOffset Now { get; set; } = new(2026, 12, 29, 0, 0, 0, TimeSpan.Zero);
+            public override DateTimeOffset GetUtcNow() => Now;
         }
 
         [Test]

@@ -16727,6 +16727,12 @@ abstract class AppLocalizations {
   /// **'With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.'**
   String get safetyAutoResumeDomeHint;
 
+  /// Settings, Unattended running: under Put the rig to bed if nobody responds (#2409)
+  ///
+  /// In en, this message translates to:
+  /// **'If a run pauses awaiting your attention and nobody responds within the wait window, Ara parks the mount, warms the cooler and disconnects the equipment. Any command, or simply opening the app, starts the wait again for as long as the run still waits for you. Resume or Stop ends it.'**
+  String get safetyUnattendedShutdownHint;
+
   /// Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running
   ///
   /// In en, this message translates to:

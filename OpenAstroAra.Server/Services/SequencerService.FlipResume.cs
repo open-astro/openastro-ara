@@ -497,11 +497,13 @@ public sealed partial class SequencerService {
     }
 
     /// <summary>The run stays paused awaiting the user. Nothing is sent to the mount and the gate stays
-    /// shut; the Run tab and an alert say why, and the unattended clock (which the tap stopped) starts again.</summary>
+    /// shut; the Run tab and an alert say why. The tap started the unattended clock again (#2409); one that Stop Mount had
+    /// ended starts here. After a finished shutdown the held Resume of the same wait starts nothing.</summary>
     private void HoldFlipPause(Guid id, RunState run, string line) {
         LogFlipResumeHeld(id, line);
         run.SetDescription(line);
-        _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+        run.HoldForUserAfterTheFlip();
+        StartShutdownClock(id, run);
         _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
         _ = NotifyFlipResumeAsync(NotificationSeverity.Warning, FlipHoldTitle, line + ".");
     }

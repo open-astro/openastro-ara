@@ -3057,6 +3057,8 @@ namespace OpenAstroAra.Test {
             await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
 
             Assert.That(shutdown.IsCountingDown, Is.False, "a prompt the plan asked for must not arm the shutdown");
+            var run = await svc.GetRunStateAsync(id, CancellationToken.None);
+            Assert.That(svc.WaitsBecauseOfFailure(id, run!.RunId), Is.False, "and a sign of the person starts nothing for it (#2409)");
             await svc.ResumeAsync(id, null, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }

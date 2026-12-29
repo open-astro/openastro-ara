@@ -41,8 +41,8 @@ public static class ConnectionEndpoints {
                 async ([FromBody] ClientConnectRequestDto body, ClientSessionService sessions,
                         HttpContext http, CancellationToken ct) => {
                     // §58.12 — a FRESH claim of the §27 control slot (no prior
-                    // session id) is a human opening WILMA: cancel any
-                    // unattended-shutdown countdown. A re-claim presenting an
+                    // session id) is a human opening WILMA: an unattended-shutdown
+                    // countdown starts again. A re-claim presenting an
                     // existing session id is WILMA's own silent recovery after a
                     // network blip — automated, not attention (flaky Wi-Fi must
                     // not defeat the §58.12 safety net all night).
