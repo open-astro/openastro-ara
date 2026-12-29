@@ -231,8 +231,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   CI reads this table (#1202, #1203). On each client pull request it makes the
   packages, installs each one in a clean container of its family and starts the app
   there: `ubuntu:24.04`, a Fedora release and a dated Arch image with the Arch
-  packages of that date. The images are named in `.github/workflows/ci.yml`, with how
-  to raise them. Each container gets the needed packages of its column only, without
+  packages of that date. The images are named in `scripts/linux-smoke-all.sh`, with
+  how to raise them. Each container gets the needed packages of its column only, without
   the optional rows and without what a package only recommends, and no Secret Service.
   CI also checks that an error a plugin catches can't end the app:
   `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A name that the
@@ -252,7 +252,7 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   scripts/linux-smoke.sh debian ubuntu:24.04 "$bundle" dist
   ```
 
-  For the other two, write `fedora` or `arch` and the image from `ci.yml`.
+  `scripts/linux-smoke-all.sh "$bundle" dist` tries all three at the same time.
 
   CI never draws with a graphics card: GitHub's ordinary runners have none, and
   the ones it rents out have an NVIDIA card, which takes the separate path
@@ -264,7 +264,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   the app has to stay up. An ordinary build contains neither.
 - **Packages** (#1203): `packaging/client/build.sh <release bundle> <folder>` packs
   your release build as a tarball, a `.deb`, a `.rpm` and an Arch package. Ara
-  publishes none of them yet. To install the one you made, with what it needs:
+  publishes only the tarball ([INSTALL_APP.md](INSTALL_APP.md)). To install a package
+  that you made, with what it needs:
 
   ```bash
   sudo apt install ./dist/openastroara-client_*.deb          # Ubuntu, Kubuntu

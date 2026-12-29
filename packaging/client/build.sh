@@ -5,7 +5,8 @@
 #   packaging/client/build.sh <release bundle> <output folder>
 #
 # ci.yml calls this on each client pull request, installs each package on its own distro
-# (scripts/linux-smoke.sh) and throws them away: nothing publishes them. It removes the
+# (scripts/linux-smoke.sh) and throws them away. release.yml does the same, and puts only the
+# tarball on the GitHub Release (docs/RELEASES.md). It removes the
 # packages of an earlier run from the output folder. Needs curl and python3. It packs for
 # the computer it runs on. The app is x86-64 only (ADR 0006); arm64 is here to try the
 # packages on such a computer.

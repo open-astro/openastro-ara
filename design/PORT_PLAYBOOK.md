@@ -4145,7 +4145,7 @@ WILMA's Help menu adds "Release notes" → opens the side panel with the full ch
 
 - A stable release adds its dated `## [X.Y.Z] - <date>` section to CHANGELOG.md with `--release` (betas do not; `docs/RELEASES.md`)
 - Any PR with user-visible changes adds a `changelog.d/` fragment; the Sanity job's `scripts/changelog-fragments.py --check` validates every fragment (#1812)
-- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` tries the server package and publishes the notes and the source tarball (no app binaries); the apt repository publishes the package
+- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` tries the server package and publishes the notes, the source tarball and the Linux app's tarball (no other app binaries yet, #2400); the apt repository publishes the package
 - Cross-ref with COMMIT-PR-RULES "Things still to decide" — release cadence post-release entry (future-scope section) inherits the changelog discipline
 
 **Cross-references:**
@@ -12838,7 +12838,7 @@ Decided in #1203 (2026-11-06). It superseded the AppImage plan that stood here: 
 - **Dependencies** come from the table in `docs/RUNNING.md`, the one list. A row marked "(optional)" becomes a recommended package (on Arch an optional one), every other row a hard dependency. The sound packages are hard, because the safety alarm needs them.
 - **The tarball** is the bundle with its `share/` and the licences, for other distros and for the AUR.
 - **AUR:** `packaging/client/aur/PKGBUILD` is the recipe `openastroara-client-bin`. It installs from the tarball of a release. Nobody has published it; `docs/RELEASES.md` has the steps.
-- **CI** (`client-build`, Linux leg) makes the four on each client pull request. It installs each package with the package manager of a clean Ubuntu, Fedora and Arch container, checks it with that family's own tools and starts the installed app. Then they are thrown away: nothing is published or kept.
+- **CI** (`client-build`, Linux leg) makes the four on each client pull request. It installs each package with the package manager of a clean Ubuntu, Fedora and Arch container, checks it with that family's own tools and starts the installed app. Then they are thrown away. `release.yml` does the same for a release and publishes the tarball only (#2400).
 
 **No ARM64 Linux desktop packages in the initial release.** The Pi (ARM64) is server-only; ARM64 Linux desktop (Asahi-on-Mac, Pinebook) is a thin slice and can wait.
 
@@ -12910,7 +12910,7 @@ Implementation: `path_provider` package's `getApplicationSupportDirectory()` ret
 
 ### 75.8 CI release pipeline (`.github/workflows/release.yml`)
 
-**Superseded (#2093):** the real `release.yml` publishes the notes and the source tarball, and no app binaries; the server package goes out on apt (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
+**Superseded (#2093):** the real `release.yml` publishes the notes, the source tarball and the Linux app's tarball (#2400); the server package goes out on apt (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
 
 ```yaml
 name: Release
