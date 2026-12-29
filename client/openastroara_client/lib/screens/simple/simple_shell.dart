@@ -140,6 +140,7 @@ import 'simple_preflight.dart';
 import 'simple_device_windows.dart';
 import 'simple_linked_pages.dart';
 import 'simple_rig_storage.dart';
+import 'simple_newer_version.dart';
 import 'simple_rig_notices.dart';
 import 'simple_rig_prompts.dart';
 import '../../state/notifications/rig_notices_state.dart';
@@ -2312,6 +2313,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         body: Stack(
           children: [
             const SimpleRigNotices(),
+            const SimpleNewerVersion(),
             SimpleRigPrompts(
               onSwitches: () => _openFromPill(SimpleStatusOrigin.switches),
               onCamera: () => _openFromPill(SimpleStatusOrigin.camera),

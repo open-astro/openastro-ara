@@ -11,6 +11,7 @@ import '../services/box_api.dart';
 import '../services/server_api.dart';
 import '../services/server_maintenance_api.dart';
 import '../services/ws_event_stream.dart' show WsConnectionState;
+import '../util/once_a_day.dart';
 import 'box_state.dart';
 import 'launch_gate_state.dart';
 import 'saved_server_state.dart';
@@ -52,7 +53,7 @@ class UpdateCheckLog {
   Future<bool> mayLook(String sbc, DateTime now) async {
     final times = await _load();
     final last = DateTime.tryParse('${times[sbc]}');
-    if (last != null && now.difference(last).abs() < _day) return false;
+    if (untilNextDay(last, now) > Duration.zero) return false;
     times[sbc] = now.toUtc().toIso8601String();
     try {
       await (await _file()).writeAsString(jsonEncode(times), flush: true);

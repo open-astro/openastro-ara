@@ -65,9 +65,7 @@ class SimpleMessageFold {
         messages.any(
           (m) =>
               m.raised > math.max(m.urgent ? _began : _seen!, foldedTo) &&
-              (lineHidden ||
-                  (m.kind != SimpleMessageKind.refused &&
-                      m.kind != SimpleMessageKind.result)),
+              (m.needsPerson || lineHidden && m.kind != SimpleMessageKind.news),
         );
   }
 
@@ -287,6 +285,7 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
   SimpleMessageKind.warning => (AraColors.accentWarning, AraColors.accentWarning),
   SimpleMessageKind.error => (AraColors.accentError, AraColors.accentError),
   SimpleMessageKind.question => (AraColors.accentBusy, AraColors.accentBusy),
+  SimpleMessageKind.news => (AraColors.textSecondary, null),
 };
 
 /// Whether a message is a line or two with at most one button at its end.
@@ -338,7 +337,11 @@ double simpleMessagesWholeWidth(
 const _detailStyle = TextStyle(fontSize: AraFontSize.simpleUnit);
 
 bool _closes(SimpleMessage m) =>
-    m.kind == SimpleMessageKind.error || m.kind == SimpleMessageKind.warning;
+    m.kind == SimpleMessageKind.error || _staysUntilClosed(m);
+
+/// Its action is help, not an answer: only × closes it.
+bool _staysUntilClosed(SimpleMessage m) =>
+    m.kind == SimpleMessageKind.warning || m.kind == SimpleMessageKind.news;
 
 /// The messages folded into one line ([SimpleMessageFold]).
 class _FoldedLine extends StatelessWidget {
@@ -490,7 +493,11 @@ class _Pill extends ConsumerWidget {
             stopFailed &&
             MediaQuery.textScalerOf(context).scale(1) > 1.3);
     final stacked =
-        !row && (warning || question || m.actions.length > 1 || stopFailed);
+        !row &&
+        (_staysUntilClosed(m) ||
+            question ||
+            m.actions.length > 1 ||
+            stopFailed);
     final actionBelow = stacked && m.actions.isNotEmpty;
     // A warning's first line grows with the text size; its dot and × follow.
     final line = TextPainter(
@@ -696,9 +703,8 @@ class _Pill extends ConsumerWidget {
   }
 
   void _answer(SimpleMessagesNotifier notifier, int i) {
-    // A warning stays until it is closed or cleared; its action is help. One
-    // of the rig's notices goes when the module that raised it says so.
-    if (message.kind != SimpleMessageKind.warning && !message.fromRig) {
+    // One of the rig's notices goes when the module that raised it says so.
+    if (!_staysUntilClosed(message) && !message.fromRig) {
       notifier.dismiss(message.id);
     }
     message.actions[i].onPressed();

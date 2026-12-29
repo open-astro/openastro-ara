@@ -14877,6 +14877,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'The update was interrupted, perhaps by a power cut.';
 
   @override
+  String newerVersionOut(String version) {
+    return 'A newer version of the app is out: $version';
+  }
+
+  @override
+  String get newerVersionPage => 'Download page';
+
+  @override
+  String get newerVersionSwitch => 'Tell me about newer versions of the app';
+
+  @override
   String get boxProblemRigUnclear =>
       'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.';
 

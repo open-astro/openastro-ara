@@ -78,6 +78,18 @@ class AraVersion {
   bool olderLineThan(AraVersion other) =>
       major != other.major ? major < other.major : minor < other.minor;
 
+  /// Whether this one came out after [other]: `0.9.0-beta.2`, `0.9.0-beta.10`,
+  /// `0.9.0`.
+  bool newerThan(AraVersion other) {
+    if (major != other.major) return major > other.major;
+    if (minor != other.minor) return minor > other.minor;
+    if (patch != other.patch) return patch > other.patch;
+    if (beta == null || other.beta == null) {
+      return beta == null && other.beta != null;
+    }
+    return beta! > other.beta!;
+  }
+
   /// Whether [other] comes from the same X.Y release line.
   bool sameLine(AraVersion other) =>
       major == other.major && minor == other.minor;

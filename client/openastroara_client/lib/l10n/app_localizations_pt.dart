@@ -14877,6 +14877,17 @@ class AppLocalizationsPt extends AppLocalizations {
       'The update was interrupted, perhaps by a power cut.';
 
   @override
+  String newerVersionOut(String version) {
+    return 'A newer version of the app is out: $version';
+  }
+
+  @override
+  String get newerVersionPage => 'Download page';
+
+  @override
+  String get newerVersionSwitch => 'Tell me about newer versions of the app';
+
+  @override
   String get boxProblemRigUnclear =>
       'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.';
 
@@ -29996,6 +30007,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get softwareInterrupted =>
       'A atualização foi interrompida, talvez por falta de energia.';
+
+  @override
+  String newerVersionOut(String version) {
+    return 'Saiu uma versão mais nova do app: $version';
+  }
+
+  @override
+  String get newerVersionPage => 'Página de download';
+
+  @override
+  String get newerVersionSwitch => 'Avisar sobre versões mais novas do app';
 
   @override
   String get boxProblemRigUnclear =>

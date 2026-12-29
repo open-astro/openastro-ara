@@ -138,6 +138,16 @@ const List<Setting> settingsRegistry = [
     type: SettingType.bool(),
     defaultValue: true,
   ),
+  Setting(
+    id: 'app.updates.newer_version',
+    tier: SettingTier.advanced,
+    label: 'Tell me about newer versions of the app',
+    description: 'On (the default), the app asks one internet address at most once a day whether a newer version is out, and shows a short message with a link to the download page. It installs nothing itself. Kept on this device.',
+    keywords: ['update', 'newer version', 'beta', 'release', 'download', 'check', 'notify'],
+    path: ['Settings', 'Software & updates'],
+    type: SettingType.bool(),
+    defaultValue: true,
+  ),
   // §35 Safety Policies — 12 fields covering unsafe weather + meridian flip
   // + altitude limit + guider loss. State lives in `safetyPoliciesProvider`.
   Setting(

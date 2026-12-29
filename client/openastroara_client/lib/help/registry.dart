@@ -2377,6 +2377,21 @@ const Map<String, Help> helpRegistry = {
         'beats a bright one, and no software filter can undo a backlight at full blast.',
   ),
 
+  'app.newer_version': Help(
+    key: 'app.newer_version',
+    title: 'Newer versions of the app',
+    body:
+        'At most once a day the app asks one internet address whether a newer version of the app is out. '
+        'If there is one, a short message with a link to the download page shows while no plan runs. Close '
+        'the message, and that version is not shown again. The app downloads and installs nothing itself.\n\n'
+        'With a beta you hear of newer betas and of the final version. With a final version you never hear '
+        'of a beta.\n\n'
+        'The request says nothing about you or your rig. Without internet the app says nothing and works as '
+        'usual. This switch is kept on this device.',
+    relatedSettings: ['app.updates.newer_version'],
+    keywords: ['update', 'newer version', 'beta', 'release'],
+  ),
+
   // ── Rig limits & bridge (profile.rig) ───────────────────────────────────
   'profile.rig.settle': Help(
     key: 'profile.rig.settle',

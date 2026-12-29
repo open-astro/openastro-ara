@@ -2,6 +2,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/version/ara_version.dart';
 
 void main() {
+  test('a version is newer than every one that came out before it', () {
+    final order = [
+      for (final v in [
+        '0.0.1',
+        '0.8.9',
+        '0.9.0-beta.1',
+        '0.9.0-beta.2',
+        '0.9.0-beta.10',
+        '0.9.0',
+        '0.9.1-beta.1',
+        '0.9.1',
+        '0.10.0',
+        '1.0.0-beta.1',
+        '1.0.0',
+      ])
+        AraVersion.tryParse(v)!,
+    ];
+    for (final (i, a) in order.indexed) {
+      for (final (j, b) in order.indexed) {
+        expect(a.newerThan(b), i > j, reason: '$a after $b');
+      }
+    }
+  });
+
   group('AraVersion.tryParse', () {
     test('reads a stable version', () {
       expect(AraVersion.tryParse('1.2.3'), const AraVersion(1, 2, 3));

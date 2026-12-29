@@ -39,6 +39,7 @@ import 'theme/ara_theme.dart';
 import 'widgets/sky_atlas/sky_slot.dart';
 import 'widgets/flip_alert_layer.dart';
 import 'widgets/night_filter.dart';
+import 'widgets/newer_version.dart';
 import 'widgets/night_hotkey.dart';
 import 'widgets/sky_atlas/linux_planetarium_overlay.dart';
 import 'widgets/adaptive_controls.dart';
@@ -266,7 +267,10 @@ class _RootRouter extends ConsumerWidget {
     if (inShell) return routed;
     return Stack(
       fit: StackFit.expand,
-      children: [const ParkedSky(), routed],
+      children: [
+        const ParkedSky(),
+        NewerVersionOver(child: routed),
+      ],
     );
   }
 }
