@@ -44,7 +44,7 @@ namespace OpenAstroAra.Server.Services;
 /// save directory and registers the frame in the §28 catalog — at which point the existing
 /// preview/thumbnail/download endpoints serve it like any other frame.
 ///
-/// The Sequencer's side (<c>ICameraRole</c> and <c>IImagingMediator</c>) is in CameraService.Mediator.cs.
+/// The Sequencer's side (<c>ICameraRole</c> and <c>IImagingRole</c>) is in CameraService.Sequencer.cs.
 /// </summary>
 public sealed partial class CameraService : ICameraService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
@@ -903,7 +903,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
 
     /// <summary>
     /// The capture pipeline shared by the REST background path and the §14e PRb sequencer path
-    /// (<c>IImagingMediator.CaptureImage</c> on the mediator partial). Caller owns the in-flight
+    /// (<c>IImagingRole.CaptureImage</c>). Caller owns the in-flight
     /// gate and the exception boundary; genuine cancellation (the sequencer token) aborts the
     /// exposure best-effort and propagates. Returns true only when the frame landed in the catalog.
     /// </summary>

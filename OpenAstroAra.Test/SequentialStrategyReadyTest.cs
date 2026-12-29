@@ -16,9 +16,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
@@ -232,7 +230,7 @@ namespace OpenAstroAra.Test {
             var camera = new Mock<ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
             var (_, block, gate) = Plan();
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var calls = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(async (CaptureSequence _, CancellationToken token, IProgress<ApplicationStatus>? _, string _) => {
@@ -244,7 +242,6 @@ namespace OpenAstroAra.Test {
                         gate.RequestPause(FrameInterrupt.All); // the user's Pause
                         token.ThrowIfCancellationRequested();
                     }
-                    return new Mock<IExposureData>().Object;
                 });
             block.Add(new TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300 });
             block.Add(new Failing(record));
@@ -314,12 +311,12 @@ namespace OpenAstroAra.Test {
             // The camera is lost and comes back an hour later: a flip may be due by then.
             var camera = new Mock<ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var calls = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(() => {
                     record.Add("frame");
-                    return ++calls == 1 ? throw new CameraUnavailableException("The camera stopped responding.") : Task.FromResult(new Mock<IExposureData>().Object);
+                    return ++calls == 1 ? throw new CameraUnavailableException("The camera stopped responding.") : Task.CompletedTask;
                 });
             var light = new TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300 };
             var (_, block, gate) = Plan(light);

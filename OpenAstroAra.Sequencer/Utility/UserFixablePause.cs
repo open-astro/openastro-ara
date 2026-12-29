@@ -56,6 +56,14 @@ namespace OpenAstroAra.Sequencer.Utility {
             }
         }
 
+        /// <summary>The same for a capture that has nothing to answer.</summary>
+        public static Task RetryAfterUserFixAsync(ISequenceItem item, string step, Func<Task> capture,
+                IProgress<ApplicationStatus>? progress, CancellationToken token) =>
+            RetryAfterUserFixAsync(item, step, async () => {
+                await capture();
+                return true;
+            }, progress, token);
+
         /// <summary>Pause the run awaiting the user and wait for Resume.</summary>
         internal static async Task WaitAsync(PauseGate gate, string step, Exception ex, IProgress<ApplicationStatus>? progress, CancellationToken token) {
             Logger.Warning($"{step}: {(ex is CameraUnavailableException camera ? camera.Cause : ex.Message)} — pausing the run awaiting the user");

@@ -16,9 +16,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
@@ -206,7 +204,7 @@ namespace OpenAstroAra.Test {
         private static (TakeExposure Item, Func<int> Captures, TaskCompletionSource Started) Frame(string imageType, TaskCompletionSource release) {
             var camera = new Mock<ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var calls = 0;
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
@@ -216,7 +214,6 @@ namespace OpenAstroAra.Test {
                     if (call == 1) {
                         await release.Task.WaitAsync(token);
                     }
-                    return new Mock<IExposureData>().Object;
                 });
             return (new TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300, ImageType = imageType }, () => Volatile.Read(ref calls), started);
         }

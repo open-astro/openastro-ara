@@ -16,13 +16,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NUnit.Framework;
+using OpenAstroAra.Sequencer.Connections;
 using System.Linq;
 using System.Threading;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving.Interfaces;
-using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
 using System;
@@ -538,7 +538,7 @@ namespace OpenAstroAra.Test {
         [Test] public void The_focuser_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.IFocuserRole, FocuserService>();
         [Test] public void The_focuser_of_autofocus_is_the_live_service() => AssertLive<IFocuserPort, FocuserService>();
         [Test] public void The_camera_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ICameraRole, CameraService>();
-        [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
+        [Test] public void The_imaging_of_the_sequencer_is_the_live_camera_service() => AssertLive<IImagingRole, CameraService>();
 
         [Test]
         public void The_camera_drives_its_dew_heater_through_the_live_switch_service() {
@@ -639,7 +639,7 @@ namespace OpenAstroAra.Test {
             AssertSame<IFocuserService, OpenAstroAra.Sequencer.Connections.IFocuserRole>();
             AssertSame<IFocuserService, IFocuserPort>();
             AssertSame<ICameraService, OpenAstroAra.Sequencer.Connections.ICameraRole>();
-            AssertSame<ICameraService, IImagingMediator>();
+            AssertSame<ICameraService, IImagingRole>();
             AssertSame<IFilterWheelService, IFilterWheelRole>();
             AssertSame<IFilterWheelService, IFilterWheelPort>();
             AssertSame<IRotatorService, OpenAstroAra.Sequencer.Connections.IRotatorRole>();

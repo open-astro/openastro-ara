@@ -109,9 +109,9 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_status_line_says_that_a_light_waits_for_the_cooler_and_then_that_it_is_taken() {
-            var imaging = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
+            var imaging = new Mock<OpenAstroAra.Sequencer.Connections.IImagingRole>();
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var exposure = new TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var exposure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             const string waiting = "Waiting for the camera to cool to -10 °C again";
             var asks = 0;
             imaging.Setup(m => m.WaitForColdSensor("LIGHT", It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>()))
@@ -127,7 +127,7 @@ namespace OpenAstroAra.Test {
                 .Returns(exposure.Task);
             var camera = new Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
-            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, imagingMediator: imaging.Object);
+            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, imaging: imaging.Object);
             var id = Guid.NewGuid();
             var svc = BuildService(id, BuildBody(c => c.Items.Add(
                 new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(camera.Object, imaging.Object) { ExposureTime = 300 }), factory), factory: factory);
@@ -147,7 +147,7 @@ namespace OpenAstroAra.Test {
 
             release.SetResult();
             Assert.That(await LineAsync("Exposure 300 s LIGHT"), Is.EqualTo("Exposure 300 s LIGHT"));
-            exposure.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            exposure.SetResult();
             Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
         }
 
@@ -1009,15 +1009,15 @@ namespace OpenAstroAra.Test {
             await svc.AbortAsync(id, null, CancellationToken.None);
         }
 
-        private static (SequencerService Service, Guid Id, Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator> Imaging, TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData> Frame) ExposingRun(
+        private static (SequencerService Service, Guid Id, Mock<OpenAstroAra.Sequencer.Connections.IImagingRole> Imaging, TaskCompletionSource Frame) ExposingRun(
                 IWsBroadcaster? ws = null, double exposureSeconds = 1, Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>? flipTelescope = null) {
             var camera = new Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
             camera.Setup(c => c.GetReading()).Returns(new OpenAstroAra.Sequencer.Connections.CameraReading(true));
-            var frame = new TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var imaging = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>();
+            var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var imaging = new Mock<OpenAstroAra.Sequencer.Connections.IImagingRole>();
             imaging.Setup(m => m.CaptureImage(It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), It.IsAny<CancellationToken>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>>(), It.IsAny<string>())).Returns(frame.Task);
-            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, imagingMediator: imaging.Object, telescopeMediator: flipTelescope?.Object);
+            var factory = HeadlessSequencerFactory.WithDefaults(camera: camera.Object, imaging: imaging.Object, telescopeMediator: flipTelescope?.Object);
             var id = Guid.NewGuid();
             var exposure = (OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)factory.Items
                 .OfType<OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure>().First().Clone();
@@ -1053,7 +1053,7 @@ namespace OpenAstroAra.Test {
             for (var i = 0; i < 500 && !ws.Records.Any(e => e.Type == "sequence.progress" && e.Payload.GetProperty("stop_after_frame").GetBoolean()); i++) {
                 await Task.Delay(10);
             }
-            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            frame.SetResult();
             await WaitForTerminalAsync(svc, id);
 
             var progress = ws.Records.Where(e => e.Type == "sequence.progress").Select(e => e.Payload).ToList();
@@ -1076,21 +1076,21 @@ namespace OpenAstroAra.Test {
             Assert.That(during!.State, Is.EqualTo(SequenceRunState.Running), "the exposure in progress is not lost");
             Assert.That(during.StopAfterFrame, Is.True);
 
-            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            frame.SetResult();
             var done = await WaitForTerminalAsync(svc, id);
             Assert.That(done!.State, Is.EqualTo(SequenceRunState.Stopped));
             Assert.That(done.InstructionsCompleted, Is.EqualTo(1), "the frame finished and the next instruction never ran");
         }
 
         /// <summary>The camera service aborts a cancelled exposure and saves nothing (CameraService.TryAbortQuietly).</summary>
-        private static void AbortableCapture(Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator> imaging,
-                TaskCompletionSource<OpenAstroAra.Image.Interfaces.IExposureData> frame) =>
+        private static void AbortableCapture(Mock<OpenAstroAra.Sequencer.Connections.IImagingRole> imaging,
+                TaskCompletionSource frame) =>
             imaging.Setup(m => m.CaptureImage(It.IsAny<OpenAstroAra.Equipment.Model.CaptureSequence>(), It.IsAny<CancellationToken>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>>(), It.IsAny<string>()))
                 .Returns((OpenAstroAra.Equipment.Model.CaptureSequence _, CancellationToken token, IProgress<OpenAstroAra.Core.Model.ApplicationStatus> _, string _) =>
                     frame.Task.WaitAsync(token));
 
-        private static async Task<CancellationToken> CaptureTokenAsync(Mock<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator> imaging, int calls = 1) {
+        private static async Task<CancellationToken> CaptureTokenAsync(Mock<OpenAstroAra.Sequencer.Connections.IImagingRole> imaging, int calls = 1) {
             for (var i = 0; i < 500 && imaging.Invocations.Count(v => v.Method.Name == "CaptureImage") < calls; i++) {
                 await Task.Delay(10);
             }
@@ -1117,7 +1117,7 @@ namespace OpenAstroAra.Test {
 
             await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: false, Refocus: false), null, CancellationToken.None);
             await CaptureTokenAsync(imaging, calls: 2);
-            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            frame.SetResult();
             var done = await WaitForTerminalAsync(svc, id);
             Assert.That(done!.State, Is.EqualTo(SequenceRunState.Completed));
             Assert.That(imaging.Invocations.Count(v => v.Method.Name == "CaptureImage"), Is.EqualTo(2), "taken again once");
@@ -1137,7 +1137,7 @@ namespace OpenAstroAra.Test {
             var during = await svc.GetRunStateAsync(id, CancellationToken.None);
             Assert.That((during!.State, capture.IsCancellationRequested), Is.EqualTo((SequenceRunState.Running, false)), "the exposure in progress is not lost");
 
-            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            frame.SetResult();
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             var paused = await svc.GetRunStateAsync(id, CancellationToken.None);
             Assert.That(paused!.InstructionsCompleted, Is.EqualTo(1), "the frame was filed before the pause");
@@ -1584,7 +1584,7 @@ namespace OpenAstroAra.Test {
             Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running), "the exposure holds the boundary");
             Assert.That(await svc.DaemonPausedRunsAsync(paused, CancellationToken.None), Is.EquivalentTo(new[] { id }), "a pending daemon pause is held");
 
-            frame.SetResult(new Mock<OpenAstroAra.Image.Interfaces.IExposureData>().Object);
+            frame.SetResult();
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             Assert.That(await svc.DaemonPausedRunsAsync(paused, CancellationToken.None), Is.EquivalentTo(new[] { id }), "a landed daemon pause is held");
             Assert.That(await svc.DaemonPausedRunsAsync(new[] { Guid.NewGuid() }, CancellationToken.None), Is.Empty, "an unknown run is not");

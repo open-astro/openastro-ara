@@ -1,9 +1,3 @@
-// The device-event members satisfy the equipment mediator interfaces but are never raised
-// server-side (the Flutter client drives state over REST/WS), so CS0067 "event is never used" is
-// expected here and intentionally suppressed for the whole file — same as the other
-// *Service.Mediator.cs partials.
-#pragma warning disable CS0067
-
 #region "copyright"
 
 /*
@@ -23,7 +17,6 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.ImageData;
 using OpenAstroAra.Image.Interfaces;
@@ -41,17 +34,12 @@ namespace OpenAstroAra.Server.Services;
 
 /// <summary>
 /// §14e capture-path PRb — the real <see cref="CameraService"/> also serves the Sequencer's
-/// <see cref="ICameraRole"/> (the live reading for the instructions' checks, cooling,
-/// readout mode and dew heater) and <see cref="IImagingMediator"/>, whose
-/// <see cref="CaptureImage"/> runs the SAME §14e pipeline as the REST endpoint (expose → download →
-/// §72 FITS → §28 catalog) and returns an inert <see cref="IExposureData"/> sentinel — the frame is
-/// already persisted server-side. <see cref="CaptureAndPrepareImage"/> (the §28 plate-solve
-/// capture) is real: it captures an unpersisted frame and hands the solver the raw pixels. The
-/// remaining WPF-era in-memory members
-/// (<see cref="PrepareImage(IImageData, PrepareImageParameters, CancellationToken)"/>/live view)
-/// stay <see cref="NotSupportedException"/> until the §2105 image pipeline lands.
+/// <see cref="ICameraRole"/> (the live reading for the instructions' checks, cooling, readout mode and dew heater) and
+/// <see cref="IImagingRole"/>, whose <see cref="CaptureImage"/> runs the SAME §14e pipeline as the REST endpoint (expose →
+/// download → §72 FITS → §28 catalog). <see cref="CaptureAndPrepareImage"/> is the plate solvers' capture
+/// (<see cref="IPlateSolveCamera"/>): an unpersisted frame, with the raw pixels for the solver.
 /// </summary>
-public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlateSolveCamera {
+public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSolveCamera {
 
     // How long a sequencer capture waits for a concurrent (REST-initiated) capture to release the
     // in-flight gate before each re-check; captures are seconds-to-minutes, so 100ms is plenty fine.
@@ -104,7 +92,7 @@ public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlat
     /// snapshot, not abort). Throws on a failed capture so the instruction's attempt/error policy
     /// engages; genuine sequencer cancellation aborts the exposure and propagates.
     /// </summary>
-    public async Task<IExposureData> CaptureImage(CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus>? progress, string targetName = "") {
+    public async Task CaptureImage(CaptureSequence sequence, CancellationToken token, IProgress<ApplicationStatus>? progress, string targetName = "") {
         ArgumentNullException.ThrowIfNull(sequence);
         // A store that fell off mid-run is a reason to stop and ask, not a failed frame: the typed
         // refusal parks the run awaiting the user (TakeExposure) — 2026-10-16 every frame failed in an
@@ -120,7 +108,7 @@ public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlat
             throw new CameraUnavailableException(CameraNotConnectedMessage);
         }
         if (_frames is null) {
-            throw new InvalidOperationException("frame catalog is not configured; captures cannot be stored");
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "frame catalog is not configured; captures cannot be stored");
         }
         // #1689 — a light is not taken through the dome wall: while the dome follows the mount, wait (up to
         // the profile's dome sync timeout) for it to arrive. Calibration frames don't look through the slit.
@@ -178,11 +166,10 @@ public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlat
                 if (StoreEjected(out var lostDir)) {
                     throw new StoreUnavailableException(StoreMissingMessage(lostDir));
                 }
-                throw new InvalidOperationException(
+                throw new SequenceEntityFailedException(
                     $"capture of '{effectiveTarget}' failed — see the daemon log for the cause (device timeout, disconnect, or storage failure)");
             }
             LogSequencerCaptureComplete(frameId, imageType, effectiveTarget);
-            return new PersistedFrameExposureData();
         } finally {
             Interlocked.Exchange(ref _captureInFlight, 0);
             RefreshCacheOnce();
@@ -285,20 +272,6 @@ public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlat
         _ => FrameType.Light,
     };
 
-    /// <summary>
-    /// Inert <see cref="IExposureData"/> returned by <see cref="CaptureImage"/>: the frame is
-    /// persisted server-side by the pipeline, and the WPF-era in-memory image path is not ported —
-    /// ARA's <c>TakeExposure</c> discards this by design; anything that tries to consume it fails
-    /// loudly rather than silently working with no data.
-    /// </summary>
-    private sealed class PersistedFrameExposureData : IExposureData {
-        public int BitDepth => 16;
-        public ImageMetaData MetaData { get; } = new ImageMetaData();
-        public Task<IImageData> ToImageData(IProgress<ApplicationStatus>? progress = default, CancellationToken cancelToken = default) =>
-            Task.FromException<IImageData>(new NotSupportedException(
-                "The captured frame was persisted to the §28 catalog server-side; the in-memory image pipeline is not ported (§2105)."));
-    }
-
     // ── §28 plate-solve capture ──────────────────────────────────────────────────────────────────
     // CaptureSolver's only image source. Before this landed it threw NotSupported, which took down
     // every centering caller (CenterAndRotate, POST /platesolve/center, the §58.4 flip recenter,
@@ -396,19 +369,6 @@ public sealed partial class CameraService : ICameraRole, IImagingMediator, IPlat
         // The one AutoSTF display render the codebase has, so the two paths cannot drift.
         return raw.RenderImage();
     }
-
-    // ── Unported IImagingMediator surface — the §2105 image pipeline lands these ────────────────
-    public Task<IRenderedImage> PrepareImage(IImageData imageData, PrepareImageParameters parameters, CancellationToken token) =>
-        Task.FromException<IRenderedImage>(new NotSupportedException("the in-memory render pipeline is not ported (§2105)"));
-    public Task<IRenderedImage> PrepareImage(IExposureData imageData, PrepareImageParameters parameters, CancellationToken token) =>
-        Task.FromException<IRenderedImage>(new NotSupportedException("the in-memory render pipeline is not ported (§2105)"));
-    public Task<bool> StartLiveView(CaptureSequence sequence, CancellationToken ct) =>
-        Task.FromException<bool>(new NotSupportedException("live view is not ported (§2105)"));
-    public void DestroyImage() { }
-    public int GetImageRotation() => 0;
-    public void SetImageRotation(int rotation) { }
-    void IImagingMediator.SetSubSambleRectangle(ObservableRectangle observableRectangle) { }
-    public event EventHandler<ImagePreparedEventArgs>? ImagePrepared;
 
     // ── #1545 the camera steps of an imported plan ───────────────────────────────────────────────
 

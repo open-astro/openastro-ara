@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
 using OpenAstroAra.Server.Contracts;
 using System;
@@ -33,7 +34,7 @@ namespace OpenAstroAra.Server.Services;
 /// and panel brightness that put the frame at the target level (<see cref="FlatExposureSolver"/>;
 /// probes are instrument readings at the flats' own gain, never persisted), remember the answer
 /// for the next set of this filter, then capture the requested saved FLAT frames through the real
-/// <see cref="IImagingMediator"/> pipeline (§72 FITS + catalog row, same as TakeExposure). The panel
+/// <see cref="IImagingRole"/> pipeline (§72 FITS + catalog row, same as TakeExposure). The panel
 /// light is restored off on every exit path; the cover stays closed over the optics.
 /// </summary>
 public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
@@ -52,7 +53,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
 
     private readonly ILogger<FlatCaptureService> _logger;
     private readonly IAnalysisFrameSource? _frames;
-    private readonly IImagingMediator? _imaging;
+    private readonly IImagingRole? _imaging;
     private readonly IFlatDeviceService? _flatDevice;
     private readonly IFlatTrainingStore? _training;
     // The filter in the light path keys the remembered solution (SwitchFilter ran before this set).
@@ -64,7 +65,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
     public FlatCaptureService(
         ILogger<FlatCaptureService>? logger = null,
         IAnalysisFrameSource? frames = null,
-        IImagingMediator? imaging = null,
+        IImagingRole? imaging = null,
         IFlatDeviceService? flatDevice = null,
         IFlatTrainingStore? training = null,
         Func<IFilterWheelPort?>? filterWheel = null) {
@@ -139,7 +140,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
                     Offset = request.Offset,
                     Night = request.Night,
                 };
-                _ = await _imaging.CaptureImage(sequence, token, progress, request.TargetName ?? "Flats").ConfigureAwait(false);
+                await _imaging.CaptureImage(sequence, token, progress, request.TargetName ?? "Flats").ConfigureAwait(false);
                 request.Tally?.Add();
                 progress?.Report(new ApplicationStatus {
                     Status = $"Flat {n}/{request.FrameCount} at {exposure:0.###}s",
@@ -469,7 +470,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
                     Offset = request.Offset,
                     Night = request.Night,
                 };
-                _ = await _imaging.CaptureImage(sequence, token, progress, request.TargetName ?? "Sky flats").ConfigureAwait(false);
+                await _imaging.CaptureImage(sequence, token, progress, request.TargetName ?? "Sky flats").ConfigureAwait(false);
                 request.Tally?.Add();
                 progress?.Report(new ApplicationStatus {
                     Status = $"Sky flat {n}/{request.FrameCount} at {exposure:0.###}s",

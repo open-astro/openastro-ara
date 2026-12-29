@@ -16,7 +16,6 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
@@ -68,10 +67,10 @@ namespace OpenAstroAra.Test {
             new(Angle.ByDegree(Target.RADegrees), Angle.ByDegree(Target.Dec + arcMinutesDec / 60.0), Epoch.J2000);
 
         private static TakeExposure Light() =>
-            new(new Mock<ICameraRole>().Object, new Mock<IImagingMediator>().Object) { ImageType = "LIGHT", ExposureTime = 60 };
+            new(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "LIGHT", ExposureTime = 60 };
 
         private static TakeExposure Snapshot() =>
-            new(new Mock<ICameraRole>().Object, new Mock<IImagingMediator>().Object) { ImageType = "SNAPSHOT", ExposureTime = 2 };
+            new(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "SNAPSHOT", ExposureTime = 2 };
 
         private static CenterAfterDriftTrigger Trigger(IFrameSolveFeed? feed, ICenteringExecutor? executor = null, double distance = 10, int after = 1) {
             var trigger = new CenterAfterDriftTrigger(feed, executor) {

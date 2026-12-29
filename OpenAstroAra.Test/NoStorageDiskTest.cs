@@ -18,9 +18,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
-using OpenAstroAra.Image.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
@@ -244,7 +242,7 @@ namespace OpenAstroAra.Test {
             return camera;
         }
 
-        private static (TakeExposure Item, PauseGate Gate) Rig(IImagingMediator imaging) {
+        private static (TakeExposure Item, PauseGate Gate) Rig(IImagingRole imaging) {
             var gate = new PauseGate();
             var root = new SequenceRootContainer { PauseGate = gate };
             var item = new TakeExposure(ConnectedCamera().Object, imaging) { ExposureTime = 1 };
@@ -254,12 +252,12 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_disk_lost_mid_run_parks_the_run_and_resume_takes_the_frame() {
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var calls = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(() => ++calls == 1
                     ? throw new StoreUnavailableException("No storage disk: nothing is mounted at /media/openastroara, so there is nowhere to save frames.")
-                    : Task.FromResult(new Mock<IExposureData>().Object));
+                    : Task.CompletedTask);
             var (item, gate) = Rig(imaging.Object);
             string? status = null;
             var progress = new SyncProgress(s => status = s.Status);
@@ -278,7 +276,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Without_a_pause_gate_a_lost_disk_fails_the_instruction() {
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .ThrowsAsync(new StoreUnavailableException("No storage disk"));
             var item = new TakeExposure(ConnectedCamera().Object, imaging.Object) { ExposureTime = 1 };
@@ -287,7 +285,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Any_other_capture_failure_still_fails_the_frame() {
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .ThrowsAsync(new InvalidOperationException("device timeout"));
             var (item, gate) = Rig(imaging.Object);
@@ -326,12 +324,12 @@ namespace OpenAstroAra.Test {
         public async Task A_failed_last_frame_of_a_looping_block_does_not_dither_on_the_next_pass() {
             // The SmartExposure shape: the exposure is the block's last item, so its trigger pass runs
             // on the NEXT iteration — after the loop's reset has put the failed item back to CREATED.
-            var imaging = new Mock<IImagingMediator>();
+            var imaging = new Mock<IImagingRole>();
             var captures = 0;
             imaging.Setup(m => m.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                 .Returns(() => ++captures <= 2
                     ? throw new InvalidOperationException("device timeout")
-                    : Task.FromResult(new Mock<IExposureData>().Object));
+                    : Task.CompletedTask);
             var block = new SequentialContainer();
             block.Add(new LoopCondition { Iterations = 4 });
             var dither = new CountingDither { AfterExposures = 1 };
