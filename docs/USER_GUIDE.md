@@ -1021,8 +1021,10 @@ The always-visible **health pill** aggregates open diagnostics (green/amber/red)
 reconnects — tap it for the panel with each issue, what the daemon did about it, and the
 recommended action. Diagnostics mode (notify-only vs auto-correct) is a profile setting.
 
-For bugs: **Help → Report a bug** builds a zip (logs + profile + diagnostics) ready to attach to a
-GitHub issue. See `CONTRIBUTING.md`.
+To report a bug, open Settings → **Logs & bug report** (Settings → Rig → **Logs & bug report** in Simple Mode).
+**Prepare & download** makes a ZIP file with the logs and your profile. Your private details stay out unless you choose
+"Include everything". Then fill in the [bug report form](https://github.com/open-astro/openastro-ara/issues/new?template=bug_report.yml)
+and add the file. The form is public.
 
 If Ara on the rig hangs, restart it from the app: Settings → **Logs & bug report** → *Server maintenance*
 (in Simple Mode, press **All settings** first). This restarts Ara Server, not the rig's computer.
