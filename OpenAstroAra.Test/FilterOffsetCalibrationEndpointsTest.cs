@@ -19,8 +19,8 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Contracts;
@@ -104,8 +104,8 @@ namespace OpenAstroAra.Test {
                 var wheel = new Mock<IFilterWheelService>();
                 wheel.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
                     new FilterWheelDto("fw", "Wheel", WheelConnected ? EquipmentConnectionState.Connected : EquipmentConnectionState.Disconnected, new FilterWheelStateDto("idle", CurrentSlot), slots, Manual));
-                var wheelMediator = new Mock<IFilterWheelMediator>();
-                wheelMediator.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                var wheelRole = new Mock<IFilterWheelRole>();
+                wheelRole.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                     .Returns(async (FilterInfo f, IProgress<ApplicationStatus>? _, CancellationToken ct) => {
                         if (BlockChangeToSlot == f.Position) {
                             ChangeBlocked.TrySetResult();
@@ -122,7 +122,6 @@ namespace OpenAstroAra.Test {
                             throw new InvalidOperationException("the wheel jammed");
                         }
                         CurrentSlot = f.Position;
-                        return f;
                     });
                 var focuser = new Mock<IFocuserService>();
                 focuser.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
@@ -150,7 +149,7 @@ namespace OpenAstroAra.Test {
                 builder.Services.AddSingleton(focuser.Object);
                 builder.Services.AddSingleton(focuserPort.Object);
                 builder.Services.AddSingleton(wheel.Object);
-                builder.Services.AddSingleton(wheelMediator.Object);
+                builder.Services.AddSingleton(wheelRole.Object);
                 builder.Services.AddSingleton<IProfileStore>(Store);
                 builder.Services.AddSingleton(profile.Object);
                 builder.Services.AddSingleton(Runs);

@@ -16,8 +16,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -89,7 +89,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     private readonly Func<AnalysisFrame, CancellationToken, double>? _coarseMetric;
     private readonly ILogger<AutofocusSweepService> _logger;
     private readonly ImageHistoryService? _history;
-    private readonly IFilterWheelMediator? _filterWheel;
+    private readonly IFilterWheelRole? _filterWheel;
     // §59.10 — optional surfacing of the collimation verdict (both nullable, guarded per-use like the
     // Safety precedent): a WS event for every confident read, a user notification only for the actionable
     // Slight/Significant bands. Absent in tests that don't exercise surfacing.
@@ -114,7 +114,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             ILogger<AutofocusSweepService>? logger = null,
             Func<AnalysisFrame, CancellationToken, StarDetectionResult>? metric = null,
             ImageHistoryService? history = null,
-            IFilterWheelMediator? filterWheel = null,
+            IFilterWheelRole? filterWheel = null,
             IWsBroadcaster? ws = null,
             INotificationService? notifications = null,
             Func<AnalysisFrame, CancellationToken, double>? coarseMetric = null,
@@ -572,7 +572,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         Justification = "A filter-wheel info read is cosmetic for the run record; a device fault here must not stop the sweep.")]
     private string? CurrentFilterName() {
         try {
-            return _filterWheel?.GetInfo()?.SelectedFilter?.Name;
+            return _filterWheel?.GetReading().Filter?.Name;
         } catch (Exception) {
             return null;
         }
@@ -736,7 +736,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         try {
             _history.RecordAutofocus(
                 _focuser.GetReading().Temperature ?? double.NaN,
-                _filterWheel?.GetInfo()?.SelectedFilter?.Name);
+                _filterWheel?.GetReading().Filter?.Name);
         } catch (Exception ex) {
             LogHistoryRecordFailed(ex);
         }
@@ -794,7 +794,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 Samples: dtos,
                 CalibratedUtc: DateTimeOffset.UtcNow,
                 FocuserTemperatureC: temperature,
-                Filter: _filterWheel?.GetInfo()?.SelectedFilter?.Name,
+                Filter: _filterWheel?.GetReading().Filter?.Name,
                 CurveHalfWidthSteps: halfWidth is { } w ? Math.Round(w, 1) : null,
                 // The MEASURED in-focus HFR (the confirmation frame), not the fit's minimum: Smart Focus
                 // judges "already in focus" against it.

@@ -176,7 +176,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ISwitchRole? switches = null,
             IDomeRole? dome = null,
             IDomeFollower? domeFollower = null,
-            IFilterWheelMediator? filterWheelMediator = null,
+            IFilterWheelRole? filterWheel = null,
             IProfileService? profileService = null,
             IImagingMediator? imagingMediator = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
@@ -191,7 +191,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
         Build(safetyMonitor, telescopeMediator, guiderMediator, focuser, camera, rotatorMediator,
-            switches, dome, domeFollower, filterWheelMediator,
+            switches, dome, domeFollower, filterWheel,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
             guidingRestartRecenter, equipmentConnections, constructorOverrides: null);
@@ -212,7 +212,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             ISwitchRole? switches = null,
             IDomeRole? dome = null,
             IDomeFollower? domeFollower = null,
-            IFilterWheelMediator? filterWheelMediator = null,
+            IFilterWheelRole? filterWheel = null,
             IProfileService? profileService = null,
             IImagingMediator? imagingMediator = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
@@ -254,7 +254,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // §38k-21 — the one non-mediator dependency a dome instruction needs.
         domeFollower ??= new HeadlessDomeFollower();
         // §38k-22 — the filter wheel (SwitchFilter and the autofocus triggers take it) and the profile stub.
-        filterWheelMediator ??= new HeadlessFilterWheelMediator();
+        filterWheel ??= new NoFilterWheel();
         profileService ??= new HeadlessProfileService();
         // §58 — the meridian-flip trigger needs an IMeridianFlipExecutor to construct. The throwing
         // placeholder keeps the prototype JSON-resolvable for clone/validate; Program.cs hands in the real
@@ -356,8 +356,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // DomeFollower (#1689), the factory default is the headless stub.
             [typeof(SynchronizeDome)] = () => new SynchronizeDome(dome, domeFollower, telescopeMediator),
             // §38k-22 — filter-wheel instruction. SwitchFilter needs
-            // IProfileService (filter list) + IFilterWheelMediator.
-            [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheelMediator),
+            // IProfileService (filter list) + IFilterWheelRole.
+            [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheel),
             // §38 NINA import fidelity — autofocus + center-and-rotate steps (one per target in
             // real plans). Execution goes through the §59 AutofocusSweepService and the §28
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
@@ -438,8 +438,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // §59 sweep executor.
             [typeof(AutofocusAfterTimeTrigger)] = () => new AutofocusAfterTimeTrigger(imageHistory, autofocusConditionGate),
             [typeof(AutofocusAfterTemperatureChangeTrigger)] = () => new AutofocusAfterTemperatureChangeTrigger(focuser, imageHistory, autofocusConditionGate),
-            [typeof(AutofocusAfterHFRIncreaseTrigger)] = () => new AutofocusAfterHFRIncreaseTrigger(imageHistory, filterWheelMediator, autofocusConditionGate),
-            [typeof(AutofocusAfterFilterChange)] = () => new AutofocusAfterFilterChange(filterWheelMediator, imageHistory, profileService, autofocusConditionGate),
+            [typeof(AutofocusAfterHFRIncreaseTrigger)] = () => new AutofocusAfterHFRIncreaseTrigger(imageHistory, filterWheel, autofocusConditionGate),
+            [typeof(AutofocusAfterFilterChange)] = () => new AutofocusAfterFilterChange(filterWheel, imageHistory, profileService, autofocusConditionGate),
             // Previously unregistered: a WILMA-added or NINA-imported ReconnectTrigger
             // degraded to UnknownSequenceTrigger (never fired). Its ConnectEquipment item
             // prototype was already registered above; the trigger itself was missed.
@@ -504,6 +504,13 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         public Task SetDewHeaterAsync(bool onOff, CancellationToken ct) => throw Unwired();
         private static EquipmentRefusedException Unwired() =>
             new(EquipmentRefusalCause.NotSupported, "This sequencer was built without a camera");
+    }
+
+    // The default when no filter wheel is handed in: the prototypes construct, and a run refuses.
+    private sealed class NoFilterWheel : IFilterWheelRole {
+        public FilterWheelReading GetReading() => default;
+        public Task ChangeFilter(OpenAstroAra.Core.Model.Equipment.FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "This sequencer was built without a filter wheel");
     }
 
     // The default when no connections are handed in: the prototypes construct, and a run refuses.

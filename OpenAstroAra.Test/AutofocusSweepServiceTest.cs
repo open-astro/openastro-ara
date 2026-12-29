@@ -16,9 +16,8 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Endpoints;
@@ -1069,11 +1068,8 @@ namespace OpenAstroAra.Test {
             var (focuser, moves) = Focuser(temperature: focuserTemperature);
             int Current() => moves.Count == 0 ? StartPosition : moves[^1];
 
-            var wheel = new Mock<IFilterWheelMediator>();
-            wheel.Setup(w => w.GetInfo()).Returns(new FilterWheelInfo {
-                Connected = true,
-                SelectedFilter = filter is null ? null! : new FilterInfo(filter, 0, 0),
-            });
+            var wheel = new Mock<IFilterWheelRole>();
+            wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, filter is null ? null : new FilterInfo(filter, 0, 0)));
 
             var svc = new AutofocusSweepService(
                 store, focuser.Object, Frames().Object,

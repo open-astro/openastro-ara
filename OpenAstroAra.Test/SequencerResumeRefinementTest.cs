@@ -20,6 +20,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.SequenceItem.FilterWheel;
@@ -647,7 +648,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(SequencerService.NextPlannedAutofocus(Block(GoTo(SequenceEntityStatus.FINISHED), Guide(), focus)), Is.SameAs(focus), "the plan of 2026-12-15");
             Assert.That(SequencerService.NextPlannedAutofocus(Block(Guide(), Block(new WaitForTimeSpan(), focus))), Is.SameAs(focus), "in a nested block");
-            Assert.That(SequencerService.NextPlannedAutofocus(Block(Guide(), new SwitchFilter(Mock.Of<IProfileService>(), Mock.Of<IFilterWheelMediator>()), focus)), Is.Null, "a filter change comes first");
+            Assert.That(SequencerService.NextPlannedAutofocus(Block(Guide(), new SwitchFilter(Mock.Of<IProfileService>(), Mock.Of<IFilterWheelRole>()), focus)), Is.Null, "a filter change comes first");
             Assert.That(SequencerService.NextPlannedAutofocus(Block(GoTo(SequenceEntityStatus.CREATED), focus)), Is.Null, "a mount move comes first");
             Assert.That(SequencerService.NextPlannedAutofocus(Block(Block(Frame()), focus)), Is.Null, "a frame comes first");
             Assert.That(SequencerService.NextPlannedAutofocus(Block(new RunAutofocus { Status = SequenceEntityStatus.FINISHED }, Guide())), Is.Null, "the plan has no other autofocus");

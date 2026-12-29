@@ -1,0 +1,44 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Model.Equipment;
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Sequencer.Connections;
+
+/// <summary>What the filter wheel says now. <see cref="Filter"/> is null when the wheel is not connected, when it turns and when
+/// it does not say which filter it is on. While a person is asked to change it by hand it is the filter from before. The default
+/// value is not connected.</summary>
+public readonly record struct FilterWheelReading(bool Connected, FilterInfo? Filter);
+
+/// <summary>
+/// The Sequencer's one view of the rig's filter wheel (#1545, ADR 0023), motorised or changed by hand; the Server's
+/// <c>FilterWheelRouter</c> implements it in front of the two.
+/// </summary>
+public interface IFilterWheelRole {
+    /// <summary>The current reading, without a call to the device. It never throws: a plan may still ask while the daemon
+    /// stops, and then the wheel is not connected.</summary>
+    FilterWheelReading GetReading();
+
+    /// <summary>Changes to a filter and returns when it is in place. A wheel changed by hand waits for the person, without a
+    /// time limit.</summary>
+    /// <exception cref="EquipmentRefusedException">The wheel is not connected, has no such filter, or does not say which filters
+    /// it has. Nothing was sent.</exception>
+    /// <exception cref="SequenceEntityFailedException">The wheel failed the change or did not confirm it.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+    Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
+}

@@ -146,11 +146,10 @@ namespace OpenAstroAra.Test {
 
             var change = wheel.Service.ChangeFilter(new FilterInfo("Ha", 0, 2), token: CancellationToken.None);
             wheel.Position = "2";
-            var done = await change;
+            await change;
 
-            Assert.That(done.Position, Is.EqualTo(2));
             Assert.That(_moves, Is.EqualTo(MinusOneTwenty));
-            Assert.That(wheel.Service.GetInfo().SelectedFilter?.Position, Is.EqualTo(2), "what autofocus records its result against");
+            Assert.That(wheel.Service.GetReading().Filter?.Position, Is.EqualTo(2), "what autofocus records its result against");
         }
 
         [Test]
@@ -236,9 +235,9 @@ namespace OpenAstroAra.Test {
 
             var change = wheel.Service.ChangeFilter(new FilterInfo("Ha", 0, 2), token: CancellationToken.None);
             wheel.Position = "2";
-            var done = await change;
+            await change;
 
-            Assert.That(done.Position, Is.EqualTo(2));
+            Assert.That(wheel.Service.GetReading().Filter?.Position, Is.EqualTo(2));
             Assert.That(_log.Warnings, Has.Exactly(1).Items);
         }
 

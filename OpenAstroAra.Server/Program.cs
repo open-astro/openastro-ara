@@ -460,9 +460,8 @@ public partial class Program {
         builder.Services.AddSingleton<FocuserService>();
         builder.Services.AddSingleton<IFocuserService>(sp => sp.GetRequiredService<FocuserService>());
         // §14e — sixth real device service: live filter wheel (slots + current position) + change
-        // slot. One singleton backs BOTH the REST IFilterWheelService and the Sequencer's
-        // IFilterWheelMediator (§8.1), so SwitchFilter drives the live device (mediator wiring is
-        // below; this replaces the HeadlessFilterWheelMediator stub). On connect the wheel's filter
+        // slot. One singleton backs the REST IFilterWheelService, the Sequencer's IFilterWheelRole and
+        // the daemon's IFilterWheelPort (wired below), so SwitchFilter drives the live device. On connect the wheel's filter
         // list imports into the active profile so SwitchFilter resolves filters by name/position.
         builder.Services.AddSingleton(sp => new FilterFocusOffset(
             () => sp.GetService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
@@ -952,7 +951,7 @@ public partial class Program {
                 telescope: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 // The installed filter for FILTER / the catalog row / {filter} when a capture names
                 // none (every sequence TakeExposure). Func<>: registered later in this file.
-                filterWheel: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),
+                filterWheel: () => sp.GetService<IFilterWheelPort>(),
                 // #1264 — the latest analysed light's star shape for the unguided exposure guard.
                 frameQuality: sp.GetRequiredService<FrameQualityFeed>(),
                 // #1195 — every saved light, for the drift trigger's on-demand solve.
@@ -1002,7 +1001,7 @@ public partial class Program {
                 sp.GetRequiredService<IAnalysisFrameSource>(),
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AutofocusSweepService>>(),
                 history: sp.GetRequiredService<ImageHistoryService>(),
-                filterWheel: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),
+                filterWheel: sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFilterWheelRole>(),
                 ws: sp.GetRequiredService<IWsBroadcaster>(),
                 notifications: sp.GetRequiredService<INotificationService>(),
                 travelRange: ct => AutofocusSweepService.FocuserTravelAsync(sp.GetRequiredService<IFocuserService>(), ct),
@@ -1041,7 +1040,7 @@ public partial class Program {
                 sp.GetRequiredService<IFlatDeviceService>(),
                 // Remembered flat solutions + the installed filter that keys them.
                 new FlatTrainingStore(sp.GetRequiredService<IAraDatabase>()),
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>()));
+                () => sp.GetService<IFilterWheelPort>()));
 
         // Phase 38a — §38.2 filesystem-backed sequence library at
         // {profileDir}/sequences/library/. Replaces the in-memory placeholder
@@ -1393,12 +1392,12 @@ public partial class Program {
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ICameraRole>(sp => sp.GetRequiredService<CameraService>());
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(
             sp => sp.GetRequiredService<CameraService>());
-        // §14e — the real FilterWheelService backs IFilterWheelMediator too (replaces
-        // HeadlessFilterWheelMediator), so SwitchFilter drives the live Alpaca wheel. Its filter
-        // list imports into IProfileService.ActiveProfile on connect (SwitchFilter resolves by
-        // name/position against that list).
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(
+        // #1545 / ADR 0023 — the router serves the Sequencer's role and the daemon's own port, so SwitchFilter
+        // drives the live wheel. An Alpaca wheel's filters import into IProfileService.ActiveProfile on connect
+        // (SwitchFilter resolves by name/position against that list).
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IFilterWheelRole>(
             sp => sp.GetRequiredService<FilterWheelRouter>());
+        builder.Services.AddSingleton<IFilterWheelPort>(sp => sp.GetRequiredService<FilterWheelRouter>());
         // §14e — the real RotatorService backs IRotatorMediator too (replaces HeadlessRotatorMediator),
         // so MoveRotatorMechanical drives the live Alpaca rotator.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(
@@ -1453,7 +1452,7 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
                 sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IDomeRole>(),
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
-                filterWheelMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),
+                filterWheel: sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.IFilterWheelRole>(),
                 profileService: sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>(),
                 imagingMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(),
                 meridianFlipExecutor: sp.GetRequiredService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>(),

@@ -17,10 +17,8 @@
 
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
-using OpenAstroAra.Equipment.Interfaces;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -32,14 +30,14 @@ namespace OpenAstroAra.Server.Services;
 /// <summary>
 /// #1298 — the one filter wheel the daemon serves, in front of two implementations: the Alpaca
 /// <see cref="FilterWheelService"/> and the driverless <see cref="ManualFilterWheelService"/>. It is
-/// what DI hands out as <see cref="IFilterWheelService"/> and <see cref="IFilterWheelMediator"/>, so
+/// what DI hands out as <see cref="IFilterWheelService"/>, <see cref="IFilterWheelRole"/> and <see cref="IFilterWheelPort"/>, so
 /// the endpoints, the reconnector and <c>SwitchFilter</c> need no knowledge of which is selected.
 ///
 /// <para>The selected one is whichever was connected last. Connecting the other kind first
 /// disconnects and forgets the current one, so the card never shows two wheels and the sequencer
 /// never resolves filters against a wheel the user moved away from.</para>
 /// </summary>
-public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediator, IPlateSolveFilterWheel, IRetainedDeviceSource, IBootConnectSource, IDisposable {
+public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelPort, IPlateSolveFilterWheel, IRetainedDeviceSource, IBootConnectSource, IDisposable {
 
     private readonly FilterWheelService _alpaca;
     private readonly ManualFilterWheelService _manual;
@@ -61,7 +59,7 @@ public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediato
     public bool ManualSelected => _manualSelected;
 
     private IFilterWheelService Rest => _manualSelected ? _manual : _alpaca;
-    private IFilterWheelMediator Mediator => _manualSelected ? _manual : _alpaca;
+    private IFilterWheelPort Wheel => _manualSelected ? _manual : _alpaca;
 
     public DiscoveredDeviceDto? RetainedDevice =>
         _manualSelected ? _manual.RetainedDevice : _alpaca.RetainedDevice;
@@ -102,32 +100,17 @@ public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelMediato
     public Task<OperationAcceptedDto> ChangeFilterAsync(FilterChangeRequestDto request, string? idempotencyKey, CancellationToken ct) =>
         Rest.ChangeFilterAsync(request, idempotencyKey, ct);
 
-    // ─── IFilterWheelMediator ───
+    // ─── The Sequencer's role, the daemon's port and the plate solvers' ───
 
-    FilterInfo? IPlateSolveFilterWheel.SelectedFilter => Mediator.GetInfo().SelectedFilter;
+    public FilterWheelReading GetReading() => Wheel.GetReading();
 
-    public FilterWheelInfo GetInfo() => Mediator.GetInfo();
+    public string? GetInstalledFilter() => Wheel.GetInstalledFilter();
 
-    public Task<FilterInfo> ChangeFilter(FilterInfo inputFilter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
-        Mediator.ChangeFilter(inputFilter, progress, token);
+    FilterInfo? IPlateSolveFilterWheel.SelectedFilter => Wheel.GetReading().Filter;
 
-    public Task<bool> Connect() => Mediator.Connect();
-    public Task Disconnect() => Mediator.Disconnect();
-    public Task<IList<string>> Rescan() => Mediator.Rescan();
-    public void RegisterHandler(object handler) => Mediator.RegisterHandler(handler);
-    public void RegisterConsumer(IFilterWheelConsumer consumer) => Mediator.RegisterConsumer(consumer);
-    public void RemoveConsumer(IFilterWheelConsumer consumer) => Mediator.RemoveConsumer(consumer);
-    public void Broadcast(FilterWheelInfo deviceInfo) => Mediator.Broadcast(deviceInfo);
-    public string Action(string actionName, string actionParameters) => Mediator.Action(actionName, actionParameters);
-    public string SendCommandString(string command, bool raw = true) => Mediator.SendCommandString(command, raw);
-    public bool SendCommandBool(string command, bool raw = true) => Mediator.SendCommandBool(command, raw);
-    public void SendCommandBlind(string command, bool raw = true) => Mediator.SendCommandBlind(command, raw);
-    public IDevice GetDevice() => Mediator.GetDevice();
+    public Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+        Wheel.ChangeFilter(filter, progress, token);
 
     // The two wheels are DI singletons the container disposes; only the switch lock is ours.
     public void Dispose() => _switch.Dispose();
-
-    public event Func<object, EventArgs, Task>? Connected;
-    public event Func<object, EventArgs, Task>? Disconnected;
-    public event Func<object, FilterChangedEventArgs, Task>? FilterChanged;
 }

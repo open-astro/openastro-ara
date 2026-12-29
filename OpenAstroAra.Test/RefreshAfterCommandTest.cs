@@ -567,7 +567,7 @@ namespace OpenAstroAra.Test {
                     return Task.CompletedTask;
                 },
                 // The name comes from the slots, which a new connection has not read either.
-                Shown = () => $"{svc.GetInfo().SelectedFilter?.Name} {svc.GetAsync(CancellationToken.None).Result?.Runtime.CurrentSlot}",
+                Shown = () => $"{svc.GetReading().Filter?.Name} {svc.GetAsync(CancellationToken.None).Result?.Runtime.CurrentSlot}",
                 Expected = ("L 0", "R 1", " "),
             };
         }

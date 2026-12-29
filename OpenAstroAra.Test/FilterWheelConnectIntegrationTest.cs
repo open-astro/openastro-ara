@@ -13,7 +13,7 @@
 #endregion "copyright"
 
 using NUnit.Framework;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -107,7 +107,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>
         /// §14e — the same <see cref="FilterWheelService"/> also serves
-        /// <see cref="IFilterWheelMediator"/>: on connect the wheel's filter list imports into the
+        /// <see cref="IFilterWheelRole"/>: on connect the wheel's filter list imports into the
         /// active profile (so <c>SwitchFilter</c> resolves filters by name/position), and
         /// <c>ChangeFilter</c> drives the wheel + blocks until the target slot is reported. This
         /// exercises that path end-to-end against the live OmniSim wheel.
@@ -141,20 +141,16 @@ namespace OpenAstroAra.Test {
                     Is.EqualTo(withSlots.Slots.OrderBy(s => s.Position).Select(s => s.Name.Trim()).ToList()),
                     "the connected wheel's names should be mirrored into the profile's slot labels");
 
-                var info = ((IFilterWheelMediator)svc).GetInfo();
-                Assert.That(info.Connected, Is.True);
+                Assert.That(svc.GetReading().Connected, Is.True);
 
-                // Change to a different slot through the mediator, like SwitchFilter.Execute does.
+                // Change to a different slot through the role, like SwitchFilter.Execute does.
                 var currentSlot = homed!.Runtime.CurrentSlot ?? 0;
                 var targetPosition = (currentSlot + 1) % withSlots.Slots.Count;
                 var targetFilter = profileFilters[targetPosition];
-                var reached = await ((IFilterWheelMediator)svc).ChangeFilter(targetFilter, progress: null, CancellationToken.None).ConfigureAwait(false);
+                await svc.ChangeFilter(targetFilter, progress: null, CancellationToken.None).ConfigureAwait(false);
 
-                Assert.That(reached.Position, Is.EqualTo((short)targetPosition),
-                    "ChangeFilter should confirm arrival at the requested slot");
-                var after = ((IFilterWheelMediator)svc).GetInfo();
-                Assert.That(after.SelectedFilter?.Position, Is.EqualTo((short)targetPosition),
-                    "GetInfo should resolve the new position as the selected filter");
+                Assert.That(svc.GetReading().Filter?.Position, Is.EqualTo((short)targetPosition),
+                    "the change ends when the wheel is at the filter, and the reading says so");
             } finally {
                 await svc.DisconnectAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             }

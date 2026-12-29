@@ -59,7 +59,7 @@ namespace OpenAstroAra.Test {
             _wheel = new();
             _wheel.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .Callback<FilterInfo, IProgress<ApplicationStatus>?, CancellationToken>((filter, _, _) => _steps.Add(filter.Name))
-                .ReturnsAsync((FilterInfo filter, IProgress<ApplicationStatus>? _, CancellationToken _) => filter);
+                .Returns(Task.CompletedTask);
             _dome = new();
             _camera = new();
             _follower = new();
