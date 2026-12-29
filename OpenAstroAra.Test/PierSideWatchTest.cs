@@ -14,7 +14,9 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using System;
 
 namespace OpenAstroAra.Test {
 
@@ -26,17 +28,20 @@ namespace OpenAstroAra.Test {
         private const string Mount = "mount-1";
         private const double Ra = 6.0;
 
+        private static PierSide Read(PierSideWatch watch, string mount, PierSide reported, double ra, double hourAngle, bool slewing, double seconds = 0) =>
+            watch.Observe(mount, reported, new PierSideSeen(mount, reported, reported, ra, hourAngle, 30, DateTimeOffset.UnixEpoch.AddSeconds(seconds)), slewing);
+
         private static PierSideWatch SeenWestBeforeTheMeridian() {
             var watch = new PierSideWatch();
-            Assert.That(watch.Observe(Mount, PierSide.pierWest, Ra, -0.1, slewing: false), Is.EqualTo(PierSide.pierWest));
+            Assert.That(Read(watch, Mount, PierSide.pierWest, Ra, -0.1, slewing: false), Is.EqualTo(PierSide.pierWest));
             return watch;
         }
 
         [Test]
         public void A_side_that_turns_with_the_hour_angle_alone_is_not_a_flip() {
             var watch = SeenWestBeforeTheMeridian();
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierWest));
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra, 3.0, slewing: false), Is.EqualTo(PierSide.pierWest),
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierWest));
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra, 3.0, slewing: false), Is.EqualTo(PierSide.pierWest),
                 "hours later, after a long pause with no read between");
         }
 
@@ -44,40 +49,48 @@ namespace OpenAstroAra.Test {
         public void A_mount_that_stands_still_across_the_meridian_wait_keeps_its_side() {
             var watch = SeenWestBeforeTheMeridian();
             // Tracking off: the hour angle stays and the right ascension runs on, for hours if need be.
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra + 0.5, -0.05, slewing: false), Is.EqualTo(PierSide.pierWest));
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra + 0.5, -0.05, slewing: false), Is.EqualTo(PierSide.pierWest));
+        }
+
+        [TestCase(-5, Description = "the time sync set the computer's clock back")]
+        [TestCase(2, Description = "the mount's site or clock is wrong: its driver is late with its east")]
+        public void A_mount_that_is_watched_keeps_its_side(double seconds) {
+            var watch = SeenWestBeforeTheMeridian();
+            Read(watch, Mount, PierSide.pierWest, Ra, 0.5, slewing: false);
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra, 0.5, slewing: false, seconds), Is.EqualTo(PierSide.pierWest));
         }
 
         [Test]
         public void After_a_slew_the_drivers_word_counts_again() {
             var watch = SeenWestBeforeTheMeridian();
-            watch.Observe(Mount, PierSide.pierEast, Ra, 0.1, slewing: true);
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierEast));
+            Read(watch, Mount, PierSide.pierEast, Ra, 0.1, slewing: true);
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierEast));
         }
 
         [Test]
         public void After_a_go_to_that_ended_between_two_reads_the_drivers_word_counts_again() {
             var watch = SeenWestBeforeTheMeridian();
             watch.NoteMoved();
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierEast));
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierEast));
         }
 
         [Test]
         public void A_mount_that_was_moved_by_hand_is_not_held_to_its_old_side() {
             var watch = SeenWestBeforeTheMeridian();
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra - 2.0, 1.9, slewing: false), Is.EqualTo(PierSide.pierEast));
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra - 2.0, 1.9, slewing: false), Is.EqualTo(PierSide.pierEast));
         }
 
         [Test]
         public void Another_mount_starts_with_its_own_word() {
             var watch = SeenWestBeforeTheMeridian();
-            Assert.That(watch.Observe("mount-2", PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierEast));
+            Assert.That(Read(watch, "mount-2", PierSide.pierEast, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierEast));
         }
 
         [Test]
         public void A_mount_first_seen_past_the_meridian_keeps_its_own_word() {
             var watch = new PierSideWatch();
-            Assert.That(watch.Observe(Mount, PierSide.pierWest, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierWest));
-            Assert.That(watch.Observe(Mount, PierSide.pierEast, Ra, 0.2, slewing: false), Is.EqualTo(PierSide.pierEast));
+            Assert.That(Read(watch, Mount, PierSide.pierWest, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierWest));
+            Assert.That(Read(watch, Mount, PierSide.pierEast, Ra, 0.2, slewing: false), Is.EqualTo(PierSide.pierEast));
         }
 
         // #2356 — with no side to go by, only the time says that a mount crossed the meridian without its flip.
@@ -87,12 +100,12 @@ namespace OpenAstroAra.Test {
         public void A_mount_that_only_followed_the_sky_since_before_the_meridian_is_known_until_it_moves(PierSide reported) {
             var watch = new PierSideWatch();
             Assert.That(watch.SideBeforeMeridian, Is.Null);
-            watch.Observe(Mount, reported, Ra, -0.1, slewing: false);
-            watch.Observe(Mount, PierSide.pierUnknown, Ra, 0.4, slewing: false);
+            Read(watch, Mount, reported, Ra, -0.1, slewing: false);
+            Read(watch, Mount, PierSide.pierUnknown, Ra, 0.4, slewing: false);
             Assert.That(watch.SideBeforeMeridian, Is.EqualTo(reported));
 
-            watch.Observe(Mount, reported, Ra, 0.4, slewing: true);
-            watch.Observe(Mount, reported, Ra, 0.4, slewing: false);
+            Read(watch, Mount, reported, Ra, 0.4, slewing: true);
+            Read(watch, Mount, reported, Ra, 0.4, slewing: false);
             Assert.That(watch.SideBeforeMeridian, Is.Null, "a go-to past the meridian");
         }
 
@@ -100,7 +113,7 @@ namespace OpenAstroAra.Test {
         public void One_lost_read_before_the_meridian_does_not_hide_the_side() {
             var watch = new PierSideWatch();
             foreach (var side in new[] { PierSide.pierUnknown, PierSide.pierEast, PierSide.pierUnknown }) {
-                watch.Observe(Mount, side, Ra, -0.1, slewing: false);
+                Read(watch, Mount, side, Ra, -0.1, slewing: false);
             }
             Assert.That(watch.SideBeforeMeridian, Is.EqualTo(PierSide.pierEast));
         }
@@ -108,15 +121,15 @@ namespace OpenAstroAra.Test {
         [Test]
         public void A_mount_with_no_side_that_was_moved_by_hand_was_not_seen_there() {
             var watch = new PierSideWatch();
-            watch.Observe(Mount, PierSide.pierUnknown, Ra, -0.1, slewing: false);
-            watch.Observe(Mount, PierSide.pierUnknown, Ra - 2.0, 1.9, slewing: false);
+            Read(watch, Mount, PierSide.pierUnknown, Ra, -0.1, slewing: false);
+            Read(watch, Mount, PierSide.pierUnknown, Ra - 2.0, 1.9, slewing: false);
             Assert.That(watch.SideBeforeMeridian, Is.Null);
         }
 
         [Test]
         public void An_unknown_side_is_never_made_up() {
             var watch = SeenWestBeforeTheMeridian();
-            Assert.That(watch.Observe(Mount, PierSide.pierUnknown, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierUnknown));
+            Assert.That(Read(watch, Mount, PierSide.pierUnknown, Ra, 0.1, slewing: false), Is.EqualTo(PierSide.pierUnknown));
         }
     }
 }

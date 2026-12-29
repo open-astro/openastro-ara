@@ -110,6 +110,10 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_mount_keeps_its_pier_side_over_a_restart() =>
+            Assert.That(app.Services.GetRequiredService<TelescopeService>().PierSideStore, Is.InstanceOf<FilePierSideStore>(), "#2355");
+
+        [Test]
         public async Task A_trusted_time_sync_sets_the_mount_clock_and_opens_the_GoTo_and_polar_align_gate() {
             // #2071 — every other mount-clock test builds the services by hand. This one pins Program.cs: drop
             // the time-sync resolver from the TelescopeService factory and the gate is off (GoTo on a stale
