@@ -29,9 +29,12 @@ class _FakeSavedServerService implements SavedServerService {
 }
 
 class _FakeCalibrationClient implements GuiderCalibrationClient {
-  _FakeCalibrationClient(this.response, {this.throwOnStatus = false});
+  _FakeCalibrationClient(this.response, {this.throwOnStatus = false, this.refusal});
   CalibrationStatusResponse response;
   final bool throwOnStatus;
+
+  /// What the server answers to a build, when it refuses it.
+  final Object? refusal;
   int darkBuilds = 0;
   int defectBuilds = 0;
   bool? darkEnabled;
@@ -50,16 +53,20 @@ class _FakeCalibrationClient implements GuiderCalibrationClient {
     bool clearExisting = false,
     String? notes,
     bool loadAfter = true,
-  }) async =>
-      darkBuilds++;
+  }) async {
+    if (refusal != null) throw refusal!;
+    darkBuilds++;
+  }
   @override
   Future<void> buildDefectMap({
     int exposureMs = 3000,
     int frameCount = 10,
     String? notes,
     bool loadAfter = true,
-  }) async =>
-      defectBuilds++;
+  }) async {
+    if (refusal != null) throw refusal!;
+    defectBuilds++;
+  }
   @override
   Future<void> setDarkLibraryEnabled(bool enabled) async => darkEnabled = enabled;
   @override
@@ -329,6 +336,39 @@ void main() {
     await tester.pumpAndSettle();
     await _confirmCover(tester);
     expect(fake.defectBuilds, 1);
+  });
+
+  testWidgets('a build refused because the guider does not hold the profile says so and what to do (#2358)', (tester) async {
+    final options = RequestOptions(path: '/api/v1/equipment/guider/defectmap/build');
+    final refusal = DioException(
+      requestOptions: options,
+      type: DioExceptionType.badResponse,
+      response: Response<Object?>(
+        requestOptions: options,
+        statusCode: 409,
+        data: '{"type":"https://openastro.net/errors/guider-out-of-step","title":"Conflict","status":409,'
+            '"detail":"The Guider does not have this profile\'s guider settings: no camera. Fix it."}',
+      ),
+    );
+    for (final (locale, build, covered, words) in [
+      (const Locale('en'), 'Build', "It's covered — build",
+          "The guider does not hold this profile's settings. Check the guider equipment and press "
+          '“Apply to guider”, or reconnect the guider. Then try again.'),
+      (const Locale('pt', 'BR'), 'Montar', 'Está tampada — montar',
+          'O guia não está com as configurações deste perfil. Confira o equipamento do guia e toque em '
+          '“Apply to guider”, ou reconecte o guia. Depois tente de novo.'),
+    ]) {
+      for (final artifact in [0, 1]) { // the dark library, the defect map
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(_host(_FakeCalibrationClient(_connected(), refusal: refusal), locale: locale));
+        await _open(tester);
+        await tester.tap(find.widgetWithText(TextButton, build).at(artifact));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(covered));
+        await tester.pumpAndSettle();
+        expect(find.text(words), findsOneWidget, reason: '$locale, $artifact');
+      }
+    }
   });
 
   testWidgets('an already-built dark library shows Rebuild and dispatches a build', (tester) async {

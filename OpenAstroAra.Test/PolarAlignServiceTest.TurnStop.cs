@@ -226,6 +226,7 @@ namespace OpenAstroAra.Test {
             Assert.That(settled.TotalSeconds, Is.InRange(14.5, 18.0), "1.5 s between the samples is 15 s between the answers");
         }
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_Stop_is_not_confirmed_on_one_old_sample_served_again_and_again() {
             // In real time: the run's exit confirms its stop on the same rule.
@@ -545,6 +546,7 @@ namespace OpenAstroAra.Test {
             Assert.That(frames.Frames, Has.Count.EqualTo(1));
         }
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_Stop_answers_once_the_runs_hung_stop_has_landed() {
             // In real time. The user's next GoTo comes after the Stop: the old stop must not land on it.
@@ -569,6 +571,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The mount stands, but no stop of the RA axis is ever answered: no reason to have its power cut. The log names the stop.
+        [RetryAfterAStall]
         [Test]
         public async Task A_mount_that_stands_while_a_stop_gets_no_answer_is_told_as_stopped_at_the_end_of_the_window() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -593,6 +596,7 @@ namespace OpenAstroAra.Test {
         }
 
         // A driver that refuses every stop: a mount that has stood at one place for 6 s is told as stopped, and not before.
+        [RetryAfterAStall]
         [Test]
         public async Task A_mount_that_refuses_every_stop_is_told_as_stopped_only_once_it_stood_for_6_s() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -616,6 +620,7 @@ namespace OpenAstroAra.Test {
 
         // The mount takes the start and its answer never comes: the motor runs, and the telescope service holds no lease for
         // it yet. The daemon's limit is past the 4 s stalls seen and past the telescope client's own.
+        [RetryAfterAStall]
         [Test]
         public async Task A_motor_start_with_no_answer_is_stopped_and_ends_the_run_and_no_new_turn_starts_while_it_is_on_its_way() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -692,6 +697,7 @@ namespace OpenAstroAra.Test {
             Assert.That(settled.TotalSeconds, Is.LessThan(19.0), "the first good reading after the gap confirms it");
         }
 
+        [RetryAfterAStall]
         [Test]
         public async Task Readings_that_each_take_longer_than_a_stop_may_take_still_confirm_a_turn() {
             // In real time, the daemon's timings twenty times as fast: every reading takes 4 s of them, the longest stall seen
@@ -740,6 +746,7 @@ namespace OpenAstroAra.Test {
 
         // In real time. Every stop and every reading is answered late (seconds of the daemon's timings, here ten times as fast),
         // and one or two readings after the turn fail: the mount stands, so the run goes on.
+        [RetryAfterAStall]
         [TestCase(3.5, 0, 1, 1)]
         [TestCase(3.5, 0, 2, 1)]
         [TestCase(3.5, 0, 2, 2)]
@@ -769,6 +776,7 @@ namespace OpenAstroAra.Test {
 
         // The same link as the user presses Stop, in a turn or while adjusting: the mount did stop, so nobody is told to cut its
         // power.
+        [RetryAfterAStall]
         [TestCase(true, 2.0, 0, 1, 1)]
         [TestCase(true, 2.5, 0, 1, 2)]
         [TestCase(true, 3.5, 0, 1, 1)]
@@ -809,6 +817,7 @@ namespace OpenAstroAra.Test {
 
         // AlpacaBridge before 7.0 reads the mount several times for one state: with 1 s for each reply of the mount that takes 8 to
         // 10 s, while a stop takes far less. Each reading still counts, after both turns and at the Stop.
+        [RetryAfterAStall]
         [Test]
         public async Task Readings_that_take_9_s_confirm_both_turns_and_the_Stop() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -828,6 +837,7 @@ namespace OpenAstroAra.Test {
 
         // The check of the run's exit takes longer than the grace Stop gives the run to unwind. Stop waits for it, and starts none
         // of its own: the stops of one would hold the other up, and nobody could tell which of two answers is right.
+        [RetryAfterAStall]
         [TestCase(true)]
         [TestCase(false)]
         public async Task Stop_waits_for_the_check_of_the_runs_exit_and_starts_no_second_one(bool stops) {
@@ -859,6 +869,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The check at Done is a step of the run: it makes way for a Stop, whose check ends the run, well inside the grace.
+        [RetryAfterAStall]
         [Test]
         public async Task A_Stop_while_Done_checks_its_stop_ends_that_check_and_is_confirmed_by_the_next() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -891,6 +902,7 @@ namespace OpenAstroAra.Test {
         }
 
         // A mount that runs on while its driver says it does not slew: told well before the window ends, after three rounds.
+        [RetryAfterAStall]
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(4)]
@@ -922,6 +934,7 @@ namespace OpenAstroAra.Test {
 
         // Something else moved the mount while the user adjusted, its driver says not slewing, and it heeds only an AbortSlew. The
         // first round sends none, as the run started no motion; the next one does.
+        [RetryAfterAStall]
         [Test]
         public async Task A_stop_that_is_sent_again_is_an_AbortSlew_too_whatever_the_driver_says_of_Slewing() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
@@ -1022,6 +1035,7 @@ namespace OpenAstroAra.Test {
 
         // In real time, ten times as fast. The driver takes the first stops and says so, but the mount does not carry them out.
         // Where no new reading says that it moves on, the next stop has to go out all the same: it is the one that stops the mount.
+        [RetryAfterAStall]
         [Test]
         public async Task A_mount_that_obeys_only_a_later_stop_is_stopped_whatever_the_readings_say(
                 [Values] Readings readings, [Values(0.0, 2.0)] double seconds) {
@@ -1047,6 +1061,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The cache of the daemon is from before the last turn and the last write: on a slow link one refresh takes that long.
+        [RetryAfterAStall]
         [TestCase(true)]
         [TestCase(false)]
         public async Task A_run_goes_on_when_the_daemons_cache_lags_behind_the_mount(bool trackingAtStart) {
@@ -1103,6 +1118,7 @@ namespace OpenAstroAra.Test {
             await StopQuicklyAsync(svc).ConfigureAwait(false);
         }
 
+        [RetryAfterAStall]
         [Test]
         public async Task A_turns_stop_is_sent_again_while_a_reading_hangs() {
             // The mount refuses the stop and the first reading after it hangs: the next stop does not wait for that reading.

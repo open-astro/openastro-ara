@@ -35,10 +35,13 @@ namespace OpenAstroAra.Test {
         private static readonly int[] AraLengths = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
         private static readonly string Before = GuideDarksRules.BeforeBuild(1);
 
-        private static (GuideDarksService Svc, FakeGuideDarksRig Rig, InMemoryProfileStore Store) Make(int focal = 400, Func<RigHolding, RunningRoutine?>? running = null) {
+        private static (GuideDarksService Svc, FakeGuideDarksRig Rig, InMemoryProfileStore Store) Make(int focal = 400, Func<RigHolding, RunningRoutine?>? running = null,
+                TimeSpan? cameraRetry = null, TimeSpan? putBackRetry = null) {
             var rig = new FakeGuideDarksRig { Profile = FakeGuideDarksRig.ProfileSettings(focal) };
             var store = new InMemoryProfileStore();
-            return (new GuideDarksService(rig, store, () => Now, running: running) { FactsAge = TimeSpan.Zero, PutBackRetry = TimeSpan.FromMilliseconds(20) }, rig, store);
+            return (new GuideDarksService(rig, store, () => Now, running: running) {
+                FactsAge = TimeSpan.Zero, PutBackRetry = putBackRetry ?? TimeSpan.FromMilliseconds(20), CameraRetry = cameraRetry ?? TimeSpan.FromMinutes(1),
+            }, rig, store);
         }
 
         /// <summary>The record of a build of these darks at 1×1, on the camera, gain and temperature in use.</summary>
@@ -400,7 +403,8 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_link_that_drops_while_Ara_puts_back_leaves_it_waiting([Values] bool late, [Values] bool keepsCopies,
                 [Values("the binning", "its answer", "no answer, link up", "the loading", "the loading, no answer, link up")] string lostIn) {
-            var (svc, rig, _) = Make(focal: 2000);
+            // A guider that is there and still says 2×2 gets its next try after the wait.
+            var (svc, rig, _) = Make(focal: 2000, cameraRetry: lostIn == "no answer, link up" ? TimeSpan.FromMilliseconds(100) : null);
             using (svc) {
                 rig.KeepsCopies = keepsCopies;
                 var had = rig.Has(1, "old", AraLengths);
@@ -525,6 +529,92 @@ namespace OpenAstroAra.Test {
             await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
             await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the binning never came back");
             Assert.That((tries, rig.InUse), Is.EqualTo((3, had)));
+        }
+
+        /// <summary>The guider refuses to take its equipment off, so it stays at 2×2 and says so. The list gets the time of each
+        /// try to go back.</summary>
+        private static List<long> NeverLetsGo(FakeGuideDarksRig rig, Action? inTry = null) {
+            var tries = new List<long>();
+            rig.OnBinning = () => {
+                if (rig.Binning == 1) {
+                    return Task.CompletedTask; // the build goes to 2×2
+                }
+                lock (tries) {
+                    tries.Add(Environment.TickCount64);
+                }
+                inTry?.Invoke();
+                throw new GuiderRpcException("set_connected", 1, "cannot disconnect equipment now");
+            };
+            return tries;
+        }
+
+        private static int Count(List<long> tries) {
+            lock (tries) {
+                return tries.Count;
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_never_lets_go_of_its_equipment_is_not_tried_every_few_seconds() {
+            var wait = TimeSpan.FromMilliseconds(300);
+            var (svc, rig, _) = Make(focal: 2000, cameraRetry: wait);
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                var tries = NeverLetsGo(rig);
+                await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                await UntilAsync(() => Count(tries) >= 4, "Ara stopped trying");
+                lock (tries) {
+                    // 20 ms for a coarse clock.
+                    Assert.That(tries.Zip(tries.Skip(1), (a, b) => b - a), Is.All.GreaterThanOrEqualTo(wait.TotalMilliseconds - 20));
+                }
+
+                rig.OnBinning = null;
+                await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the binning never came back");
+                Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
+            }
+        }
+
+        // The wait is a minute here: only a try that comes at once is in time.
+        [TestCase("the camera is away and comes back")]
+        [TestCase("the camera is away only just after the try")]
+        [TestCase("the link drops and comes back")]
+        [TestCase("the binning changes")]
+        public async Task A_binning_that_is_known_again_or_new_is_put_back_at_once(string what) {
+            var justAfter = what.EndsWith("just after the try", StringComparison.Ordinal);
+            var (svc, rig, _) = Make(focal: 2000, putBackRetry: TimeSpan.FromMilliseconds(justAfter ? 500 : 20));
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                var tries = NeverLetsGo(rig, inTry: () => rig.CameraOff = justAfter);
+                await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                if (!justAfter) {
+                    await Task.Delay(200);
+                    (rig.CameraOff, rig.Connected) = (what.StartsWith("the camera", StringComparison.Ordinal), !what.StartsWith("the link", StringComparison.Ordinal));
+                    await Task.Delay(200);
+                }
+                Assert.That(Count(tries), Is.EqualTo(1));
+
+                rig.OnBinning = null;
+                if (what == "the binning changes") {
+                    rig.Binning = 3;
+                }
+                (rig.CameraOff, rig.Connected) = (false, true);
+                await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "Ara waited");
+                Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
+            }
+        }
+
+        [Test]
+        public async Task A_new_build_of_a_person_does_not_wait_for_the_next_try() {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                var tries = NeverLetsGo(rig);
+                await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                Assert.That(Count(tries), Is.EqualTo(1));
+                (rig.OnBinning, rig.OnExposure) = (null, null);
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyOne)).ConfigureAwait(false);
+                Assert.That(((await StateAsync(svc)).State, rig.Binning), Is.EqualTo((GuideDarksService.Done, 1)));
+            }
         }
 
         [Test]

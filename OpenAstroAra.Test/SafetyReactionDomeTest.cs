@@ -800,6 +800,7 @@ namespace OpenAstroAra.Test {
             if (dome != "none" && !await SoonAsync(() => rig.Titles.Contains(SafetyReactionService.DomeClosedTitle))) {
                 return Fault("the dome did not close");
             }
+            await rig.Safety.Closing;
             rig.Shutter = dome == "open" ? DomeShutter.Open : rig.Shutter;
 
             // The person does what Ara says until nothing changes any more; or what is lost comes back, and it is dry.

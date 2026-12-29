@@ -11706,6 +11706,12 @@ abstract class AppLocalizations {
   /// **'The guider is not connected — connect it and try again.'**
   String get guiderCalNotConnected;
 
+  /// Standard, Guider page, calibration files: a build was refused. “Apply to guider” is the button on the same page, which is not translated
+  ///
+  /// In en, this message translates to:
+  /// **'The guider does not hold this profile\'s settings. Check the guider equipment and press “Apply to guider”, or reconnect the guider. Then try again.'**
+  String get guiderCalOutOfStep;
+
   /// Standard, Guider page, calibration files: a request was refused without a reason
   ///
   /// In en, this message translates to:

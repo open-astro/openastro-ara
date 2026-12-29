@@ -1935,6 +1935,7 @@
   "calibrationGuideDefect": "Mapa de pixels ruins",
   "guiderCalBuildRunning": "Outra criação de calibração já está em andamento — espere terminar.",
   "guiderCalNotConnected": "O guia não está conectado — conecte-o e tente de novo.",
+  "guiderCalOutOfStep": "O guia não está com as configurações deste perfil. Confira o equipamento do guia e toque em “Apply to guider”, ou reconecte o guia. Depois tente de novo.",
   "guiderCalRefused": "O servidor do guia recusou o pedido — pare qualquer captura em andamento e tente de novo.",
   "guiderCalFailed": "O último pedido ao guia falhou. Toque em Atualizar para verificar de novo.",
   "guiderCalConnectFirst": "Conecte o guia para gerenciar a calibração.",

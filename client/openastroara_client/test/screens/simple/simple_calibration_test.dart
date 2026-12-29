@@ -281,6 +281,30 @@ class _GuiderCal extends GuiderCalibrationNotifier {
   }) async => calls.add('build darks');
 }
 
+/// A Guider that does not hold the open profile's settings: the rig refuses the
+/// build and says why.
+class _OutOfStepGuiderCal extends _GuiderCal {
+  _OutOfStepGuiderCal(super.status, this.why);
+  final String why;
+  @override
+  Future<void> buildDefectMap({int exposureMs = 3000, int frameCount = 10, String? notes, bool loadAfter = true}) async {
+    final options = RequestOptions(path: '/api/v1/equipment/guider/defectmap/build');
+    state = AsyncError(
+      DioException(
+        requestOptions: options,
+        type: DioExceptionType.badResponse,
+        response: Response<Object?>(requestOptions: options, statusCode: 409, data: {
+          'type': 'https://openastro.net/errors/guider-out-of-step',
+          'title': 'Conflict',
+          'status': 409,
+          'detail': why,
+        }),
+      ),
+      StackTrace.empty,
+    );
+  }
+}
+
 final _night = (start: DateTime.utc(2026, 11, 10, 9), end: DateTime.utc(2026, 11, 10, 16));
 
 CalibrationSession _session({
@@ -948,6 +972,22 @@ void main() {
         ask.actions.last.onPressed();
         await tester.pump();
         expect(cal.calls, ['build darks']);
+      });
+
+      testWidgets('a build refused because the Guider does not hold the profile says why and what to do (#2358)', (tester) async {
+        const why = "The Guider does not have this profile's guider settings: the guide camera is not on the Alpaca server. "
+            'Fix it in Guider settings and press Apply, or reconnect the Guider.';
+        final (c, _, _, _) = await _pump(tester, [], child: panel(), overrides: [
+          guiderStatusProvider.overrideWith(() => _Guider('stopped')),
+          guiderCalibrationProvider.overrideWith(() => _OutOfStepGuiderCal(none, why)),
+          simpleCalibrationTabProvider.overrideWith(_GuideTab.new),
+        ]);
+        await tester.ensureVisible(find.byKey(const Key('simple-calibration-guide-build-defects')));
+        await tester.tap(find.byKey(const Key('simple-calibration-guide-build-defects')));
+        await tester.pumpAndSettle();
+        c.read(simpleMessagesProvider).single.actions.last.onPressed();
+        await tester.pumpAndSettle();
+        expect(find.text(why), findsOneWidget);
       });
 
       testWidgets('no build while guiding, and it says why', (tester) async {

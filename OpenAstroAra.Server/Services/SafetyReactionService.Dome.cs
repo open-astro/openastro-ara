@@ -62,6 +62,8 @@ public sealed partial class SafetyReactionService {
 
     /// <summary>As the daemon wired them (tests).</summary>
     internal IDomePort? DomeForWeather => _dome?.Invoke();
+    /// <summary>Ends a moment after "dome closed" is told; until then a Resume and the person's word on a source wait (tests).</summary>
+    internal Task Closing { get { lock (_lock) { return _closing; } } }
     internal bool KnowsEmergencyStopAndLadder => _emergencyStops is not null && _shutdownLadderRuns is not null;
 
     // None: no dome, or the person disconnected it. NotSeen: it stopped answering, or has not said yet what it can do.

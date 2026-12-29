@@ -6988,6 +6988,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The guider is not connected — connect it and try again.';
 
   @override
+  String get guiderCalOutOfStep =>
+      'The guider does not hold this profile\'s settings. Check the guider equipment and press “Apply to guider”, or reconnect the guider. Then try again.';
+
+  @override
   String get guiderCalRefused =>
       'The guider server rejected the request — stop any active capture and try again.';
 

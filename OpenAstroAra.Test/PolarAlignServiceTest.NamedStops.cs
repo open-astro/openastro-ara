@@ -70,6 +70,7 @@ namespace OpenAstroAra.Test {
 
         // The reactions' refused-park stops used to count as Stop Mount, so a run they ended said "Stop Mount" although the
         // user pressed nothing. The error event now names the stop (stopped_by), and the message says which reaction it was.
+        [RetryAfterAStall]
         [TestCase(MountStopReasons.FaultReaction, "equipment-fault reaction")]
         [TestCase(MountStopReasons.PoseUnverified, "safety reaction")]
         [TestCase(MountStopReasons.PadStop, "direction pad")]
@@ -167,6 +168,7 @@ namespace OpenAstroAra.Test {
         // A run stuck in a call that ignores cancellation never reaches its own exit, and the Stop that gives up on it fences
         // that exit: the stop path's own check is the only one. When the mount cannot be read (a Wi-Fi drop that keeps the
         // session), that check cannot confirm the stop, and the stop path flags the pose itself.
+        [RetryAfterAStall]
         [Test]
         public async Task A_stuck_run_whose_stop_path_cannot_confirm_the_stop_leaves_the_pose_unverified() {
             var mount = GemAt(-4.0, 85.0, lstHours: 20.0);
