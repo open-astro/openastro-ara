@@ -29,7 +29,7 @@
       each alone on its own line, with real content under each:
         Bug:     **What happened**  **Steps to reproduce**
         Feature: **The problem this solves**  **Proposed behavior**  **Alternatives considered**
-      (the equivalent of the fields in .github/ISSUE_TEMPLATE/bug_report.md
+      (the equivalent of the fields in .github/ISSUE_TEMPLATE/bug_report.yml
       and feature_request.md).
 
   Only reference PUBLIC GitHub issues and pull requests (`#NNN` or

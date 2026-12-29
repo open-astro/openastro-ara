@@ -1,0 +1,63 @@
+name: Bug report
+description: Something went wrong. Tell us, so that we can fix it.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. **This page is public.** Leave out your address, the exact location of your telescope and your passwords.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect? The words of a message on the screen help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do just before?
+      description: Say it step by step, if you can. Does it happen each time?
+  - type: input
+    id: when
+    attributes:
+      label: When was it?
+      description: The date and the time on your clock, with your time zone. We use it to find the place in the logs.
+      placeholder: 28 December, about 22:40, Mountain Time
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: |
+        In Ara, open **Settings**, then **Software & updates**. Add a picture of that page, or copy the versions.
+      placeholder: |
+        Ara app:
+        Ara Server:
+        Guider:
+        AlpacaBridge:
+    validations:
+      required: true
+  - type: textarea
+    id: computers
+    attributes:
+      label: Computers and gear
+      description: The computer at the telescope, the computer, tablet or phone with the app, and the devices that the fault is about.
+      placeholder: |
+        At the telescope: Raspberry Pi 5
+        App on: Windows 11 laptop
+        Mount: iOptron HAE29C
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Bug report file
+      description: |
+        This file helps us the most. In Ara:
+
+        - Simple: **Settings**, then **Rig**, then **Logs & bug report**
+        - Standard: **Settings**, then **Logs & bug report**
+
+        Press **Prepare & download** and drop the ZIP file here. Ara takes your private details out unless you choose "Include everything". GitHub takes files up to 25 MB. If yours is larger, choose a shorter time under **Covers** in Ara.
+
+        Can the app not reach the telescope's computer? Say so, and add the app's own error log from the same page.
