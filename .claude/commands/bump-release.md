@@ -139,7 +139,10 @@ Today's date in `YYYY-MM-DD`. Then:
    `## [X.Y.Z] - YYYY-MM-DD` section, collapses the previous release into `<details>`, and deletes
    the fragments it used (commit the deletions). It refuses a beta version. **Beta:** skip this step;
    the fragments stay.
-6. `python3 scripts/version.py --check` must pass.
+6. `packaging/debian/DEBIAN/control.template`: `openastro-guider (>= X.Y.Z~)` names the Guider version
+   that this release was tested with on the rig; ask the maintainer. That version must be on apt first
+   (`docs/RELEASES.md`, "The Guider of a release").
+7. `python3 scripts/version.py --check` must pass.
 
 ## Step 3 — Plain-language notes
 
