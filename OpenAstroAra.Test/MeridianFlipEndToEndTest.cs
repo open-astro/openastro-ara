@@ -120,6 +120,9 @@ namespace OpenAstroAra.Test {
         /// the user, as the daemon asks before it takes a go-to from a Home it did not see the mount reach.</summary>
         public FakeGemStart MountStart { get; init; } = FakeGemStart.Tracking;
 
+        /// <summary>#2355 — where the mount service keeps the side it saw, for a night after a restart of the server.</summary>
+        public IPierSideStore? PierSideStore { get; init; }
+
         /// <summary>Whether the mount takes a pier-side write. Null = only a mechanical one does.</summary>
         public bool? MountCanSetPierSide { get; init; }
 
@@ -383,6 +386,7 @@ namespace OpenAstroAra.Test {
 
             // No background read (see the class comment): the service reads the mount when a command asks.
             _telescope = new TelescopeService(profileService: _profile) {
+                PierSideStore = plan.PierSideStore,
                 UtcNow = () => Clock.Now,
                 RefreshPeriod = plan.OldSideAfterSlew > TimeSpan.Zero || plan.ReadsTheMountInTheBackground ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1),
             };

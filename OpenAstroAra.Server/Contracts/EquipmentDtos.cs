@@ -339,6 +339,11 @@ public sealed record MountPoseEntry(string DeviceId, string Reason);
 /// <summary>#2070 — on-disk shape of the unverified-mount file (<c>mount-pose.json</c>).</summary>
 public sealed record MountPoseFile(IReadOnlyList<MountPoseEntry> Unverified);
 
+/// <summary>#2355 — one read of a mount as <c>PierSideWatch</c> remembers it: what the driver said before the meridian, what it says
+/// now, and where the mount points at <c>AtUtc</c>. On-disk shape of <c>mount-pier-side.json</c>.</summary>
+public sealed record PierSideSeen(string DeviceId, OpenAstroAra.Core.Enums.PierSide SideBeforeMeridian, OpenAstroAra.Core.Enums.PierSide DriverSide,
+    double RaHours, double HourAngleHours, double DecDeg, DateTimeOffset AtUtc);
+
 /// <param name="Force">A slew while a sequence run is in progress stops guiding and pauses the run,
 /// so it is refused (409) unless the caller says it knows: the client asks, then repeats with
 /// <c>force: true</c>. A sync never moves the mount and is never refused.</param>

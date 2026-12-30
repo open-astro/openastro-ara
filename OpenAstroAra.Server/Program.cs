@@ -450,7 +450,10 @@ public partial class Program {
             // position limit posts (all built later).
             () => sp.GetService<RigOccupancy>(),
             () => sp.GetService<IPolarAlignService>(),
-            () => sp.GetService<INotificationService>()))));
+            () => sp.GetService<INotificationService>()) {
+            // #2355 — registered below, once profileDir is known.
+            PierSideStore = sp.GetService<IPierSideStore>(),
+        })));
         builder.Services.AddSingleton<ITelescopeService>(sp => sp.GetRequiredService<TelescopeService>());
         builder.Services.AddSingleton<IMountClockGate>(sp => sp.GetRequiredService<TelescopeService>());
         builder.Services.AddSingleton<IMountSpecSheetSource>(sp => sp.GetRequiredService<TelescopeService>());
@@ -788,6 +791,9 @@ public partial class Program {
         // #2070 — the mounts whose position is unverified (a false zero after a power loss) stay so across a restart.
         builder.Services.AddSingleton<IMountPoseStore>(sp =>
             new FileMountPoseStore(profileDir, sp.GetService<ILogger<FileMountPoseStore>>()));
+        // #2355 — the pier side a mount was seen on before the meridian, over a restart.
+        builder.Services.AddSingleton<IPierSideStore>(sp =>
+            new FilePierSideStore(profileDir, sp.GetService<ILogger<FilePierSideStore>>()));
         // #2173 — the last trusted plate solve's position angle per mount, camera and rotator angle (the pier-side check).
         builder.Services.AddSingleton<IPoseSolvePaStore>(sp =>
             new FilePoseSolvePaStore(profileDir, sp.GetService<ILogger<FilePoseSolvePaStore>>()));

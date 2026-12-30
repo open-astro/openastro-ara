@@ -166,28 +166,6 @@ public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMo
         }
     }
 
-    private readonly PierSideWatch _pierSideWatch = new(); // under _gate; kept across a reconnect of the same mount
-
-    // Caller holds _gate. #1134 — the driver's pier side, or the side the mount was last seen on when the driver's
-    // word changed with the hour angle alone.
-    private PierSide PierSideNowLocked(PierSide reported, TelescopeStateDto runtime) {
-        double? hourAngle = runtime.RightAscensionHours is double ra
-                && _profileService?.ActiveProfile?.AstrometrySettings?.Longitude is double longitude && double.IsFinite(longitude)
-            ? Math.IEEERemainder(SiteAstrometry.LocalSiderealTimeDeg(UtcNow(), longitude) / 15.0 - ra, 24.0)
-            : null;
-        return _pierSideWatch.Observe(_lifecycle.Device?.UniqueId, reported, runtime.RightAscensionHours, hourAngle, runtime.State == "slewing");
-    }
-
-    /// <summary>#1134 — the pier side as the driver reports it; <see cref="GetInfo"/> has the side the mount is on.
-    /// Unknown when the mount is not connected.</summary>
-    internal PierSide DriverSideOfPier {
-        get {
-            lock (_gate) {
-                return _lifecycle.Live is not null ? _driverSideOfPier : PierSide.pierUnknown;
-            }
-        }
-    }
-
     // Injectable clock for the sidereal-time bookkeeping (tests pin the instant).
     internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
 
@@ -778,6 +756,7 @@ public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMo
                 lock (_gate) {
                     _pierSideWatch.NoteMoved(); // a short go-to may have ended between two reads
                 }
+                KeepPierSide(); // #2355 — now, not at the next read: the server may stop before it
             }
         } catch (SequenceEntityFailedException ex) when (ex is not MountStoppedException && GoToStopped()) {
             throw Stopped(ex);

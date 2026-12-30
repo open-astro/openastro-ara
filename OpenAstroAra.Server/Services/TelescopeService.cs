@@ -2380,6 +2380,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 poseReason = PoseTrust.Reason;
             },
             AfterCommit: () => {
+                KeepPierSide(); // #2355
                 if (lostStop is not null) {
                     ForgetLostStopOnceStill(stops, lostStop, _slewingUnread ? null : runtime.State == "slewing");
                 }

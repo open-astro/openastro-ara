@@ -264,6 +264,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(ProfileDeleteResultDto))]
 [JsonSerializable(typeof(PendingGuiderTwinDeleteFile))]
 [JsonSerializable(typeof(MountPoseFile))]
+[JsonSerializable(typeof(PierSideSeen))]
 [JsonSerializable(typeof(PoseSolvePaFile))]
 [JsonSerializable(typeof(PoseSolveAvailabilityDto))]
 [JsonSerializable(typeof(PoseSolveSyncRequestDto))]
