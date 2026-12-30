@@ -2696,6 +2696,15 @@ paths:
       responses:
         '204':
           description: No Content
+  /api/v1/equipment/guider/guide-darks/cap-off:
+    post:
+      tags:
+        - Equipment
+      summary: 'The person took the cap off the guide scope after the guide darks: Ara stops asking for it.'
+      operationId: GuideScopeCapIsOff
+      responses:
+        '204':
+          description: No Content
   /api/v1/equipment/guider/live/deselect:
     post:
       tags:
@@ -10575,6 +10584,10 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/CameraAngleDto'
+        guide_scope_cap:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideScopeCapDto'
     CameraAngleDto:
       required:
         - position_angle_deg
@@ -13649,6 +13662,9 @@ components:
           type:
             - 'null'
             - string
+        sees_only_black:
+          type: boolean
+          default: false
     GuiderAdvancedSettingsDto:
       type: object
       properties:
@@ -14334,6 +14350,64 @@ components:
           type:
             - 'null'
             - string
+    GuideScopeCapDto:
+      required:
+        - put_on_utc
+        - camera_key
+        - gain
+      type: object
+      properties:
+        put_on_utc:
+          type: string
+          format: date-time
+        camera_key:
+          type:
+            - 'null'
+            - string
+        gain:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        width:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+          default: 0
+        height:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+          default: 0
+        short_level:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+          default: 0
+        long_level:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+          default: 0
+        noise:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+          default: 0
+        said_off:
+          type: boolean
+          default: false
     GuidingAssistantApplyRequestDto:
       required:
         - which

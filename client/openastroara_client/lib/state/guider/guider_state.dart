@@ -12,6 +12,7 @@ import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
+import 'guide_darks_state.dart' show guideDarksApiProvider;
 
 /// Builds a [GuiderClient] for a server. Overridable in tests so a pure fake
 /// can be injected (the default constructs a real Dio-backed [GuiderApi]).
@@ -244,6 +245,14 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
           sub.close();
         }
       });
+
+  /// #2438 — the person took the cap off the guide scope. Throws when that does
+  /// not reach the rig.
+  Future<void> capIsOff() async {
+    final api = ref.read(guiderApiProvider);
+    await ref.read(guideDarksApiProvider)?.capIsOff();
+    if (ref.mounted) await refresh(api);
+  }
 
   /// Stop guiding by hand. Throws when the daemon refuses. A start still
   /// calibrating ends here, and its outcome is not a failure to report.

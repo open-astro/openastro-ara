@@ -47,6 +47,10 @@ enum RigPromptKind {
   /// #1716 — the guider fell back to its earlier calibration.
   guiderCalibrationFailed,
 
+  /// #2438 — guiding did not start, and the guide camera sees only black: is
+  /// the cap from the guide darks still on?
+  capStillOn,
+
   /// #1756 — a start of the guider that failed after it began to calibrate.
   guideStartFailed,
 
@@ -375,7 +379,9 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
 
   void _onGuideStart(GuideStartFailed? failed) {
     _withdrawKind(RigPromptKind.guideStartFailed);
-    if (failed != null) {
+    if (asksAboutTheCap(failed?.reason)) {
+      _raise(const RigPrompt(RigPromptKind.capStillOn));
+    } else if (failed != null) {
       _raise(
         RigPrompt(RigPromptKind.guideStartFailed, rigWords: failed.reason),
       );
@@ -383,7 +389,11 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   }
 
   void _readGuider(List<RigPrompt> open) {
-    if (open.any((p) => p.kind == RigPromptKind.guideStartFailed)) {
+    if (open.any(
+      (p) =>
+          p.kind == RigPromptKind.guideStartFailed ||
+          p.kind == RigPromptKind.capStillOn,
+    )) {
       _guiderReads ??= ref.listen(guiderPollProvider, (_, _) {});
     } else {
       _guiderReads?.close();
@@ -405,6 +415,31 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     if (stage(now) > stage(before)) {
       _withdrawKind(RigPromptKind.guideStartFailed);
     }
+    if (now case AsyncData(value: final guider?)) {
+      if (!guider.asksIfCapIsOn) {
+        _withdrawKind(RigPromptKind.capStillOn);
+      } else if (before?.value?.asksIfCapIsOn != true) {
+        _raise(const RigPrompt(RigPromptKind.capStillOn));
+      }
+    }
+  }
+
+  /// A run that begins to wait may do so because guiding did not start, and the
+  /// rig pushes nothing about the guider then.
+  Future<void> _askAboutCap() async {
+    await ref.read(guiderStatusProvider.notifier).refresh();
+    if (ref.mounted &&
+        _waiting != null &&
+        ref.read(guiderStatusProvider).value?.asksIfCapIsOn == true) {
+      _raise(const RigPrompt(RigPromptKind.capStillOn));
+    }
+  }
+
+  /// "The cap is off" of a [RigPromptKind.capStillOn]. Throws when that does
+  /// not reach the rig.
+  Future<void> capIsOff(RigPrompt prompt) async {
+    await ref.read(guiderStatusProvider.notifier).capIsOff();
+    if (ref.mounted) close(prompt);
   }
 
   /// The run that waits for the person: a calibration run, the sequence that
@@ -464,6 +499,7 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
           );
     if (waiting == _waiting) return;
     _waiting = waiting;
+    if (waiting?.kind == RigPromptKind.runWaits) unawaited(_askAboutCap());
     // Also when nothing of it was open any more: [cameraTurnProvider] tells more
     // than what is open.
     state = [

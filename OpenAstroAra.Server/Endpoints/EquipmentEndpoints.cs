@@ -916,6 +916,12 @@ public static partial class EquipmentEndpoints {
         guider.MapPost("/guide-darks/stop", (GuideDarksService darks) => GuiderLiveActionAsync(darks.StopAsync))
             .Produces(StatusCodes.Status204NoContent)
             .WithName("StopGuideDarks").WithSummary("Stop the guide dark build: the guider has the darks it had before, and a cover Ara closed is opened again.");
+        guider.MapPost("/guide-darks/cap-off", (GuideScopeCap cap) => {
+            cap.SaidOff();
+            return Results.NoContent();
+        })
+            .Produces(StatusCodes.Status204NoContent)
+            .WithName("GuideScopeCapIsOff").WithSummary("The person took the cap off the guide scope after the guide darks: Ara stops asking for it.");
         guider.MapPost("/live/deselect", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.DeselectStarAsync(ct)))
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("GuiderLiveDeselectStar").WithSummary("Drop the guider's selected star.");

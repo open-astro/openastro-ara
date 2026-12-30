@@ -42,7 +42,7 @@ import 'simple_preview_panel.dart'
         kSimpleText;
 import 'simple_shell.dart' show SimpleSegments;
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
-import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine, guideDarksMissingNow;
+import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine, GuideScopeCapNote, guideDarksMissingNow;
 import '../../widgets/guider/guide_suggestion_text.dart';
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import '../../widgets/guider/guiding_step_card.dart';
@@ -720,7 +720,7 @@ class _Sideways extends ConsumerWidget {
     );
     final notes = [
       if (tune.state == 'failed')
-        l10n.gsFailed(tune.error ?? '')
+        l10n.gsFailed(guideStartReason(l10n, tune.error ?? ''))
       else if (tune.state == 'stopped')
         l10n.gsStopped,
       if (s.error != null) failureReason(l10n, s.error!),
@@ -728,12 +728,21 @@ class _Sideways extends ConsumerWidget {
       for (final c in tune.checks) ?guidingStepCheckText(l10n, c),
       if (tune.darksMissing) guideDarksMissingNow(l10n, ref),
     ];
-    final warnings = notes.isEmpty
+    // #2438 — the cap from the guide darks: guiding needs it off.
+    final capped =
+        ref.watch(guiderStatusProvider.select((g) => g.value?.guideScopeCap)) !=
+        null;
+    final warnings = notes.isEmpty && !capped
         ? null
         : PhoneGroup(
             rows: [
               for (final n in notes)
                 PhoneNote(n, color: AraColors.accentWarning),
+              if (capped)
+                const Padding(
+                  padding: EdgeInsets.all(AraSpace.s8),
+                  child: GuideScopeCapNote(),
+                ),
               if (tune.darksMissing)
                 Padding(
                   padding: const EdgeInsets.all(AraSpace.s8),

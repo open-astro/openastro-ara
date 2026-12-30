@@ -13175,6 +13175,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get darksDone => 'Guide darks are ready.';
 
   @override
+  String get capTakeOff => 'Take the cap off the guide scope.';
+
+  @override
+  String get capStillOn =>
+      'Is the cap still on the guide scope? The guide camera sees only black.';
+
+  @override
+  String get capStillOnShort => 'Is the cap still on?';
+
+  @override
+  String get capStillOnDetail =>
+      'The guide camera sees only black. Take the cap off the guide scope.';
+
+  @override
+  String get capIsOff => 'The cap is off';
+
+  @override
+  String capGuiderSaid(String words) {
+    return 'The guider said: $words';
+  }
+
+  @override
   String get darksStopped => 'Stopped. No new guide darks were kept.';
 
   @override

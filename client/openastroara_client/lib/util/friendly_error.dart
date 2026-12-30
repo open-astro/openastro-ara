@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import '../l10n/l10n.dart';
+import '../models/guider_status.dart' show guideStartReason;
 import '../models/mount_status.dart' show MountStatus;
 import '../services/guide_darks_api.dart' show GuideDarksUnsupported;
 import '../services/guider_api.dart' show GuideStartFailed;
@@ -77,7 +78,7 @@ String? _ownWords(AppLocalizations l, Object error) {
   // #1664 — the guider's own reason, not "Couldn't start guiding."
   if (error is GuideStartFailed) {
     final reason = error.reason;
-    return reason == null ? l.guideStartFailedNoReason : l.guideStartFailed(reason);
+    return reason == null ? l.guideStartFailedNoReason : l.guideStartFailed(guideStartReason(l, reason));
   }
   if (error is SkipTargetUnsupported) return l.skipTargetUnsupported;
   if (error is GuideLogsUnreadable) return l.guideLogsUnreadable;

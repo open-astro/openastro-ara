@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/guider_status.dart' show guideStartReason;
 import '../../models/guiding_tune.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/guiding_tune_state.dart';
@@ -21,7 +22,7 @@ import '../imaging/guiding_strip.dart'
     show GuideGraphArea, GuidingStrip, watchGuideGraphModel;
 import '../../state/guider/live_guiding_state.dart';
 import '../../state/guider/guider_live_state.dart';
-import 'guide_darks_view.dart' show guideDarksMissingNow, showGuideDarksDialog;
+import 'guide_darks_view.dart' show GuideScopeCapNote, guideDarksMissingNow, showGuideDarksDialog;
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
 enum GuidingStepShow {
@@ -92,11 +93,12 @@ class GuidingStepCard extends ConsumerWidget {
     } else {
       body.add(_Parts(tune: tune));
       final problem = tune.state == 'failed'
-          ? l10n.gsFailed(tune.error ?? '')
+          ? l10n.gsFailed(guideStartReason(l10n, tune.error ?? ''))
           : tune.state == 'stopped'
           ? l10n.gsStopped
           : null;
       if (problem != null) body.add(_Line(problem, warn: true));
+      body.add(const GuideScopeCapNote());
       body.add(_Checks(tune: tune));
       if (!connected) {
         body.add(_Line(l10n.gsConnectGuider, warn: true));

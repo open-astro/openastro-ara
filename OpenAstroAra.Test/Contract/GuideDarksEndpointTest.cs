@@ -10,7 +10,9 @@
 */
 #endregion "copyright"
 
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using OpenAstroAra.Server.Services;
 using System;
 using System.Net;
 using System.Net.Http;
@@ -46,6 +48,21 @@ namespace OpenAstroAra.Test.Contract {
             using var choice = new StringContent("""{"min_exposure_ms":1000,"max_exposure_ms":2000,"binnings":[2]}""", Encoding.UTF8, "application/json");
             using var chosen = await http.PostAsync(Build, choice);
             Assert.That(chosen.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), await chosen.Content.ReadAsStringAsync());
+        }
+
+        // #2438
+        [Test]
+        public async Task The_person_can_say_that_the_cap_is_off() {
+            using var host = new AraHost();
+            using var http = host.CreateClient();
+            var cap = host.Services.GetRequiredService<GuideScopeCap>();
+            cap.PutOn(null);
+            Assert.That(cap.Token, Is.EqualTo("take_off"));
+
+            using var answer = await http.PostAsync(new Uri("/api/v1/equipment/guider/guide-darks/cap-off", UriKind.Relative), content: null);
+
+            Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+            Assert.That(cap.Token, Is.Null);
         }
     }
 }

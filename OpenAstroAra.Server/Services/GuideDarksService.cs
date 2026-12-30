@@ -293,6 +293,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     private readonly Func<DateTimeOffset> _clock;
     private readonly Func<RigHolding, RunningRoutine?>? _running;
     private readonly ILogger _logger;
+    private readonly GuideScopeCap? _cap;
     private readonly object _gate = new();
     private string _state = Idle;
     private string? _message;
@@ -317,8 +318,10 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     private readonly SemaphoreSlim _putBack = new(1, 1);
 
     /// <param name="running">The routine that holds any of these (<see cref="RigOccupancy.Running"/>); null in tests.</param>
+    /// <param name="cap">Keeps in mind that the person's cap is on the guide scope (#2438); null in tests.</param>
     public GuideDarksService(IGuideDarksRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuideDarksService>? logger = null,
-            Func<RigHolding, RunningRoutine?>? running = null) {
+            Func<RigHolding, RunningRoutine?>? running = null, GuideScopeCap? cap = null) {
+        _cap = cap;
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
         _store = store;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);

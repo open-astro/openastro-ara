@@ -48,7 +48,7 @@ internal static class ProfileSectionSamples {
         ["SkyModelCalibration"] = new SkyModelCalibrationDto(Now, 5, []),
         ["CalibrationState"] = new CalibrationStateDto(new GuiderCalibrationEntryDto(true, Now), new GuiderCalibrationEntryDto(true, Now),
             new GuidingTuneRecordDto(Now, "rig", 3, CameraAngle: new CameraAngleDto(10, 20, true)), new GuidingTuneRecordDto(Now, "rig", 3),
-            CameraAngle: new CameraAngleDto(35, 20, true)),
+            CameraAngle: new CameraAngleDto(35, 20, true), GuideScopeCap: new GuideScopeCapDto(Now, "cam-1", 50, 320, 240, 3, 5, 16, SaidOff: true)),
         ["EquipmentIdentity"] = new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["camera"] = new("uid-1", "Sample cam", Now) }),
         ["SavedTargets"] = new SavedTargetsDto([new SavedTargetDto("M31", ["Andromeda"], 10.5, 41.25, "typed", Now)]),
         ["FilterFocusOffsets"] = new FilterFocusOffsetsDto([new FilterFocusOffsetDto(2, 14)]),

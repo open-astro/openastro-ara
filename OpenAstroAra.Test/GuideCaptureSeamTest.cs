@@ -105,7 +105,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static PolarAlignService NewPolarAlign(FakeGuideCapture guider, IPolarAlignFrameSolver? solver = null,
-                IWsBroadcaster? ws = null, FileFetcher? fetcher = null) {
+                IWsBroadcaster? ws = null, FileFetcher? fetcher = null, GuideScopeCap? cap = null) {
             var store = new InMemoryProfileStore();
             store.PutSiteSettings(store.GetSiteSettings() with { LatitudeDeg = -33.856784, LongitudeDeg = 151.215297 });
             store.PutPolarAlignSettings(new PolarAlignSettingsDto(
@@ -114,7 +114,7 @@ namespace OpenAstroAra.Test {
             // The routine times its turns on this clock, which jumps through each wait: a turn takes no real time.
             var clock = new OpenAstroAra.Test.PolarAlign.ManualMountClock { AutoAdvance = true };
             return new PolarAlignService(guider, NullLogger<PolarAlignService>.Instance, solver ?? new ScriptedSolver(SolveA, SolveB),
-                mount, OpenAstroAra.Test.PolarAlign.MediatorMotionControl.For(mount, clock), store, ws, log: null, fetcher ?? new FileFetcher()) {
+                mount, OpenAstroAra.Test.PolarAlign.MediatorMotionControl.For(mount, clock), store, ws, log: null, fetcher ?? new FileFetcher(), cap: cap) {
                 Clock = clock,
                 PausedRetryDelay = TimeSpan.Zero,
                 TrackingConfirmTimeout = TimeSpan.FromMilliseconds(200),
@@ -151,6 +151,23 @@ namespace OpenAstroAra.Test {
             Assert.That(guider.Custody.Holder, Is.Null);
             Assert.That(guider.LeaseCalls[^1], Is.EqualTo("off"));
             Assert.That(guider.Subscribers, Is.Zero, "no frame-complete handler outlives the run");
+        }
+
+        // #2438 — a solved frame shows stars.
+        [Test]
+        [Category("IO")]
+        public async Task A_solved_guide_camera_frame_ends_the_reminder_to_take_the_cap_off() {
+            var guider = new FakeGuideCapture { Script = n => n == 1 ? FakeCaptureOutcome.Saved : FakeCaptureOutcome.NeverCompletes };
+            var cap = new GuideScopeCap(null);
+            cap.PutOn(null);
+            Assert.That(cap.Token, Is.EqualTo("take_off"));
+            using var svc = NewPolarAlign(guider, cap: cap);
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await guider.WhenCapturedAsync(2).WaitAsync(Timeout).ConfigureAwait(false);
+
+            Assert.That(cap.Token, Is.Null);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
         [TestCase("Guiding")]

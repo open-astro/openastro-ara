@@ -61,4 +61,7 @@ public sealed record GuideFocusStatusDto(
     double? PlateScaleArcsec = null,
     // Why a `stopped` loop stopped: "in_focus" when the daemon ended it itself because the median HFR
     // of the last InFocusHoldFrames frames sat at or under expected_hfr × 1.3; null for a user stop.
-    string? StopReason = null);
+    string? StopReason = null,
+    // #2438: the last frame is as black as behind the cap that the person put on for the guide darks. The app then asks
+    // whether the cap is still on. False when Ara knows of no such cap.
+    bool SeesOnlyBlack = false);

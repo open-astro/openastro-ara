@@ -190,6 +190,7 @@ namespace OpenAstroAra.Server.Services {
         // L.2 — the plate-solve position check a start from here runs on its first point when the mount's position is
         // unverified; null where none is wired (then such a start is refused as from Home).
         private readonly Func<IPoseSolveCheckService?>? _poseCheck;
+        private readonly GuideScopeCap? _cap; // #2438 — a solve with the guide camera says that its cap is off
         // Where the current (or last) run started (PolarAlignStartModes); null before the first run. Guarded by _gate.
         private string? _startMode;
 
@@ -206,7 +207,9 @@ namespace OpenAstroAra.Server.Services {
                 IPolarAlignMainCameraSolver? mainCamera = null,
                 IPolarAlignerSource? aligner = null,
                 IMountClockGate? mountClock = null,
-                Func<IPoseSolveCheckService?>? poseCheck = null) {
+                Func<IPoseSolveCheckService?>? poseCheck = null,
+                GuideScopeCap? cap = null) {
+            _cap = cap;
             _guider = guider;
             _poseCheck = poseCheck;
             _mountClock = mountClock;
@@ -1726,6 +1729,9 @@ namespace OpenAstroAra.Server.Services {
                     var outcome = live
                         ? await _solver.SolveLiveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false)
                         : await _solver.SolveAsync(localPath, binning, hint?.RaDeg, hint?.DecDeg, ct).ConfigureAwait(false);
+                    if (outcome.Success) {
+                        _cap?.SawLight();
+                    }
                     if (!outcome.Success && timing.KeepUnsolvedFrame) {
                         timing.KeptFramePath = localPath;
                     }

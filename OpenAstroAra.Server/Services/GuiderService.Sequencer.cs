@@ -104,6 +104,7 @@ public sealed partial class GuiderService : IGuiderPort {
         NoteGuidingStartForRmsWindow();
         await Custody.TakeForGuidingAsync(this, token).ConfigureAwait(false);
         if (await guider.StartGuiding(forceCalibration, startsEnded, progress ?? _noProgress, token, leaveGuidingAlone).ConfigureAwait(false)) {
+            Cap?.SawLight(); // it has a guide star
             return GuidingStart.Ok;
         }
         // Read from the guider that was asked, and now: when its link drops, or another start runs, the reason is still this one's.
@@ -111,8 +112,20 @@ public sealed partial class GuiderService : IGuiderPort {
             guider.LastStartFailure is GuiderStartFailure.CalibrationFailed or GuiderStartFailure.Stopped);
         KeepTonightsCalibration(); // the guider may have calibrated before the start failed
         await DropCalibrationThatNoLongerFitsAsync().ConfigureAwait(false);
-        return failed;
+        if (guider.LastStartFailure == GuiderStartFailure.Stopped || token.IsCancellationRequested
+                || SeesOnlyBlack is not { } look || !await look(token).ConfigureAwait(false)) {
+            return failed;
+        }
+        Cap?.AskIfStillOn();
+        return failed with { Reason = string.IsNullOrWhiteSpace(failed.Reason) ? GuideScopeCap.Question + "."
+            : $"{GuideScopeCap.Question}. The guider said: {OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(failed.Reason)}" };
     }
+
+    /// <summary>#2438 — the cap that a person put on the guide scope for the guide darks. Program.cs sets both.</summary>
+    internal GuideScopeCap? Cap { get; set; }
+
+    /// <summary>#2438 — asked after a start of guiding that failed: does the guide camera see only black, as behind that cap?</summary>
+    internal Func<CancellationToken, Task<bool>>? SeesOnlyBlack { get; set; }
 
     /// <summary>NINA's rule: a plan or a flip that asks for a new calibration leaves a guider alone that guides. A run that was
     /// paused while the guider calibrated asks again after Resume. Ara keeps it to a calibration of tonight that still fits

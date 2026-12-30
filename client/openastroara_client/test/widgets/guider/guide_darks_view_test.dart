@@ -11,6 +11,7 @@ import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/models/guiding_tune.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/services/guider_api.dart' show GuiderClient;
 import 'package:openastroara/services/guiding_tune_api.dart';
 import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
@@ -26,12 +27,24 @@ import '../../support/fake_guide_darks.dart';
 const _rig = AraServer(hostname: '192.0.2.10', port: 5555, uuid: 'rig-a');
 
 class _Connected extends GuiderStatusNotifier {
-  @override
-  Future<GuiderStatus?> build() async => const GuiderStatus(
+  _Connected([this.cap]);
+
+  /// What a read says of the cap (#2438).
+  final String? Function()? cap;
+
+  static GuiderStatus _says(String? cap) => GuiderStatus(
     name: 'OpenAstro Guider',
     connectionState: GuiderConnectionState.connected,
     runtimeState: GuiderRuntimeState.stopped,
+    guideScopeCap: cap,
   );
+
+  @override
+  Future<GuiderStatus?> build() async => _says(cap?.call());
+
+  @override
+  Future<void> refresh([GuiderClient? client]) async =>
+      state = AsyncData(_says(cap?.call()));
 }
 
 class _Tune implements GuidingTuneClient {
@@ -57,6 +70,7 @@ Future<void> _pump(
   Size size = const Size(1200, 900),
   Locale? locale,
   double textScale = 1,
+  String? Function()? cap,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -67,7 +81,7 @@ Future<void> _pump(
         activeServerProvider.overrideWithValue(_rig),
         guideDarksApiFactoryProvider.overrideWithValue((_) => darks),
         guidingTuneApiFactoryProvider.overrideWithValue((_) => _Tune(tune)),
-        guiderStatusProvider.overrideWith(_Connected.new),
+        guiderStatusProvider.overrideWith(() => _Connected(cap)),
       ],
       child: MaterialApp(
         locale: locale,
@@ -112,6 +126,24 @@ void main() {
     final built = DateTime(2026, 12, 18, 21);
     final line = guideDarksSummary(pt, GuideDarks(sets: [GuideDarkSet(1, 500, 4000, built)]));
     expect(line, allOf(contains('0,5–4 s'), contains('18 de dez.')));
+  });
+
+  testWidgets('darks that are ready ask to take the cap off, until the rig sees light (#2438)', (tester) async {
+    final darks = FakeGuideDarks(missing: false)..state = 'building';
+    String? cap = 'take_off';
+    await _pump(tester, const GuideDarksFlow(), darks: darks, cap: () => cap);
+    expect(find.text('Take the cap off the guide scope.'), findsNothing);
+
+    darks.state = 'done';
+    await tester.pump(GuideDarksNotifier.activePollInterval);
+    await tester.pump();
+    expect(find.text('Guide darks are ready.'), findsOneWidget);
+    expect(find.text('Take the cap off the guide scope.'), findsOneWidget);
+
+    cap = null;
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pump();
+    expect(find.text('Take the cap off the guide scope.'), findsNothing);
   });
 
   testWidgets('the build asks for the cap, and Continue goes on', (

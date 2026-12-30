@@ -3966,3 +3966,24 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/GuiderService.Sequencer.cs` (`CalibrationIsUnderTheWrongSide`), `Services/GuiderService.TonightCalibration.cs` (`RecordCalibratedTonight`, `KeepCalibrationOnceGuiding`), `Contracts/ProfileDtos.cs`.
 
 **Related:** #2355, #1134, #2361; tests `GuiderCalibrationSideRestartTest`, `CalibrationStateStoreTest`.
+
+---
+
+## 2026-12-30 — The cap on the guide scope after the guide darks: `guide_scope_cap`, `sees_only_black` and `cap-off` (#2438)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/guider` (`GuiderStateDto`), `GET /api/v1/equipment/guider/focus`, `GET /api/v1/profile/calibration-state`, and the new `POST /api/v1/equipment/guider/guide-darks/cap-off` (204). No new event and no new refusal.
+
+**Decision:**
+- `runtime.guide_scope_cap` (string or null) is `take_off` from a guide dark build that a person capped the scope for, until the guide camera sees light or the person says that the cap is off (`cap-off`). It is not set when Ara closed a cover itself. It is `still_on` when guiding did not start and the guide camera sees only black. It is kept in the profile, so a restart does not lose it.
+- Light is: stars or light in the light check of the guide darks, a start of guiding that worked, or a frame of the guide camera that Polar Align solved.
+- Only black is: no star at all in an exposure of 1 s or more, and a level within half of one pixel's noise of the covered frame. That frame is taken at the end of the build with the new darks in use, because the guider takes its darks off each frame. The camera, gain and frame size must be the same. In any other case the answer is not known, and Ara does not ask.
+- When a start of guiding fails, and only while such a cap is known, the daemon takes the two frames of the light check. When they are black, the reason starts with "Is the cap still on the guide scope? The guide camera sees only black." and the guider's own reason follows. It does not refuse or end anything.
+- `sees_only_black` (bool) in the guide focus status says the same of the last frame.
+
+**Reasoning:** a person left the cap on after the guide darks. Guide focus, the Guiding step and the plans then failed for 80 minutes, and no message spoke of the cap.
+
+**Compatibility:** additive. An older app shows the question in the reason of a failed start, because that is the daemon's text. A newer app on an older rig finds no field and asks nothing.
+
+**Spec ref:** `Services/GuideScopeCap.cs`, `Services/GuideDarksService.Build.cs` (`LookBehindCapAsync`, `SeesOnlyBlackAsync`), `Services/GuiderService.Sequencer.cs` (`StartGuidingCore`), `Services/GuideFocusService.cs`, `Services/PolarAlignService.cs`; client `lib/models/guider_status.dart`, `lib/widgets/guider/guide_darks_view.dart` (`GuideScopeCapNote`), `lib/state/rig_prompts_state.dart`.
+
+**Related:** #2438, #2321, ADR 0016, ADR 0021, ADR 0027; tests `GuideScopeCapTest`, `GuiderPanelStartTest`, `GuideFocusServiceTest`, `GuideCaptureSeamTest`, `guide_scope_cap_test`.
