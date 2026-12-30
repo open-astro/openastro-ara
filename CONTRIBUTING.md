@@ -117,9 +117,9 @@ Two hard-won conventions worth knowing before a reviewer tells you:
 
 ### Your first PR, start to finish
 
-1. **Pick an issue.** Open issues are labelled `P1`–`P5` (P1 blocks a release, P5 is nice to
-   have); `good first issue` marks the self-contained ones. Comment that you are taking it so
-   two people do not do the same work.
+1. **Pick an issue.** Open issues are labelled `P1`–`P5` (P1 is unsafe or broken for
+   real users now, P5 is follow-up or housekeeping); `good first issue` marks the
+   self-contained ones. Comment that you are taking it so two people do not do the same work.
 2. **Set up and build** per `docs/RUNNING.md`, then run the gate commands above once on a
    clean `master` so you know what green looks like on your machine.
 3. **Branch** from `master`: `git checkout -b fix/<short-name>`.
