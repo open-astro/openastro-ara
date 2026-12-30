@@ -136,7 +136,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             HostGoingDown? goingDown = null,
             Func<IDomePort?>? dome = null,
             Func<long>? emergencyStops = null,
-            Func<bool>? shutdownLadderRuns = null) {
+            Func<bool>? shutdownLadderRuns = null,
+            Func<FaultReactionService?>? faults = null) {
+        _faults = faults;
         _goingDown = goingDown;
         _dome = dome;
         _emergencyStops = emergencyStops;
@@ -546,6 +548,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Background countdown boundary: a fault is logged and the paused run simply stays paused for the user — never an unobserved task exception.")]
     private async Task ResumeCountdownAsync(CancellationTokenSource cts, TimeSpan delay) {
+        var waitsAgain = false; // a device was lost after the unpark
         try {
             try {
                 await Task.Delay(delay, cts.Token).ConfigureAwait(false);
@@ -558,6 +561,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 }
                 // A shutter that closes finishes closing. A countdown that rain ended does not wait: the next closing waits for it.
                 await closing.WaitAsync(cts.Token).ConfigureAwait(false);
+                await WaitForLostDevicesAsync(cts.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 LogResumeCancelled();
                 return;
@@ -590,9 +594,12 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             var stopsBefore = _telescope?.AbortEpoch; // #2067 — a person's stop from here on ends this resume
             var stoppedByPerson = ids.RemoveAll(WaitsAfterMountStop) > 0;
             ids = [.. await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)];
+            var withoutADevice = ids.RemoveAll(WaitsWithoutADevice) > 0;
             if (ids.Count == 0) {
                 if (stoppedByPerson) {
                     await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
+                } else if (withoutADevice) {
+                    await TellThatThePlanWaitsWithoutADeviceAsync().ConfigureAwait(false);
                 } else {
                     LogResumeNothingLeft();
                 }
@@ -639,6 +646,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 await TellThatNothingWasResumedAsync().ConfigureAwait(false);
                 return;
             }
+            if (waitsAgain = LacksADevice(ids)) {
+                await ParkAgainForALostDeviceAsync(ids).ConfigureAwait(false);
+                return;
+            }
 
             // §35 refinement (PORT_TODO auto-resume pointing): best-effort re-center on the
             // paused run's target BEFORE the release, so the first post-resume frames aren't
@@ -666,7 +677,15 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 return;
             }
 
-            var resumed = await ResumeRunsAsync(ids).ConfigureAwait(false);
+            var letGo = LacksADevice(ids) ? null
+                : LostDevices is { } faults
+                ? await faults.ResumeUnlessADeviceIsAwayAsync(ids, () => ResumeRunsAsync(ids)).ConfigureAwait(false)
+                : await ResumeRunsAsync(ids).ConfigureAwait(false);
+            if (letGo is not { } resumed) {
+                waitsAgain = true;
+                await ParkAgainForALostDeviceAsync(ids).ConfigureAwait(false);
+                return;
+            }
             if (resumed == 0 && PersonStoppedMount(ids, stopsBefore)) {
                 await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
                 return;
@@ -707,7 +726,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     _resumeCountdown = null;
                 }
                 // A missing reading ended this resume, and the next one was safe while the mount still went back to its park.
-                safeSince = cts.IsCancellationRequested && !_disposed && !_reacting && _lastSafe == true && _pausedRunIds.Count > 0;
+                safeSince = (waitsAgain || cts.IsCancellationRequested) && !_disposed && !_reacting && _lastSafe == true && _pausedRunIds.Count > 0;
             }
             cts.Dispose();
             if (safeSince) {

@@ -884,7 +884,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
         await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, $"{what} — sequence paused",
             $"{Reported(fault, label)}: {paused.Count} run(s) paused so no unguided frame burns sky time. "
-            + $"They resume on their own once the guider is back; otherwise Resume them.{advice}").ConfigureAwait(false);
+            + $"They resume on their own once the guider is back{AndForTheSky(paused)}; otherwise Resume them.{advice}").ConfigureAwait(false);
 
         var current = fault;
         var retry = new GuiderRetry();
@@ -1470,7 +1470,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         var title = camera ? "Guide camera not back yet — still trying, sequence stays paused"
             : "Guiding not back yet — still trying, sequence stays paused";
         var resumes = WaitsForTheSky(paused) == SkyHold.WaitsForThePerson ? $"Ara keeps checking. {SkyText}"
-            : "Ara keeps checking and resumes them once the guide camera is back. You can also Resume them yourself.";
+            : $"Ara keeps checking and resumes them once the guide camera is back{AndForTheSky(paused)}. You can also Resume them yourself.";
         await NotifyFaultQuietlyAsync(DeviceType.Guider, NotificationSeverity.Warning, title, why + (camera
             ? $"'{label}' sends no guide frames yet, so {paused.Count} run(s) stay paused. "
               + resumes

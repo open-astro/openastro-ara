@@ -136,7 +136,7 @@ namespace OpenAstroAra.Test {
                 MountStopPollInterval = TimeSpan.FromMilliseconds(10),
                 PauseLandsPollInterval = TimeSpan.FromMilliseconds(10),
             };
-            rig.Restart(sequencer: () => sequencer, dome: withDome ? () => gear.Dome : () => null, telescope: gear.Mount.Service);
+            rig.Restart(sequencer: () => sequencer, dome: withDome ? () => gear.Dome : () => null, telescope: gear.Mount.Service, faults: () => faults);
             await sequencer.StartAsync(id, StartReq, null, CancellationToken.None);
             await UntilAsync(s => s is { State: SequenceRunState.Running, CurrentInstructionIndex: 0 }, "the first step");
         }

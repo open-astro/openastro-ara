@@ -172,7 +172,8 @@ namespace OpenAstroAra.Test {
 
         /// <summary>The daemon starts again: a new reaction that knows nothing of the old one.</summary>
         public void Restart(Func<ISequencerService?>? sequencer = null, Func<IDomePort?>? dome = null, ITelescopeService? telescope = null,
-                IObservingConditionsService? station = null, Func<ICenteringService?>? centering = null, IGuiderService? guider = null) {
+                IObservingConditionsService? station = null, Func<ICenteringService?>? centering = null, IGuiderService? guider = null,
+                Func<FaultReactionService?>? faults = null) {
             Safety?.Dispose();
             _realStation = station is not null;
             var notifications = new Mock<INotificationService>();
@@ -194,7 +195,8 @@ namespace OpenAstroAra.Test {
             Safety = new SafetyReactionService(_monitor.Object, station ?? _station.Object, profiles: _profiles.Object, sequencerResolver: sequencer ?? (() => Sequencer.Object), guider: guider,
                 telescope: telescope ?? Telescope.Object, notifications: notifications.Object, ws: apps.Object, centeringResolver: centering, goingDown: Host,
                 dome: dome ?? (() => _dome.Object), emergencyStops: () => Interlocked.Read(ref _emergencyStops),
-                shutdownLadderRuns: () => LadderRuns) {
+                shutdownLadderRuns: () => LadderRuns, faults: faults) {
+                DevicePollInterval = TimeSpan.FromMilliseconds(5),
                 ResumeDelayFromMinutes = _ => TimeSpan.FromMilliseconds(30),
                 UnparkPollInterval = TimeSpan.FromMilliseconds(5),
                 UnparkTimeout = TimeSpan.FromMilliseconds(500),

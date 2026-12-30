@@ -680,9 +680,12 @@ Ara assumes you're asleep while it works:
   sequence re-centers its target. If you resume the run and pause it again during that delay, it is
   yours: Ara leaves the mount as it is. With auto-resume off, a notice tells you when it is safe again
   that the plan stays paused. A run that is paused *awaiting you* (e.g. after a failed flip)
-  is never auto-resumed. The same goes for a run that Ara paused for a lost device before or while
-  the sky was unsafe: the mount is parked, so Ara tells you when it is safe again and waits. Get the
-  rig ready (dome open, mount unparked), then press **Resume**.
+  is never auto-resumed. The same goes for a run that Ara paused for a lost device before the sky
+  turned unsafe: the mount is parked, so Ara tells you when it is safe again and waits. Get the
+  rig ready (dome open, mount unparked), then press **Resume**. When the camera, the mount or the
+  guider is lost while the weather has the run paused, auto-resume waits until it is safe and the
+  device is back, and leaves the mount parked until then. If the device does not come back, Ara
+  tells you, and the run waits for your **Resume**.
 - **The dome in bad weather**: with "Pause + park + close dome", Ara closes the dome only when the
   mount reports that it is parked. If the mount does not park, or the shutter does not close, the
   dome stays as it is and a critical alert tells you to go to the rig. A close that fails within a
