@@ -42,11 +42,11 @@ const _final = AraVersion(0, 9, 0);
 const _beta = AraVersion(0, 10, 0, beta: 1);
 
 void main() {
-  test('the address is not set, or is an https one', () {
+  test('the address is the one that every app in use asks, over https', () {
     expect(
       kNewestVersionAddress,
-      anyOf(isNull, startsWith('https://')),
-      reason: 'over http anybody on the network could answer',
+      'https://updates.openastro.net/ara.json',
+      reason: 'apps in use ask no other one, and over http anybody on the network could answer',
     );
   });
 

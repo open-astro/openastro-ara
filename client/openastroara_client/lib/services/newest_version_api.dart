@@ -3,10 +3,10 @@ import 'dart:io';
 
 import '../version/ara_version.dart';
 
-/// The address that says which version of the app is the newest (#2399). NOT SET:
-/// the maintainer decides it, because old apps ask the same address for as long
-/// as they are in use. While it is null the app asks nobody.
-const String? kNewestVersionAddress = null;
+/// The address that says which version of the app is the newest (#2399). Never
+/// change it: old apps ask the same address for as long as they are in use. A
+/// maintainer updates the file there after each release (docs/RELEASES.md).
+const String kNewestVersionAddress = 'https://updates.openastro.net/ara.json';
 
 /// Where a person gets a newer version (docs/INSTALL_APP.md). Fixed here: the
 /// answer of [kNewestVersionAddress] can not send anybody to another page.

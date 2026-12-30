@@ -56,9 +56,6 @@ class _Address {
 
   List<Object> with_(_Disk disk) => [
     appVersionProvider.overrideWithValue('0.9.0-beta.1'),
-    newestVersionAddressProvider.overrideWithValue(
-      Uri.parse('http://newest.test/'),
-    ),
     versionNewsStoreProvider.overrideWithValue(disk),
     askNewestVersionsProvider.overrideWithValue((_) {
       asked++;

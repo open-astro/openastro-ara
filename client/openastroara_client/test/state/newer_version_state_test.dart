@@ -6,13 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/app_version.dart';
 import 'package:openastroara/models/version_news.dart';
+import 'package:openastroara/services/newest_version_api.dart' show kNewestVersionAddress;
 import 'package:openastroara/services/version_news_store.dart';
 import 'package:openastroara/state/newer_version_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart' show planOnRigProvider;
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import 'package:openastroara/version/ara_version.dart';
-
-final _address = Uri.parse('http://newest.test/');
 
 AraVersion _v(String text) => AraVersion.tryParse(text)!;
 
@@ -24,11 +23,11 @@ class _Device {
   VersionNewsStore store = _Memory();
   var now = DateTime(2027, 1, 10, 20);
   var answer = <String>{};
-  var asked = 0;
+  final addresses = <Uri>[];
+  int get asked => addresses.length;
 
   /// How long the address takes to answer.
   Future<void>? slow;
-  Uri? address = _address;
   bool? plan = false;
 
   /// Starts the app, and waits until it has asked or not.
@@ -42,12 +41,11 @@ class _Device {
     final container = ProviderContainer(
       overrides: [
         appVersionProvider.overrideWithValue(app),
-        newestVersionAddressProvider.overrideWithValue(address),
         versionNewsStoreProvider.overrideWithValue(store),
         clockProvider.overrideWithValue(() => now),
         planOnRigProvider.overrideWith((_) => plan),
-        askNewestVersionsProvider.overrideWithValue((_) async {
-          asked++;
+        askNewestVersionsProvider.overrideWithValue((address) async {
+          addresses.add(address);
           await slow;
           return {for (final a in answer) _v(a)};
         }),
@@ -86,10 +84,8 @@ class _Disk extends VersionNewsStore {
 class _Memory extends VersionNewsStore {
   VersionNews kept = const VersionNews();
   var works = true;
-  var reads = 0;
   @override
   Future<VersionNews?> change(VersionNews Function(VersionNews) update) async {
-    reads++;
     return works ? kept = update(kept) : null;
   }
 }
@@ -135,7 +131,7 @@ void main() {
       expect(device.asked, 1);
       device.now = device.now.add(const Duration(minutes: 1));
       await start();
-      expect(device.asked, 2);
+      expect(device.addresses, List.filled(2, Uri.parse(kNewestVersionAddress)));
     });
 
     test('a question without an answer counts for the day, and keeps what is known', () async {
@@ -217,20 +213,6 @@ void main() {
       device.answer = {'0.9.0-beta.2'};
       expect(_told(await start()), '0.9.0-beta.2');
     });
-  });
-
-  test('without an address nobody is asked and no file is read', () async {
-    final device = _Device()
-      ..address = null
-      ..answer = {'0.9.0-beta.2'};
-    final app = await device.start();
-    expect(_told(app), isNull);
-    expect((device.store as _Memory).reads, 0);
-    // The page with the switch reads it.
-    app.read(versionNewsProvider);
-    await device.settle();
-    await app.read(versionNewsProvider.notifier).setOn(true);
-    expect(device.asked, 0);
   });
 
   test('a test build asks nobody', () async {

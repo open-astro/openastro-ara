@@ -15,14 +15,6 @@ import 'sky_atlas/tonight_sky_state.dart' show clockProvider;
 /// day at most, and decides what is told and when; `newer_version.dart` and
 /// `simple_newer_version.dart` say it in the two looks.
 
-/// [kNewestVersionAddress]; null: nobody is asked.
-final newestVersionAddressProvider = Provider<Uri?>(
-  (_) => switch (kNewestVersionAddress) {
-    final address? => Uri.parse(address),
-    null => null,
-  },
-);
-
 final askNewestVersionsProvider =
     Provider<Future<Set<AraVersion>> Function(Uri address)>(
       (_) => askNewestVersions,
@@ -63,8 +55,7 @@ class VersionNewsNotifier extends Notifier<VersionNews?> {
   }
 
   Future<void> _ask() async {
-    final address = ref.read(newestVersionAddressProvider);
-    if (address == null || ref.read(_releaseProvider) == null) return;
+    if (ref.read(_releaseProvider) == null) return;
     final now = ref.read(clockProvider)();
     // Decided on what the disk says: another window may have asked, or turned
     // it off. Written down first, so a question that gets no answer counts too.
@@ -79,7 +70,9 @@ class VersionNewsNotifier extends Notifier<VersionNews?> {
     if (!kept.on) return;
     _askAfter(asks ? const Duration(days: 1) : untilNextDay(kept.askedAt, now));
     if (!asks) return;
-    final heard = await ref.read(askNewestVersionsProvider)(address);
+    final heard = await ref.read(askNewestVersionsProvider)(
+      Uri.parse(kNewestVersionAddress),
+    );
     // Without an answer the last one still holds.
     if (!ref.mounted || heard.isEmpty) return;
     await _change((news) => news.copyWith(heard: heard));
@@ -111,9 +104,7 @@ AraVersion? _newest(
   AraVersion? Function(VersionNews news, AraVersion app) of,
 ) {
   final app = ref.watch(_releaseProvider);
-  if (app == null || ref.watch(newestVersionAddressProvider) == null) {
-    return null;
-  }
+  if (app == null) return null;
   final news = ref.watch(versionNewsProvider);
   return news == null ? null : of(news, app);
 }

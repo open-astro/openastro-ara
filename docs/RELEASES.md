@@ -329,6 +329,23 @@ release:
 3. On Arch, run `makepkg` and `namcap PKGBUILD` in its folder, and write the metadata:
    `makepkg --printsrcinfo > .SRCINFO`.
 
+### Telling the apps that a newer version is out
+
+Once a day the app asks `https://updates.openastro.net/ara.json` for the newest version, and
+shows a message with a link to the releases page. The file is on the website, not in this
+repository, and a maintainer uploads it by hand:
+
+```json
+{"stable": "0.9.0", "beta": "0.10.0-beta.1"}
+```
+
+- Put the new version in `beta` or in `stable`, spelled as in the tag without the `v`. Keep the
+  other one. Leave out `stable` until there is a stable release.
+- **Upload it after the ready-made apps are on the Release**, or people hear of an app that they
+  cannot get yet.
+- The address must always answer over HTTPS with status 200 and without a redirect. Every app
+  that is in use asks this address, so never move it.
+
 ## Building a release
 
 You need this for the app on a system other than Linux, or to build a part yourself. Either download the
