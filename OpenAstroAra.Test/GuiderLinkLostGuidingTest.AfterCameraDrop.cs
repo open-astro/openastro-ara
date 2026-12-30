@@ -219,6 +219,37 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_check_frame_that_the_lost_link_took_with_it_does_not_hold_up_the_next_check() {
+            using var rig = new Rig();
+            var (guider, _) = await LiveViewAsync(rig).ConfigureAwait(false);
+            await using var fake = guider.Fake;
+            // The guider takes the request, and the link goes down before the frame is there.
+            var asked = 0;
+            fake.OnRpc("capture_single_frame", _ => {
+                Interlocked.Increment(ref asked);
+                return JsonValue.Create(0);
+            });
+            await guider.UnplugAsync().ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => Volatile.Read(ref asked) == 1).ConfigureAwait(false), Is.True, "precondition: a check frame is on its way");
+            Assert.That(await DropSeenAsync(rig).ConfigureAwait(false), Is.True, "precondition: the drop was seen");
+
+            fake.OnRpc("capture_single_frame", request => {
+                var ok = !guider.CameraOut;
+                _ = Task.Run(() => fake.BroadcastAsync(SingleFrameComplete(success: ok)));
+                return JsonValue.Create(0);
+            });
+            rig.Service.IsLocalGuiderHostDecision = async (_, ct) => { await Task.Delay(300, ct).ConfigureAwait(false); return false; };
+            fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
+            fake.DropConnections();
+            Assert.That(await WaitUntilAsync(() => rig.Service.ConnectedGuiderOrNull() is null).ConfigureAwait(false), Is.True, "precondition: the guider is away");
+            Assert.That(await WaitUntilAsync(() => rig.Service.ConnectedGuiderOrNull() is not null).ConfigureAwait(false), Is.True, "precondition: the guider is back");
+            await guider.PlugInAsync().ConfigureAwait(false);
+
+            // The time for one check frame is 31 s.
+            Assert.That(await WaitUntilAsync(() => CameraLost(rig) is null, timeoutMs: 15_000).ConfigureAwait(false), Is.True, "the camera is back, and Ara does not see it");
+        }
+
+        [Test]
         public async Task A_live_view_does_not_start_again_into_a_guide_dark_build() {
             using var rig = new Rig();
             var (guider, _) = await LiveViewAsync(rig).ConfigureAwait(false);
