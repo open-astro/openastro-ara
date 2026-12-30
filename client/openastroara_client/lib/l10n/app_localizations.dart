@@ -23903,6 +23903,24 @@ abstract class AppLocalizations {
   /// **'The update was interrupted, perhaps by a power cut.'**
   String get softwareInterrupted;
 
+  /// Quiet message in both looks, with the button newerVersionPage
+  ///
+  /// In en, this message translates to:
+  /// **'A newer version of the app is out: {version}'**
+  String newerVersionOut(String version);
+
+  /// Button of newerVersionOut: opens the page in the browser
+  ///
+  /// In en, this message translates to:
+  /// **'Download page'**
+  String get newerVersionPage;
+
+  /// Switch on the page Software & updates
+  ///
+  /// In en, this message translates to:
+  /// **'Tell me about newer versions of the app'**
+  String get newerVersionSwitch;
+
   /// Set-up page and Software & updates page, the reason
   ///
   /// In en, this message translates to:

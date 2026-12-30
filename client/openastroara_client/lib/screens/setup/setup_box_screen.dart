@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/l10n.dart';
 import '../../services/box_api.dart';
 import '../../state/box_state.dart';
 import '../../state/saved_server_state.dart';
 import '../../state/simple_mode_state.dart';
+import '../../util/open_in_browser.dart';
 import '../../widgets/box_parts.dart';
 import '../../widgets/new_box_rows.dart';
 import '../../widgets/status_indicator.dart';
@@ -67,13 +67,9 @@ class _SetupBoxScreenState extends ConsumerState<SetupBoxScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final page = boxPage(_box!.host);
     final failed = context.l10n.boxPageFailed('$page');
-    var opened = false;
-    try {
-      opened = await launchUrl(page, mode: LaunchMode.externalApplication);
-    } on Exception {
-      // Said below.
+    if (!await openInBrowser(page)) {
+      messenger.showSnackBar(SnackBar(content: Text(failed)));
     }
-    if (!opened) messenger.showSnackBar(SnackBar(content: Text(failed)));
   }
 
   @override

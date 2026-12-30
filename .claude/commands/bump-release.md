@@ -251,6 +251,11 @@ If the workflow failed, look at what exists before you act (`gh release view <ta
 - **The workflow never ran**: check that Actions is on and re-push the tag. Do not create the Release by
   hand: the apt repository releases only a tag whose run passed.
 
+**The message in the app** (`docs/RELEASES.md`, "Telling the apps that a newer version is out"): when
+the apps are on the Release, give the maintainer the new `ara.json` to upload. Start from what is there
+now (`curl -fsS https://updates.openastro.net/ara.json`) and change only `beta` or `stable`. After the
+upload, run that command again and check that it shows the new version.
+
 **Milestones after the tag:** close the milestone named for the tag just pushed
 (`gh api -X PATCH repos/open-astro/openastro-ara/milestones/<number> -f state=closed`). There is one
 open release milestone at a time: ask the user whether to open the one for the next tag

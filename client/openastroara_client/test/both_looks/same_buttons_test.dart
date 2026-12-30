@@ -29,6 +29,7 @@ import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
+import 'package:openastroara/version/ara_version.dart';
 
 import '../support/fake_section_rig.dart' show rigDefaults;
 import 'fake_rig.dart';
@@ -71,7 +72,7 @@ const _anotherControl = {
 };
 
 /// The same word in another place: nothing to compare.
-const _anotherPlace = {
+final _anotherPlace = {
   // Upright the heading over a group, sideways the name of a line of it.
   'Light',
   'Dark library',
@@ -98,7 +99,7 @@ const _anotherPlace = {
   // Upright small print, sideways a page's only line.
   'Start a plan and this screen fills in.',
   // Upright large numbers side by side, sideways the end of a line.
-  '0.0.1a',
+  displayVersion(kAraAppVersion),
   '—',
   // A step's number and a count.
   '1',

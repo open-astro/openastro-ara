@@ -611,6 +611,7 @@ String? _mapSettingToPanel(Setting s) {
   if (s.id.startsWith('diagnostics.')) return 'safety.diagnostics';
   if (s.id.startsWith('guider.')) return 'eq.guider';
   if (s.id.startsWith('camera.')) return 'eq.camera';
+  if (s.id.startsWith('app.updates.')) return 'app.updates';
   if (s.id.startsWith('storage.')) return 'session.storage';
   if (s.id.startsWith('filenames.')) return 'session.filenames';
   return null;

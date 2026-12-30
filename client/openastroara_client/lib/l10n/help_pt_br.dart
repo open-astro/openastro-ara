@@ -1099,6 +1099,17 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'plano e o conselheiro do editor de sequências a usam. As horas de integração não dependem dela: vêm só do '
         'fluxo do céu e do alvo.',
   ),
+  'app.newer_version': HelpWords(
+    title: 'Versões mais novas do app',
+    body:
+        'No máximo uma vez por dia, o app pergunta a um endereço na internet se saiu uma versão mais nova do app. '
+        'Se saiu, uma mensagem curta com um link para a página de download aparece enquanto nenhum plano está em '
+        'execução. Feche a mensagem, e essa versão não aparece de novo. O app não baixa nem instala nada sozinho.\n\n'
+        'Com uma versão beta, você fica sabendo das betas mais novas e da versão final. Com uma versão final, você '
+        'nunca é avisado de uma beta.\n\n'
+        'O pedido não diz nada sobre você nem sobre o seu setup. Sem internet, o app não diz nada e funciona como '
+        'sempre. Este ajuste fica neste aparelho.',
+  ),
   'setup.presleep': HelpWords(
     title: w.preSleepTitle,
     body:

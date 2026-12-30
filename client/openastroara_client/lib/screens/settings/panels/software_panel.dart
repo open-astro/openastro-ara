@@ -9,6 +9,7 @@ import '../../../services/box_api.dart';
 import '../../../services/server_maintenance_api.dart';
 import '../../../state/app_shell_state.dart' show selectedTabIndexProvider;
 import '../../../state/box_state.dart';
+import '../../../state/newer_version_state.dart';
 import '../../../state/saved_server_state.dart';
 import '../../../state/settings/settings_nav.dart' show kOptionsTabIndex;
 import '../../../state/simple_mode_state.dart';
@@ -17,6 +18,7 @@ import '../../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../../theme/ara_metrics.dart';
 import '../../../version/ara_version.dart';
 import '../../../widgets/box_parts.dart';
+import '../../../widgets/newer_version.dart';
 import '../../../widgets/status_indicator.dart';
 import '../../../widgets/version_mismatch_warning.dart';
 
@@ -69,6 +71,7 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
             [
               _Versions(look: look, software: software, rig: false),
               Text(l10n.softwareNoRig, style: look.quiet),
+              const NewerVersionSwitch(),
             ],
             const <Widget>[],
           )
@@ -242,7 +245,7 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
                 ? l10n.softwareMissing
                 : l10n.softwareReady,
           )
-        : suite?.upToDate ?? false
+        : (suite?.upToDate ?? false) && ref.watch(knownNewerVersionProvider) == null
         ? BoxTitle(
             key: const Key('software-title'),
             look: look,
@@ -330,6 +333,7 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
             child: Text(l10n.softwareCheckAgain),
           ),
         ),
+        const NewerVersionSwitch(),
       ],
     );
   }
@@ -430,6 +434,7 @@ class _Versions extends ConsumerWidget {
         row(
           l10n.shellThisApp,
           ref.watch(appDisplayVersionProvider).value,
+          newer: ref.watch(knownNewerVersionProvider)?.display,
         ),
         if (rig) ...[
           part(SuiteStatus.server, said?.daemonVersion),

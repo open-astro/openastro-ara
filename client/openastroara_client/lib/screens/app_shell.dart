@@ -30,6 +30,7 @@ import '../widgets/shutdown_button.dart';
 import '../widgets/sky_atlas/sky_slot.dart';
 import '../widgets/switch_look.dart';
 import '../widgets/launchpad_button.dart';
+import '../widgets/newer_version.dart';
 import 'calibration/calibration_screen.dart';
 import 'full_ui_pages.dart';
 import 'library/image_library_screen.dart';
@@ -207,6 +208,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 body: Column(
                   children: [
                     _TopEquipmentBar(showChips: !narrow),
+                    const NewerVersionBar(),
                     Expanded(
                       child: Row(
                         // Stretch so the device column fills the height

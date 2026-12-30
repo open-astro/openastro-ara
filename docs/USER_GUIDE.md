@@ -1028,6 +1028,20 @@ themselves where possible, and the page says so.
 - Without internet at a dark site nothing changes: the page shows what is installed, and Ara works.
 - The app itself is not updated here. If it is older than Ara on the SBC, it says so.
 
+### A newer version of the app
+
+When a newer version of the app is out, a short message says so, with a link to the download page. Ara
+downloads and installs nothing itself. In Simple Mode the message is with the others on the main screen;
+in Standard it is a line under the top bar. On the start screens it is a line at the top.
+
+- The app asks one internet address at most once a day. The request says nothing about you or your rig.
+  Without internet the app says nothing, and works as usual.
+- With a beta you hear of newer betas and of the final version. With a final version you never hear of
+  a beta.
+- The message waits while a plan runs or is paused. Close it, and that version is not shown again.
+- To turn it off, switch off **Tell me about newer versions of the app** in **Settings, Software &
+  updates**. The switch is kept on this device.
+
 ## 8. Image library and stats
 
 - **Library** organizes frames by session/target with a frame viewer (stretch presets + manual),

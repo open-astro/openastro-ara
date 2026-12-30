@@ -25,6 +25,10 @@ enum SimpleMessageKind {
   /// Amber dot and outline; fades after [kSimpleResultLife]: the action was
   /// refused (no disk to eject), nothing went wrong.
   refused,
+
+  /// Grey dot; stays until ×, and never opens or leads by itself: something to
+  /// know at any time (a newer version of the app).
+  news,
 }
 
 /// How long a result pill stays.
@@ -108,6 +112,16 @@ class SimpleMessage {
   /// One of the rig's notices, which can stay up all night: Monitor's top line
   /// puts what is wrong now before it.
   final bool fromRig;
+
+  /// Something is wrong or waits for an answer.
+  bool get needsPerson => switch (kind) {
+    SimpleMessageKind.error ||
+    SimpleMessageKind.warning ||
+    SimpleMessageKind.question => true,
+    SimpleMessageKind.result ||
+    SimpleMessageKind.refused ||
+    SimpleMessageKind.news => false,
+  };
 
   SimpleMessage _raisedAt(int raised) => SimpleMessage(
     id: id,

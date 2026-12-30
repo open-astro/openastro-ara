@@ -160,6 +160,14 @@ void main() {
     expect(pt.singleWhere((e) => e.panelId == 'app.updates' && e.settingId == null).label, 'Software e atualizações');
   });
 
+  test('the switch for newer versions of the app is found, and leads to its page', () {
+    final index = buildSearchIndex();
+    for (final word in ['newer version', 'beta', 'release']) {
+      final hit = searchSettings(index, word).where((e) => e.settingId == 'app.updates.newer_version').single;
+      expect(hit.panelId, 'app.updates', reason: word);
+    }
+  });
+
   test('#1154 the Run shortcuts and the planner are palette actions', () {
     final index = buildSearchIndex();
     String? actionFor(String label) =>

@@ -315,6 +315,19 @@ const features = <Feature>[
     covers: ['app.updates', 'SoftwarePanel'],
   ),
   Feature(
+    'Hear of a newer version of the app',
+    simple: ByItself(
+      'a newer version is out',
+      provenBy: 'test/both_looks/newer_version_test.dart',
+      test: 'a newer version is told once, with a link, and closed for good',
+    ),
+    full: ByItself(
+      'a newer version is out',
+      provenBy: 'test/both_looks/newer_version_test.dart',
+      test: 'a newer version is told once, with a link, and closed for good',
+    ),
+  ),
+  Feature(
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),
