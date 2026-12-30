@@ -73,15 +73,18 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
                 : guider.StartGuidingAsync(ForceCalibration, progress, token), progress, token);
 
         /// <summary>Guiding comes back after a slew that stopped it, as the Start Guiding step starts it: a run whose guider
-        /// does not start pauses instead of going on unguided.</summary>
-        internal static async Task RestartAfterSlew(IGuiderRole guider, ISequenceItem step, IProgress<ApplicationStatus> progress, CancellationToken token) {
-            Task Start() => guider.StartGuidingAsync(false, progress, token);
-            if (ItemUtility.GetPauseGate(step.Parent) is { } gate) {
-                await StartOrPause(step, guider, gate, Start, progress, token);
+        /// does not start pauses instead of going on unguided. A run knows what it owes (<see cref="OwedGuiding"/>);
+        /// <paramref name="stoppedGuiding"/> is for a step with no run around it.</summary>
+        internal static async Task RestartAfterSlew(IGuiderRole guider, ISequenceItem step, bool stoppedGuiding, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (ItemUtility.GetPauseGate(step.Parent) is not null) {
+                await OwedGuiding.StartAsync(step, progress, token);
+                return;
+            }
+            if (!stoppedGuiding) {
                 return;
             }
             try {
-                await Start();
+                await guider.StartGuidingAsync(false, progress, token);
             } catch (SequenceEntityFailedException ex) when (ex is GuidingNotStartedException or EquipmentRefusedException { Cause: EquipmentRefusalCause.NotConnected }) {
                 Logger.Warning($"Guiding did not start again after the slew: {PlainReason(guider, ex.Message)}");
             }

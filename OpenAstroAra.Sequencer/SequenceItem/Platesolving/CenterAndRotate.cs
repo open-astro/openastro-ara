@@ -116,8 +116,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                         || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
                     break;
                 }
-                if (guider is not null && await Guider.StopGuiding.BeforeMountMoveAsync(guider, token)) {
-                    gate.GuidingOwed = new OwedGuiding(guider, this);
+                if (guider is not null) {
+                    await OwedGuiding.StopForAsync(this, guider, token);
                 }
                 guider?.CameraTurnAsked(angle.PositionAngleDeg);
                 await WaitForTheCameraTurn(gate, turn, progress, token);

@@ -41,7 +41,7 @@ namespace OpenAstroAra.Test {
     /// <summary>#2362 — a plan that starts guiding once. Center and Rotate stops it while a person turns the camera, and it comes
     /// back however that wait ends, except when the run ends.</summary>
     [TestFixture]
-    public class GuidingAfterCameraTurnTest {
+    public partial class GuidingAfterCameraTurnTest {
 
         private sealed class Step(Action does) : SequenceItem {
             public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
@@ -69,6 +69,10 @@ namespace OpenAstroAra.Test {
             public DateTimeOffset? GuidingStoppedUtc { get; set; }
             /// <summary>What a start of guiding does before it works.</summary>
             public Func<CancellationToken, Task> AtTheStart { get; set; } = _ => Task.CompletedTask;
+            /// <summary>What comes between the guider's stop and its answer.</summary>
+            public Func<CancellationToken, Task> AtTheStop { get; set; } = _ => Task.CompletedTask;
+            /// <summary>What the mount does in a slew step.</summary>
+            public Func<CancellationToken, Task<bool>> Slew { get; set; } = _ => Task.FromResult(true);
 
             /// <summary>What happened, in order: "stop start frame".</summary>
             public string Record => string.Join(' ', _record);
@@ -82,15 +86,19 @@ namespace OpenAstroAra.Test {
                     .Callback(() => Note("park")).ReturnsAsync(true);
                 _mount.Setup(m => m.FindHome(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                     .Callback(() => Note("home")).ReturnsAsync(true);
-                _mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-                _mount.Setup(m => m.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+                _mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns((Coordinates _, MoveAsker _, CancellationToken token) => Slew(token));
+                _mount.Setup(m => m.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Returns((TopocentricCoordinates _, MoveAsker _, CancellationToken token) => Slew(token));
                 _guider.Setup(g => g.GetReading()).Returns(() => new GuiderReading(true, GuidingStoppedUtc));
-                _guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                _guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) => {
                     if (!Guiding) {
+                        await AtTheStop(token);
                         return false;
                     }
                     Note("stop");
                     (Guiding, GuidingStoppedUtc) = (false, DateTimeOffset.UtcNow);
+                    await AtTheStop(token);
                     return true;
                 });
                 _guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
@@ -141,8 +149,10 @@ namespace OpenAstroAra.Test {
 
             public Step Marker(string what) => new(() => Note(what));
 
+            public void Start() => _run = Root.Run(new Progress<ApplicationStatus>(), Stop.Token);
+
             public async Task UntilItAsksForTheCamera() {
-                _run = Root.Run(new Progress<ApplicationStatus>(), Stop.Token);
+                Start();
                 await Until(() => Gate.IsPauseRequested && Gate.CameraTurns.Pending is not null, "the run asks for the camera");
                 Assert.That(Record, Is.EqualTo("stop"));
             }
