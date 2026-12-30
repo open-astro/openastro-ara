@@ -100,4 +100,44 @@ void main() {
       expect(asked, lessThan(15));
     });
   });
+
+  test('a rig that comes back after a long time is asked more than once', () {
+    fakeAsync((time) {
+      var asked = 0;
+      var answers = false;
+      final c = app((_) async {
+        asked++;
+        if (!answers) throw DioException(requestOptions: RequestOptions());
+        return info();
+      });
+      time.elapse(const Duration(hours: 1));
+      final before = asked;
+      c.read(_link.notifier).set(false);
+      time.elapse(Duration.zero);
+      c.read(_link.notifier).set(true);
+      time.elapse(Duration.zero);
+      expect(asked, before + 1, reason: 'asked at once, and that request is lost too');
+      answers = true;
+      time.elapse(const Duration(seconds: 1));
+      expect((asked, c.read(turnsByHandProvider)), (before + 2, true));
+    });
+  });
+
+  test('a rig that said it waits keeps that when a later request is lost', () {
+    fakeAsync((time) {
+      var answers = true;
+      final c = app((_) async {
+        if (!answers) throw DioException(requestOptions: RequestOptions());
+        return info();
+      });
+      time.elapse(Duration.zero);
+      expect(c.read(turnsByHandProvider), isTrue);
+      answers = false;
+      c.read(_link.notifier).set(false);
+      time.elapse(Duration.zero);
+      c.read(_link.notifier).set(true);
+      time.elapse(const Duration(hours: 1));
+      expect(c.read(turnsByHandProvider), isTrue);
+    });
+  });
 }

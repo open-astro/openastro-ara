@@ -13,7 +13,8 @@ import 'ws/ws_providers.dart' show serverLinkUpProvider;
 final _rigWaitsForTurnsProvider = FutureProvider.autoDispose
     .family<bool, AraServer>((ref, rig) async {
       ref.listen(serverLinkUpProvider, (was, up) {
-        if (was == false && up) ref.invalidateSelf();
+        // As a reload: that also starts the count of the retries again.
+        if (was == false && up) ref.invalidateSelf(asReload: true);
       });
       return (await ref.watch(newRigInfoProvider)(rig)).cameraTurns;
     });
