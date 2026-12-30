@@ -4145,7 +4145,7 @@ WILMA's Help menu adds "Release notes" → opens the side panel with the full ch
 
 - A stable release adds its dated `## [X.Y.Z] - <date>` section to CHANGELOG.md with `--release` (betas do not; `docs/RELEASES.md`)
 - Any PR with user-visible changes adds a `changelog.d/` fragment; the Sanity job's `scripts/changelog-fragments.py --check` validates every fragment (#1812)
-- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` tries the server package and publishes the notes, the source tarball and the Linux app's tarball (no other app binaries yet, #2400); the apt repository publishes the package
+- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` tries the server package and publishes the notes, the source tarball and the Linux and Windows apps (no Mac or phone app yet, #2400); the apt repository publishes the package
 - Cross-ref with COMMIT-PR-RULES "Things still to decide" — release cadence post-release entry (future-scope section) inherits the changelog discipline
 
 **Cross-references:**
@@ -12912,7 +12912,7 @@ Implementation: `path_provider` package's `getApplicationSupportDirectory()` ret
 
 ### 75.8 CI release pipeline (`.github/workflows/release.yml`)
 
-**Superseded (#2093):** the real `release.yml` publishes the notes, the source tarball and the Linux app's tarball (#2400); the server package goes out on apt (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
+**Superseded (#2093):** the real `release.yml` publishes the notes, the source tarball and the Linux and Windows apps (#2400); the server package goes out on apt (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
 
 ```yaml
 name: Release

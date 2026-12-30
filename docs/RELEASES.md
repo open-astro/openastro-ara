@@ -4,8 +4,8 @@ This page says how OpenAstro Ara is versioned and released. The scheme is
 AlpacaBridge's (its `docs/beta-channel.md`). A release is a git tag,
 plain-language notes and the full source on GitHub, and a ready-made package of
 Ara Server for the rig on <https://apt.openastro.net>. Everything is free for
-everyone. The Linux app is ready-made too ([INSTALL_APP.md](INSTALL_APP.md)). For
-other systems you build the app yourself (see [RUNNING.md](RUNNING.md)).
+everyone. The Linux and Windows apps are ready-made too ([INSTALL_APP.md](INSTALL_APP.md)).
+For other systems you build the app yourself (see [RUNNING.md](RUNNING.md)).
 
 Development stays on `master`. Each minor or major release is cut onto a stable
 branch `stable/X.Y`, tested as a beta, hardened with bug fixes only, and then
@@ -243,19 +243,23 @@ A GitHub Release for tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, marked pre-release) holds
   `third_party/astap`), unpacking into one folder `openastro-ara-<semver>/`.
   `scripts/source-archive.sh` builds it, the same way every time.
 - **`openastro-ara-<semver>-source.tar.gz.sha256`**: its checksum.
-- **`openastroara-client-<semver>-linux-x86_64.tar.gz`**: the ready-made Linux app, with
-  its `.sha256`. [INSTALL_APP.md](INSTALL_APP.md) says how to install it. It comes some
-  minutes after the rest.
+- **`openastroara-client-<semver>-linux-x86_64.tar.gz`**: the ready-made Linux app.
+- **`openastroara-client-<semver>-windows-x64-setup.exe`** and
+  **`openastroara-client-<semver>-windows-arm64-setup.exe`**: the installers of the Windows
+  app, for the two kinds of processor.
+
+Each app has its `.sha256`. [INSTALL_APP.md](INSTALL_APP.md) says how to install it. The apps
+come some minutes after the rest.
 
 GitHub also adds its own "Source code (zip)" and "(tar.gz)" links to every
 release. **Do not use them**: they leave out the submodules, so the build fails.
 
-There is no ready-made app for Windows, macOS, Android and iOS yet.
+There is no ready-made app for macOS, Android and iOS yet.
 
-The app never holds up the rest: `release.yml` publishes the Release and starts apt
-without waiting for it. If its build fails, the run is red and the Release has no app.
-Then choose "Re-run failed jobs": that builds the app again and adds it. An app that is
-already on the Release stays, because two builds of one commit do not give the same file.
+An app never holds up the rest: `release.yml` publishes the Release and starts apt
+without waiting for it. If the build of an app fails, the run is red and the Release has only
+the other apps. Then choose "Re-run failed jobs": that builds the app again and adds it. An app
+that is already on the Release stays, because two builds of one commit do not give the same file.
 
 **The server package is not on the GitHub Release.** It is only on apt (next
 section).
@@ -312,7 +316,7 @@ again for it.
 `packaging/client/windows/build.ps1` makes the installer
 `openastroara-client-<semver>-windows-x64-setup.exe`, or `-arm64-`, from a release build
 ([RUNNING.md](RUNNING.md#windows)). CI makes and tries both on each client pull request and throws
-them away. Nothing publishes them yet (#2400).
+them away. `release.yml` does the same for a release and puts both on it.
 
 They are not signed, so Windows SmartScreen warns the person who starts one. To sign, set
 `ARA_SIGN_COMMAND` before the script runs; its first lines say how. That one setting covers the
@@ -342,7 +346,7 @@ release:
 
 ## Building a release
 
-You need this for the app on a system other than Linux, or to build a part yourself. Either download the
+You need this for the app on a system other than Linux and Windows, or to build a part yourself. Either download the
 tarball and check it:
 
 ```bash

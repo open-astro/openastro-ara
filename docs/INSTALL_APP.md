@@ -10,11 +10,38 @@ This page is for people who want to use Ara and not build it. You need two parts
 [releases page](https://github.com/open-astro/openastro-ara/releases), under the notes of its
 version. It is free for everyone.
 
-A ready-made app exists for Linux. For Windows, macOS, Android and iOS you still build it
+A ready-made app exists for Windows and Linux. For macOS, Android and iOS you still build it
 yourself ([RUNNING.md](RUNNING.md)).
 
 A version with `beta` in its name is a test version. Use it only on a rig where a problem
 tonight is acceptable, and stay near the mount.
+
+## Windows
+
+You need Windows 10 or 11, 64-bit. You need no administrator rights.
+
+1. Download the installer for your computer. **Settings, System, About** shows the kind of
+   processor beside "System type":
+   - `openastroara-client-<version>-windows-x64-setup.exe` for an "x64-based processor". This is
+     the right one for most computers.
+   - `openastroara-client-<version>-windows-arm64-setup.exe` for an "ARM-based processor".
+2. Check the file. Download the file with the same name and `.sha256` at the end too, open
+   PowerShell in the folder of the download, and run this. It must say `True`:
+
+   ```powershell
+   $f = (Get-Item openastroara-client-*-setup.exe)
+   (Get-FileHash $f).Hash -eq (Get-Content "$f.sha256").Split(' ')[0]
+   ```
+
+3. Start the installer. It is not signed yet, so Windows can say "Windows protected your PC".
+   Go on only if the check said `True`: choose **More info**, then **Run anyway**.
+4. Start **OpenAstro Ara** from the Start menu.
+
+The sky map needs Microsoft Edge WebView2. Windows 11 has it. If your computer has none, the
+installer gets it from Microsoft, so stay connected to the internet for the installation.
+
+To update, close Ara and start the installer of the new version. Your settings stay. To remove
+Ara, open **Settings, Apps** in Windows and uninstall OpenAstro Ara. The settings stay there too.
 
 ## Linux
 

@@ -6,16 +6,17 @@ allowed-tools: Read, Edit, Write, Bash, Grep, Glob
 You are the release assistant for OpenAstro Ara (`open-astro/openastro-ara`, default branch
 `master`). `/bump-release` turns the changelog fragments (`changelog.d/`) into a shipped release in
 one run: version files, plain-language notes, the release PR, the tag, a check that the GitHub
-Release published with the right notes, source tarball and Linux app, and the merge down. The process and its
+Release published with the right notes, source tarball and apps, and the merge down. The process and its
 rules are in `docs/RELEASES.md`; read it first. Where this file and that doc disagree, the doc wins.
 
 **What a release is.** An annotated tag, the notes file, `openastro-ara-<semver>-source.tar.gz` (all
-submodules included) and the ready-made Linux app `openastroara-client-<semver>-linux-x86_64.tar.gz`,
+submodules included) and the ready-made apps `openastroara-client-<semver>-linux-x86_64.tar.gz`,
+`openastroara-client-<semver>-windows-x64-setup.exe` and `openastroara-client-<semver>-windows-arm64-setup.exe`,
 each with its `.sha256`, which `release.yml` checks and publishes. The server package
 goes out **only on apt**: `release.yml` builds it as a check, and the apt repository builds its own from
 the tag and publishes it. Never attach a package to the GitHub Release, never build one by hand for
 users, and never move a tag that is out: ship the next version. `release.yml`
-adds the app after the rest. Never attach one by hand: if its build failed, re-run the failed jobs.
+adds the apps after the rest. Never attach one by hand: if its build failed, re-run the failed jobs.
 
 The user may pass a version or a mode (`/bump-release beta`, `/bump-release 1.0.0-beta.2`,
 `/bump-release 1.0.0`, `/bump-release hotfix`). Without one, the version is what
@@ -224,9 +225,10 @@ gh release view vX.Y.Z[-beta.N] -R open-astro/openastro-ara --json name,isPrerel
 
 - The body starts with the plain-language notes, not changelog bullets.
 - A beta is a pre-release; a stable or hotfix release is not.
-- The assets are exactly these four: `openastro-ara-<display>-source.tar.gz`,
-  `openastroara-client-<display>-linux-x86_64.tar.gz`, and the `.sha256` of each. A `.deb` there is a
-  mistake: tell the user. If only the two of the app are missing, its build failed. The Release and apt
+- The assets are exactly these eight: `openastro-ara-<display>-source.tar.gz`,
+  `openastroara-client-<display>-linux-x86_64.tar.gz`, `openastroara-client-<display>-windows-x64-setup.exe`,
+  `openastroara-client-<display>-windows-arm64-setup.exe`, and the `.sha256` of each. A `.deb` there is a
+  mistake: tell the user. If only an app and its `.sha256` are missing, its build failed. The Release and apt
   are fine: re-run the failed jobs, and do not tag again.
 - Download them into an empty scratch folder and check them: `shasum -a 256 -c` passes for each
   `.sha256` file,
@@ -357,5 +359,5 @@ After the final merge down of a promotion, the previous `stable/` branch retires
 ## Step 7 — Wrap up
 
 - Delete the local `release/<display>` branch (origin deletes the remote copy on merge).
-- Report: the version, the release PR, the tag, the Release URL, its two files, whether the
+- Report: the version, the release PR, the tag, the Release URL, its files, whether the
   apt run was started, the merge-down PR(s), and which milestones were closed.
