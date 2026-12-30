@@ -193,6 +193,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     ),
     RefusalCause.rotatorAngleUnreadable => l.refusalRotatorAngleUnreadable,
     RefusalCause.rotatorNotConnected => l.refusalRotatorNotConnected,
+    RefusalCause.flatPanelNotConnected => l.refusalFlatPanelNotConnected,
     null => _firstLine(r.detail),
   };
 }

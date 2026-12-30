@@ -13984,6 +13984,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No rotator is connected. Connect it, then try again.';
 
   @override
+  String get refusalFlatPanelNotConnected =>
+      'No flat panel is connected. Connect it, then try again.';
+
+  @override
   String get deviceTargetShort => 'Target';
 
   @override

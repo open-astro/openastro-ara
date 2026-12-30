@@ -17,6 +17,7 @@ using ASCOM.Common.DeviceInterfaces;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
@@ -125,7 +126,7 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
                 $"Brightness is out of range (0..{(maxBrightness ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
         }
         if (client is null) {
-            throw new InvalidOperationException("flat device is not connected");
+            throw new RefusalException(RefusalCatalog.FlatPanelNotConnected, "flat panel is not connected");
         }
         _ = Task.Run(() => ApplyInBackground(client, request, maxBrightness), CancellationToken.None);
         return Task.FromResult(Accepted("flat-device.apply", idempotencyKey));

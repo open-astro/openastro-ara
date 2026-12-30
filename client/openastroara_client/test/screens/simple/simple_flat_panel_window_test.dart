@@ -20,6 +20,8 @@ import 'package:openastroara/widgets/focus/bahtinov_focus_card.dart'
     show confirmMaskRemoved;
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink;
 
+import '../../support/refused_answer.dart';
+
 /// A flat panel that records what it was asked to do.
 class _Panel extends FlatPanelNotifier {
   _Panel(this.json);
@@ -34,6 +36,9 @@ class _Panel extends FlatPanelNotifier {
 
   /// The panel refuses the next command.
   bool refuse = false;
+
+  /// What a refused command throws.
+  Object error = StateError('Cover is moving');
 
   @override
   Future<FlatPanelStatus?> build() async => FlatPanelStatus.fromJson(json);
@@ -55,7 +60,7 @@ class _Panel extends FlatPanelNotifier {
         if (brightness != null) 'brightness=$brightness',
       ].join(' '),
     );
-    if (refuse) throw StateError('Cover is moving');
+    if (refuse) throw error;
     final held = hold;
     if (held != null) {
       hold = null;
@@ -340,6 +345,22 @@ void main() {
       (SimpleMessageKind.error, "Couldn't change the flat panel"),
     );
   });
+
+  testWidgets(
+    'a command the rig refuses because no flat panel is connected says so in a pill (#2366)',
+    (tester) async {
+      final (c, panel) = await _pump(tester, _wire());
+      panel
+        ..refuse = true
+        ..error = refusedAnswer('flat-panel-not-connected');
+      await tester.tap(_key('cover-open'));
+      await tester.pump();
+      expect(
+        c.read(simpleMessagesProvider).single.detail,
+        'No flat panel is connected. Connect it, then try again.',
+      );
+    },
+  );
 
   testWidgets('a command the panel never showed says so in a pill', (
     tester,

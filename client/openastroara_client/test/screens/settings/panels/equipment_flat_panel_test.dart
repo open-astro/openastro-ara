@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
@@ -18,6 +20,7 @@ import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/widgets/settings/section_load_state.dart';
 
 import '../../../support/fake_section_rig.dart';
+import '../../../support/refused_answer.dart';
 import '../../../support/safety_section.dart';
 import '../../../support/settings_values.dart';
 
@@ -92,7 +95,7 @@ Future<void> _wideSurface(WidgetTester tester) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
 }
 
-Future<_FakeFlatApi> _pump(WidgetTester tester, FlatPanelStatus? status, {FakeSafetySection? safety}) async {
+Future<_FakeFlatApi> _pump(WidgetTester tester, FlatPanelStatus? status, {FakeSafetySection? safety, Locale? locale}) async {
   await _wideSurface(tester);
   final api = _FakeFlatApi(status);
   await tester.pumpWidget(ProviderScope(
@@ -109,7 +112,12 @@ Future<_FakeFlatApi> _pump(WidgetTester tester, FlatPanelStatus? status, {FakeSa
         safetyPoliciesProvider.overrideWith(() => safety),
       ],
     ],
-    child: const MaterialApp(home: Scaffold(body: EquipmentFlatPanel())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: EquipmentFlatPanel()),
+    ),
   ));
   await tester.pumpAndSettle();
   return api;
@@ -427,6 +435,15 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Open'));
     await tester.pumpAndSettle();
     expect(find.textContaining("Couldn't change the flat panel"), findsOneWidget);
+  });
+
+  testWidgets('a command the rig refuses because no flat panel is connected says so in Brazilian Portuguese (#2366)',
+      (tester) async {
+    final api = await _pump(tester, _status(), locale: const Locale('pt', 'BR'));
+    api.commandError = refusedAnswer('flat-panel-not-connected');
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Abrir'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nenhum painel de flat está conectado. Conecte-o'), findsOneWidget);
   });
 
   testWidgets('the flat capture rows wait for the safety policies from the rig: Not loaded with Retry, and Retry loads them (ADR 0015)',

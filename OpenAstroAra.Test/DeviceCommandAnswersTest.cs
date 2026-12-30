@@ -57,6 +57,7 @@ namespace OpenAstroAra.Test {
         [TestCase("rotator/reverse", """{"reverse":true}""", "rotator-not-connected", "No rotator is connected")]
         [TestCase("rotator/sync", """{"sky_angle_deg":90}""", "rotator-not-connected", "No rotator is connected")]
         [TestCase("rotator/halt", null, "rotator-not-connected", "No rotator is connected")]
+        [TestCase("flatdevice/apply", """{"light_on":true}""", "flat-panel-not-connected", "No flat panel is connected")]
         public async Task A_command_to_a_device_that_is_not_connected_answers_its_reason_and_a_human_title(
                 string command, string? json, string reason, string title) {
             var (status, body) = await PostAsync(http, command, json);
@@ -71,6 +72,7 @@ namespace OpenAstroAra.Test {
         [TestCase("rotator/move", """{"target_angle_deg":-1,"use_sky_angle":true}""")]
         [TestCase("rotator/sync", """{"sky_angle_deg":360}""")]
         [TestCase("rotator/sync", """{"sky_angle_deg":-1}""")]
+        [TestCase("flatdevice/apply", """{"brightness":-1}""")]
         [TestCase("filterwheel/change", """{"position":-1}""")]
         public async Task A_value_out_of_range_is_a_400_without_a_reason(string command, string json) {
             var (status, body) = await PostAsync(http, command, json);
@@ -86,12 +88,14 @@ namespace OpenAstroAra.Test {
             using var stopping = new AraHost();
             using var client = stopping.CreateClient();
             stopping.Services.GetRequiredService<RotatorService>().Dispose();
+            ((IDisposable)stopping.Services.GetRequiredService<IFlatDeviceService>()).Dispose();
 
             foreach (var (command, json) in new (string, string?)[] {
                 ("rotator/move", """{"target_angle_deg":360}"""),
                 ("rotator/reverse", """{"reverse":true}"""),
                 ("rotator/sync", """{"sky_angle_deg":360}"""),
                 ("rotator/halt", null),
+                ("flatdevice/apply", """{"brightness":-1}"""),
             }) {
                 await Assert.ThrowsAsync<ObjectDisposedException>(() => PostAsync(client, command, json), command);
             }

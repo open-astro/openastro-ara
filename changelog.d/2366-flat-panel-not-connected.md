@@ -1,0 +1,2 @@
+### Fixed (flat panel)
+- **A flat panel that is not connected is named, not reported as an error of the rig** (#2366): when a change of the cover, the light or the brightness reached the rig after the flat panel was gone, Ara said "Your rig hit an error. Support → Logs has the details." Now it says that no flat panel is connected and to connect it, in English and in Brazilian Portuguese. For a script: `flatdevice/apply` answers 409 with the `reason` `flat-panel-not-connected`, and a brightness out of range answers 400. Both were a 500.

@@ -3787,6 +3787,26 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-29 — A flat panel that is not connected is a 409 `flat-panel-not-connected`, not a 500 (#2366)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/flatdevice/apply`; the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- With no flat panel connected the answer is a 409 with the `reason` `flat-panel-not-connected`. Nothing is sent. Before, the answer was a 500.
+- A `brightness` below 0, or above the panel's maximum when Ara knows it, is a 400 without a `reason`. Before, it was a 500. The brightness is checked first, so a value below 0 is a 400 with no flat panel connected too.
+- A daemon that shuts down still answers 5xx.
+- The flat panel is the second device class of #2366, after the rotator.
+
+**Reasoning:** the same as for the rotator: the person only has to connect the flat panel.
+
+**Compatibility:** an app from before this change shows `detail`. An app from after it, on an older rig, still gets the 500.
+
+**Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`CommandWithValueAsync`), `Services/FlatDeviceService.cs`; client `lib/services/refusal.dart`, `lib/util/friendly_error.dart`.
+
+**Related:** #2366, #1847, ADR 0022; tests `DeviceCommandAnswersTest`, `RefusalHandlerTest`, client `simple_flat_panel_window_test`, `equipment_flat_panel_test`.
+
+---
+
 ## 2026-12-29 — The stop before the meridian comes again after a start or a Resume, and a camera question that is over (#2344)
 
 **Endpoint(s) or area:** the events `telescope.limit_reached` and `sequence.paused`, `GET /api/v1/notifications`. No new routes, keys or events.

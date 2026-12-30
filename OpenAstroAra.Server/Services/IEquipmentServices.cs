@@ -401,6 +401,8 @@ public interface IFlatDeviceService {
     /// InvalidOperationException (→ 409) while Connecting/Connected: disconnect first, so a removal
     /// on live hardware is always an explicit two-step.</summary>
     Task<bool> ForgetAsync(CancellationToken ct);
+    /// <summary>Change the cover, the light or the brightness. Refused (ADR 0022) as <c>flat-panel-not-connected</c> when
+    /// not connected.</summary>
     Task<OperationAcceptedDto> ApplyFlatPanelAsync(FlatPanelRequestDto request, string? idempotencyKey, CancellationToken ct);
 }
 

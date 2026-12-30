@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using ASCOM.Common.DeviceInterfaces;
 using System;
@@ -93,10 +94,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void ApplyFlatPanelAsync_when_not_connected_throws_InvalidOperation() {
+        public void ApplyFlatPanelAsync_when_not_connected_is_refused() {
             using var svc = new FlatDeviceService();
-            Assert.Throws<InvalidOperationException>(
+            var refusal = Assert.Throws<RefusalException>(
                 () => { _ = svc.ApplyFlatPanelAsync(new FlatPanelRequestDto(OpenCover: true), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.FlatPanelNotConnected));
         }
 
         [Test]
