@@ -54,6 +54,14 @@ namespace OpenAstroAra.Test {
             /// <summary>While true the camera reports its cooler OFF whatever was written (an operator
             /// or the driver switched it off under a running ramp, #1317 review).</summary>
             public volatile bool ReportsCoolerOff;
+            /// <summary>While true the property answers an Alpaca driver error.</summary>
+            public volatile bool TemperatureReadFails;
+            public volatile bool SetpointReadFails;
+            public volatile bool CanSetTemperatureReadFails;
+            /// <summary>An uncooled camera: CoolerOn is not implemented.</summary>
+            public bool NoCooler { get; init; }
+            private int _canSetTemperatureReads;
+            public int CanSetTemperatureReads => Volatile.Read(ref _canSetTemperatureReads);
             public bool CanSetTemperature { get; init; } = true;
             public bool InitialCoolerOn { get; init; }
             public double? InitialSetpoint { get; init; }
@@ -64,19 +72,20 @@ namespace OpenAstroAra.Test {
 
             private string? Respond(string path) {
                 if (path.EndsWith("/ccdtemperature", StringComparison.Ordinal)) {
-                    return Num(Temperature);
+                    return TemperatureReadFails ? ScriptedAlpacaDevice.Error("transient read failure") : Num(Temperature);
                 }
                 if (path.EndsWith("/setccdtemperature", StringComparison.Ordinal)) {
-                    return Num(Setpoint ?? Ambient);
+                    return SetpointReadFails ? ScriptedAlpacaDevice.Error("transient read failure") : Num(Setpoint ?? Ambient);
                 }
                 if (path.EndsWith("/cooleron", StringComparison.Ordinal)) {
-                    return CoolerOnReadFails ? ScriptedAlpacaDevice.Error("transient read failure") : CoolerOn && !ReportsCoolerOff ? "true" : "false";
+                    return NoCooler ? ScriptedAlpacaDevice.NotImplemented("CoolerOn") : CoolerOnReadFails ? ScriptedAlpacaDevice.Error("transient read failure") : CoolerOn && !ReportsCoolerOff ? "true" : "false";
                 }
                 if (path.EndsWith("/coolerpower", StringComparison.Ordinal)) {
                     return CoolerPowerUnreadable ? "\"n/a\"" : Num(CoolerPowerScript?.Invoke() ?? CoolerPower);
                 }
                 if (path.EndsWith("/cansetccdtemperature", StringComparison.Ordinal)) {
-                    return CanSetTemperature ? "true" : "false";
+                    Interlocked.Increment(ref _canSetTemperatureReads);
+                    return CanSetTemperatureReadFails ? ScriptedAlpacaDevice.Error("transient read failure") : CanSetTemperature ? "true" : "false";
                 }
                 return null;
             }
@@ -147,13 +156,15 @@ namespace OpenAstroAra.Test {
         private static async Task<(CameraService Svc, ConcurrentQueue<TimeSpan> Delays)> ConnectedAsync(
                 SimCamera cam, Func<ICoolingFanActuator?>? fan = null, Action<int>? onDelay = null,
                 Func<int, Task>? delayGate = null, TimeSpan? refreshPeriod = null,
-                IEquipmentFaultSink? faults = null, Func<DateTimeOffset>? clock = null) {
+                IEquipmentFaultSink? faults = null, Func<DateTimeOffset>? clock = null,
+                TimeSpan? rereadEvery = null, TimeSpan? rereadFor = null) {
             var store = new InMemoryProfileStore();
             store.PutCoolingFan(new CoolingFanDto("sw-5", 1));
             var now = clock ?? (() => DateTimeOffset.UtcNow);
-            var svc = refreshPeriod is TimeSpan period
-                ? new CameraService(fan: fan, profileStore: store, faults: faults) { RefreshPeriod = period, Clock = now }
-                : new CameraService(fan: fan, profileStore: store, faults: faults) { Clock = now };
+            var svc = new CameraService(fan: fan, profileStore: store, faults: faults) {
+                RefreshPeriod = refreshPeriod ?? TimeSpan.FromSeconds(2), Clock = now,
+                CapabilityRereadInterval = rereadEvery ?? TimeSpan.FromSeconds(5), CapabilityRereadWindow = rereadFor ?? TimeSpan.FromSeconds(30),
+            };
             var delays = new ConcurrentQueue<TimeSpan>();
             svc.CoolingDelay = (d, ct) => {
                 delays.Enqueue(d);
@@ -420,6 +431,122 @@ namespace OpenAstroAra.Test {
             Assert.That(cam.Setpoints, Is.Not.Empty.And.Ordered.Ascending, "ramped");
             Assert.That(cam.Setpoints[^1], Is.EqualTo(20.0));
             Assert.That(cam.CoolerWrites[^1], Is.False, "the cooler-off still comes last");
+        }
+
+        [Test]
+        public async Task A_warm_with_no_readable_temperature_ramps_from_the_set_point() {
+            await using var cam = new SimCamera { InitialCoolerOn = true, InitialSetpoint = -10, TemperatureReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam);
+            using var __ = svc;
+
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
+
+            Assert.That(cam.Setpoints, Has.Count.GreaterThanOrEqualTo(4).And.Ordered.Ascending, "ramped, not cut off");
+            Assert.That(cam.Setpoints[0], Is.LessThan(0), "the ramp starts at the cold set-point");
+            Assert.That(cam.Setpoints[^1], Is.EqualTo(20.0));
+            Assert.That(cam.CoolerWrites[^1], Is.False, "the cooler-off still comes last");
+        }
+
+        [Test]
+        public async Task A_warm_waits_for_a_first_reading_when_the_set_point_is_unreadable_too() {
+            await using var cam = new SimCamera { InitialCoolerOn = true, InitialSetpoint = -10, TemperatureReadFails = true, SetpointReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam, onDelay: n => { if (n == 2) { cam.TemperatureReadFails = false; } });
+            using var __ = svc;
+
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
+
+            Assert.That(cam.Setpoints, Has.Count.GreaterThanOrEqualTo(4).And.Ordered.Ascending, "ramped once the sensor answered");
+            Assert.That(cam.CoolerWrites[^1], Is.False);
+        }
+
+        [Test]
+        public async Task A_warm_that_finds_nothing_to_start_from_still_ends_with_the_cooler_off() {
+            await using var cam = new SimCamera { InitialCoolerOn = true, InitialSetpoint = -10, TemperatureReadFails = true, SetpointReadFails = true };
+            var (svc, delays) = await ConnectedAsync(cam);
+            using var _ = svc;
+
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
+
+            Assert.That(cam.Setpoints, Is.Empty, "no guessed set-point");
+            Assert.That(delays.Sum(d => d.TotalSeconds), Is.EqualTo(CameraService.WarmStartTimeout.TotalSeconds + 20), "looked for a bounded time, then settled");
+            Assert.That(cam.CoolerWrites[^1], Is.False);
+        }
+
+        [Test]
+        public async Task A_cooler_the_person_switched_off_while_a_warm_looks_for_a_start_is_not_switched_on_again() {
+            await using var cam = new SimCamera { InitialCoolerOn = true, InitialSetpoint = -10, TemperatureReadFails = true, SetpointReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam, onDelay: n => {
+                if (n == 2) {
+                    cam.ReportsCoolerOff = true;
+                    cam.TemperatureReadFails = false;
+                }
+            });
+            using var __ = svc;
+
+            await svc.WarmAsync(TimeSpan.FromMinutes(1), new StatusLog(), CancellationToken.None);
+
+            Assert.That(cam.CoolerWrites, Has.None.True);
+            Assert.That(cam.Setpoints, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_cooler_read_that_failed_at_the_connect_does_not_leave_the_camera_without_a_cooler() {
+            await using var cam = new SimCamera { CoolerOnReadFails = true, CanSetTemperatureReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam, refreshPeriod: TimeSpan.FromMilliseconds(100), rereadEvery: TimeSpan.FromMilliseconds(100));
+            using var __ = svc;
+            cam.CoolerOnReadFails = false;
+            cam.CanSetTemperatureReadFails = false;
+
+            await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))!.Capabilities is { HasCooler: true, CanSetTemperature: true },
+                "the camera stayed without its cooler until a reconnect");
+        }
+
+        [Test]
+        public async Task A_cooler_that_answers_only_after_the_rereads_ended_still_counts() {
+            await using var cam = new SimCamera { CoolerOnReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam, refreshPeriod: TimeSpan.FromMilliseconds(100), rereadFor: TimeSpan.Zero);
+            using var __ = svc;
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.Capabilities!.HasCooler, Is.False);
+            cam.CoolerOnReadFails = false;
+
+            await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))!.Capabilities!.HasCooler,
+                "a cooler that says whether it is on is a cooler");
+        }
+
+        [Test]
+        public async Task A_cool_is_tried_while_the_cooler_abilities_are_still_unread() {
+            await using var cam = new SimCamera { CoolerOnReadFails = true, CanSetTemperatureReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam, refreshPeriod: TimeSpan.FromHours(1));
+            using var __ = svc;
+            Assert.That(svc.GetReading().CanSetTemperature, Is.Null, "not known is not no");
+
+            await svc.CoolAsync(-10, TimeSpan.Zero, new StatusLog(), CancellationToken.None);
+
+            Assert.That(cam.Setpoints, Is.EqualTo(new[] { -10.0 }));
+        }
+
+        [Test]
+        public async Task An_uncooled_camera_still_refuses_its_cooler_at_once() {
+            await using var cam = new SimCamera { NoCooler = true, CanSetTemperature = false };
+            var (svc, _) = await ConnectedAsync(cam);
+            using var __ = svc;
+
+            Assert.That((await svc.GetAsync(CancellationToken.None))!.Capabilities!.HasCooler, Is.False);
+            await Assert.CatchAsync<InvalidOperationException>(() => svc.SetCoolerAsync(true, null, CancellationToken.None));
+            Assert.That(cam.CoolerWrites, Is.Empty, "\"not implemented\" is an answer: nothing is tried");
+        }
+
+        [Test]
+        public async Task A_driver_that_never_answers_an_ability_is_asked_for_a_short_time_only() {
+            await using var cam = new SimCamera { CanSetTemperatureReadFails = true };
+            var (svc, _) = await ConnectedAsync(cam, refreshPeriod: TimeSpan.FromMilliseconds(50), rereadEvery: TimeSpan.Zero, rereadFor: TimeSpan.FromMilliseconds(500));
+            using var __ = svc;
+            await WaitForAsync(() => Task.FromResult(svc.GetReading().CanSetTemperature == false), "the camera was asked for ever");
+            var asked = cam.CanSetTemperatureReads;
+            Assert.That(asked, Is.GreaterThan(1), "asked again at first");
+            var polls = cam.Box.Gets.Count;
+            await WaitForAsync(() => Task.FromResult(cam.Box.Gets.Count > polls + 30), "the refresh stopped");
+            Assert.That(cam.CanSetTemperatureReads, Is.EqualTo(asked));
         }
 
         [Test]

@@ -113,6 +113,23 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     private int _readoutModeWrites;
     private int _capabilitiesReadAtWrite;
 
+    // Abilities with a read that failed are provisional: they are read again a few times, for at most this long, so a
+    // driver that never answers one of them is not asked for ever. As in TelescopeService. Spaced out, because every
+    // frame asks for a refresh and the camera must not get all these questions with each short one.
+    internal TimeSpan CapabilityRereadWindow { get; init; } = TimeSpan.FromSeconds(30);
+    internal TimeSpan CapabilityRereadInterval { get; init; } = TimeSpan.FromSeconds(5);
+    private DateTimeOffset _nextCapabilityReread;
+    private bool _capabilitiesProvisional;
+    private DateTimeOffset? _capabilityRereadsEnd; // set by the first pass in which the camera answered anything
+    private bool _capabilityFailureLogged;
+    // While they are provisional: a read that failed says nothing about a cooler.
+    private bool _coolerUnread;
+    private bool _setTemperatureUnread;
+
+    // Caller holds the gate. Null = not known yet.
+    private bool? HasCoolerLocked => _coolerUnread ? null : _capabilities?.HasCooler;
+    private bool? CanSetTemperatureLocked => _setTemperatureUnread ? null : _capabilities?.CanSetTemperature;
+
     /// <summary>Test seam (#1149): the capabilities are otherwise read only on a real Alpaca connect,
     /// which left the solve-path and autofocus-probe binning/exposure guards untestable.</summary>
     internal void WithCapabilitiesForTest(CameraCapabilitiesDto capabilities) {
@@ -142,7 +159,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     internal bool? CanSetTemperatureNow {
         get {
             lock (_gate) {
-                return _lifecycle.State == EquipmentConnectionState.Connected ? _capabilities?.CanSetTemperature : null;
+                return _lifecycle.State == EquipmentConnectionState.Connected ? CanSetTemperatureLocked : null;
             }
         }
     }
@@ -476,8 +493,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         // in browsers as a misleading "network error"). Skipped only when the
         // cached caps haven't been read yet — the write is then attempted and
         // its failure mapped cleanly below.
-        var gateError = CoolerCapabilityError(
-            _capabilities?.CanSetTemperature, _capabilities?.HasCooler, targetTemperatureC);
+        string? gateError;
+        lock (_gate) {
+            gateError = CoolerCapabilityError(CanSetTemperatureLocked, HasCoolerLocked, targetTemperatureC);
+        }
         if (gateError is not null) {
             throw new InvalidOperationException(gateError);
         }
@@ -1995,13 +2014,19 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     private DeviceRead ReadTick(ICameraDevice client) {
         bool needCaps;
         int readoutModeWrites;
+        bool sameMode;
+        CameraCapabilitiesDto? lastCaps;
         lock (_gate) {
             readoutModeWrites = _readoutModeWrites;
-            needCaps = _capabilities is null || _capabilitiesReadAtWrite != readoutModeWrites;
+            sameMode = _capabilitiesReadAtWrite == readoutModeWrites;
+            lastCaps = _capabilities;
+            needCaps = lastCaps is null || !sameMode || (_capabilitiesProvisional && DateTimeOffset.UtcNow >= _nextCapabilityReread);
         }
         var exposing = Volatile.Read(ref _captureInFlight) == 1;
         var runtime = ReadRuntime(client, _heatSink, out var readError);
-        var caps = needCaps ? ReadCapabilities(client) : null;
+        var reads = new CapabilityReads();
+        var caps = needCaps ? ReadCapabilities(client, reads, lastCaps, sameMode) : null;
+        var capsFailureToLog = false;
         var driftVerdict = CoolingDriftVerdict.Idle;
         var responseVerdict = CoolerResponseVerdict.Idle;
         var responseSymptom = CoolerResponseSymptom.None;
@@ -2020,6 +2045,21 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                 if (caps is not null) {
                     _capabilities = caps;
                     _capabilitiesReadAtWrite = readoutModeWrites;
+                    var now = DateTimeOffset.UtcNow;
+                    if (reads.AnyAnswered) {
+                        _capabilityRereadsEnd = sameMode ? _capabilityRereadsEnd ?? now + CapabilityRereadWindow : now + CapabilityRereadWindow;
+                    }
+                    _nextCapabilityReread = now + CapabilityRereadInterval;
+                    _capabilitiesProvisional = reads.Failed.Count > 0 && !(now >= _capabilityRereadsEnd);
+                    _coolerUnread = _capabilitiesProvisional && !caps.HasCooler && reads.Failed.Contains(nameof(client.CoolerOn));
+                    _setTemperatureUnread = _capabilitiesProvisional && !caps.CanSetTemperature && reads.Failed.Contains(nameof(client.CanSetCCDTemperature));
+                    capsFailureToLog = reads.Failed.Count > 0 && !_capabilityFailureLogged;
+                    _capabilityFailureLogged |= capsFailureToLog;
+                }
+                if (runtime.CoolerStateKnown && _capabilities is { HasCooler: false }) {
+                    // The camera has just said whether its cooler is on, so it has one: the read at the connect had failed.
+                    _capabilities = _capabilities with { HasCooler = true };
+                    _coolerUnread = false;
                 }
                 // §42.2 — cooling-drift monitor, observed under the same commit lock so the
                 // liveness check and the observation are one critical section (the #789
@@ -2030,6 +2070,9 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                 watchedDevice = _lifecycle.Device;
             },
             AfterCommit: () => {
+                if (capsFailureToLog) {
+                    LogCapabilitiesUnread(watchedDevice?.Name ?? "?", string.Join(", ", reads.Failed), reads.FirstReason ?? "no reason given");
+                }
                 if (driftVerdict == CoolingDriftVerdict.Drifted) {
                     var actual = runtime.CcdTemperature ?? double.NaN;
                     var setpoint = runtime.CoolerSetpointC ?? double.NaN;
@@ -2061,6 +2104,8 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // Caller holds the gate (adopt, disconnect and trip): a fresh, ended or tripped session forgets the last one's reads.
     private void ResetSessionLocked() {
         _capabilities = null;       // re-read for the new device
+        _capabilitiesProvisional = _coolerUnread = _setTemperatureUnread = _capabilityFailureLogged = false;
+        _capabilityRereadsEnd = null;
         _runtime = IdleRuntime;     // don't serve a prior device's runtime
         _coolingDrift.Reset();      // §42.2 — no drift accumulation carries across sessions
         _coolerResponse.Reset();    // #2076 — nor a cooler-on command
@@ -2247,82 +2292,55 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         _ => "idle",
     };
 
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: each capability falls back to a safe default (zeroed range / false flag) rather than failing the whole capability read; ranges of zero defer validation to the device. CA1031's log-and-recover boundary applies.")]
-    private static CameraCapabilitiesDto ReadCapabilities(ICameraDevice c) {
-        int w = 0, h = 0;
-        try { w = c.CameraXSize; h = c.CameraYSize; } catch (Exception) { }
-        double pixelSize = 0;
-        try { pixelSize = c.PixelSizeX; } catch (Exception) { }
-        bool canSetTemp = false;
-        try { canSetTemp = c.CanSetCCDTemperature; } catch (Exception) { }
-        bool canAbort = false;
-        try { canAbort = c.CanAbortExposure; } catch (Exception) { }
-        bool canCoolerPower = false;
-        try { _ = c.CoolerPower; canCoolerPower = true; } catch (Exception) { }
+    /// <summary>The camera's abilities. <paramref name="last"/>: what an earlier pass of this connection read, for a property whose
+    /// read fails now. <paramref name="sameMode"/>: it was read in the readout mode the camera is in, so its electronics count too.</summary>
+    private static CameraCapabilitiesDto ReadCapabilities(ICameraDevice c, CapabilityReads reads, CameraCapabilitiesDto? last, bool sameMode) {
+        var (w, h) = reads.Read(nameof(c.CameraXSize), () => (c.CameraXSize, c.CameraYSize), (0, 0), (last?.SensorWidth ?? 0, last?.SensorHeight ?? 0));
+        var pixelSize = reads.Read(nameof(c.PixelSizeX), () => c.PixelSizeX, 0, last?.PixelSizeUm ?? 0);
+        var canSetTemp = reads.Read(nameof(c.CanSetCCDTemperature), () => c.CanSetCCDTemperature, false, last?.CanSetTemperature ?? false);
+        var canAbort = reads.Read(nameof(c.CanAbortExposure), () => c.CanAbortExposure, false, last?.CanAbortExposure ?? false);
+        var canCoolerPower = reads.Read(nameof(c.CoolerPower), () => { _ = c.CoolerPower; return true; }, false, last?.CanGetCoolerPower ?? false);
         // §25.5.5 dumb-cooler probe: ASCOM's contract is that CoolerOn throws
         // PropertyNotImplementedException on a camera with no cooler, so a successful read —
         // regardless of the value — means a cooler exists even when there's no TEC set-point
         // (CanSetCCDTemperature=false).
-        bool hasCooler = false;
-        try { _ = c.CoolerOn; hasCooler = true; } catch (Exception) { }
-        int minGain = 0, maxGain = 0;
-        try { minGain = c.GainMin; maxGain = c.GainMax; } catch (Exception) { }
-        int minOffset = 0, maxOffset = 0;
-        try { minOffset = c.OffsetMin; maxOffset = c.OffsetMax; } catch (Exception) { }
-        int maxBinX = 1, maxBinY = 1;
-        try { maxBinX = c.MaxBinX; maxBinY = c.MaxBinY; } catch (Exception) { }
-        double minExp = 0, maxExp = 0;
-        try { minExp = c.ExposureMin; maxExp = c.ExposureMax; } catch (Exception) { }
+        var hasCooler = reads.Read(nameof(c.CoolerOn), () => { _ = c.CoolerOn; return true; }, false, last?.HasCooler ?? false);
+        var (minGain, maxGain) = reads.Read(nameof(c.GainMin), () => (c.GainMin, c.GainMax), (0, 0), (last?.MinGain ?? 0, last?.MaxGain ?? 0));
+        var (minOffset, maxOffset) = reads.Read(nameof(c.OffsetMin), () => (c.OffsetMin, c.OffsetMax), (0, 0), (last?.MinOffset ?? 0, last?.MaxOffset ?? 0));
+        var (maxBinX, maxBinY) = reads.Read(nameof(c.MaxBinX), () => ((int)c.MaxBinX, (int)c.MaxBinY), (1, 1), (last?.MaxBinX ?? 1, last?.MaxBinY ?? 1));
+        var (minExp, maxExp) = reads.Read(nameof(c.ExposureMin), () => (c.ExposureMin, c.ExposureMax), (0, 0), (last?.MinExposureSec ?? 0, last?.MaxExposureSec ?? 0));
         // Bayer pattern (OSC): only SensorType.RGGB delivers a raw 2D Bayer mosaic we can debayer —
         // its effective pattern at the image origin is RGGB shifted by ASCOM's BayerOffsetX/Y.
         // SensorType.Color returns an already-debayered 3-plane array (rejected by ConvertImageArray),
         // and Monochrome / exotic CMYG/LRGB layouts leave this null → no debayer.
-        string? bayerPattern = null;
-        try {
-            if (c.SensorType is SensorType.RGGB) {
-                int ox = 0, oy = 0;
-                try { ox = c.BayerOffsetX; oy = c.BayerOffsetY; } catch (Exception) { }
-                bayerPattern = EffectiveBayerPattern(ox, oy);
-            }
-        } catch (Exception) { }
+        // #1185 — the sensor-type name goes to the client as it is.
+        var sensorType = reads.Read(nameof(c.SensorType), () => c.SensorType.ToString(), null, last?.SensorType);
+        var bayerPattern = sensorType == nameof(SensorType.RGGB)
+            ? reads.Read(nameof(c.BayerOffsetX), () => EffectiveBayerPattern(c.BayerOffsetX, c.BayerOffsetY),
+                EffectiveBayerPattern(0, 0), last?.BayerPattern ?? EffectiveBayerPattern(0, 0))
+            : null;
         // NEXTGEN §3/§4 exposure-planning electronics — ASCOM reports these for the CURRENT
         // readout mode; optional properties on many drivers, so each read falls back to
         // "unset" (0 / null / -1) rather than failing the caps read.
-        double fullWell = 0;
-        try { fullWell = c.FullWellCapacity; } catch (Exception) { }
-        double ePerAdu = 0;
-        try { ePerAdu = c.ElectronsPerADU; } catch (Exception) { }
-        string? sensorName = null;
-        try { sensorName = c.SensorName; } catch (Exception) { }
-        int currentGain = -1;
-        try { currentGain = c.Gain; } catch (Exception) { }
+        var lastInThisMode = sameMode ? last : null;
+        var fullWell = reads.Read(nameof(c.FullWellCapacity), () => c.FullWellCapacity, 0, lastInThisMode?.FullWellCapacityE ?? 0);
+        var ePerAdu = reads.Read(nameof(c.ElectronsPerADU), () => c.ElectronsPerADU, 0, lastInThisMode?.ElectronsPerAdu ?? 0);
+        var sensorName = reads.Read(nameof(c.SensorName), () => c.SensorName, null, last?.SensorName);
+        var currentGain = reads.Read(nameof(c.Gain), () => (int)c.Gain, -1, lastInThisMode?.CurrentGain ?? -1);
         // §25.5.5 — readout-mode display names in driver index order (the selection endpoint
         // addresses by index into this list); unsupported → null. Y pixel pitch for
         // asymmetric-pixel sensors; unreported → 0 (assume square).
-        IReadOnlyList<string>? readoutModes = null;
-        try {
-            var modes = c.ReadoutModes;
-            if (modes is { Count: > 0 }) {
-                readoutModes = modes.Cast<object?>().Select(m => m?.ToString() ?? "").ToList();
-            }
-        } catch (Exception) { }
-        double pixelSizeY = 0;
-        try { pixelSizeY = c.PixelSizeY; } catch (Exception) { }
-        // #1185 — §25.5.5 DTO gaps the device layer can answer: the sensor-type name, a mechanical
+        var readoutModes = reads.Read<IReadOnlyList<string>?>(nameof(c.ReadoutModes), () => c.ReadoutModes is { Count: > 0 } modes
+            ? modes.Cast<object?>().Select(m => m?.ToString() ?? "").ToList()
+            : null, null, last?.ReadoutModes);
+        var pixelSizeY = reads.Read(nameof(c.PixelSizeY), () => c.PixelSizeY, 0, last?.PixelSizeUmY ?? 0);
+        // #1185 — §25.5.5 DTO gaps the device layer can answer: a mechanical
         // shutter, and a discrete gain list (empty from the driver → null, "use the range").
-        string? sensorType = null;
-        try { sensorType = c.SensorType.ToString(); } catch (Exception) { }
-        bool hasShutter = false;
-        try { hasShutter = c.HasShutter; } catch (Exception) { }
-        IReadOnlyList<string>? gains = null;
-        try { gains = NamesOrNull(c.Gains); } catch (Exception) { }
-        IReadOnlyList<string>? offsets = null;
-        try { offsets = NamesOrNull(c.Offsets); } catch (Exception) { }
-        double exposureResolution = 0;
-        try { exposureResolution = c.ExposureResolution; } catch (Exception) { }
-        int maxAdu = 0;
-        try { maxAdu = c.MaxADU; } catch (Exception) { }
+        var hasShutter = reads.Read(nameof(c.HasShutter), () => c.HasShutter, false, last?.HasShutter ?? false);
+        var gains = reads.Read(nameof(c.Gains), () => NamesOrNull(c.Gains), null, last?.Gains);
+        var offsets = reads.Read(nameof(c.Offsets), () => NamesOrNull(c.Offsets), null, last?.Offsets);
+        var exposureResolution = reads.Read(nameof(c.ExposureResolution), () => c.ExposureResolution, 0, last?.ExposureResolutionSec ?? 0);
+        var maxAdu = reads.Read(nameof(c.MaxADU), () => c.MaxADU, 0, lastInThisMode?.MaxAdu ?? 0);
         return new CameraCapabilitiesDto(
             SensorWidth: w, SensorHeight: h, PixelSizeUm: pixelSize,
             CanSetTemperature: canSetTemp, CanAbortExposure: canAbort, CanGetCoolerPower: canCoolerPower,
@@ -2345,6 +2363,9 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             ExposureResolutionSec: exposureResolution,
             MaxAdu: maxAdu);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera '{Device}': could not read {Properties} ({Reason}); asking again for a short time")]
+    private partial void LogCapabilitiesUnread(string device, string properties, string reason);
 
     // RGGB native + ASCOM BayerOffsetX/Y → the effective 2×2 pattern at the image (0,0) origin,
     // so the FITS BAYERPAT can be written with XBAYROFF/YBAYROFF = 0.

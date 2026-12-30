@@ -75,7 +75,7 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
             if (_lifecycle.Live is null) {
                 return default;
             }
-            reading = new CameraReading(true, _capabilities?.CanSetTemperature, _capabilities?.ReadoutModes?.Count);
+            reading = new CameraReading(true, CanSetTemperatureLocked, _capabilities?.ReadoutModes?.Count);
             deviceId = ConnectedDeviceId();
         }
         // Outside _gate: the switch service takes its own lock.
@@ -455,6 +455,8 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
     internal static readonly TimeSpan CoolingFanSyncInterval = TimeSpan.FromMinutes(1);
     /// <summary>Pause at the warm target before the cooler-off (NINA: 20 s).</summary>
     internal static readonly TimeSpan WarmCoolerOffSettle = TimeSpan.FromSeconds(20);
+    /// <summary>How long a warm-up looks for a temperature to start from before it only switches the cooler off.</summary>
+    internal static readonly TimeSpan WarmStartTimeout = TimeSpan.FromMinutes(1);
     /// <summary>Cooling is done at target + 1 °C, warming at target − 1 °C (NINA).</summary>
     internal const double CoolingReachedToleranceC = 1.0;
     internal const double CoolingProgressC = 0.5;
@@ -516,7 +518,7 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
     public async Task StartCoolingAsync(double temperatureC, CancellationToken ct) {
         const string what = "The cooler was not started";
         lock (_gate) {
-            if (CoolingRefusalLocked(_capabilities, needsSetpoint: true) is { } refusal) {
+            if (CoolingRefusalLocked(needsSetpoint: true) is { } refusal) {
                 throw new EquipmentRefusedException(refusal.Cause, $"{what}: {refusal.Reason}.");
             }
         }
@@ -535,7 +537,8 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
     /// Cancellation (an operator stopping the sequence) skips the cooler-off and leaves the TEC
     /// holding, unlike the §58 unattended warm ramp, which must always reach its cooler-off.
     /// #1210: the on/off decision is one direct read backed by the §32.4 cache — a single transient
-    /// Alpaca failure on <c>CoolerOn</c> must not skip the ramp and cut a TEC straight from −20 °C.
+    /// Alpaca failure on <c>CoolerOn</c> must not skip the ramp and cut a TEC straight from −20 °C. With no sensor
+    /// temperature the ramp starts at the set-point, where a running cooler holds the sensor.
     /// </summary>
     public async Task WarmAsync(TimeSpan duration, IProgress<ApplicationStatus>? progress, CancellationToken ct) {
         const string operation = "Warming";
@@ -550,7 +553,7 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
             bool? coolerOn;
             double temperature;
             lock (_gate) {
-                canSetTemperature = _capabilities?.CanSetTemperature != false;
+                canSetTemperature = CanSetTemperatureLocked != false;
                 // The direct read decides; a read that threw this pass falls back to the cached
                 // state when the refresh pass knows it (SetCoolerAsync's interlock reads the same
                 // cache). Unknown both ways still only gets the cooler-off below.
@@ -559,6 +562,9 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
             }
             if (coolerOn is null) {
                 LogSequencerWarmCoolerUnknown();
+            }
+            if (coolerOn == true && canSetTemperature && double.IsNaN(temperature)) {
+                (coolerOn, temperature) = await FindWarmStartAsync(ct).ConfigureAwait(false);
             }
             if (coolerOn == true) {
                 if (canSetTemperature && !double.IsNaN(temperature)
@@ -578,6 +584,37 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
             throw CoolingFailed(operation, NotWarmed, ex.Message, progress, ex);
         } finally {
             EndSequencerCooling();
+        }
+    }
+
+    /// <summary>Where a warm-up starts when the sensor's temperature cannot be read: at the set-point, or at the first temperature
+    /// that comes within <see cref="WarmStartTimeout"/>. NaN: neither came, and the warm-up has nothing to start from.</summary>
+    private async Task<(bool CoolerOn, double Temperature)> FindWarmStartAsync(CancellationToken ct) {
+        for (var waited = TimeSpan.Zero; ; waited += CoolingPollInterval) {
+            var telemetry = await ReadCoolingTelemetryAsync().ConfigureAwait(false)
+                ?? throw new InvalidOperationException(NotConnectedReason);
+            var start = double.IsNaN(telemetry.Temperature) ? await ReadSetpointAsync().ConfigureAwait(false) : telemetry.Temperature;
+            var switchedOff = telemetry.CoolerOn == false; // by the person meanwhile: a ramp would switch it on again
+            if (switchedOff || !double.IsNaN(start) || waited >= WarmStartTimeout) {
+                LogSequencerWarmNoTemperature(start);
+                return (!switchedOff, start);
+            }
+            await CoolingDelay(CoolingPollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A set-point that cannot be read is an answer of its own here: the last one the refresh read stands in, else unknown. Same boundary as ReadCoolingTelemetryAsync.")]
+    private async Task<double> ReadSetpointAsync() {
+        ICameraDevice? client;
+        double? last;
+        lock (_gate) {
+            (client, last) = (_lifecycle.Live, _runtime.CoolerSetpointC);
+        }
+        try {
+            return client is null ? double.NaN : await Task.Run(() => Known(client.SetCCDTemperature), CancellationToken.None).ConfigureAwait(false) ?? last ?? double.NaN;
+        } catch (Exception) {
+            return last ?? double.NaN;
         }
     }
 
@@ -776,7 +813,7 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
             RefreshCacheOnce();
         }
         lock (_gate) {
-            if (CoolingRefusalLocked(_capabilities, needsSetpoint) is { } refusal) {
+            if (CoolingRefusalLocked(needsSetpoint) is { } refusal) {
                 return refusal;
             }
             _sequencerCoolingActive = true;
@@ -784,9 +821,9 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
         return null;
     }
 
-    private (EquipmentRefusalCause Cause, string Reason)? CoolingRefusalLocked(CameraCapabilitiesDto? caps, bool needsSetpoint) =>
+    private (EquipmentRefusalCause Cause, string Reason)? CoolingRefusalLocked(bool needsSetpoint) =>
         _lifecycle.Live is null ? (EquipmentRefusalCause.NotConnected, NotConnectedReason)
-        : CoolerCapabilityError(caps?.CanSetTemperature, caps?.HasCooler, needsSetpoint ? 0.0 : null) is { } lacks ? (EquipmentRefusalCause.NotSupported, lacks)
+        : CoolerCapabilityError(CanSetTemperatureLocked, HasCoolerLocked, needsSetpoint ? 0.0 : null) is { } lacks ? (EquipmentRefusalCause.NotSupported, lacks)
         : _sequencerCoolingActive ? (EquipmentRefusalCause.Busy, "another camera cooling step is still running")
         : null;
 
@@ -859,6 +896,9 @@ public sealed partial class CameraService : ICameraRole, IImagingRole, IPlateSol
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Sequencer CoolCamera: target {TargetC} °C over {Duration}")]
     private partial void LogSequencerCoolStart(double targetC, TimeSpan duration);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sequencer WarmCamera: the sensor's temperature could not be read; the warm-up starts at {StartC} °C (NaN: nothing to start from, the cooler is only switched off)")]
+    private partial void LogSequencerWarmNoTemperature(double startC);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Sequencer WarmCamera over {Duration}")]
     private partial void LogSequencerWarmStart(TimeSpan duration);
