@@ -30,6 +30,8 @@ namespace OpenAstroAra.Test {
         Failed,
         /// <summary>The guider refuses the capture (<see cref="GuiderRpcException"/>).</summary>
         Refused,
+        /// <summary>#2440 — the guider refuses the capture because it takes another picture, in its own words.</summary>
+        Busy,
         /// <summary>The capture is accepted and no completion ever comes.</summary>
         NeverCompletes,
     }
@@ -93,6 +95,9 @@ namespace OpenAstroAra.Test {
         public Func<int, FakeCaptureOutcome> Script { get; set; } = _ => FakeCaptureOutcome.Saved;
 
         public string RefusalMessage { get; set; } = "the camera is busy";
+
+        /// <summary>The guider's answer to a second picture (openastro-guider, <c>event_server.cpp</c>).</summary>
+        public const string CaptureActiveRefusal = "cannot capture single frame when capture is currently active";
 
         public const string FailedCaptureError = "the camera returned no frame";
 
@@ -250,6 +255,8 @@ namespace OpenAstroAra.Test {
                 switch (Script(n)) {
                     case FakeCaptureOutcome.Refused:
                         throw new GuiderRpcException("capture_single_frame", -1, RefusalMessage);
+                    case FakeCaptureOutcome.Busy:
+                        throw new GuiderRpcException("capture_single_frame", 1, CaptureActiveRefusal);
                     case FakeCaptureOutcome.Saved:
                         RaiseFrameComplete(new SingleFrameCompleteEventArgs(true, null, $"/fake/guider/frame_{n}.fits", $"frame_{n}.fits"));
                         break;

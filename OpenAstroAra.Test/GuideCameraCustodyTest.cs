@@ -244,5 +244,26 @@ namespace OpenAstroAra.Test {
         [TestCase(null, false)]
         public void Busy_is_one_definition(string? state, bool busy) =>
             Assert.That(GuideCameraCustody.IsBusy(state), Is.EqualTo(busy));
+
+        [Test]
+        public async Task Polar_Align_has_the_lease_only_while_it_takes_its_own_pictures() {
+            // #2440 — Ara checks a dropped camera with a frame of its own only when this is false.
+            var custody = new GuideCameraCustody();
+            var port = new FakePort();
+            Assert.That(custody.PolarAlignHasLease, Is.False, "nobody holds the camera");
+            await custody.TakeAsync(CameraUse.GuideFocus, port, _ => Task.CompletedTask, CancellationToken.None);
+            Assert.That(custody.PolarAlignHasLease, Is.False, "another activity has it");
+
+            var claim = await custody.TakeAsync(CameraUse.PolarAlign, port, _ => Task.CompletedTask, CancellationToken.None);
+            Assert.That(custody.PolarAlignHasLease, Is.True);
+            await claim.LendLeaseAsync();
+            Assert.That(custody.PolarAlignHasLease, Is.False, "lent: the holder waits for the camera");
+            await claim.RenewIfDueAsync(CancellationToken.None);
+            Assert.That(custody.PolarAlignHasLease, Is.True, "taken again for the next picture");
+
+            port.FailRelease = true; // the link is gone: the release does not reach the guider
+            await claim.ReleaseAsync();
+            Assert.That(custody.PolarAlignHasLease, Is.False);
+        }
     }
 }

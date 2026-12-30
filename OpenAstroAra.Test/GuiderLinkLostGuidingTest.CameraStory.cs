@@ -15,6 +15,7 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
@@ -209,6 +210,78 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => !lostAtTheEvent.IsEmpty).ConfigureAwait(false), Is.True, "no event");
             Assert.That(lostAtTheEvent.First(), Is.EqualTo(("camera_reconnect_failed", ThrottleReason, "keeps_dropping")),
                 "the status an app reads on the event has the reason already");
+        }
+
+        private static Task<GuideCameraCustody.Claim> PolarAlignTakesTheCameraAsync(Rig rig, FakeGuider fake) {
+            fake.OnRpc("set_pa_session", request => new JsonObject { ["active"] = request["params"]!["active"]!.GetValue<bool>() });
+            return ((IGuideCapture)rig.Service).TakeCameraAsync(CameraUse.PolarAlign, _ => Task.CompletedTask, CancellationToken.None);
+        }
+
+        private static int FailedChecks(Rig rig) {
+            lock (rig.Faults) {
+                return ((IGuiderEpisodeListener)rig.Service).FailedCameraChecks(rig.Faults.Single(f => f.Details == "equipment_disconnected"));
+            }
+        }
+
+        [Test]
+        public async Task Polar_Align_gets_the_guide_camera_after_a_drop_because_ara_takes_no_check_frame_meanwhile() {
+            // #2440, 2026-12-30: the guider takes one picture at a time, and Ara's check frame made it refuse Polar Align's.
+            using var rig = new Rig();
+            await using var fake = await DroppedWithNoRunAsync(rig).ConfigureAwait(false);
+            var exposing = 0;
+            fake.OnRpc("capture_single_frame", _ => Interlocked.Exchange(ref exposing, 1) == 0
+                ? JsonValue.Create(0)
+                : throw new InvalidOperationException(FakeGuideCapture.CaptureActiveRefusal));
+            var claim = await PolarAlignTakesTheCameraAsync(rig, fake).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.EquipmentReconnected()).ConfigureAwait(false);
+            await WaitUntilAsync(() => Volatile.Read(ref exposing) != 0, timeoutMs: 1000).ConfigureAwait(false); // the watch would check now
+
+            await ((IGuideCapture)rig.Service).ConnectedLink().CaptureFrameAsync(50, null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(FailedChecks(rig), Is.Zero, "a check that waits did not fail");
+            await fake.BroadcastAsync(SingleFrameComplete(success: true)).ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => rig.WasRecovered("equipment_disconnected")).ConfigureAwait(false), Is.True, "Polar Align's own picture ends the drop");
+            await claim.ReleaseAsync().ConfigureAwait(false);
+        }
+
+        [TestCase("lent")] // Polar Align waits for the camera itself: without a check frame each would wait for the other
+        [TestCase("released")]
+        [TestCase("hangs")]
+        public async Task The_check_frame_that_waited_for_polar_align_is_taken_when_no_picture_of_its_own_can_come(string what) {
+            using var rig = new Rig();
+            await using var fake = await DroppedWithNoRunAsync(rig).ConfigureAwait(false);
+            if (what == "hangs") {
+                rig.Service.PolarAlignPictureTime = TimeSpan.FromMilliseconds(50);
+            }
+            var claim = await PolarAlignTakesTheCameraAsync(rig, fake).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.EquipmentReconnected()).ConfigureAwait(false); // the only thing that wakes the watch here
+
+            if (what == "lent") {
+                await claim.LendLeaseAsync().ConfigureAwait(false);
+            } else if (what == "released") {
+                await claim.ReleaseAsync().ConfigureAwait(false);
+            }
+
+            Assert.That(await WaitUntilAsync(() => rig.WasRecovered("equipment_disconnected")).ConfigureAwait(false), Is.True, "nobody saw that the camera is back");
+        }
+
+        [Test]
+        public async Task A_picture_the_guider_refuses_because_it_takes_another_one_is_no_equipment_error() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
+            using var rig = new Rig();
+            await using var fake = await ConnectedFakeAsync(rig, guiding: false).ConfigureAwait(false);
+            fake.OnRpc("capture_single_frame", _ => throw new InvalidOperationException(FakeGuideCapture.CaptureActiveRefusal));
+            var link = ((IGuideCapture)rig.Service).ConnectedLink();
+            var sink = new RecordingSink();
+            var previous = OpenAstroAra.Core.Utility.Notification.Notifier.Current;
+            OpenAstroAra.Core.Utility.Notification.Notifier.Use(sink);
+            try {
+                await Assert.ThrowsAsync<GuiderRpcException>(() => link.CaptureFrameAsync(50, null, CancellationToken.None)).ConfigureAwait(false);
+            } finally {
+                OpenAstroAra.Core.Utility.Notification.Notifier.Use(previous);
+            }
+
+            Assert.That(sink.Messages, Has.None.Contains("currently active"), "Polar Align asks four times a second");
         }
     }
 }

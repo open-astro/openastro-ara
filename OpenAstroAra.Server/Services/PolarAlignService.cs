@@ -1154,6 +1154,7 @@ namespace OpenAstroAra.Server.Services {
             }
             var consecutiveFailures = 0;
             var hint = initialHint;
+            _cameraBusyWaited = TimeSpan.Zero;
 
             while (!ct.IsCancellationRequested) {
                 // #2066 — Stop Mount or Emergency Stop while the user adjusts ends the run too.
@@ -1437,8 +1438,8 @@ namespace OpenAstroAra.Server.Services {
         /// <see cref="MaxPointTries"/> frames (2026-12-16: a verify point kept on one solve of three). A set with fewer than
         /// <see cref="MinGoodSolves"/> is retaken once as a whole; still short, the run stops and says why. A first set with
         /// no solve in <c>SeedSolveAttempts</c> frames fails the routine at once (clouds or focus the live loop can't fix
-        /// either). A point scattered over <see cref="MaxPointScatterArcsec"/> is retaken once; still over it (or with no
-        /// solve in the retake: the first set stands), the run goes on and its result is flagged noisy
+        /// either). A point scattered over <see cref="MaxPointScatterArcsec"/> is retaken once; still over it (or with too
+        /// few solves in the retake: the first set stands), the run goes on and its result is flagged noisy
         /// (<see cref="MarkMeasurementNoisy"/>).</summary>
         /// <returns>The point's mean pointing and the mean time of its solves (the three-point fit moves each point to
         /// the last one's time by the Earth's turn since it was taken).</returns>
@@ -1446,7 +1447,7 @@ namespace OpenAstroAra.Server.Services {
                 LiveCapture capture, string frameId,
                 (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings, int gen, CancellationToken ct) {
             var frames = FramesPerPoint(settings);
-            var set = (await SolvePointSetAsync(capture, frameId, hint, settings, frames, attemptsBefore: 0, gen, ct).ConfigureAwait(false))!;
+            var set = await SolvePointSetAsync(capture, frameId, hint, settings, frames, attemptsBefore: 0, gen, ct).ConfigureAwait(false);
             LogPointScatter(frameId, set.Solved, set.Failed, set.Point.RaDegJnow, set.Point.DecDegJnow, set.ScatterArcsec);
             var minGood = MinGoodSolves(frames);
             if (set.Solved < minGood) {
@@ -1454,10 +1455,14 @@ namespace OpenAstroAra.Server.Services {
                 LogPointShort(frameId, set.Solved, set.Solved + set.Failed, minGood);
                 var again = await SolvePointSetAsync(capture, frameId, (set.Point.RaDegJnow, set.Point.DecDegJnow), settings, frames,
                     attemptsBefore: set.Attempts, gen, ct, retake: true).ConfigureAwait(false);
-                if (again is null || again.Solved < minGood) {
+                if (again.Solved < minGood) {
+                    if (again.CameraFault is { } fault) {
+                        throw new RoutineFailedException("capture_rejected",
+                            $"the camera gave too few photos of the {frameId} point: {fault}");
+                    }
                     var tries = MaxPointTries(frames);
                     throw new RoutineFailedException("seed_solve_failed", string.Create(CultureInfo.InvariantCulture,
-                        $"the {frameId} point solved only {Math.Max(set.Solved, again?.Solved ?? 0)} of {tries} frames, twice — too few to trust the measurement. Check for cloud, dew or a star field that is too sparse, then start again"));
+                        $"the {frameId} point solved only {Math.Max(set.Solved, again.Solved)} of {tries} frames, twice — too few to trust the measurement. Check for cloud, dew or a star field that is too sparse, then start again"));
                 }
                 set = again;
                 LogPointScatter(frameId, set.Solved, set.Failed, set.Point.RaDegJnow, set.Point.DecDegJnow, set.ScatterArcsec);
@@ -1466,8 +1471,8 @@ namespace OpenAstroAra.Server.Services {
                 LogPointRetake(frameId, set.ScatterArcsec, MaxPointScatterArcsec);
                 var retake = await SolvePointSetAsync(capture, frameId, (set.Point.RaDegJnow, set.Point.DecDegJnow), settings, frames,
                     attemptsBefore: set.Attempts, gen, ct, retake: true).ConfigureAwait(false);
-                if (retake is null) {
-                    // The retake did not solve (a cloud): the first set still stands for the point, flagged noisy.
+                if (retake.Solved < minGood) {
+                    // The retake did not solve (a cloud, a busy camera): the first set still stands for the point, flagged noisy.
                     LogPointRetakeUnsolved(frameId, set.ScatterArcsec);
                     MarkMeasurementNoisy(gen);
                     return (set.Point, set.At);
@@ -1493,15 +1498,18 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The fewest good solves a point is accepted on: 2 (1 when the profile asks for one frame).</summary>
         internal static int MinGoodSolves(int frames) => Math.Min(2, Math.Max(1, frames));
 
-        /// <summary>One set of a point's frames (<see cref="SolveSeedFrameAsync"/>).</summary>
-        private sealed record PointSet(PolarAlignSolveOutcome Point, DateTimeOffset At, int Solved, int Failed, double ScatterArcsec, int Attempts);
+        /// <summary>One set of a point's frames (<see cref="SolveSeedFrameAsync"/>). <paramref name="CameraFault"/>: why its last
+        /// failed frame did not come, when each failed frame failed in the camera; null when one of them did not solve.</summary>
+        private sealed record PointSet(
+            PolarAlignSolveOutcome Point, DateTimeOffset At, int Solved, int Failed, double ScatterArcsec, int Attempts, string? CameraFault);
 
         /// <param name="attemptsBefore">The frames this point took already (a retake): frame ids stay unique.</param>
-        /// <param name="retake">A retake: a set with no solve returns null (the first set stands) and keeps no frame.</param>
-        private async Task<PointSet?> SolvePointSetAsync(
+        /// <param name="retake">A retake: a set with no solve is returned as it is and keeps no frame.</param>
+        private async Task<PointSet> SolvePointSetAsync(
                 LiveCapture capture, string frameId, (double RaDeg, double DecDeg)? hint, PolarAlignSettingsDto settings,
                 int frames, int attemptsBefore, int gen, CancellationToken ct, bool retake = false) {
             var anyFrameReachedSolver = false;
+            string? captureFault = null;
             string? keptFrame = null;
             var solves = new List<(PolarAlignSolveOutcome S, DateTimeOffset At)>(frames);
             var failed = 0;
@@ -1548,28 +1556,26 @@ namespace OpenAstroAra.Server.Services {
                 // alone let one trailing transient RPC fault relabel a genuine solve problem as
                 // capture_rejected, pointing the operator at the wrong layer).
                 lock (_gate) {
-                    if (_generation == gen && _lastCaptureFault is null) {
-                        anyFrameReachedSolver = true;
+                    if (_generation == gen) {
+                        anyFrameReachedSolver |= _lastCaptureFault is null;
+                        captureFault = _lastCaptureFault;
                     }
                 }
             }
+            // A capture-layer fault (daemon rejected the capture, NO failed frame ever reached the solver)
+            // is NOT a sky/focus problem — blame the right layer, with the daemon's own message.
+            var cameraFault = anyFrameReachedSolver ? null : captureFault;
             if (solves.Count > 0) {
                 // #2072 — the mean carries its 1σ from the scatter, for the fit's uncertainty.
                 var (point, meanAt, scatter) = AveragePointSolves(solves);
-                return new PointSet(point, meanAt, solves.Count, failed, scatter, attempt);
+                return new PointSet(point, meanAt, solves.Count, failed, scatter, attempt, cameraFault);
             }
             if (retake) {
-                return null;
+                return new PointSet(new PolarAlignSolveOutcome(false, 0, 0), default, 0, failed, 0.0, attempt, cameraFault);
             }
-            string? captureFault;
-            lock (_gate) {
-                captureFault = _generation == gen ? _lastCaptureFault : null;
-            }
-            // A capture-layer fault (daemon rejected the capture, NO frame ever reached the solver)
-            // is NOT a sky/focus problem — blame the right layer, with the daemon's own message.
-            if (captureFault is not null && !anyFrameReachedSolver) {
+            if (cameraFault is not null) {
                 throw new RoutineFailedException("capture_rejected",
-                    $"the {frameId} seed frame could not be captured after {SeedSolveAttempts} attempts: {captureFault}");
+                    $"the {frameId} seed frame could not be captured after {SeedSolveAttempts} attempts: {cameraFault}");
             }
             var measured = keptFrame is null ? null : await MeasureAndDiscardAsync(keptFrame, settings, hint, ct).ConfigureAwait(false);
             throw new RoutineFailedException("seed_solve_failed",
@@ -1641,7 +1647,21 @@ namespace OpenAstroAra.Server.Services {
             // whole seed budget with each misfire refreshing the TTL). One swallow pays one debt,
             // rightly or wrongly; the cost of a wrong guess is capped at one retried capture.
             int swallowedThisWait = 0;
+            // #2440 — a busy guider is asked again, and what ended before this ask is not its picture. What ends between the ask
+            // and the guider's answer can be: the two come on their own ways, and a short exposure ends soon.
+            var asks = 0;
+            var asked = DateTimeOffset.UtcNow;
+            void Asking() {
+                asks++;
+                asked = DateTimeOffset.UtcNow;
+                captureStart = Stopwatch.GetTimestamp();
+                tcs = new TaskCompletionSource<SingleFrameCompleteEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Interlocked.Exchange(ref swallowedThisWait, 0);
+            }
             void OnComplete(object? sender, SingleFrameCompleteEventArgs e) {
+                if (asks > 1 && e.Success && string.IsNullOrEmpty(e.Filename) && string.IsNullOrEmpty(e.Path)) {
+                    return; // the picture the guider was busy with (Ara's check frame): it is not saved, and this one is
+                }
                 if (TryConsumeStaleDebt()) {
                     Interlocked.Exchange(ref swallowedThisWait, 1);
                     LogCaptureFailed(frameId, "swallowed a stale SingleFrameComplete owed by an abandoned capture");
@@ -1657,11 +1677,10 @@ namespace OpenAstroAra.Server.Services {
                 // seed retry loop), not hard-fail the routine (§45.11). The rejection text is kept
                 // so an exhausted seed loop can say "the daemon refused the capture" instead of
                 // blaming focus/sky (capture_rejected).
-                var asked = DateTimeOffset.UtcNow;
                 DateTimeOffset started;
                 try {
                     var exposureMs = Math.Max(1, (int)Math.Round(settings.ExposureSeconds * 1000.0));
-                    await guiderClient.CaptureFrameAsync(exposureMs, binning > 1 ? binning : null, ct).ConfigureAwait(false);
+                    await CaptureOnceFreeAsync(guiderClient, exposureMs, binning > 1 ? binning : null, frameId, live, gen, Asking, ct).ConfigureAwait(false);
                     started = DateTimeOffset.UtcNow; // the guider answers once it has started the exposure
                 } catch (GuiderRpcException ex) {
                     RecordCaptureFault(gen, frameId, ex.Message);

@@ -556,6 +556,7 @@ namespace OpenAstroAra.Server.Services {
             _azErrorArcmin = null;
             _lastFrame = null;
             _measurementNoisy = false;
+            _cameraBusyWaited = TimeSpan.Zero;
             _mountShifted = false;
             _readoutCaution = null;
             ClearLiveNoiseLocked();

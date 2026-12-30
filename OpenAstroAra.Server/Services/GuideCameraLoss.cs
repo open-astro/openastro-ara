@@ -55,7 +55,7 @@ internal static class GuideCameraLoss {
         _ => "The guide camera is disconnected.",
     };
 
-    private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(250);
+    internal static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
     /// A setup activity's way over a dropped guide camera: false at once when the camera is there. Otherwise it waits,

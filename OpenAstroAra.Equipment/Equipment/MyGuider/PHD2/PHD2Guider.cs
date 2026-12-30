@@ -794,8 +794,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         private static void CheckPhdError(PhdMethodResponse m) {
-            if (IsRefusedByOpenRequest(m.error?.message)) {
-                // Ara asks again when that request has ended, and the caller tells if it is refused then too.
+            if (IsRefusedByOpenRequest(m.error?.message) || IsRefusedByActiveCapture(m.error?.message)) {
+                // Ara asks again when that request or picture has ended, and the caller tells if it is refused then too.
                 Logger.Info("PHD2 - " + m.error!.message);
             } else if (m.error != null) {
                 Notifier.ShowError(String.Format(CultureInfo.InvariantCulture, Loc.Instance["LblPHDError"], m.error.message, m.error.code));

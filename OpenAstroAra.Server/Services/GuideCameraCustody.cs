@@ -85,6 +85,17 @@ public sealed partial class GuideCameraCustody {
         }
     }
 
+    /// <summary>#2440 — Polar Align holds the camera and has the guider's lease, so its own pictures show whether the camera
+    /// works. False once it lent the lease (<see cref="Claim.LendLeaseAsync"/>): it takes no picture before the camera is
+    /// back.</summary>
+    public bool PolarAlignHasLease {
+        get {
+            lock (_gate) {
+                return _holder is { Use: CameraUse.PolarAlign, LeaseLent: false };
+            }
+        }
+    }
+
     /// <summary>Why the Guider's equipment must not be released because a setup activity holds the camera,
     /// or null. A live view counts only while the guider is looping or has a star selected.</summary>
     public string? HeldReason(string? appState) {
@@ -253,6 +264,7 @@ public sealed partial class GuideCameraCustody {
         private readonly IGuideCameraPort _port;
         private readonly Func<CameraUse, Task> _stop;
         private DateTimeOffset _lastRenew;
+        private volatile bool _leaseLent;
 
         internal Claim(GuideCameraCustody owner, CameraUse use, IGuideCameraPort port, Func<CameraUse, Task> stop) {
             _owner = owner;
@@ -263,6 +275,8 @@ public sealed partial class GuideCameraCustody {
         }
 
         public CameraUse Use { get; }
+
+        internal bool LeaseLent => _leaseLent;
 
         internal Task StopAsync(CameraUse by) => _stop(by);
 
@@ -290,6 +304,7 @@ public sealed partial class GuideCameraCustody {
             try {
                 await _port.SetLeaseAsync(active: true, LeaseTimeoutSeconds, ct).ConfigureAwait(false);
                 _lastRenew = now;
+                _leaseLent = false;
             } catch (OperationCanceledException) {
                 throw;
             } catch (Exception ex) {
@@ -304,6 +319,7 @@ public sealed partial class GuideCameraCustody {
                 return;
             }
             _lastRenew = DateTimeOffset.MinValue;
+            _leaseLent = true;
             await ReleaseLeaseAsync().ConfigureAwait(false);
         }
 
