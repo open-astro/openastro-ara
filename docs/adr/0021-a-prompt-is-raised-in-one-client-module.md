@@ -8,7 +8,7 @@ A Prompt is something the rig's state asks or tells the person: a filter to swap
 
 ## Decision
 
-We decided (2026-11-13, [#1846](https://github.com/open-astro/openastro-ara/issues/1846)) that one client state module holds the open Prompts and their rules. It decides when a Prompt is raised, what makes two the same and when one is withdrawn, and it runs a Prompt's actions. A Prompt carries a kind, its parameters and named actions, and no text: each presentation words the kind through l10n, the Full UI as a dialog and Simple Mode as a pill. Every rig-raised Prompt moves in, a few per change. Both looks show every kind ([record 0027](0027-one-app-two-looks.md)). Simple Mode's message card stays as its presentation and still takes one-off feedback for something the person just did. A moved rule's widget tests are rewritten as state tests and the widget versions deleted. The fill of aperture and focal length from the mount moves to the daemon, beside its camera fill.
+We decided (2026-11-13, [#1846](https://github.com/open-astro/openastro-ara/issues/1846)) that one client state module holds the open Prompts and their rules. It decides when a Prompt is raised, what makes two the same and when one is withdrawn, and it runs a Prompt's actions. A Prompt carries a kind, its parameters and named actions, and no text: each presentation words the kind through l10n, Standard Mode as a dialog and Simple Mode as a pill. Every rig-raised Prompt moves in, a few per change. Both looks show every kind ([record 0027](0027-one-app-two-looks.md)). Simple Mode's message card stays as its presentation and still takes one-off feedback for something the person just did. A moved rule's widget tests are rewritten as state tests and the widget versions deleted. The fill of aperture and focal length from the mount moves to the daemon, beside its camera fill.
 
 ## Rules
 
@@ -31,10 +31,10 @@ We decided (2026-11-13, [#1846](https://github.com/open-astro/openastro-ara/issu
 ## Consequences
 
 - A Prompt's rule is tested with a provider container and no widget.
-- The Full UI gains one dialog host, and the listener widgets go as their Prompts move.
+- Standard Mode gains one dialog host, and the listener widgets go as their Prompts move.
 - The shell and its test shrink with every slice; a moved rule's widget tests are deleted in the same change.
 - A new Prompt kind needs a sentence in two arb files for each presentation that shows it.
-- The daemon gains the fill of aperture and focal length from the mount, so it also runs for the Full UI and with no app open.
+- The daemon gains the fill of aperture and focal length from the mount, so it also runs for Standard Mode and with no app open.
 
 ## How to reverse
 
