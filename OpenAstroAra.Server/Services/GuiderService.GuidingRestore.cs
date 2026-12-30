@@ -17,6 +17,7 @@ using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,7 +37,7 @@ namespace OpenAstroAra.Server.Services;
 /// A guide camera drop is closed only by real frames (rig check 2026-11-21: the guider said "camera back"
 /// while the camera was still unplugged): a guide step, the frames of the guider's own loop, or a guide frame this service takes to check. From the
 /// drop until then the camera watch (<see cref="WatchGuideCameraAsync"/>) takes one such frame now and then,
-/// whether or not a sequence is paused for it. The guider's "camera back" event is a hint that makes the watch
+/// whether or not a sequence is paused for it, but not while Polar Align takes its own pictures (#2440). The guider's "camera back" event is a hint that makes the watch
 /// check now. The shared reaction waits for the fault's recovery like any other.
 /// </summary>
 public sealed partial class GuiderService {
@@ -65,6 +66,11 @@ public sealed partial class GuiderService {
     internal IReadOnlyList<TimeSpan> GuideCameraRetryBackoff { get; set; } = [
         TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2),
     ];
+
+    /// <summary>#2440 — how long the check frame waits for a picture of Polar Align. A limit, because sometimes none comes: with
+    /// the main camera, in single-frame mode, or when the run hangs.
+    /// Internal so tests can shorten it.</summary>
+    internal TimeSpan PolarAlignPictureTime { get; set; } = TimeSpan.FromMinutes(2);
 
     // Completed by the guider's "camera back" while a camera-drop fault is open: the watch checks now (under _gate).
     private TaskCompletionSource _cameraBackHint = NewCameraBackHint();
@@ -168,6 +174,7 @@ public sealed partial class GuiderService {
                         _cameraBackHint = NewCameraBackHint(); // used: the next wait needs a new hint
                     }
                 }
+                await LeaveCameraToPolarAlignAsync(fault, ct).ConfigureAwait(false);
                 if (!await CheckGuideCameraAsync(fault, ct).ConfigureAwait(false)) {
                     lock (_gate) {
                         if (ReferenceEquals(fault, _cameraFault)) {
@@ -180,6 +187,21 @@ public sealed partial class GuiderService {
             // the service is disposed
         } catch (Exception ex) {
             LogGuideCameraCheckFailed(ex.Message);
+        }
+    }
+
+    // #2440 — the guider takes one picture at a time, so a check frame makes it refuse the picture that Polar Align asks for.
+    // Its own pictures close the fault (OnSingleFrame). A run that waits for the camera to come back has lent its lease
+    // (GuideCameraLoss.WaitOutAsync): it takes no picture, and this returns at once so that the check frame is taken.
+    private async Task LeaveCameraToPolarAlignAsync(EquipmentFaultEvent fault, CancellationToken ct) {
+        var since = Stopwatch.GetTimestamp();
+        while (Custody.PolarAlignHasLease && Stopwatch.GetElapsedTime(since) < PolarAlignPictureTime) {
+            lock (_gate) {
+                if (!ReferenceEquals(fault, _cameraFault)) {
+                    return;
+                }
+            }
+            await Task.Delay(GuideCameraLoss.Poll, ct).ConfigureAwait(false);
         }
     }
 

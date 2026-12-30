@@ -108,6 +108,17 @@ namespace OpenAstroAra.Test {
             Assert.That(ex.Message, Does.Contain("path must be in an existing directory"));
         }
 
+        [TestCase(FakeGuideCapture.CaptureActiveRefusal, true)]
+        [TestCase("cannot capture single frame when camera is not connected", false)] // the same error code
+        public async Task A_refusal_says_whether_the_guider_takes_another_picture(string message, bool busy) {
+            var link = (await ConnectedAsync().ConfigureAwait(false)).ConnectedLink();
+            RefuseCaptures(message);
+
+            var ex = await Assert.ThrowsAsync<GuiderRpcException>(() => link.CaptureFrameAsync(50, null, CancellationToken.None)).ConfigureAwait(false);
+
+            Assert.That(ex!.CameraBusy, Is.EqualTo(busy));
+        }
+
         [TestCase("Guiding")]
         [TestCase("Calibrating")]
         [TestCase("Paused")]

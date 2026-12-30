@@ -76,6 +76,11 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             SingleFrameComplete?.Invoke(this, new SingleFrameCompleteEventArgs(success, error, path, filename));
         }
 
+        /// <summary>#2440 — the guider refuses a single frame while it takes any other picture: Ara's own, its loop's or the one it
+        /// takes to try a camera again. It gives that refusal the same code as a camera that is not connected.</summary>
+        internal static bool IsRefusedByActiveCapture(string? error) =>
+            error?.Contains("capture is currently active", StringComparison.OrdinalIgnoreCase) == true;
+
         /// <summary>Waits until the capture this client last started has announced its end. A capture that
         /// outlives its exposure plus <see cref="CaptureBusyGrace"/> is given up on (the next call then
         /// proceeds) and throws, so a lost event fails one start rather than every later one.</summary>

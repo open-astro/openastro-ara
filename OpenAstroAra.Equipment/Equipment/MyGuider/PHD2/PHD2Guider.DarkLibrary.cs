@@ -303,6 +303,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         public string RpcMethod { get; }
         public int Code { get; }
 
+        /// <summary>#2440 — the guider takes another picture now: the same request works once that one ends.</summary>
+        public bool CameraBusy => PHD2Guider.IsRefusedByActiveCapture(Message);
+
         public GuiderRpcException(string rpcMethod, int code, string? message)
             : base($"{rpcMethod} failed (code {code}): {message}") {
             RpcMethod = rpcMethod;
