@@ -1407,6 +1407,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1419,12 +1420,29 @@ paths:
               $ref: '#/components/schemas/DomeSlewRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/follow:
     post:
       tags:
         - Equipment
+      description: With no dome connected the 409 problem carries the `reason` `dome-not-connected` (ADR 0022). A dome that cannot follow is a 409 without one.
       requestBody:
         content:
           application/json:
@@ -1434,58 +1452,113 @@ paths:
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomeFollowRequestDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/park:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/findhome:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/abort:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/setpark:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/sync:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1498,32 +1571,70 @@ paths:
               $ref: '#/components/schemas/DomeSlewRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/shutter/open:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/shutter/close:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `dome-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/dome/reconnect:
     post:
       tags:
@@ -17071,6 +17182,7 @@ components:
         - mount-frame-unknown
         - rotator-not-connected
         - flat-panel-not-connected
+        - dome-not-connected
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

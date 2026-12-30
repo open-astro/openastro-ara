@@ -39,6 +39,7 @@ enum RefusalCause {
   rotatorAngleUnreadable('rotator-angle-unreadable'),
   rotatorNotConnected('rotator-not-connected'),
   flatPanelNotConnected('flat-panel-not-connected'),
+  domeNotConnected('dome-not-connected'),
   storageFull('storage-full'),
   bahtinovFocusActive('bahtinov-focus-active'),
   noTargetInHand('no-target-in-hand'),

@@ -1,0 +1,2 @@
+### Fixed (dome)
+- **A dome that is not connected is named, not reported as an error of the rig** (#2366): when a turn, a stop, a park, a shutter command or another command reached the rig after the dome was gone, Ara said "Your rig hit an error. Support → Logs has the details." Now it says that no dome is connected and to connect it, in English and in Brazilian Portuguese. For a script: the dome commands answer 409 with the `reason` `dome-not-connected`, and an azimuth outside 0° to 360° answers 400. Both were a 500.

@@ -119,7 +119,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static async Task<int?> StatusOfAsync(Func<Task<OperationAcceptedDto>> action) =>
-            await EquipmentEndpoints.FocuserActionAsync(action) switch {
+            await EquipmentEndpoints.StateConflictAs409Async(async () => Results.Accepted(value: await action())) switch {
                 ProblemHttpResult p => p.StatusCode,
                 Accepted<OperationAcceptedDto> => StatusCodes.Status202Accepted,
                 var r => throw new InvalidOperationException(r.GetType().Name),

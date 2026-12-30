@@ -58,6 +58,15 @@ namespace OpenAstroAra.Test {
         [TestCase("rotator/sync", """{"sky_angle_deg":90}""", "rotator-not-connected", "No rotator is connected")]
         [TestCase("rotator/halt", null, "rotator-not-connected", "No rotator is connected")]
         [TestCase("flatdevice/apply", """{"light_on":true}""", "flat-panel-not-connected", "No flat panel is connected")]
+        [TestCase("dome/slew", """{"target_azimuth_deg":90}""", "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/sync", """{"target_azimuth_deg":90}""", "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/follow", """{"enabled":true}""", "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/park", null, "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/findhome", null, "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/abort", null, "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/setpark", null, "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/shutter/open", null, "dome-not-connected", "No dome is connected")]
+        [TestCase("dome/shutter/close", null, "dome-not-connected", "No dome is connected")]
         public async Task A_command_to_a_device_that_is_not_connected_answers_its_reason_and_a_human_title(
                 string command, string? json, string reason, string title) {
             var (status, body) = await PostAsync(http, command, json);
@@ -73,6 +82,10 @@ namespace OpenAstroAra.Test {
         [TestCase("rotator/sync", """{"sky_angle_deg":360}""")]
         [TestCase("rotator/sync", """{"sky_angle_deg":-1}""")]
         [TestCase("flatdevice/apply", """{"brightness":-1}""")]
+        [TestCase("dome/slew", """{"target_azimuth_deg":360}""")]
+        [TestCase("dome/slew", """{"target_azimuth_deg":-1}""")]
+        [TestCase("dome/sync", """{"target_azimuth_deg":360}""")]
+        [TestCase("dome/sync", """{"target_azimuth_deg":-1}""")]
         [TestCase("filterwheel/change", """{"position":-1}""")]
         public async Task A_value_out_of_range_is_a_400_without_a_reason(string command, string json) {
             var (status, body) = await PostAsync(http, command, json);
@@ -89,6 +102,7 @@ namespace OpenAstroAra.Test {
             using var client = stopping.CreateClient();
             stopping.Services.GetRequiredService<RotatorService>().Dispose();
             ((IDisposable)stopping.Services.GetRequiredService<IFlatDeviceService>()).Dispose();
+            stopping.Services.GetRequiredService<DomeService>().Dispose();
 
             foreach (var (command, json) in new (string, string?)[] {
                 ("rotator/move", """{"target_angle_deg":360}"""),
@@ -96,6 +110,14 @@ namespace OpenAstroAra.Test {
                 ("rotator/sync", """{"sky_angle_deg":360}"""),
                 ("rotator/halt", null),
                 ("flatdevice/apply", """{"brightness":-1}"""),
+                ("dome/slew", """{"target_azimuth_deg":360}"""),
+                ("dome/sync", """{"target_azimuth_deg":360}"""),
+                ("dome/park", null),
+                ("dome/findhome", null),
+                ("dome/abort", null),
+                ("dome/setpark", null),
+                ("dome/shutter/open", null),
+                ("dome/shutter/close", null),
             }) {
                 await Assert.ThrowsAsync<ObjectDisposedException>(() => PostAsync(client, command, json), command);
             }

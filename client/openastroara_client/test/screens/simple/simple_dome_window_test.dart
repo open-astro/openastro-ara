@@ -25,6 +25,8 @@ import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink;
 
+import '../../support/refused_answer.dart';
+
 /// A dome that records what it was asked to do.
 class _Dome extends DomeNotifier {
   _Dome(this.json);
@@ -36,6 +38,9 @@ class _Dome extends DomeNotifier {
 
   /// The dome refuses the next command.
   bool refuse = false;
+
+  /// What a refused command throws.
+  Object error = StateError('Shutter jammed');
 
   /// Commands the rig has not answered yet, by name.
   final held = <String, Completer<void>>{};
@@ -50,7 +55,7 @@ class _Dome extends DomeNotifier {
   Future<bool> _call(String name) async {
     calls.add(name);
     await held[name]?.future;
-    if (refuse) throw StateError('Shutter jammed');
+    if (refuse) throw error;
     return !busy;
   }
 
@@ -337,6 +342,35 @@ void main() {
       (SimpleMessageKind.error, "Couldn't move the dome"),
     );
   });
+
+  testWidgets(
+    'a command the rig refuses because no dome is connected says so in a pill (#2366)',
+    (tester) async {
+      for (final (runtime, key) in [
+        ('idle', 'shutter-open'),
+        ('idle', 'park'),
+        ('idle', 'home'),
+        ('idle', 'follow-on'),
+        ('shutter_moving', 'stop'),
+      ]) {
+        final (c, dome) = await _pump(
+          tester,
+          _wire(runtime: runtime, rotates: runtime == 'idle'),
+        );
+        dome
+          ..refuse = true
+          ..error = refusedAnswer('dome-not-connected');
+        await tester.tap(_key(key));
+        await tester.pump();
+        expect(dome.calls, hasLength(1), reason: key);
+        expect(
+          c.read(simpleMessagesProvider).single.detail,
+          'No dome is connected. Connect it, then try again.',
+          reason: key,
+        );
+      }
+    },
+  );
 
   testWidgets(
     'a tap dropped while the last command runs says so in a pill, once',

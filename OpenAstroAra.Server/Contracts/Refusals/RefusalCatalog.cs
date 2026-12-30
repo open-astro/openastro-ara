@@ -159,6 +159,8 @@ public static class RefusalCatalog {
     public static readonly RefusalCause RotatorNotConnected = new("rotator-not-connected", 409, "No rotator is connected");
     // #2366 — a cover, light or brightness command with no flat panel connected.
     public static readonly RefusalCause FlatPanelNotConnected = new("flat-panel-not-connected", 409, "No flat panel is connected");
+    // #2366 — a command of the dome, or turning "follow the mount" on, with no dome connected.
+    public static readonly RefusalCause DomeNotConnected = new("dome-not-connected", 409, "No dome is connected");
 
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
@@ -174,6 +176,6 @@ public static class RefusalCatalog {
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
         DomeNotOpen, GuideBinningUnknown, MountFrameUnknown,
-        RotatorNotConnected, FlatPanelNotConnected,
+        RotatorNotConnected, FlatPanelNotConnected, DomeNotConnected,
     ];
 }

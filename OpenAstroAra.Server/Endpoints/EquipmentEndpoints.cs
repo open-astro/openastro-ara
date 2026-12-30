@@ -156,13 +156,13 @@ public static partial class EquipmentEndpoints {
     internal static async Task<IResult> GetGuiderHistoryAsync([FromQuery(Name = "max_points")] int? maxPoints, IGuiderLiveService live, CancellationToken ct) =>
         Results.Ok(await live.GetHistoryAsync(maxPoints ?? 400, ct));
 
-    /// <summary>POST /equipment/focuser/setzero, /calibrate, /calibrate/abort: not connected, an action
-    /// the driver does not offer, or a focuser that moves or calibrates is a state conflict (409), not a
-    /// 500. A disposed service is the daemon shutting down and stays a 5xx.</summary>
-    internal static async Task<IResult> FocuserActionAsync(Func<Task<OperationAcceptedDto>> action) {
+    /// <summary>A device command that the device can refuse for the state it is in: a 409 with the cause in `detail`, not a
+    /// 500. A declared refusal passes, so it keeps its `reason` (ADR 0022). A disposed service is the daemon shutting down
+    /// and stays a 5xx.</summary>
+    internal static async Task<IResult> StateConflictAs409Async(Func<Task<IResult>> command) {
         try {
-            return Results.Accepted(value: await action());
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
+            return await command();
+        } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
@@ -502,13 +502,13 @@ public static partial class EquipmentEndpoints {
         focuser.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.HaltAsync(key, ct)));
         focuser.MapPost("/setzero", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
-            await FocuserActionAsync(() => svc.SetZeroAsync(key, ct)))
+            await StateConflictAs409Async(async () => Results.Accepted(value: await svc.SetZeroAsync(key, ct))))
             .WithName("SetFocuserZero").WithSummary("Make where the focuser is now 0 (the driver's SetZero action); it doesn't move.");
         focuser.MapPost("/calibrate", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
-            await FocuserActionAsync(() => svc.CalibrateAsync(key, ct)))
+            await StateConflictAs409Async(async () => Results.Accepted(value: await svc.CalibrateAsync(key, ct))))
             .WithName("CalibrateFocuser").WithSummary("Start the driver's travel calibration (it runs to both stops).");
         focuser.MapPost("/calibrate/abort", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
-            await FocuserActionAsync(() => svc.AbortCalibrationAsync(key, ct)))
+            await StateConflictAs409Async(async () => Results.Accepted(value: await svc.AbortCalibrationAsync(key, ct))))
             .WithName("AbortFocuserCalibration").WithSummary("Stop a travel calibration.");
         // §59 — run one autofocus V-curve sweep with the profile's §37.11 settings, as a
         // §65.5 background job (a sweep is minutes of focuser moves + probe exposures — far too
@@ -603,32 +603,48 @@ public static partial class EquipmentEndpoints {
         dome.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         dome.MapPost("/slew", async ([FromBody] DomeSlewRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.SlewAsync(request, key, ct)));
+            await CommandWithValueAsync(() => svc.SlewAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         // #1689 — turn "the dome follows the mount" on or off. 409 with the reason when it cannot (no dome,
         // no settable azimuth, no geometry); 200 with the resulting state otherwise.
-        dome.MapPost("/follow", async ([FromBody] DomeFollowRequestDto request, IDomeService svc, CancellationToken ct) => {
-            try {
-                return Results.Ok(new DomeFollowRequestDto(await svc.SetFollowingAsync(request.Enabled, ct)));
-            } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
-            }
-        });
+        dome.MapPost("/follow", async ([FromBody] DomeFollowRequestDto request, IDomeService svc, CancellationToken ct) =>
+            await StateConflictAs409Async(async () => Results.Ok(new DomeFollowRequestDto(await svc.SetFollowingAsync(request.Enabled, ct)))))
+            .Produces<DomeFollowRequestDto>()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no dome connected the 409 problem carries the `reason` `dome-not-connected` (ADR 0022). A dome that cannot follow is a 409 without one.");
         dome.MapPost("/park", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.ParkAsync(key, ct)));
+            Results.Accepted(value: await svc.ParkAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         // §25.5.5 — the remaining dome motions (caps for all four already ride DomeCapabilitiesDto,
         // so the client gates each button on its cap). Same 202 + validation/connection mapping as Slew.
         dome.MapPost("/findhome", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.FindHomeAsync(key, ct)));
+            Results.Accepted(value: await svc.FindHomeAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         dome.MapPost("/abort", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.AbortSlewAsync(key, ct)));
+            Results.Accepted(value: await svc.AbortSlewAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         dome.MapPost("/setpark", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.SetParkAsync(key, ct)));
+            Results.Accepted(value: await svc.SetParkAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         dome.MapPost("/sync", async ([FromBody] DomeSlewRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.SyncToAzimuthAsync(request, key, ct)));
+            await CommandWithValueAsync(() => svc.SyncToAzimuthAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         dome.MapPost("/shutter/open", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.OpenShutterAsync(key, ct)));
+            Results.Accepted(value: await svc.OpenShutterAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
         dome.MapPost("/shutter/close", async ([FromHeader(Name = "Idempotency-Key")] string? key, IDomeService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.CloseShutterAsync(key, ct)));
+            Results.Accepted(value: await svc.CloseShutterAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.DomeNotConnected);
 
         // ─── Switch (multi-instance, addressed by Alpaca device number — the {n}) ───
         var sw = equipment.MapGroup("/switch");

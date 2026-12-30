@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
@@ -162,7 +163,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
                 "TargetAzimuthDeg must be in [0, 360).");
         }
         if (client is null) {
-            throw new InvalidOperationException("dome is not connected");
+            throw NoDomeConnected();
         }
         var target = request.TargetAzimuthDeg;
         StopFollowing("the dome was turned by hand");
@@ -223,11 +224,14 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     // range as Slew.
     public async Task<OperationAcceptedDto> SyncToAzimuthAsync(DomeSlewRequestDto request, string? idempotencyKey, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(request);
+        var client = _lifecycle.ConnectedDevice(); // first, as SlewAsync does: it throws when the daemon shuts down
         if (IsAzimuthOutOfRange(request.TargetAzimuthDeg)) {
             throw new ArgumentOutOfRangeException(nameof(request), request.TargetAzimuthDeg,
                 "TargetAzimuthDeg must be in [0, 360).");
         }
-        var client = RequireConnectedClient();
+        if (client is null) {
+            throw NoDomeConnected();
+        }
         var target = request.TargetAzimuthDeg;
         await Task.Run(() => Send(client, c => c.SyncToAzimuth(target)), CancellationToken.None).ConfigureAwait(false);
         _lifecycle.RequestRefresh();
@@ -236,8 +240,10 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
 
     private IDomeDevice RequireConnectedClient() {
         var client = _lifecycle.ConnectedDevice();
-        return client ?? throw new InvalidOperationException("dome is not connected");
+        return client ?? throw NoDomeConnected();
     }
+
+    internal static RefusalException NoDomeConnected() => new(RefusalCatalog.DomeNotConnected, NotConnectedReason);
 
     // Shared launcher for the four control ops: fire-and-forget the blocking ASCOM call on the
     // captured client, then refresh the cache so the read-back reflects the new motion immediately.

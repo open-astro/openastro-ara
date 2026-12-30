@@ -101,11 +101,12 @@ public sealed partial class DomeFollower : IDomeFollower, IHostedService, IDispo
         }
     }
 
-    /// <summary>Turn following on. Throws InvalidOperationException with the reason when it cannot.</summary>
+    /// <summary>Turn following on. Refused (ADR 0022) as <c>dome-not-connected</c> when no dome is connected; throws
+    /// InvalidOperationException with the reason when it cannot for another cause.</summary>
     public Task Start() {
         var dome = _dome.GetStatus();
         if (!dome.Connected) {
-            throw new InvalidOperationException("The dome is not connected.");
+            throw DomeService.NoDomeConnected();
         }
         if (dome.CanSetAzimuth is not { } can) {
             throw new InvalidOperationException("The dome has not said yet whether it can turn to an azimuth. Try again in a moment.");
