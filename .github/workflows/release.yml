@@ -1,15 +1,17 @@
 # Publish a GitHub Release for every version tag, and have the server package of that tag
 # released on apt (docs/RELEASES.md).
 #
-# A Release is the tag, its plain-language notes, the source and the ready-made Linux app:
+# A Release is the tag, its plain-language notes, the source and the ready-made apps:
 #   openastro-ara-<semver>-source.tar.gz      the source with every git submodule
 #                                             (scripts/source-archive.sh), with its
 #                                             .sha256. GitHub's own "Source code"
 #                                             links leave the submodules out.
 #   openastroara-client-<semver>-linux-x86_64.tar.gz
-#                                             the Linux app (packaging/client/build.sh),
-#                                             with its .sha256. It comes a little later
-#                                             than the rest: nothing waits for it.
+#                                             the Linux app (packaging/client/build.sh)
+#   openastroara-client-<semver>-windows-<x64 or arm64>-setup.exe
+#                                             the Windows installers
+#                                             (packaging/client/windows/build.ps1)
+# Each app has its .sha256. The apps come a little later than the rest: nothing waits for them.
 # The server package is not on it. It is published only on https://apt.openastro.net:
 # that repository builds its own from the tag.
 #
@@ -20,9 +22,11 @@
 #   publish   the GitHub Release, with the notes and the source tarball
 #   apt       starts the release run of the OpenAstro APT repository
 #   linux-app     builds the Linux app and tries it on each supported distro
+#   windows-app   builds the Windows installers and tries each on a computer of its kind
 #   publish-apps  adds the ready-made apps to the Release. It comes after publish, so an
-#                 app that does not build holds up neither the Release nor apt. "Re-run
-#                 failed jobs" then builds the app again and adds what is missing.
+#                 app that does not build holds up neither the Release nor apt, and it adds
+#                 the apps that did build. "Re-run failed jobs" then builds the missing app
+#                 again and adds it.
 #
 # A contract with that repository (open-astro/apt-openastro-net, build_debs.sh and
 # build_from_tag.sh; docs/RELEASES.md has the whole list): it releases a tag only when the
@@ -47,8 +51,8 @@
 #              section itself when there is no notes file.
 #
 # Dry run: `gh workflow run release.yml --ref <branch> -f tag=vX.Y.Z-beta.N`
-# runs build, package and linux-app from the branch's checkout and uploads the notes, the
-# source tarball and the app as run artifacts to look at (kept 1 day). Nothing is published.
+# runs build, package, linux-app and windows-app from the branch's checkout and uploads the
+# notes, the source tarball and the apps as run artifacts to look at (kept 1 day). Nothing is published.
 #
 # The write token exists only where it is used: `publish` and `publish-apps` (contents:
 # write, tag pushes only) work on the Release with the artifacts of the jobs before them
@@ -274,7 +278,7 @@ jobs:
         env:
           PRERELEASE: ${{ steps.tag.outputs.prerelease }}
         run: |
-          echo "Dry run for ${RELEASE_TAG} (prerelease=${PRERELEASE}): notes and tarball built (run artifact source-release). The package job builds the server package and tries it, and the linux-app job the Linux app (run artifact app-linux). Nothing is published."
+          echo "Dry run for ${RELEASE_TAG} (prerelease=${PRERELEASE}): notes and tarball built (run artifact source-release). The package job builds the server package and tries it, and the linux-app and windows-app jobs build and try the apps (run artifacts app-*). Nothing is published."
 
   package:
     name: Build the server package and install it on a clean Debian
@@ -495,12 +499,98 @@ jobs:
           if-no-files-found: error
           retention-days: 1  # only the publish-apps job in this run reads it; storage is billed
 
+  windows-app:
+    name: Build the Windows installer and try it (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          # Flutter builds a Windows app only for the kind of computer it runs on (#2398).
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      SEMVER: ${{ needs.build.outputs.semver }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Read pinned Flutter version
+        id: flutter-version
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < client/openastroara_client/.flutter-version)"
+          [ -n "${version}" ] || { echo "::error::client/openastroara_client/.flutter-version is empty"; exit 1; }
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Setup Flutter
+        if: matrix.arch == 'x64'
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc  # v2.24.0
+        with:
+          flutter-version: ${{ steps.flutter-version.outputs.version }}
+          channel: stable
+          cache: false  # a release takes nothing that another run left behind
+
+      - name: Setup Flutter (ARM64)
+        if: matrix.arch == 'arm64'
+        env:
+          VERSION: ${{ steps.flutter-version.outputs.version }}
+        run: packaging/client/windows/setup-flutter-arm64.sh "${VERSION}" "${RUNNER_TEMP}/flutter"
+
+      - name: Build the app
+        working-directory: client/openastroara_client
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build windows --release --dart-define=ARA_BUILD_DATE="$(date -u +%Y-%m-%d)"
+
+      # The same two steps as on each client pull request.
+      - name: Make the installer
+        shell: powershell
+        run: packaging\client\windows\build.ps1 "client\openastroara_client\build\windows\*\runner\Release" "$env:RUNNER_TEMP\installer"
+
+      - name: Install, start and uninstall the app
+        shell: pwsh
+        run: packaging\client\windows\try.ps1 "$env:RUNNER_TEMP\installer"
+
+      - name: Take the installer
+        run: |
+          set -euo pipefail
+          installer="openastroara-client-${SEMVER}-windows-${ARCH}-setup.exe"
+          mkdir app
+          mv "${RUNNER_TEMP}/installer/${installer}" app/
+          # Not the line of sha256sum itself: on Windows it has a * before the name.
+          checksum="$(sha256sum < "app/${installer}" | cut -d ' ' -f 1)"
+          echo "${checksum}  ${installer}" | tee "app/${installer}.sha256"
+
+      - name: Keep the installer for the publish-apps job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2 pinned per zizmor immutable-ref policy
+        with:
+          name: app-windows-${{ matrix.arch }}
+          path: app/
+          if-no-files-found: error
+          retention-days: 1  # only the publish-apps job in this run reads it; storage is billed
+
   publish-apps:
     name: Put the ready-made apps on the GitHub Release
     # After publish, which has checked that the Release was made from this commit. The apt
     # repository waits for publish alone, so nothing here can hold the server package up.
-    if: github.event_name == 'push'
-    needs: [publish, linux-app]
+    # An app that did not build does not hold the others up either.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.publish.result == 'success' }}
+    needs: [publish, linux-app, windows-app]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -82,13 +82,14 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_only_the_publish_jobs_can_write_and_only_on_a_tag_push(self):
         self.assertIn("\npermissions: {}\n", self.text)
-        self.assertEqual(job_ids(self.text), ["build", "package", "publish", "apt", "linux-app", "publish-apps"])
-        for job_id in ("build", "package", "linux-app"):
+        self.assertEqual(job_ids(self.text), ["build", "package", "publish", "apt", "linux-app", "windows-app", "publish-apps"])
+        for job_id in ("build", "package", "linux-app", "windows-app"):
             self.assertIn("    permissions:\n      contents: read\n", job(self.text, job_id))
             self.assertNotRegex(job(self.text, job_id), r"(?m)^\s+[a-z-]+: write")
         self.assertIn("    permissions: {}\n", job(self.text, "apt"))
-        for job_id in ("publish", "publish-apps"):
-            self.assertIn("    if: github.event_name == 'push'\n", job(self.text, job_id))
+        for job_id, on_a_tag in (("publish", "    if: github.event_name == 'push'\n"),
+                                 ("publish-apps", "    if: ${{ !cancelled() && github.event_name == 'push' && ")):
+            self.assertIn(on_a_tag, job(self.text, job_id))
             self.assertEqual(re.findall(r"(?m)^\s+(\S+): write", job(self.text, job_id)), ["contents"])
         # These run no repository code: no checkout, only the artifacts of the jobs before them.
         for job_id in ("publish", "publish-apps", "apt"):
@@ -146,7 +147,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
         # On a public repository anybody can download an artifact, so the package must not be one either.
         uploads = [name for job_id in job_ids(self.text) for name, step in self.steps[job_id].items()
                    if "actions/upload-artifact@" in step]
-        self.assertEqual(uploads, ["Keep the release files for the publish job", "Keep the app for the publish-apps job"])
+        self.assertEqual(uploads, ["Keep the release files for the publish job", "Keep the app for the publish-apps job",
+                                   "Keep the installer for the publish-apps job"])
         self.assertIn("          path: release/\n          if-no-files-found: error\n          retention-days: 1 ",
                       self.steps["build"][uploads[0]])
         for job_id in ("build", "publish", "publish-apps"):
@@ -295,7 +297,38 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def test_the_server_package_never_waits_for_an_app(self):
         for job_id in ("publish", "apt"):
             self.assertNotRegex(re.search(r"(?m)^    needs: .*$", job(self.text, job_id))[0], "app")
-        self.assertIn("    needs: [publish, linux-app]\n", job(self.text, "publish-apps"))
+
+    def test_an_app_that_did_not_build_does_not_hold_the_other_apps_up(self):
+        apps = job(self.text, "publish-apps")
+        self.assertIn("    needs: [publish, linux-app, windows-app]\n", apps)
+        # Without a status function a failed need skips the job.
+        self.assertIn("    if: ${{ !cancelled() && github.event_name == 'push' && needs.publish.result == 'success' }}\n", apps)
+        self.assertIn("          pattern: app-*\n", self.steps["publish-apps"]["Fetch the apps"])
+        self.assertIn("      fail-fast: false\n", job(self.text, "windows-app"))
+
+    def test_each_windows_installer_is_made_and_tried_on_its_kind_of_computer_before_it_is_kept(self):
+        windows, by_name = job(self.text, "windows-app"), self.steps["windows-app"]
+        self.assertEqual(re.findall(r"- arch: (\S+)\n\s+runner: (\S+)\n", windows),
+                         [("x64", "windows-latest"), ("arm64", "windows-11-arm")])
+        self.assertEqual(list(by_name)[-5:], ["Build the app", "Make the installer", "Install, start and uninstall the app",
+                                              "Take the installer", "Keep the installer for the publish-apps job"])
+        for name, script_name in (("Make the installer", "build"), ("Install, start and uninstall the app", "try")):
+            self.assertIn(f"run: packaging\\client\\windows\\{script_name}.ps1 ", by_name[name])
+        self.assertIn("          cache: false ", by_name["Setup Flutter"])
+        self.assertIn("          name: app-windows-${{ matrix.arch }}\n", by_name["Keep the installer for the publish-apps job"])
+
+    def test_the_windows_installer_gets_a_checksum_that_fits_it(self):
+        name = "openastroara-client-1.0.0-beta.1-windows-arm64-setup.exe"
+        for made, taken in ((name, True), (name.replace("arm64", "x64"), False)):
+            with self.subTest(made=made), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "installer").mkdir()
+                (Path(tmp) / "installer" / made).write_bytes(b"app")
+                r = self.run_step("Take the installer", tmp,
+                                  {"SEMVER": "1.0.0-beta.1", "ARCH": "arm64", "RUNNER_TEMP": tmp}, "windows-app")
+                self.assertEqual(r.returncode == 0, taken, r.stderr)
+                if taken:
+                    self.assertEqual({p.name: p.read_bytes() for p in (Path(tmp) / "app").iterdir()},
+                                     {name: b"app", name + ".sha256": f"{hashlib.sha256(b'app').hexdigest()}  {name}\n".encode()})
 
     def test_the_linux_app_is_checked_packed_and_started_before_it_is_kept(self):
         names = list(self.steps["linux-app"])
