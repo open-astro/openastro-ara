@@ -15,6 +15,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Services;
 
 namespace OpenAstroAra.Test {
@@ -66,6 +68,23 @@ namespace OpenAstroAra.Test {
             Assert.That(GuiderService.IsNewTarget(null, (1, 2)), Is.False);
             Assert.That(GuiderService.IsNewTarget((1, 2), null), Is.False);
             Assert.That(GuiderService.IsNewTarget((1, 2), (1, 3)), Is.True);
+        }
+
+        [TestCase(true, 5, 20, true)]
+        [TestCase(false, 5, 20, false)]
+        [TestCase(true, double.NaN, 20, false)]
+        [TestCase(true, 5, double.NaN, false)]
+        public void The_guider_takes_no_position_from_a_mount_that_gives_none(bool connected, double raHours, double decDeg, bool known) {
+            // #2436 — a 0 for a missing position read as the real place 0h/0°.
+            using var svc = NewService();
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(new TelescopeInfo {
+                Connected = connected, RightAscension = raHours, Declination = decDeg, SiderealTime = 23,
+            });
+            svc.ReadMountPositionFrom(() => mount.Object);
+
+            Assert.That(svc.MountRaDec!(), known ? Is.EqualTo((5.0, 20.0)) : Is.Null);
+            Assert.That(svc.MountPointing!(), known ? Is.EqualTo((20.0, -6.0)) : Is.Null, "Dec, and 6 h before the meridian");
         }
 
         [Test]

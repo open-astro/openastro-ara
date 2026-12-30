@@ -1571,6 +1571,46 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Null);
         }
 
+        // #2436 — a Celestron CGX looks for its home switches before it goes to the other side: for longer than the stall
+        // window it slews and has no position. The same position comes back, and then the mount goes to the target.
+        [Test]
+        public async Task A_flip_goes_through_on_a_mount_that_has_no_position_while_it_looks_for_home([Values] bool takesThePierSideWrite) {
+            var stallWindow = TimeSpan.FromSeconds(2);
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with {
+                MountCanSetPierSide = takesThePierSideWrite,
+                WatchdogStallWindow = stallWindow,
+                ReadsTheMountInTheBackground = true,
+            });
+            night.Mount.SlewsLookForHome = true;
+
+            await night.StartAsync();
+            await Poll.UntilAsync(() => Task.FromResult(night.Mount.Slewing), TimeSpan.FromSeconds(30), "the flip to start its slew", TimeSpan.FromMilliseconds(20));
+            await Task.Delay(stallWindow * 2);
+            Assert.That(night.Mount.Slewing, Is.True, "nobody stopped the search");
+            Assert.That(night.Telescope.GetInfo(), Has.Property("Slewing").True.And.Property("SideOfPier").EqualTo(PierSide.pierUnknown));
+            night.Mount.SlewsLookForHome = false;
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            Assert.That(night.Mount.Commands, Is.EqualTo(takesThePierSideWrite ? FlipWithPierSideWrite : FlipByGoToAlone));
+            Assert.That(night.Mount.MechanicalSide, Is.EqualTo(PierSide.pierEast));
+            Assert.That(night.Frames[^1].Side, Is.EqualTo(PierSide.pierEast), "the plan took its next pictures on the new side");
+            Assert.That(night.Notifications.Select(n => n.Title), Does.Not.Contain(FlipNightRig.FailedTitle));
+        }
+
+        [Test]
+        public async Task Stop_Mount_ends_a_flip_while_the_mount_looks_for_home() {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with { MountCanSetPierSide = false });
+            night.Mount.SlewsLookForHome = true;
+            await night.StartAsync();
+            await Poll.UntilAsync(() => Task.FromResult(night.Mount.Slewing), TimeSpan.FromSeconds(30), "the flip to start its slew", TimeSpan.FromMilliseconds(20));
+
+            await night.PressStopMountAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+
+            Assert.That(night.Mount.Slewing, Is.False);
+            Assert.That(night.Mount.Commands.Skip(FlipByGoToAlone.Length), Is.All.EqualTo("abortslew"), "stopped, and left where it is");
+        }
+
         // #2067 — a person presses Stop Mount at any moment of the flip: the mount stays, guiding stays off, and no clock runs whose
         // end would park the mount. The flip runs through the pause that Stop Mount asks for, so that pause does not hold it.
         [Test]

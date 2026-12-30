@@ -675,6 +675,32 @@ namespace OpenAstroAra.Test {
             Assert.That(published.Single().Message, Does.Contain("stalled"));
         }
 
+        // #2436 — a home search that does not end, and a link that drops during one.
+        [TestCase(true, "given no position")]
+        [TestCase(false, "dropped its connection")]
+        public async Task Watchdog_ends_a_slew_without_a_position(bool staysConnected, string reason) {
+            SetupProfile();
+            SetupSafety(Safety());
+            var slewing = false;
+            var looks = 0;
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = !slewing || staysConnected || ++looks < 3, TrackingEnabled = true, SideOfPier = PierSide.pierEast,
+                Slewing = slewing, RightAscension = slewing ? double.NaN : 5, Declination = slewing ? double.NaN : 20,
+            });
+            var neverCompletes = new TaskCompletionSource<bool>();
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => slewing = true).Returns(neverCompletes.Task);
+            telescope.Setup(t => t.StopSlew()).Callback(() => neverCompletes.TrySetCanceled());
+            var sut = CreateSafetySUT();
+            sut.WatchdogNoPositionLimit = staysConnected ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromMinutes(2);
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            telescope.Verify(t => t.StopSlew(), Times.Once);
+            Assert.That(published.Single().Message, Does.Contain(reason));
+        }
+
         [Test]
         public async Task Watchdog_aborts_on_the_hard_timeout_even_while_the_mount_is_moving() {
             SetupProfile();
