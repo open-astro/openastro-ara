@@ -40,6 +40,7 @@ namespace OpenAstroAra.Test {
         private static readonly int[] OnlyOne = [1];
         private static readonly int[] OnlyTwo = [2];
         private static readonly string[] OnlyBinOne = ["bin1"];
+        private static readonly string[] StopThenTwoFrames = ["stop", "frame", "frame"];
         private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
         /// <summary>A guider whose build ends when the test says so.</summary>
@@ -534,6 +535,42 @@ namespace OpenAstroAra.Test {
             Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.False);
             await claim.ReleaseAsync();
             Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.True);
+        }
+
+        // #2438 — a start of guiding that failed may leave the guider looping, and then it takes no single frame.
+        [Test]
+        public async Task The_light_check_stops_a_guide_camera_that_only_loops_before_its_first_frame() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var looping = 1;
+            var calls = new ConcurrentQueue<string>();
+            b.Fake.OnRpc("set_pa_session", _ => new JsonObject { ["active"] = true });
+            b.Fake.OnRpc("get_app_state", _ => Volatile.Read(ref looping) == 1 ? "Looping" : "Stopped");
+            b.Fake.OnRpc("stop_capture", request => {
+                calls.Enqueue("stop");
+                Volatile.Write(ref looping, 0);
+                _ = Task.Run(() => b.Fake.BroadcastAsync(PhdEvents.LoopingExposuresStopped()));
+                return 0;
+            });
+            b.Fake.OnRpc("capture_single_frame", request => {
+                calls.Enqueue("frame");
+                if (Volatile.Read(ref looping) == 1) {
+                    throw new InvalidOperationException("cannot capture single frame when capture is currently active");
+                }
+                _ = Task.Run(() => b.Fake.BroadcastAsync(new JsonObject {
+                    ["Event"] = "SingleFrameComplete", ["Timestamp"] = 0.0, ["Host"] = "g", ["Inst"] = 1, ["Success"] = true,
+                    ["Path"] = "/fake/guider/frame.fits", ["Filename"] = "frame.fits",
+                }));
+                return 0;
+            });
+            await b.Fake.BroadcastAsync(PhdEvents.AppState("Looping"));
+            var decoder = new Mock<IGuideFrameDecoder>();
+            decoder.Setup(d => d.Decode(It.IsAny<string>())).Returns((new ushort[] { 1, 2, 3, 4 }, 2, 2));
+            var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), decoder.Object, Mock.Of<IFlatDeviceService>(), b.Store);
+
+            var frames = await rig.LightSampleAsync(100, 1000, CancellationToken.None).WaitAsync(Patience);
+
+            Assert.That(frames.Width, Is.EqualTo(2));
+            Assert.That(calls, Is.EqualTo(StopThenTwoFrames));
         }
 
         [TestCase("cover_open", true, true)]
