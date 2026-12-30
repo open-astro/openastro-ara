@@ -3975,7 +3975,8 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 **Decision:**
 - `runtime.guide_scope_cap` (string or null) is `take_off` from a guide dark build that a person capped the scope for, until the guide camera sees light or the person says that the cap is off (`cap-off`). It is not set when Ara closed a cover itself. It is `still_on` when guiding did not start and the guide camera sees only black. It is kept in the profile, so a restart does not lose it.
-- Light is: stars or light in the light check of the guide darks, a start of guiding that worked, or a frame of the guide camera that Polar Align solved.
+- Light is: stars or light in the light check of the guide darks, in a frame of guide focus, or in the look after a start of guiding that failed. It is also a start of guiding that worked, and a frame of the guide camera that Polar Align solved.
+- `still_on` is not kept: after a restart of the daemon the value is `take_off` until the next start of guiding that fails on black.
 - Only black is: no star at all in an exposure of 1 s or more, and a level within half of one pixel's noise of the covered frame. That frame is taken at the end of the build with the new darks in use, because the guider takes its darks off each frame. The camera, gain and frame size must be the same. In any other case the answer is not known, and Ara does not ask.
 - When a start of guiding fails, and only while such a cap is known, the daemon takes the two frames of the light check. When they are black, the reason starts with "Is the cap still on the guide scope? The guide camera sees only black." and the guider's own reason follows. It does not refuse or end anything.
 - `sees_only_black` (bool) in the guide focus status says the same of the last frame.

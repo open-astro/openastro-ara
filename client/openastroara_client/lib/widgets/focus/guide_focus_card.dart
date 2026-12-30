@@ -150,7 +150,7 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
             const SizedBox(height: 16),
           ],
           // #2438 — while it runs, the readout asks.
-          if (!active && guider?.guideScopeCap != null) ...[
+          if (!active && (guider?.asksAboutCap ?? false)) ...[
             const GuideScopeCapNote(),
             const SizedBox(height: 16),
           ],

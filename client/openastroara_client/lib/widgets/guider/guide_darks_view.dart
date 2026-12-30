@@ -138,7 +138,7 @@ class _GuideScopeCapNoteState extends ConsumerState<GuideScopeCapNote> {
       guiderStatusProvider.select(
         (s) => switch (s.value) {
           final g? when g.asksIfCapIsOn => l10n.capStillOn,
-          final g? when g.isConnected && g.guideScopeCap != null =>
+          final g? when g.asksAboutCap =>
             l10n.capTakeOff,
           _ => null,
         },

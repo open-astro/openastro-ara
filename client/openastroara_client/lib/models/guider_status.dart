@@ -271,6 +271,9 @@ class GuiderStatus {
   /// The guider is there and its camera is not (#1871).
   bool get cameraGone => isConnected && guideCameraLost != null;
 
+  /// Ara asks about the cap from the guide darks (#2438).
+  bool get asksAboutCap => isConnected && guideScopeCap != null;
+
   /// Guiding did not start, perhaps because the cap is still on (#2438).
   bool get asksIfCapIsOn => isConnected && guideScopeCap == 'still_on';
 

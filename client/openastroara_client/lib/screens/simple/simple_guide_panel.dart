@@ -729,9 +729,9 @@ class _Sideways extends ConsumerWidget {
       if (tune.darksMissing) guideDarksMissingNow(l10n, ref),
     ];
     // #2438 — the cap from the guide darks: guiding needs it off.
-    final capped =
-        ref.watch(guiderStatusProvider.select((g) => g.value?.guideScopeCap)) !=
-        null;
+    final capped = ref.watch(
+      guiderStatusProvider.select((g) => g.value?.asksAboutCap ?? false),
+    );
     final warnings = notes.isEmpty && !capped
         ? null
         : PhoneGroup(
