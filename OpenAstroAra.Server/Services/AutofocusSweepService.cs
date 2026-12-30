@@ -215,7 +215,11 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         await _sweepGate.WaitAsync(token).ConfigureAwait(false);
         // Released whatever the run does, setup included: a leaked gate would hang every later autofocus.
         try {
-            return await RunGatedAsync(progress, token).ConfigureAwait(false);
+            var focused = await RunGatedAsync(progress, token).ConfigureAwait(false);
+            if (focused) {
+                _owedRestore = null; // Smart Focus could not put the focuser back, and the full sweep after it found the focus
+            }
+            return focused;
         } finally {
             _sweepGate.Release();
         }
@@ -243,6 +247,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         _exposure = settings.ExposureSeconds;
         _climbOver = false;
         _restoreLanding = null;
+        _owedRestore = null;
+        _used = NothingUsed;
         var startPosition = _focuser.GetPosition();
         var started = DateTimeOffset.UtcNow;
         var smartMode = _profiles.GetFocusCalibration() is not null;
@@ -360,7 +366,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 // enter the sweep moving down.
                 // Clamped: on a travel that holds the probes but not the overshoot above them, ClampSweepCentre
                 // can only keep the bottom probe inside it, and a focuser refuses a move past its MaxStep.
-                await _focuser.MoveToAsync((int)Math.Min((long)top + landing.Approach, travel.Max), token).ConfigureAwait(false);
+                await MoveFocuserAsync((int)Math.Min((long)top + landing.Approach, travel.Max), token).ConfigureAwait(false);
                 for (var i = 0; i <= settings.Steps * 2; i++) {
                     token.ThrowIfCancellationRequested();
                     var position = top - i * settings.StepSize;
@@ -373,7 +379,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                         MaxProgress = totalProbes,
                         ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
                     });
-                    var reached = await _focuser.MoveAndReadAsync(position, token).ConfigureAwait(false);
+                    var reached = await MoveFocuserAndReadAsync(position, token).ConfigureAwait(false);
                     var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
                     var result = _metric(frame, token);
                     var hfr = result.AverageHFR;
@@ -924,19 +930,23 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort restore boundary: a restore failure (device fault mid-recovery) must not mask the sweep's own failure/cancellation being reported. CA1031's log-and-recover boundary applies.")]
-    private async Task RestoreAsync(bool restore, int startPosition, CancellationToken ct = default) {
-        if (!restore) return;
+    private async Task<bool> RestoreAsync(bool restore, int startPosition, CancellationToken ct = default) {
+        if (!restore) return true;
         try {
             // From above, like every probe: a sweep ends below the start, and moved straight back up a focuser with
             // play stops short of it while its counter reads the start.
             if (_restoreLanding is { } landing) {
                 await LandFromAboveAsync(startPosition, landing, ct).ConfigureAwait(false);
             } else {
-                await _focuser.MoveToAsync(startPosition, ct).ConfigureAwait(false);
+                await MoveFocuserAsync(startPosition, ct).ConfigureAwait(false);
             }
+            _owedRestore = null;
             LogRestored(startPosition);
+            return true;
         } catch (Exception ex) {
+            OweRestore(startPosition);
             LogRestoreFailed(ex, startPosition);
+            return false;
         }
     }
 

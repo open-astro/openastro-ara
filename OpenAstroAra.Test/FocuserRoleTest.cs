@@ -83,6 +83,25 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_focuser_may_come_back_unless_nobody_connected_it_or_the_person_let_it_go() {
+            using var never = new FocuserService();
+            Assert.That(never.MayComeBack, Is.False);
+
+            using var device = new FakeFocuserDevice();
+            using var focuser = await ConnectAsync(device);
+            Assert.That(focuser.MayComeBack, Is.True);
+            await focuser.DisconnectAsync(null, CancellationToken.None);
+            await WaitForAsync(focuser, dto => dto is null or { State: EquipmentConnectionState.Disconnected });
+            Assert.That(focuser.MayComeBack, Is.False);
+
+            using var lost = new FocuserService { DeviceFactory = _ => throw new InvalidOperationException("not there") };
+            await lost.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto(
+                "foc-1", "Bench focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 11111, 0, false)), null, CancellationToken.None);
+            await WaitForAsync(lost, dto => dto is { State: EquipmentConnectionState.Error });
+            Assert.That(lost.MayComeBack, Is.True);
+        }
+
+        [Test]
         public async Task A_move_of_a_focuser_that_is_not_connected_is_refused() {
             using var svc = new FocuserService();
             foreach (var move in new Func<Task>[] {
