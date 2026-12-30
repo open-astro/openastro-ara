@@ -1397,13 +1397,21 @@ namespace OpenAstroAra.Test {
                 if (!all.IsSet) {
                     all.Signal();
                 }
-                if (!all.Wait(TimeSpan.FromSeconds(3))) {
+                if (alone.IsEmpty && !all.Wait(TimeSpan.FromSeconds(10))) { // once only, so a failure is told within Limit
                     alone.Enqueue(what);
                 }
             };
 
-            var now = await svc.ReadNowAsync(CancellationToken.None).WaitAsync(Limit);
-            device.OnRead = null;
+            // Each read holds a pool thread here. In the full run other tests hold them too, so the reads need more to start on.
+            ThreadPool.GetMinThreads(out var workers, out var ports);
+            ThreadPool.SetMinThreads(Math.Max(workers, 100), ports);
+            MountReading? now;
+            try {
+                now = await svc.ReadNowAsync(CancellationToken.None).WaitAsync(Limit);
+            } finally {
+                ThreadPool.SetMinThreads(workers, ports);
+                device.OnRead = null;
+            }
 
             Assert.That(alone, Is.Empty, "answered before the others were asked for");
             Assert.That(now, Is.Not.Null);
