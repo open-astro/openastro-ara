@@ -262,6 +262,8 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   count as a turn. Ara needs a centering or a **Rotate camera** picture to see a turn. It may calibrate once more when it
   cannot know how the camera stood at the calibration: the first time it sees the camera's angle, or when you put the
   camera on at another angle than last night.
+  Guiding that was on stops while you turn the camera. It starts again before the next light frame, also after a Skip, or
+  after Pause and Resume. It stays off after a Stop.
   A frame left at 0° does not ask, except for a mosaic: the target is then imaged at any camera angle.
   Plan (in Standard: the Run window) says before the start which targets need the camera turned.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,

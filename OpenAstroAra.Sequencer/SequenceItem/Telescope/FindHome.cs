@@ -17,6 +17,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Connections;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -54,6 +55,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            OwedGuiding.Forget(Parent);
             await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
             if (!await telescopeMediator.FindHome(progress, MoveAsker.Session, token)) {
                 throw EquipmentRefusedException.NotDone("The mount did not go to its home position", "mount", telescopeMediator.GetInfo().Connected);

@@ -125,7 +125,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 NextDawnOnly.End(this);
             }
             if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guider, Parent, progress, token);
+                await Guider.StartGuiding.RestartAfterSlew(guider, this, progress, token);
                 stoppedGuiding = false;
             }
         }
