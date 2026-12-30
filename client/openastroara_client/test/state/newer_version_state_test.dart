@@ -58,10 +58,30 @@ class _Device {
     return container;
   }
 
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 50));
+  /// Waits until the app does nothing more on the disk, however slow that is.
+  /// All else it does follows at once. It does not wait for a [slow] answer.
+  Future<void> settle() async {
+    final disk = store;
+    await pumpEventQueue();
+    while (disk is _Disk && disk.busy > 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      await pumpEventQueue();
+    }
+  }
 }
 
 String? _told(ProviderContainer app) => app.read(newerVersionProvider)?.display;
+
+/// The real file, that says when it is at work.
+class _Disk extends VersionNewsStore {
+  _Disk(Directory dir) : super(supportDir: () async => dir);
+  var busy = 0;
+  @override
+  Future<VersionNews?> change(VersionNews Function(VersionNews) update) {
+    busy++;
+    return super.change(update).whenComplete(() => busy--);
+  }
+}
 
 class _Memory extends VersionNewsStore {
   VersionNews kept = const VersionNews();
@@ -103,7 +123,7 @@ void main() {
     });
     // Each start reads the file again.
     Future<ProviderContainer> start() {
-      device.store = VersionNewsStore(supportDir: () async => dir);
+      device.store = _Disk(dir);
       return device.start();
     }
 
@@ -137,7 +157,7 @@ void main() {
       device.answer = {'0.9.0-beta.2'};
       await start();
       device.now = device.now.add(const Duration(days: 1));
-      device.store = VersionNewsStore(supportDir: () async => dir);
+      device.store = _Disk(dir);
       final answered = Completer<void>();
       device.slow = answered.future;
       final app = device.open();
