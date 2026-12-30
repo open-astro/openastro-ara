@@ -2057,7 +2057,7 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Reasoning:** the actions are named by the drivers that offer them (AlpacaBridge's ZWO EAF, ToupTek AAF and iOptron iEAF for `SetZero`, the Celestron focuser for the calibration set), and ADR 0003 rule 2 says to decide from what the driver lists, not its name. The refusals are state conflicts the client can explain, so they are 409, not 500. A zero or a calibration in the middle of a move would leave the reported position meaningless, so those wait; a stop must always get through.
 
-**Spec ref:** `FocuserService.SetZeroAsync`, `FocuserService.CalibrateAsync`, `FocuserService.AbortCalibrationAsync`, `FocuserService.ReadCalibration`, `EquipmentEndpoints.FocuserActionAsync`, `Contracts/EquipmentDtos.cs` (`FocuserCapabilitiesDto`, `FocuserStateDto`)
+**Spec ref:** `FocuserService.SetZeroAsync`, `FocuserService.CalibrateAsync`, `FocuserService.AbortCalibrationAsync`, `FocuserService.ReadCalibration`, `EquipmentEndpoints.StateConflictAs409Async`, `Contracts/EquipmentDtos.cs` (`FocuserCapabilitiesDto`, `FocuserStateDto`)
 
 ---
 
@@ -3804,6 +3804,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`CommandWithValueAsync`), `Services/FlatDeviceService.cs`; client `lib/services/refusal.dart`, `lib/util/friendly_error.dart`.
 
 **Related:** #2366, #1847, ADR 0022; tests `DeviceCommandAnswersTest`, `RefusalHandlerTest`, client `simple_flat_panel_window_test`, `equipment_flat_panel_test`.
+
+---
+
+## 2026-12-29 — A dome that is not connected is a 409 `dome-not-connected`, not a 500 (#2366)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/dome/slew`, `/sync`, `/follow`, `/park`, `/findhome`, `/abort`, `/setpark`, `/shutter/open` and `/shutter/close`; the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- With no dome connected each command answers 409 with the `reason` `dome-not-connected`. Nothing is sent. Before, the answer was a 500.
+- `/follow` with `enabled: true` answered a 409 without a `reason` for this. It now has the same `reason`. Its other 409 answers (the dome cannot turn to an azimuth or has not said yet, the geometry is not set) stay as they are, with the cause in `detail`. `enabled: false` is still a 200.
+- An azimuth that is not in [0, 360) on `/slew` or `/sync` is a 400 without a `reason`. Before, it was a 500. The azimuth is checked first, so it is a 400 with no dome connected too.
+- A daemon that shuts down still answers 5xx. `/follow` reads only the last status, so it never did.
+- The dome is the third device class of #2366, after the rotator and the flat panel.
+
+**Reasoning:** the same as for the rotator: the person only has to connect the dome.
+
+**Compatibility:** an app from before this change shows `detail`. An app from after it, on an older rig, still gets the 500.
+
+**Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`CommandWithValueAsync`, `StateConflictAs409Async`), `Services/DomeService.cs`, `Services/DomeFollower.cs`; client `lib/services/refusal.dart`, `lib/util/friendly_error.dart`.
+
+**Related:** #2366, #1847, ADR 0022; tests `DeviceCommandAnswersTest`, `RefusalHandlerTest`, client `simple_dome_window_test`, `equipment_dome_panel_test`.
 
 ---
 

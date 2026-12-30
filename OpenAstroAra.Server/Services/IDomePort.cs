@@ -35,6 +35,6 @@ public interface IDomePort : IDomeRole {
     DomeStatus GetStatus();
 
     /// <summary>Stops the dome and its shutter now; the same stop as <see cref="IDomeService.AbortSlewAsync"/>.</summary>
-    /// <exception cref="System.InvalidOperationException">The dome is not connected.</exception>
+    /// <exception cref="Contracts.Refusals.RefusalException">The dome is not connected.</exception>
     Task<OperationAcceptedDto> AbortSlewAsync(string? idempotencyKey, CancellationToken ct);
 }

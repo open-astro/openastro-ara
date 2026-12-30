@@ -14004,6 +14004,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No flat panel is connected. Connect it, then try again.';
 
   @override
+  String get refusalDomeNotConnected =>
+      'No dome is connected. Connect it, then try again.';
+
+  @override
   String get deviceTargetShort => 'Target';
 
   @override

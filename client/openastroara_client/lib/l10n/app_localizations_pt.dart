@@ -14004,6 +14004,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'No flat panel is connected. Connect it, then try again.';
 
   @override
+  String get refusalDomeNotConnected =>
+      'No dome is connected. Connect it, then try again.';
+
+  @override
   String get deviceTargetShort => 'Target';
 
   @override
@@ -29150,6 +29154,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalFlatPanelNotConnected =>
       'Nenhum painel de flat está conectado. Conecte-o e tente de novo.';
+
+  @override
+  String get refusalDomeNotConnected =>
+      'Nenhuma cúpula está conectada. Conecte-a e tente de novo.';
 
   @override
   String get deviceTargetShort => 'Alvo';

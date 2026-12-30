@@ -3725,6 +3725,7 @@
   "refusalRotatorAngleUnreadable": "O rotador não informa para onde aponta, então o Ara não consegue mantê-lo dentro dos seus limites. Conecte-o de novo e tente outra vez.",
   "refusalRotatorNotConnected": "Nenhum rotador está conectado. Conecte-o e tente de novo.",
   "refusalFlatPanelNotConnected": "Nenhum painel de flat está conectado. Conecte-o e tente de novo.",
+  "refusalDomeNotConnected": "Nenhuma cúpula está conectada. Conecte-a e tente de novo.",
   "deviceTargetShort": "Alvo",
   "deviceRefocusInPlans": "Refocar nos planos",
   "deviceKeepSharp": "Manter nítido",

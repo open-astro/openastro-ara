@@ -22469,6 +22469,12 @@ abstract class AppLocalizations {
   /// **'No flat panel is connected. Connect it, then try again.'**
   String get refusalFlatPanelNotConnected;
 
+  /// Refusal (dome-not-connected, #2366): the dome was to move, stop, sync, store its park position or start to follow the mount, with no dome connected
+  ///
+  /// In en, this message translates to:
+  /// **'No dome is connected. Connect it, then try again.'**
+  String get refusalDomeNotConnected;
+
   /// Camera panel on a sideways phone: the cooler's target temperature, beside its slider
   ///
   /// In en, this message translates to:

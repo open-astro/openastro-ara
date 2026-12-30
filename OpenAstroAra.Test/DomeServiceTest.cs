@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
@@ -92,10 +93,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void SlewAsync_when_not_connected_throws_InvalidOperation() {
+        public async Task Every_command_when_not_connected_is_refused() {
             using var svc = new DomeService();
-            Assert.Throws<InvalidOperationException>(
-                () => { _ = svc.SlewAsync(new DomeSlewRequestDto(180), null, CancellationToken.None); });
+            foreach (var (name, command) in new (string, Func<Task>)[] {
+                (nameof(svc.SlewAsync), () => svc.SlewAsync(new DomeSlewRequestDto(180), null, CancellationToken.None)),
+                (nameof(svc.ParkAsync), () => svc.ParkAsync(null, CancellationToken.None)),
+                (nameof(svc.OpenShutterAsync), () => svc.OpenShutterAsync(null, CancellationToken.None)),
+                (nameof(svc.CloseShutterAsync), () => svc.CloseShutterAsync(null, CancellationToken.None)),
+                (nameof(svc.FindHomeAsync), () => svc.FindHomeAsync(null, CancellationToken.None)),
+                (nameof(svc.AbortSlewAsync), () => svc.AbortSlewAsync(null, CancellationToken.None)),
+                (nameof(svc.SetParkAsync), () => svc.SetParkAsync(null, CancellationToken.None)),
+                (nameof(svc.SyncToAzimuthAsync), () => svc.SyncToAzimuthAsync(new DomeSlewRequestDto(180), null, CancellationToken.None)),
+            }) {
+                var refusal = await Assert.ThrowsAsync<RefusalException>(async () => await command(), name);
+                Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.DomeNotConnected), name);
+            }
         }
 
         [Test]
@@ -109,57 +121,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void ParkAsync_when_not_connected_throws_InvalidOperation() {
-            using var svc = new DomeService();
-            Assert.Throws<InvalidOperationException>(
-                () => { _ = svc.ParkAsync(null, CancellationToken.None); });
-        }
-
-        [Test]
-        public void OpenShutterAsync_when_not_connected_throws_InvalidOperation() {
-            using var svc = new DomeService();
-            Assert.Throws<InvalidOperationException>(
-                () => { _ = svc.OpenShutterAsync(null, CancellationToken.None); });
-        }
-
-        [Test]
-        public void CloseShutterAsync_when_not_connected_throws_InvalidOperation() {
-            using var svc = new DomeService();
-            Assert.Throws<InvalidOperationException>(
-                () => { _ = svc.CloseShutterAsync(null, CancellationToken.None); });
-        }
-
-        [Test]
-        public async Task FindHomeAsync_when_not_connected_throws_InvalidOperation() {
-            using var svc = new DomeService();
-            Assert.Throws<InvalidOperationException>(
-                () => { _ = svc.FindHomeAsync(null, CancellationToken.None); });
-        }
-
-        [Test]
-        public async Task AbortSlewAsync_when_not_connected_throws_InvalidOperation() {
-            using var svc = new DomeService();
-            // Async method — the connected check throws via the returned task.
-            await Assert.ThrowsAsync<InvalidOperationException>(
-                () => svc.AbortSlewAsync(null, CancellationToken.None));
-        }
-
-        [Test]
-        public async Task SetParkAsync_when_not_connected_throws_InvalidOperation() {
-            using var svc = new DomeService();
-            await Assert.ThrowsAsync<InvalidOperationException>(
-                () => svc.SetParkAsync(null, CancellationToken.None));
-        }
-
-        [Test]
         public async Task SyncToAzimuthAsync_validates_range_before_the_connected_check() {
             using var svc = new DomeService();
-            // Same [0, 360) rule and precedence as SlewAsync: a bad azimuth is a 400
-            // even while disconnected; a good azimuth on a disconnected dome is a 409.
+            // Same [0, 360) rule and precedence as SlewAsync: a bad azimuth is a 400 even while disconnected.
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
                 () => svc.SyncToAzimuthAsync(new DomeSlewRequestDto(360), null, CancellationToken.None));
-            await Assert.ThrowsAsync<InvalidOperationException>(
-                () => svc.SyncToAzimuthAsync(new DomeSlewRequestDto(180), null, CancellationToken.None));
         }
 
         [Test]

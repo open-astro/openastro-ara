@@ -319,6 +319,7 @@ public interface IDomeService {
     /// InvalidOperationException (→ 409) while Connecting/Connected: disconnect first, so a removal
     /// on live hardware is always an explicit two-step.</summary>
     Task<bool> ForgetAsync(CancellationToken ct);
+    // Every command below is refused (ADR 0022) as dome-not-connected when no dome is connected.
     Task<OperationAcceptedDto> SlewAsync(DomeSlewRequestDto request, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> ParkAsync(string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> OpenShutterAsync(string? idempotencyKey, CancellationToken ct);
@@ -330,7 +331,8 @@ public interface IDomeService {
     Task<OperationAcceptedDto> SyncToAzimuthAsync(DomeSlewRequestDto request, string? idempotencyKey, CancellationToken ct);
 
     /// <summary>#1689 — turn "the dome follows the mount" on or off; returns the resulting state.
-    /// Throws InvalidOperationException (→ 409) with the reason when it cannot be turned on.</summary>
+    /// Throws InvalidOperationException (→ 409) with the reason when it cannot be turned on for another cause than a dome
+    /// that is not connected.</summary>
     Task<bool> SetFollowingAsync(bool enabled, CancellationToken ct);
 }
 

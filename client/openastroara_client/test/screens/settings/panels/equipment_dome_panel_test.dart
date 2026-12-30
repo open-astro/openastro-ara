@@ -20,6 +20,7 @@ import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/widgets/settings/section_load_state.dart';
 
 import '../../../support/fake_section_rig.dart';
+import '../../../support/refused_answer.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
@@ -65,6 +66,9 @@ class _FakeDomeApi implements EquipmentDeviceClient<DomeStatus> {
   _FakeDomeApi(this.status);
   DomeStatus? status;
   final List<String> calls = [];
+
+  /// What a refused command throws; null: every command is taken.
+  Object? refusal;
   @override
   Future<DomeStatus?> getStatus() async => status;
   @override
@@ -73,10 +77,13 @@ class _FakeDomeApi implements EquipmentDeviceClient<DomeStatus> {
   @override
   Future<void> disconnect() async => calls.add('disconnect');
   @override
-  Future<void> command(String subpath, [Map<String, dynamic>? body]) async =>
-      calls.add(
-        'command:$subpath:${body?['target_azimuth_deg'] ?? body?['enabled']}',
-      );
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    calls.add(
+      'command:$subpath:${body?['target_azimuth_deg'] ?? body?['enabled']}',
+    );
+    if (refusal case final refusal?) throw refusal;
+  }
+
   @override
   void close() {}
 }
@@ -409,6 +416,37 @@ void main() {
     );
     expect(find.text('Geometria'), findsOneWidget);
   });
+
+  testWidgets(
+    'a command the rig refuses because no dome is connected says so in Brazilian Portuguese (#2366)',
+    (tester) async {
+      for (final (command, act) in [
+        (
+          'shutter/open',
+          find.widgetWithText(OutlinedButton, 'Abrir a janela'),
+        ),
+        ('park', find.widgetWithText(OutlinedButton, 'Estacionar')),
+        ('follow', find.byType(Switch).at(1)),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        final api = await _pump(
+          tester,
+          _status(),
+          profile: _FakeProfileApi(const DomeSettings()),
+          locale: const Locale('pt', 'BR'),
+        );
+        api.refusal = refusedAnswer('dome-not-connected');
+        await tester.tap(act);
+        await tester.pumpAndSettle();
+        expect(api.calls.single, startsWith('command:$command:'));
+        expect(
+          find.textContaining('Nenhuma cúpula está conectada. Conecte-a'),
+          findsOneWidget,
+          reason: command,
+        );
+      }
+    },
+  );
 
   testWidgets('no device connected shows the empty state + Connect…', (
     tester,
