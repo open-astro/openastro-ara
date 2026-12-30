@@ -307,6 +307,17 @@ set. The apt repository also looks for new releases by itself every few hours, s
 when the start is skipped or fails, the package only arrives later. Do not tag
 again for it.
 
+### The Windows installers of the app
+
+`packaging/client/windows/build.ps1` makes the installer
+`openastroara-client-<semver>-windows-x64-setup.exe`, or `-arm64-`, from a release build
+([RUNNING.md](RUNNING.md#windows)). CI makes and tries both on each client pull request and throws
+them away. Nothing publishes them yet (#2400).
+
+They are not signed, so Windows SmartScreen warns the person who starts one. To sign, set
+`ARA_SIGN_COMMAND` before the script runs; its first lines say how. That one setting covers the
+app, the installer and the uninstaller.
+
 ### The Linux packages of the app
 
 `packaging/client/build.sh` makes a tarball, a `.deb`, a `.rpm` and an Arch package of the

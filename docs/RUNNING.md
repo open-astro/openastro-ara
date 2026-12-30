@@ -444,10 +444,28 @@ flutter run -d windows            # dev
 flutter build windows --release   # ships from build/windows/x64/runner/Release/
 ```
 
+On a Windows computer with an ARM64 processor the build is for ARM64 and ships from
+`build/windows/arm64/runner/Release/`. It also needs the Visual Studio component **C++ ATL for
+latest build tools (ARM64/ARM64EC)**.
+
 The planetarium renders through the **Edge WebView2** runtime, preinstalled on
 Windows 11. If a run complains it's missing (some Windows 10 / stripped images),
 install the "Evergreen Standalone Installer" from
-<https://developer.microsoft.com/microsoft-edge/webview2/>.
+<https://developer.microsoft.com/microsoft-edge/webview2/>. The installer below does that by itself.
+
+**Installer** (#2398): `packaging/client/windows/build.ps1` makes one from a release build, for the
+same kind of processor. It needs Python and [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\client\windows\build.ps1 client\openastroara_client\build\windows\x64\runner\Release dist
+```
+
+It installs for one person in `%LOCALAPPDATA%\Programs\OpenAstro Ara`, without admin rights. It
+brings the Visual C++ runtime, and gets WebView2 from Microsoft when the computer has none (that
+needs the internet). The uninstaller keeps the settings. CI makes the x64 and the ARM64 installer
+on each client pull request, installs each on a runner of its kind, sees that the app stays up
+(`try.ps1` in the same folder) and throws them away.
 
 ---
 
