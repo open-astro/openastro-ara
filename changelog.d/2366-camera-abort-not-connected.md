@@ -1,0 +1,2 @@
+### Fixed (camera)
+- **Cancel with no camera connected names the camera, not an error of the rig** (#2366): when the Cancel of an exposure reached the rig after the camera was gone, Ara said "Your rig hit an error. Support → Logs has the details." Now it says that no camera is connected and to connect one, in English and in Brazilian Portuguese. The cooler, the readout mode and Live View say the same. For a script: `camera/exposure/abort` answers 409 with the `reason` `no-camera`. It was a 500.

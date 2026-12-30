@@ -361,13 +361,21 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `no-camera` (ADR 0022).
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/camera/cooler:
     post:
       tags:
         - Equipment
+      description: With no camera connected the 409 problem carries the `reason` `no-camera` (ADR 0022). A camera that cannot do it is a 409 without one.
       requestBody:
         content:
           application/json:
@@ -375,12 +383,19 @@ paths:
               $ref: '#/components/schemas/CameraCoolerRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/camera/readoutmode:
     post:
       tags:
         - Equipment
+      description: With no camera connected the 409 problem carries the `reason` `no-camera` (ADR 0022). A camera without readout modes is a 409 without one.
       requestBody:
         content:
           application/json:
@@ -388,12 +403,25 @@ paths:
               $ref: '#/components/schemas/CameraReadoutModeRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/camera/liveview/start:
     post:
       tags:
         - Equipment
+      description: 'With no camera connected the 409 problem carries the `reason` `no-camera` (ADR 0022). A Live View that runs already, or a camera that cannot do it, is a 409 without one.'
       requestBody:
         content:
           application/json:
@@ -401,8 +429,20 @@ paths:
               $ref: '#/components/schemas/LiveViewStartRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/camera/liveview/stop:
     post:
       tags:

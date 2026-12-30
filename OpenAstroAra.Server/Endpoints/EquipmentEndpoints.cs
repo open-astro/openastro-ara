@@ -341,18 +341,20 @@ public static partial class EquipmentEndpoints {
             .ProducesProblem(StatusCodes.Status409Conflict);
         camera.MapPost("/exposure/abort", async (ICameraService svc, CancellationToken ct) => {
             await svc.AbortExposureAsync(ct); return Results.Accepted();
-        });
-        camera.MapPost("/cooler", async ([FromBody] CameraCoolerRequestDto request, ICameraService svc, CancellationToken ct) => {
-            try {
+        })
+            .Produces(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.NoCamera);
+        camera.MapPost("/cooler", async ([FromBody] CameraCoolerRequestDto request, ICameraService svc, CancellationToken ct) =>
+            // Capability gates (no cooler / no TEC set-point) + device write
+            // failures map to a clean 409 with the reason — never a 500, which
+            // would bypass CORS and read in browsers as a network error.
+            await StateConflictAs409Async(async () => {
                 await svc.SetCoolerAsync(request.Enabled, request.TargetTemperatureC, ct);
                 return Results.Accepted();
-            } catch (System.InvalidOperationException ex) {
-                // Capability gates (no cooler / no TEC set-point) + device write
-                // failures map to a clean 409 with the reason — never a 500, which
-                // would bypass CORS and read in browsers as a network error.
-                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
-            }
-        });
+            }))
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no camera connected the 409 problem carries the `reason` `no-camera` (ADR 0022). A camera that cannot do it is a 409 without one.");
         // §25.5.5 — readout-mode selection (index into caps.readout_modes, driver order).
         camera.MapPost("/readoutmode", async ([FromBody] CameraReadoutModeRequestDto request, ICameraService svc, CancellationToken ct) => {
             try {
@@ -360,11 +362,16 @@ public static partial class EquipmentEndpoints {
                 return Results.Accepted();
             } catch (System.ArgumentOutOfRangeException ex) {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            } catch (System.InvalidOperationException ex) {
-                // Not connected, or the camera reports no readout modes.
+            } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
+                // The camera reports no readout modes. Not StateConflictAs409Async: a disconnect in the middle of
+                // the call disposes the client the service reads from, and that is a 409 too, not a fault of the daemon.
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
             }
-        });
+        })
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no camera connected the 409 problem carries the `reason` `no-camera` (ADR 0022). A camera without readout modes is a 409 without one.");
         // §64 Live View — short-exposure framing/focus loop (no catalog write).
         camera.MapPost("/liveview/start", async ([FromBody] LiveViewStartRequestDto request, ICameraService svc, CancellationToken ct) => {
             try {
@@ -373,11 +380,16 @@ public static partial class EquipmentEndpoints {
             } catch (ArgumentException ex) {
                 // Invalid exposure/binning request.
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-            } catch (InvalidOperationException ex) {
-                // Not connected, already running, or an incompatible (tri-colour) sensor.
+            } catch (InvalidOperationException ex) when (ex is not RefusalException) {
+                // Already running, or an incompatible (tri-colour) sensor. Or, as for the readout mode, a disconnect
+                // that disposes the client while the service reads the sensor type.
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
             }
-        });
+        })
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no camera connected the 409 problem carries the `reason` `no-camera` (ADR 0022). A Live View that runs already, or a camera that cannot do it, is a 409 without one.");
         camera.MapPost("/liveview/stop", async (ICameraService svc) => {
             // 204, not 202: StopLiveViewAsync awaits the loop fully draining before returning, so the
             // stop is confirmed complete by the time this responds (unlike /start, which is async).
