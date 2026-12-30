@@ -3849,6 +3849,26 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-29 — Camera commands with no camera connected are a 409 `no-camera` (#2366)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/camera/exposure/abort`, `/cooler`, `/readoutmode` and `/liveview/start`. No new routes and no new `reason`.
+
+**Decision:**
+- With no camera connected `/exposure/abort` answers 409 with the `reason` `no-camera`, which `/exposure` has already. Nothing is sent. Before, the answer was a 500.
+- `/cooler`, `/readoutmode` and `/liveview/start` ask the same check of the camera. They answered a 409 without a `reason` for this, and now have the same `reason`. Their other 409 and 400 answers stay as they are.
+- `/exposure/abort` still answers 5xx when the daemon shuts down or the driver does not take the stop. `/cooler` answers 5xx when the daemon shuts down too; before, it was a 409. `/readoutmode` and `/liveview/start` keep a 409 for that, because they cannot tell it from a camera that disconnects in the middle of the command.
+- The camera is the fifth and last device class of #2366. The routes of the mount belong to #1847.
+
+**Reasoning:** the same as for the rotator: the person only has to connect the camera. The cause is the one that a new exposure gives, so the app has the words for it.
+
+**Compatibility:** an app from before this change knows the `reason` already and shows its own words for it. An app from after it, on an older rig, still gets the 500.
+
+**Spec ref:** `Endpoints/EquipmentEndpoints.cs` (`StateConflictAs409Async`), `Services/CameraService.cs` (`RequireConnectedClient`); client `lib/util/friendly_error.dart`.
+
+**Related:** #2366, #1847, ADR 0022; tests `DeviceCommandAnswersTest`, `CameraServiceTest`, `CameraServiceLiveViewTest`, client `imaging_actions_notify_test`.
+
+---
+
 ## 2026-12-29 — The stop before the meridian comes again after a start or a Resume, and a camera question that is over (#2344)
 
 **Endpoint(s) or area:** the events `telescope.limit_reached` and `sequence.paused`, `GET /api/v1/notifications`. No new routes, keys or events.

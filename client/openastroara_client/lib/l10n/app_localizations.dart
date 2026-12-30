@@ -16655,7 +16655,7 @@ abstract class AppLocalizations {
   /// **'Try again'**
   String get bestRetry;
 
-  /// Refusal (no-camera): the daemon has no camera to take the frame with
+  /// Refusal (no-camera): the daemon has no camera to take the frame with, to stop the exposure of, or to cool
   ///
   /// In en, this message translates to:
   /// **'No camera is connected. Connect one in Camera settings, then try again.'**

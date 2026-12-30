@@ -75,6 +75,10 @@ namespace OpenAstroAra.Test {
         [TestCase("focuser/setzero", null, "focuser-not-connected", "No focuser is connected")]
         [TestCase("focuser/calibrate", null, "focuser-not-connected", "No focuser is connected")]
         [TestCase("focuser/calibrate/abort", null, "focuser-not-connected", "No focuser is connected")]
+        [TestCase("camera/exposure/abort", null, "no-camera", "No camera is connected")]
+        [TestCase("camera/cooler", """{"enabled":true,"target_temperature_c":-10}""", "no-camera", "No camera is connected")]
+        [TestCase("camera/readoutmode", """{"mode_index":0}""", "no-camera", "No camera is connected")]
+        [TestCase("camera/liveview/start", """{"exposure_sec":1}""", "no-camera", "No camera is connected")]
         public async Task A_command_to_a_device_that_is_not_connected_answers_its_reason_and_a_human_title(
                 string command, string? json, string reason, string title) {
             var (status, body) = await PostAsync(http, command, json);
@@ -124,6 +128,29 @@ namespace OpenAstroAra.Test {
             Assert.That(problem.RootElement.TryGetProperty("reason", out _), Is.False, body);
         }
 
+        /// <summary>A disconnect disposes the camera's client under a call that still reads from it. That is the state of the
+        /// camera, not a daemon that shuts down.</summary>
+        [TestCase("camera/readoutmode", """{"mode_index":0}""")]
+        [TestCase("camera/liveview/start", """{"exposure_sec":1}""")]
+        public async Task A_camera_that_disconnects_in_the_middle_of_a_command_is_a_409(string command, string json) {
+            using var camera = new FakeCameraDevice();
+            using var bench = new AraHost();
+            using var rig = bench.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+                s.AddSingleton(_ => new CameraService { DeviceFactory = _ => camera, RefreshPeriod = TimeSpan.FromMilliseconds(50) })));
+            using var client = rig.CreateClient();
+            var svc = rig.Services.GetRequiredService<CameraService>();
+            await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("bench", "Bench Camera", DeviceType.Camera, "127.0.0.1", "127.0.0.1", 1, 0, false)), null, CancellationToken.None);
+            for (var i = 0; i < 200 && !svc.IsCleanlyConnected; i++) {
+                await Task.Delay(25);
+            }
+            camera.OnReadoutModeWrite = _ => throw new ObjectDisposedException(nameof(camera));
+            camera.OnSensorTypeRead = () => throw new ObjectDisposedException(nameof(camera));
+
+            var (status, body) = await PostAsync(client, command, json);
+
+            Assert.That(status, Is.EqualTo(409), body);
+        }
+
         /// <summary>The test server hands on what no route and no handler answered; Kestrel makes the 500 of it.</summary>
         [Test]
         public async Task A_command_while_the_daemon_shuts_down_stays_a_fault() {
@@ -133,6 +160,7 @@ namespace OpenAstroAra.Test {
             ((IDisposable)stopping.Services.GetRequiredService<IFlatDeviceService>()).Dispose();
             stopping.Services.GetRequiredService<DomeService>().Dispose();
             stopping.Services.GetRequiredService<FocuserService>().Dispose();
+            stopping.Services.GetRequiredService<CameraService>().Dispose();
 
             foreach (var (command, json) in new (string, string?)[] {
                 ("rotator/move", """{"target_angle_deg":360}"""),
@@ -153,6 +181,8 @@ namespace OpenAstroAra.Test {
                 ("focuser/setzero", null),
                 ("focuser/calibrate", null),
                 ("focuser/calibrate/abort", null),
+                ("camera/exposure/abort", null),
+                ("camera/cooler", """{"enabled":true,"target_temperature_c":-10}"""),
             }) {
                 await Assert.ThrowsAsync<ObjectDisposedException>(() => PostAsync(client, command, json), command);
             }

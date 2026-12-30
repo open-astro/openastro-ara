@@ -153,16 +153,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task AbortExposureAsync_when_not_connected_throws_InvalidOperation() {
+        public async Task AbortExposureAsync_when_not_connected_is_refused() {
             using var svc = new CameraService();
             // Async method: the guard surfaces on the returned Task.
-            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.AbortExposureAsync(CancellationToken.None));
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => svc.AbortExposureAsync(CancellationToken.None));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.NoCamera));
         }
 
         [Test]
-        public async Task SetReadoutModeAsync_when_not_connected_throws_InvalidOperation() {
+        public async Task SetReadoutModeAsync_when_not_connected_is_refused() {
             using var svc = new CameraService();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SetReadoutModeAsync(0, CancellationToken.None));
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => svc.SetReadoutModeAsync(0, CancellationToken.None));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.NoCamera));
         }
 
         [Test]

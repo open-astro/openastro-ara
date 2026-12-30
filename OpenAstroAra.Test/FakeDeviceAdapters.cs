@@ -418,7 +418,9 @@ namespace OpenAstroAra.Test {
         public int StartY { get; set; }
         public bool ImageReady => HoldsImage;
         public object ImageArray => throw new InvalidOperationException("the fake camera holds no image");
-        public SensorType SensorType => SensorType.Monochrome;
+        /// <summary>Runs inside a read of the sensor type (or throws from it).</summary>
+        public volatile Action? OnSensorTypeRead;
+        public SensorType SensorType { get { OnSensorTypeRead?.Invoke(); return SensorType.Monochrome; } }
         public int CameraXSize { get; set; } = 100;
         public int CameraYSize => 100;
         public double PixelSizeX => 3.76;

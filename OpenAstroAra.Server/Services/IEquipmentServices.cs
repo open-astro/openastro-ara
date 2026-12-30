@@ -72,6 +72,8 @@ public interface ICameraService {
     /// on live hardware is always an explicit two-step.</summary>
     Task<bool> ForgetAsync(CancellationToken ct);
     Task<ExposureResponseDto> StartExposureAsync(ExposureRequestDto request, string? idempotencyKey, CancellationToken ct);
+    /// <summary>Stop the exposure now. Refused (ADR 0022) as <c>no-camera</c> when not connected, as the cooler, the
+    /// readout mode and the start of Live View are.</summary>
     Task AbortExposureAsync(CancellationToken ct);
     Task SetCoolerAsync(bool enabled, double? targetTemperatureC, CancellationToken ct);
 

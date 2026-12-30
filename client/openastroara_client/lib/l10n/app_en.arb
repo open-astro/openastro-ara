@@ -12255,7 +12255,7 @@
     "description": "Error action"
   },
   "refusalNoCamera": "No camera is connected. Connect one in Camera settings, then try again.",
-  "@refusalNoCamera": {"description": "Refusal (no-camera): the daemon has no camera to take the frame with"},
+  "@refusalNoCamera": {"description": "Refusal (no-camera): the daemon has no camera to take the frame with, to stop the exposure of, or to cool"},
   "refusalCameraBusy": "The camera is busy with an exposure. Try again once it has read out.",
   "@refusalCameraBusy": {"description": "Refusal (camera-busy): another exposure holds the camera"},
   "refusalGateStuck": "The camera is stuck mid-capture. Restart Ara on your rig to clear it.",

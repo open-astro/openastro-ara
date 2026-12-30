@@ -418,7 +418,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         }
         var manualImageType = NormalizeManualImageType(request.ImageType);
         if (client is null) {
-            throw new RefusalException(RefusalCatalog.NoCamera, "camera is not connected");
+            throw NoCameraConnected();
         }
         if (_frames is null) {
             throw new RefusalException(RefusalCatalog.FrameCatalogUnavailable, "frame catalog is not configured; captures cannot be stored");
@@ -2384,8 +2384,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
 
     private ICameraDevice RequireConnectedClient() {
         ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
-        return _lifecycle.Live ?? throw new InvalidOperationException("camera is not connected");
+        return _lifecycle.Live ?? throw NoCameraConnected();
     }
+
+    private static RefusalException NoCameraConnected() => new(RefusalCatalog.NoCamera, "camera is not connected");
 
     // §42.4 — op-channel fault publish for capture failures: snapshot the device under the gate,
     // publish off-lock. A fault may only be blamed on the LIVE client — a capture whose client was
