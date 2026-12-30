@@ -104,9 +104,9 @@ _Avoid_: retry (for the whole attempt)
 
 ### Presentations
 
-**Standard**:
+**Standard Mode**:
 The NINA-like presentation of the app, with every option in view. It is the default. The code calls it `full`.
-_Avoid_: Full UI, Advanced Mode, NINA Mode, Classic Mode
+_Avoid_: Full UI, Full, Advanced Mode, NINA Mode, Classic Mode
 
 **Simple Mode**:
 The ASIAir-like presentation of the same app, which hides options without removing them or changing their values.

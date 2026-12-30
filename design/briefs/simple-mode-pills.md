@@ -28,7 +28,7 @@ Decided on the mock (2026-11-02, option A, one line): the corners are re-dealt.
 
 ## What switches in phase A
 
-Simple Mode only. One call (`userNotifier(context)`) shows a pill in Simple Mode and today's snackbar in the full UI, so the full UI is unchanged.
+Simple Mode only. One call (`userNotifier(context)`) shows a pill in Simple Mode and today's snackbar in Standard Mode, so Standard Mode is unchanged.
 
 - Focus: nudge errors.
 - Polar align: start, stop and take-frame errors.
@@ -36,7 +36,7 @@ Simple Mode only. One call (`userNotifier(context)`) shows a pill in Simple Mode
 - The Emergency Stop result.
 - The planetarium's "needs internet" note.
 - Target search without its dialog: a name the server resolves centres the sky; pasted coordinates give an error pill.
-- Emergency Stop from a keyboard or screen reader: press again within 3 s (the button reads PRESS AGAIN, and screen readers announce it) instead of the confirm dialog. The full UI keeps its dialog.
+- Emergency Stop from a keyboard or screen reader: press again within 3 s (the button reads PRESS AGAIN, and screen readers announce it) instead of the confirm dialog. Standard Mode keeps its dialog.
 
 ## Access and motion
 

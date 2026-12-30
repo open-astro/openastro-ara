@@ -23,10 +23,10 @@ Client state is hand-written Riverpod 3 providers (`Notifier`, `AsyncNotifier`) 
 
 ## Both looks
 
-Ara is one app with two looks, Simple and Full (`docs/adr/0027-one-app-two-looks.md`). A pull request that adds or changes a user-facing feature makes it work in Simple, in Simple on a phone and in Full.
+Ara is one app with two looks, Simple Mode and Standard Mode (`docs/adr/0027-one-app-two-looks.md`). A pull request that adds or changes a user-facing feature makes it work in Simple Mode, in Simple Mode on a phone and in Standard Mode.
 
 - Keep the feature's line in `client/openastroara_client/lib/features/feature_list.dart` right, and remove a `Gap` when you close it. Never add a `Gap`; only the maintainer allows an `Allowed`.
-- In Simple a rare expert feature is a link to the page Full uses, not a new panel.
+- In Simple Mode a rare expert feature is a link to the page Standard Mode uses, not a new panel.
 - Check: `flutter test test/both_looks` and `python3 scripts/check-feature-gaps.py`.
 
 ## Changelog

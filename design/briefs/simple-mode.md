@@ -10,7 +10,7 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 
 ## Outcome
 
-- **Success:** a user who never opens the full UI can polar-align, find a target, focus, check a preview, start a simple plan and monitor it until morning.
+- **Success:** a user who never opens Standard Mode can polar-align, find a target, focus, check a preview, start a simple plan and monitor it until morning.
 - **What makes it Ara:** decided in ADR 0009.
 
 ## Direction
@@ -28,18 +28,18 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 - **Fixed slots:** nothing shifts when state changes; a panel with no data is not drawn.
 - **Immersive view:** clicking the image hides every panel, and upright Emergency Stop too (sideways the bar keeps it); the status pill and any alert stay. Clicking again brings them back.
 - **Status strip:** only connected devices show.
-- **Sky Map:** the full UI's sky, with the same default layers and the same saved layer and catalog choices (2026-12-16; before that a dark star chart of its own, #1647). Its cards, pick, search and framing stay Simple Mode's.
-- **Unchanged:** colours, status dots and Night-mode behaviour are as in the full UI. Emergency Stop does the same thing with the same 2 s hold, but Simple Mode's copy is its own: a compact STOP square with an octagon and a ring, filled #D32F2F so its label reads at 4.5:1 (WCAG 2.2 AA), and keyboards press it twice instead of getting the confirm dialog.
+- **Sky Map:** Standard Mode's sky, with the same default layers and the same saved layer and catalog choices (2026-12-16; before that a dark star chart of its own, #1647). Its cards, pick, search and framing stay Simple Mode's.
+- **Unchanged:** colours, status dots and Night-mode behaviour are as in Standard Mode. Emergency Stop does the same thing with the same 2 s hold, but Simple Mode's copy is its own: a compact STOP square with an octagon and a ring, filled #D32F2F so its label reads at 4.5:1 (WCAG 2.2 AA), and keyboards press it twice instead of getting the confirm dialog.
 
 ## Scope
 
 - **One screen:** a mode grid with Autopilot · Preview · Focus · Polar align · Plan.
-- **Settings:** the strip's gear opens a menu: System (the server's figures: storage free, CPU, memory, uptime), the rig and profile with Change profile and Change rig, and All settings, which opens Settings over Simple Mode. Device dots and ⌘, open Settings over Simple Mode too. The strip's Switch look button, between Night mode and Settings (#1677, 2026-11-09), or its hit in search is the way to the full UI.
-- **Getting in:** the Switch look button in the full UI's top-right cluster, between Night mode and the gear, or the same words in search. Until 2026-12-16 it needed Settings → System → Experimental → Simple Mode.
-- **Plan** (named Run until 2026-11-02): a quick plan builder only. It sets exposure and frame count per filter for the current target, and autofocus, dither and flats follow the profile's defaults. The sequence editor stays in the full UI only.
+- **Settings:** the strip's gear opens a menu: System (the server's figures: storage free, CPU, memory, uptime), the rig and profile with Change profile and Change rig, and All settings, which opens Settings over Simple Mode. Device dots and ⌘, open Settings over Simple Mode too. The strip's Switch look button, between Night mode and Settings (#1677, 2026-11-09), or its hit in search is the way to Standard Mode.
+- **Getting in:** the Switch look button in Standard Mode's top-right cluster, between Night mode and the gear, or the same words in search. Until 2026-12-16 it needed Settings → System → Experimental → Simple Mode.
+- **Plan** (named Run until 2026-11-02): a quick plan builder only. It sets exposure and frame count per filter for the current target, and autofocus, dither and flats follow the profile's defaults. The sequence editor stays in Standard Mode only.
 - **Phones:** they run Simple Mode only, with no Sequence tab, once Simple Mode exists. Until then, PR #1474's phone layout stands.
 - **Desktop default:** decided in ADR 0009.
-- **Full UI layout untouched** (while Simple Mode was being built; replaced on 2026-12-15 by ADR 0027: a feature works in both looks)**:** the full UI keeps its current layout (PR #1474's shell), and its look stays as on master. Approved exceptions that reach it: the Emergency Stop's 2 s hold and its cooler-off rung (ALP-4812), the Simple Mode icon in the top-right cluster, and the daemon-side plan changes both shells share (cooling while slewing, focus before centring, plain step names). Everything else lands in Simple Mode only.
+- **Standard Mode layout untouched** (while Simple Mode was being built; replaced on 2026-12-15 by ADR 0027: a feature works in both looks)**:** Standard Mode keeps its current layout (PR #1474's shell), and its look stays as on master. Approved exceptions that reach it: the Emergency Stop's 2 s hold and its cooler-off rung (ALP-4812), the Simple Mode icon in the top-right cluster, and the daemon-side plan changes both shells share (cooling while slewing, focus before centring, plain step names). Everything else lands in Simple Mode only.
 
 ## On the image during a run
 
@@ -73,7 +73,7 @@ Where a line below names a rail or a centred sheet, read the bar and its sheets 
 - **Plan:** the quick plan builder as a sheet centred over the image between the status pill and the bottom row, the rails still visible (on a wide window tonight's best sits in a column beside the plan): tonight's best, the target (a search, or Pick in Sky; Sky's card offers Image this), a row per filter (frames split the target's dark hours), then Add to queue and Create and start (Start now once a queue exists). Add to queue keeps the sheet up for the next pick. The queue is decided in ADR 0010; plan squares in the bottom-right corner line up right to left as far as there is room (then a "+N" square), each with the target's catalog tag, frames of its total, filter and sub, and time; any square opens the queue panel beside the rail, where a tap edits a target's rows, × deletes one that hasn't started, and Add target opens the sheet. Info and System are fact tiles in the bottom-left corner. The shutter starts the plan (play, white ring), pauses it at once (pause bars): the frame in hand is stopped, not saved, and taken again on Resume (#2172); resumes it (play, amber ring). To keep the frame in hand, Pause after this frame, a button under the plan, lets it finish and then pauses (while it waits, the shutter stays live and reads Pause; a tap pauses now and the frame in hand is stopped); Stop plan… in Plan's panel stops the plan after an in-place question, and a 2 s hold on the shutter is Emergency Stop (decided 2026-11-02: the shutter always starts; #1911).
 - **Plan finished:** a Night done summary, in the same centred sheet: times, duration, how it ended and where it stopped, frames per filter for each target, then New plan (integration, best HFR, issues, flats and mount parked still to come).
 - **No rig / no frame:** the stars-only wallpaper behind a Connect to your rig card (Sky shows tonight's planetarium) (discovered rigs, Add by address). Device dots go grey, the mode name dims, and Emergency Stop shows disabled.
-- **Always visible in both modes:** Emergency Stop (except in the upright immersive view), the attention banner, device status dots, Night mode and the Simple ↔ full UI switch.
+- **Always visible in both modes:** Emergency Stop (except in the upright immersive view), the attention banner, device status dots, Night mode and the Simple Mode ↔ Standard Mode switch.
 
 ## Errors, horizon and the way out (decided 2026-11-01)
 
@@ -86,7 +86,7 @@ Where a line below names a rail or a centred sheet, read the bar and its sheets 
 
 What still keeps a whole night out of Simple Mode once the parity gaps and pills (ALP-4825) are done. 1, 2, 9 and 4 make a first full night possible; the rest make nights better.
 
-1. **Connect to the rig** without the full UI: the Connect to your rig card, auto-connect from the profile, profile pick (ALP-4858).
+1. **Connect to the rig** without Standard Mode: the Connect to your rig card, auto-connect from the profile, profile pick (ALP-4858).
 2. **Wait for dark, stop at dawn, park:** the daemon first (ALP-4857), then Plan (ALP-4859).
 3. **A real queue:** several plan squares, live append to the running plan, dawn ends the queue (ALP-4860). The app side is built (2026-11-02); dawn ending the queue waits on ALP-4857, and reordering beyond Start now isn't built.
 4. **First-time rig setup:** site, camera details, guider pick and calibration, once per rig (ALP-4861).
@@ -95,7 +95,7 @@ What still keeps a whole night out of Simple Mode once the parity gaps and pills
 7. **Remember tonight's progress** across a relaunch, and a permanent pier in the rig's profile (ALP-4864).
 8. **Phone layout** (ALP-4865).
 9. **A night on the rig** to verify everything built so far (ALP-4866).
-10. **Bahtinov mask helper** in Focus on Manual, as the full UI's Smart Focus has (ALP-4874).
+10. **Bahtinov mask helper** in Focus on Manual, as Standard Mode's Smart Focus has (ALP-4874).
 
 - Exact copy for every state and error, written against the daemon's real failure reasons.
 - Where the attention banner goes while the Info line is showing (both sit under the strip).

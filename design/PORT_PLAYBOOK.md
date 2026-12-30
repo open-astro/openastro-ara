@@ -3388,7 +3388,7 @@ Multi-server-concurrent introduces per-server state forking throughout WILMA (pe
 └──────────────────────────────────────────────────┘
 ```
 
-Status glyph conventions (per §53 color+symbol):
+Status glyph conventions (color + symbol, never color alone: §53.2):
 - `✓` (green) — connected
 - `○` (gray) — known but currently offline
 - `⊙` (blue) — discovered on LAN, not yet saved
@@ -5681,7 +5681,7 @@ Multi-select frames via Shift+Click (desktop) or long-press + tap (mobile):
 
 **Scope status: built (#1772). Store distribution is deferred.** iOS and Android builds can be side-loaded from a local build (CI compiles both, unsigned, but publishes no installable build). Store distribution is still deferred (see the `P1`–`P5` issue backlog per §18.G): it needs funded Apple Developer and Play Console accounts, signing and a per-platform review workflow. The server API surface (WebSocket event shapes, single-client policy semantics, mDNS discovery, GPS-push endpoint, emergency-stop authentication-free semantics) already covers this section, so no server change is needed.
 
-**Companion Mode is Simple Mode on a phone.** It is not a second app, a second shell or a reduced desktop client. On an iPhone or Android phone, Ara opens straight into Simple Mode (the Simple shell, DESIGN.md "Simple Mode: Image First"). There is no toggle, and there is no way into the full UI. Simple Mode has one layout on every device, designed for the phone (§41.3), so everything it does on a tablet or a computer looks and works the same way on the phone: the same sections, the same Stop hold, the same message pills, the same night colours.
+**Companion Mode is Simple Mode on a phone.** It is not a second app, a second shell or a reduced desktop client. On an iPhone or Android phone, Ara opens straight into Simple Mode (the Simple shell, DESIGN.md "Simple Mode: Image First"). There is no toggle, and there is no way into Standard Mode. Simple Mode has one layout on every device, designed for the phone (§41.3), so everything it does on a tablet or a computer looks and works the same way on the phone: the same sections, the same Stop hold, the same message pills, the same night colours.
 
 ### 41.1 What the phone does
 
@@ -5698,17 +5698,17 @@ Multi-select frames via Shift+Click (desktop) or long-press + tap (mobile):
 | **Emergency Stop** | The 60 px STOP, visible and holdable (2 s) from every section, including Monitor, and beside every open panel; same flow as desktop (§35.3). Only on first run, before any rig has ever been connected, it is drawn disabled in the same place, next to the "Rig not connected" banner (board pick, 2026-11-12). After a dropped link, or while planning offline, it stays enabled and answers a press as under DESIGN.md "No rig connected" |
 | **Safety alarm** | Simple Mode's alarm (`safety.unsafe`, §35.5) with sound and vibration on a phone; Emergency Abort (a 2 s hold with the same fill as STOP, board pick 2026-11-12) or Override (a tap) |
 | **Ara sheet and Simple Settings** | Change rig and profile, versions (the Ara button in the strip); Storage and Logs & bug report under Settings › Rig |
-| **Plate-solve and autofocus** | The Focuser window has the Autofocus controls. The profile's plate-solve and autofocus settings are in All settings, behind the gear, on the same pages as in the full UI (record 0027) |
+| **Plate-solve and autofocus** | The Focuser window has the Autofocus controls. The profile's plate-solve and autofocus settings are in All settings, behind the gear, on the same pages as in Standard Mode (record 0027) |
 
 ### 41.2 What the phone does not do
 
-The sequence editor and sequence templates are absent, not blocked: Simple Mode never reaches them, so no phone surface mentions them and nothing redirects to the desktop. There is no full-UI button, no Experimental toggle, no "polite modal", no clipboard link to the desktop and no tab bar. Image library and FITS download go no further than Simple Mode already shows.
+The sequence editor and sequence templates are absent, not blocked: Simple Mode never reaches them, so no phone surface mentions them and nothing redirects to the desktop. There is no Switch look button, no Experimental toggle, no "polite modal", no clipboard link to the desktop and no tab bar. Image library and FITS download go no further than Simple Mode already shows.
 
 ### 41.3 Mobile-specific behaviour
 
 - **One switch.** `companionModeProvider` is true when the platform is iOS or Android and the view's shortest side is under 600 logical px. The shortest side is used so rotation never flips it. When it is true, "Simple Mode is showing" is true whatever the saved look says, and nothing is written. Tests override the provider.
 - **One layout on every device (maintainer, 2026-12-24: "rebuild simple mode so it matches the phone version on tablet and pc, I want all versions to mirror one another").** Simple Mode has two arrangements, upright and sideways, on phones, tablets and computers alike; the separate layout for wide windows is gone. The upright one is for phones and for tablets that are rotated: it shows while their window is higher than wide. A computer always has the sideways one, in a window of any shape (`phoneIsSideways`).
-- **Companion Mode is still a phone's alone.** An iPad or Android tablet (shortest side 600 px or more) and a computer keep the full UI behind Simple Mode, and its Switch look button. There is no tablet Companion Mode: what the switch above adds is the rules of this chapter (Simple Mode forced, the location pill, the alarm's vibration), not a layout.
+- **Companion Mode is still a phone's alone.** An iPad or Android tablet (shortest side 600 px or more) and a computer keep Standard Mode behind Simple Mode, and its Switch look button. There is no tablet Companion Mode: what the switch above adds is the rules of this chapter (Simple Mode forced, the location pill, the alarm's vibration), not a layout.
 - **Upright and sideways** (DESIGN.md "Simple Mode's layout"): the frame fills the screen and Stop stays in reach. Upright one deck along the bottom has the menu, Sky Map, shutter, settings chip and STOP, and panels are sheets on it. Sideways the device banner is on top and one bar down the right has the same controls with STOP at its foot. Turning a phone never leaves Companion Mode.
 - **No popups.** Simple Mode's no-popups rule applies unchanged: questions and results are message pills, confirmations sit inline in the block that owns them, combo boxes open in place. This replaces full-screen modals.
 - **Targets** are at least 44 px tall; text follows the user's size from 1x to 2x with nothing cut short, in English and Brazilian Portuguese.
@@ -5732,7 +5732,7 @@ There is no `CompanionShell`: every device runs Simple Mode's one shell, and the
 
 ### 41.6 Versioning + acronym
 
-WILMA (Windows / iOS / Linux / Mac / Android) is preserved. iOS and Android phones run Companion Mode, which is Simple Mode (§41.3). Windows, macOS, Linux and tablets run the client with the full UI behind Simple Mode, in Simple Mode's same layout.
+WILMA (Windows / iOS / Linux / Mac / Android) is preserved. iOS and Android phones run Companion Mode, which is Simple Mode (§41.3). Windows, macOS, Linux and tablets run the client with Standard Mode behind Simple Mode, in Simple Mode's same layout.
 
 ---
 
@@ -8120,7 +8120,7 @@ ARA commits to a **targeted accessibility baseline** that benefits many user gro
 | Color contrast 4.5:1 minimum for text | Verified across all `AraColors` tokens (§25.2) during Phase 12; failing combinations adjusted |
 | Color + symbol on status indicators | Per §53.2 below |
 | Font scaling honored | Flutter's `MediaQuery.textScaleFactor` respected automatically by `Text` widgets; ARA does not override |
-| High-contrast theme variant | Per §53.3 below — opt-in via Settings → Display |
+| High-contrast theme variant | Not built; the plan is in §53.3 below |
 | Reduce-motion OS setting honored | Wrap animations in a check on `reduceMotionOf(context)` (`lib/util/reduce_motion.dart`; covers iOS `AccessibilityFeatures.reduceMotion` plus the Android `disableAnimations` flag, with `ReduceMotionScope` at the app root); transitions become instant when user has reduced motion enabled |
 | Keyboard navigation on desktop | Flutter Material widgets handle this by default; ARA verifies tab order on every screen |
 | Visible focus indicators | Flutter Material default (focus ring on focused element); ARA does not strip them |
@@ -8130,21 +8130,22 @@ ARA commits to a **targeted accessibility baseline** that benefits many user gro
 
 ### 53.2 Color-blind friendly status indicators
 
-Every status indicator uses **shape/symbol AND color**, never color alone:
+No status may rest on **color alone**. Colors and meanings follow DESIGN.md's status rule. The shared dot (`StatusDot`, `lib/widgets/status_indicator.dart`) sets changing and error apart by shape; the other states share one filled dot and need words beside it:
 
 | State | Color | Symbol | Used in |
 |---|---|---|---|
-| Nominal / healthy / connected | 🟢 Green (`#4CAF50`) | ✓ check | Equipment chips, health indicator, frame quality |
-| Busy / in-progress / advisory | 🟡 Yellow (`#FFB300`) | ⚠ warning triangle | Active autofocus, recovery, soft warnings |
-| Error / critical / disconnected | 🔴 Red (`#E53935`) | ⛔ no-entry circle | Faults, urgent safety, disconnected equipment |
-| Disconnected / disabled / unknown | ⚪ Gray (`#606060`) | ○ empty circle | Equipment not connected, feature disabled |
-| Info | 🔵 Blue (`#42A5F5`) | ⓘ info circle | Notifications, hints |
+| Good: connected, healthy, done | 🟢 Green (`#4CAF50`) | ● filled dot; it blinks while the device works | Equipment chips, health indicator |
+| Changing / in progress | 🔵 Blue (`#42A5F5`) | ○ ring | Guider calibrating or settling, server reconnecting |
+| Warning: needs a look, nothing has failed | 🟡 Amber (`#FFB300`) | ● filled dot | A lost guide star still being searched for, an unsafe safety monitor, soft warnings |
+| Error: something failed | 🔴 Red (`#E53935`) | larger filled dot with a dark "!" | Faults, a device that dropped |
+| Off: not connected / not there | ⚪ Gray (`#606060`) | ● filled dot | Equipment not connected |
+| Info | 🔵 Blue (`#42A5F5`) | ● filled dot | Diagnostics events |
 
-Defined as a reusable `StatusIndicator` Flutter widget that takes a state enum and renders both. Used consistently throughout the app (Health Indicator, equipment chips, notifications, frame quality icons, etc.).
+`StatusDot` takes a state enum (`StatusLevel`) and draws the mark; `StatusIndicator` puts its words beside it (health indicator, server connection, faults). Equipment chips draw the dot on the device's icon; in Simple Mode's sideways banner they draw a mark of their own (`BannerMark`): a "!" for warning and error, a ring for changing, info and off. Notifications have icons of their own.
 
 ### 53.3 High-contrast theme variant
 
-In addition to the default dark theme (`AraColors` tokens from §25.2), ARA ships a high-contrast dark variant:
+**Not built.** The app has no high-contrast theme and no Settings → Display page. The plan is a high-contrast dark variant beside the default dark theme (`AraColors` tokens from §25.2):
 
 | Token | Default dark | High-contrast |
 |---|---|---|
@@ -8158,9 +8159,9 @@ In addition to the default dark theme (`AraColors` tokens from §25.2), ARA ship
 | Accent (busy) | `#FFB300` | `#FFCC00` |
 | Accent (error) | `#E53935` | `#FF3333` |
 
-Toggle: Settings → Display → "High contrast mode" (on/off). Persisted per-WILMA-device.
+Planned toggle: Settings → Display → "High contrast mode" (on/off). Persisted per-WILMA-device.
 
-Also includes:
+Also planned:
 - Slightly larger default font (110% of base) when high contrast is enabled
 - Thicker focus indicator borders
 - Disable subtle hover/elevation effects that low-contrast users can't perceive
@@ -8171,8 +8172,8 @@ No light-theme variant in the initial release — observatory astrophotography i
 
 **Flutter accessibility primitives ARA leans on:**
 - `Semantics(label: ..., hint: ..., onTap: ...)` for custom controls' screen-reader descriptions
-- `MergeSemantics` to combine related controls into logical units (e.g., the equipment chip's icon + label + status)
-- `ExcludeSemantics` for purely decorative elements (e.g., logo placeholder)
+- `MergeSemantics` to combine related controls into logical units (e.g., a component's name + version in the Software panel)
+- `ExcludeSemantics` for purely decorative elements (e.g., the drawing of the flat panel)
 - `MediaQuery.of(context).textScaleFactor` — auto-applied by `Text` widgets; ARA doesn't override
 - `reduceMotionOf(context)` (`lib/util/reduce_motion.dart`) — wrap animation builders in a check; default to instant when true. Covers iOS `AccessibilityFeatures.reduceMotion` plus the Android `disableAnimations` flag, with `ReduceMotionScope` at the app root
 - `Focus` + `FocusableActionDetector` for keyboard-navigable custom widgets
@@ -10213,7 +10214,7 @@ This keeps the feature lightweight and means the search works even when the serv
 
 ### 61.9 Mobile companion behavior
 
-On a phone (§41, Companion Mode), the search is Simple Mode's own: sky objects, Simple Settings rows, the modes and imaged targets (PRODUCT.md, Simple Mode). It lists no settings that live only in the full UI, and never redirects to the desktop or links to the full UI. The earlier "[Open on desktop]" row and its `araapp://` deep link (the §41.2 desktop-redirect pattern) are dropped.
+On a phone (§41, Companion Mode), the search is Simple Mode's own: sky objects, Simple Settings rows, the modes and imaged targets (PRODUCT.md, Simple Mode). It lists no settings that live only in Standard Mode, and never redirects to the desktop or links to Standard Mode. The earlier "[Open on desktop]" row and its `araapp://` deep link (the §41.2 desktop-redirect pattern) are dropped.
 
 ### 61.10 Future expansion — general command palette
 
