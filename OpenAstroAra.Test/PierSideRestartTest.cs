@@ -13,8 +13,10 @@
 #endregion "copyright"
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -82,24 +84,26 @@ namespace OpenAstroAra.Test {
         private double HourAngle() => Math.IEEERemainder(SiteAstrometry.LocalSiderealTimeDeg(_now, 0) / 15.0 - _mount.RaHours, 24);
 
         // Ara's server starts, connects the mount and reads it.
-        private async Task<TelescopeService> StartTheServerAsync() {
+        private async Task<TelescopeService> StartTheServerAsync(TimeSpan? readEvery = null) {
             var profile = new Mock<IProfileService>();
             profile.SetupGet(p => p.ActiveProfile).Returns(_profile);
             var service = new TelescopeService(profileService: profile.Object) {
                 UtcNow = () => _now,
-                RefreshPeriod = TimeSpan.FromMilliseconds(50),
+                RefreshPeriod = readEvery ?? TimeSpan.FromMilliseconds(50),
                 PierSideStore = new FilePierSideStore(_dir),
             };
-            await ConnectAsync(service).ConfigureAwait(false);
+            await ConnectAsync(service, readAgain: readEvery is null).ConfigureAwait(false);
             return service;
         }
 
-        private async Task ConnectAsync(TelescopeService service) {
+        private async Task ConnectAsync(TelescopeService service, bool readAgain = true) {
             var device = new DiscoveredDeviceDto(UniqueId: _deviceId, Name: "Bench mount", Type: DeviceType.Telescope, HostName: _box.BaseUri.Host,
                 IpAddress: _box.BaseUri.Host, IpPort: _box.BaseUri.Port, AlpacaDeviceNumber: 0, UseHttps: false);
             await service.ConnectAsync(new ConnectRequestDto(device), null, CancellationToken.None).ConfigureAwait(false);
             await Poll.UntilAsync(() => service.GetInfo() is { Connected: true, Coordinates: not null }, TimeSpan.FromSeconds(15), "the mount to connect").ConfigureAwait(false);
-            await ReadAgainAsync().ConfigureAwait(false);
+            if (readAgain) {
+                await ReadAgainAsync().ConfigureAwait(false);
+            }
         }
 
         // Two more reads began, so one of them began after the call and is over, with what it writes.
@@ -242,6 +246,37 @@ namespace OpenAstroAra.Test {
             using var restarted = await StartTheServerAsync().ConfigureAwait(false);
 
             Assert.That(restarted.GetInfo().SideOfPier, Is.EqualTo(PierSide.pierEast));
+        }
+
+        // Its flip can end between two reads, on the same target. A server that stops right then must not say "west" when it is back.
+        [Test]
+        public async Task A_go_to_that_no_read_saw_is_in_the_file_when_it_ends() {
+            await SeenBeforeTheMeridianAsync().ConfigureAwait(false);
+            _now = Meridian + TimeSpan.FromMinutes(20);
+            using var service = await StartTheServerAsync(readEvery: TimeSpan.FromHours(1)).ConfigureAwait(false);
+            Assert.That((service.GetInfo().SideOfPier, new FilePierSideStore(_dir).Read()?.SideBeforeMeridian), Is.EqualTo((PierSide.pierWest, (PierSide?)PierSide.pierWest)));
+
+            var target = new Coordinates(_mount.RaHours, _mount.DecDeg, Epoch.JNOW, Coordinates.RAType.Hours);
+            Assert.That(await service.SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None).ConfigureAwait(false), Is.True);
+
+            Assert.That(new FilePierSideStore(_dir).Read(), Is.Null);
+        }
+
+        [Test]
+        public void A_side_that_could_not_be_removed_from_the_file_is_removed_later() {
+            var store = new FilePierSideStore(_dir);
+            store.Store(new PierSideSeen("mount-1", PierSide.pierWest, PierSide.pierWest, TargetRa, -0.1, 30, _now));
+            var path = Path.Combine(_dir, FilePierSideStore.FileName);
+            File.Move(path, path + ".aside");
+            Directory.CreateDirectory(path); // the file cannot be deleted now
+
+            store.Store(null);
+            Assert.That(PierSideWatch.IsOutOfDate(store.Read(), null), Is.True, "the next read of the mount tries again");
+
+            Directory.Delete(path);
+            File.Move(path + ".aside", path);
+            store.Store(null);
+            Assert.That((File.Exists(path), store.Read()), Is.EqualTo((false, (PierSideSeen?)null)));
         }
 
         // A plan with no go-to, started by the person after the restart, on a mount that Ara saw before the meridian.

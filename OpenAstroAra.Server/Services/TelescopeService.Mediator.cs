@@ -756,6 +756,7 @@ public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMo
                 lock (_gate) {
                     _pierSideWatch.NoteMoved(); // a short go-to may have ended between two reads
                 }
+                KeepPierSide(); // #2355 — now, not at the next read: the server may stop before it
             }
         } catch (SequenceEntityFailedException ex) when (ex is not MountStoppedException && GoToStopped()) {
             throw Stopped(ex);
