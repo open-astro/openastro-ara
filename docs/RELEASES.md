@@ -311,6 +311,25 @@ set. The apt repository also looks for new releases by itself every few hours, s
 when the start is skipped or fails, the package only arrives later. Do not tag
 again for it.
 
+### The Guider of a release
+
+The Guider has its own repository and its own version numbers. Its number never goes back to Ara's:
+apt takes a lower number for an older version, and Ara reads the number to know what the Guider can do.
+
+Instead, each release of Ara Server names the Guider that it was tested with, in
+`packaging/debian/DEBIAN/control.template`:
+
+```
+Recommends: alpacabridge, openastro-guider (>= 3.2.0~)
+```
+
+So `apt upgrade` and `apt install openastroara-server` bring a Guider that is too old up to date together
+with Ara Server. A rig without a Guider still gets Ara Server. The `~` also lets a test build of that
+version in. There is no `Breaks` on purpose: with one, apt removes the Guider when the newer one is not
+on apt yet, and an update that the app sends to the rig fails.
+
+**The Guider goes on apt first.** Until then `apt upgrade` keeps the old Ara Server.
+
 ### The Windows installers of the app
 
 `packaging/client/windows/build.ps1` makes the installer
