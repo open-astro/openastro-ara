@@ -87,6 +87,12 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         // #2406 — the same handoff from FlipDueBefore: where the go-to that comes next takes the mount. The step that asked for the
         // person runs again after the flip, so the plan names no target for where the mount stands meanwhile.
         private Coordinates? _nextGoTo;
+        // #2355 — the same handoff: no flip yet, the person is asked first, because nobody knows on which side the mount is.
+        private bool _askAboutTheSide;
+        // The person was asked, so their Resume is the go for the flip routine.
+        private volatile bool _askedAboutTheSide;
+
+        private const string SideInDoubtLine = "Ara cannot tell if the mount made its meridian flip. Check that the mount can move freely, then press Resume: Ara flips it before the next frame";
 
         public MeridianFlipTrigger(IProfileService profileService, ITelescopeMediator telescopeMediator, IMeridianFlipExecutor executor) : base() {
             this.profileService = profileService;
@@ -174,6 +180,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
         public bool GuidingLostAfterFlip => _guidingLostAfterFlip;
 
+        public bool AsksAboutTheSide => _askedAboutTheSide && telescopeMediator.GetInfo().SideInDoubt;
+
         public (TimeSpan Before, TimeSpan After)? MeridianPause =>
             PauseTimeBeforeMeridian != 0
                 ? (TimeSpan.FromMinutes(PauseTimeBeforeMeridian), TimeSpan.FromMinutes(MinutesAfterMeridian))
@@ -244,6 +252,16 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             _onlyGuidingIsOwed = false;
             var nextGoTo = _nextGoTo;
             _nextGoTo = null;
+            if (_askAboutTheSide) {
+                // The meridian watch then stops the tracking and the guiding, as for every plan that waits for a person near the meridian.
+                (_askAboutTheSide, _askedAboutTheSide) = (false, true);
+                Logger.Warning($"Meridian Flip - {SideInDoubtLine}. Pausing the sequence awaiting user attention.");
+                if (PauseAwaitingUser(context, progress, SideInDoubtLine, out var askedRoot)) {
+                    return;
+                }
+                _ = askedRoot?.Interrupt();
+                throw new InvalidOperationException(SideInDoubtLine);
+            }
             if (_flipOwed && FailedFlipRestLine(telescopeMediator.GetInfo()) is { } stillAtRest) {
                 // #1589 — ShouldTrigger sent the run here because the failed flip left the mount at rest and
                 // it still is. The executor is not asked (it would only refuse): the run waits for the user
@@ -374,6 +392,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             }
             // Record the successful flip so the dedup guard skips a redundant re-flip for the same target.
             _flipOwed = false;
+            _askedAboutTheSide = false;
             _westBeforeMeridian = null;
             _beforeMeridianByTime = null;
             _parkedByFailedFlip = false;
@@ -551,6 +570,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
         public override void AfterParentChanged() {
             _flipOwed = false;
+            _askedAboutTheSide = false;
             _westBeforeMeridian = null;
             _beforeMeridianByTime = null;
             _guidingOwed = false;
@@ -586,21 +606,46 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
             var flipDue = FlipDueBefore(previousItem, nextItem);
             _nextGoTo = null;
+            _askAboutTheSide = false;
+            if (!flipDue && !_askedAboutTheSide && nextItem is IExposureItem frame && UnguidedExposureWriter.IsLight(frame) && SideIsInDoubt()) {
+                return _askAboutTheSide = true;
+            }
             // #1589 — with guiding owed the trigger runs also when no flip is due: Execute brings guiding
             // back before the next frame.
             _onlyGuidingIsOwed = !flipDue && _guidingOwed;
             return flipDue || _guidingOwed;
         }
 
-        public bool FlipDueNow() => FlipIsDue(null, null);
+        public bool FlipDueNow() => FlipIsDue(null, null) || TheAnswerIsAFlip();
 
         public bool FlipDueBefore(ISequenceItem? nextItem) {
             _onlyGuidingIsOwed = false; // the Execute that follows is for the flip
+            _askAboutTheSide = false;
             _nextGoTo = NextGoTo(nextItem);
             return FlipDueBefore(null, nextItem);
         }
 
-        private bool FlipDueBefore(ISequenceItem? previousItem, ISequenceItem? nextItem) => FlipIsDue(previousItem, nextItem) && !GoToLeadsAway(nextItem);
+        private bool FlipDueBefore(ISequenceItem? previousItem, ISequenceItem? nextItem) =>
+            (FlipIsDue(previousItem, nextItem) && !GoToLeadsAway(nextItem)) || (NextGoTo(nextItem) is null && TheAnswerIsAFlip());
+
+        /// <summary>#2355 — the person pressed Resume after Ara asked about the side, and nothing moved the mount since. A go-to of
+        /// their own, or of the plan, leaves nothing to flip.</summary>
+        private bool TheAnswerIsAFlip() {
+            if (_askedAboutTheSide && telescopeMediator.GetInfo() is { Connected: true, SideInDoubt: false }) {
+                _askedAboutTheSide = false;
+            }
+            return _askedAboutTheSide && SideIsInDoubt();
+        }
+
+        /// <summary>#2355 — the mount tracks past the meridian, no flip comes from what is known, and nobody can say on which side it is.
+        /// Until the flip window ends the flip comes by time alone.</summary>
+        private bool SideIsInDoubt() {
+            var mount = telescopeMediator.GetInfo();
+            return AutoFlip && mount is { SideInDoubt: true, Connected: true, AtPark: false, AtHome: false, TrackingEnabled: true, Coordinates: { } at }
+                && !double.IsNaN(mount.TimeToMeridianFlip) && !double.IsNaN(mount.SiderealTime)
+                && OpenAstroAra.Astrometry.MeridianFlip.ExpectedPierSide(at, Angle.ByHours(mount.SiderealTime)) == PierSide.pierEast
+                && CalculateMaximumTimeRemaining(mount.TimeToMeridianFlip) > TimeSpan.FromHours(1) + TimeSpan.FromMinutes(MaxMinutesAfterMeridian);
+        }
 
         /// <summary>How far in hour angle a go-to has to lead for the meridian to be out of the way: the mount is at it when a
         /// flip is due, and a go-to with its centring takes minutes.</summary>

@@ -27,7 +27,8 @@ public static class NotificationConditions {
     public const string RelatedEntityType = "condition";
 
     /// <summary>MeridianStopWatch stopped the mount; the live event is <c>telescope.limit_reached</c>. While a plan waited for a
-    /// person with the flip on, the payload has <c>plan_waits</c> and <c>tracking_stopped</c> (#2406).</summary>
+    /// person with the flip on, the payload has <c>plan_waits</c> and <c>tracking_stopped</c> (#2406), and <c>side_unknown</c> when nobody can say on
+    /// which side the mount is past the meridian (#2355).</summary>
     public const string MeridianLimit = "mount.meridian_limit";
 
     /// <summary>MountClearanceWatch stopped the mount.</summary>

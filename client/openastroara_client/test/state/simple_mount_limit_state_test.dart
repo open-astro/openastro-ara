@@ -9,7 +9,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
-WsEvent _limit({bool stopped = true, int paused = 1, bool? planWaits}) => WsEvent(
+WsEvent _limit({bool stopped = true, int paused = 1, bool? planWaits, bool? sideUnknown}) => WsEvent(
   type: 'telescope.limit_reached',
   ts: DateTime.utc(2026, 11, 20, 11),
   seq: 1,
@@ -20,6 +20,7 @@ WsEvent _limit({bool stopped = true, int paused = 1, bool? planWaits}) => WsEven
     'runs_paused': paused,
     'detail': 'Tracking stopped 10 min before the meridian (meridian flip off). Plan paused. Ara didn\'t move the mount.',
     'plan_waits': ?planWaits,
+    'side_unknown': ?sideUnknown,
   },
 );
 
@@ -69,6 +70,23 @@ void main() {
       expect(c.read(simpleMessagesProvider).map((m) => m.title), contains(text));
       expect(c.read(simpleMountLimitProvider), text);
     }
+  });
+
+  test('a mount whose side nobody knows: the pill and the run reason say to check it and press Resume, in both languages', () async {
+    const en =
+        "The target is past the meridian, and Ara can't tell if the mount made its flip. The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame. Ara didn't move the mount.";
+    const pt =
+        'O alvo já passou do meridiano, e o Ara não sabe se a montagem fez a virada. O plano está pausado e o rastreamento está parado. Confira se a montagem pode se mover livremente e toque em Retomar: o Ara liga o rastreamento de novo e vira a montagem antes do próximo quadro. O Ara não moveu a montagem.';
+    for (final (locale, text) in [(const Locale('en'), en), (const Locale('pt', 'BR'), pt)]) {
+      c.read(appLocaleProvider.notifier).set(locale);
+      ws.add(_limit(paused: 0, planWaits: true, sideUnknown: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(simpleMessagesProvider).map((m) => m.title), contains(text));
+      expect(c.read(simpleMountLimitProvider), text);
+    }
+    ws.add(_limit(stopped: false, paused: 0, planWaits: true, sideUnknown: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(simpleMountLimitProvider), contains('mas a montagem não parou de rastrear. Pare-a manualmente.'));
   });
 
   test('a mount that tracks on while the plan waits says to stop it by hand', () async {

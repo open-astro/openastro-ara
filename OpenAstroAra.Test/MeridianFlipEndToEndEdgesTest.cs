@@ -13,7 +13,9 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -375,13 +377,17 @@ namespace OpenAstroAra.Test {
                 MountStartsOn = PierSide.pierEast,
                 UseSideOfPier = useSideOfPier,
             });
+            // #2355 — Ara saw how the mount got there; else it would ask the person first.
+            var target = new Coordinates(FlipNightRig.TargetRaHours, FlipNightRig.TargetDecDeg, Epoch.JNOW, Coordinates.RAType.Hours);
+            Assert.That(await night.Telescope.SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None), Is.True);
+            var (commands, seen) = (night.Mount.Commands.Count, night.Timeline.Count);
 
             await night.StartAsync();
             var done = await night.WaitForTheRunToSettleAsync();
 
             Assert.That(done.State, Is.EqualTo(SequenceRunState.Completed), night.TimelineText);
-            Assert.That(night.Mount.Commands, Is.Empty, "no GoTo, and tracking left alone");
-            Assert.That(night.Timeline, Is.EqualTo(Frames(8)));
+            Assert.That(night.Mount.Commands.Skip(commands), Is.Empty, "no GoTo, and tracking left alone");
+            Assert.That(night.Timeline.Skip(seen), Is.EqualTo(Frames(8)));
             Assert.That(night.Frames.Select(f => f.Side), Is.All.EqualTo(PierSide.pierEast));
             Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), "the mount stayed where it really was");
             Assert.That(night.Frames.Select(f => f.Tracking), Is.All.True);

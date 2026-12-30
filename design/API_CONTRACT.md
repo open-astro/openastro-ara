@@ -3850,6 +3850,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-30 — A plan asks when nobody can say on which side the mount is past the meridian: `side_unknown` (#2355)
+
+**Endpoint(s) or area:** the event `telescope.limit_reached`, `GET /api/v1/notifications`, `GET /api/v1/sequences/{id}/state`, `POST /api/v1/sequences/{id}/resume`. No new routes or keys.
+
+**Decision:**
+- With `meridian_flip_auto` true, a plan that comes to a light frame while the mount tracks past the meridian takes no frame and goes to `paused_awaiting_user` when the daemon neither saw this mount before the meridian nor saw it move to where it points. `current_instruction_description` says why. A flip that is due by itself is made as before, with no question. Darks, flats and a plan that begins with a go-to are not asked about.
+- `MeridianStopWatch` then stops tracking and guiding, also with `meridian_pause_min` 0. The event has `plan_waits` true and the new field `side_unknown` (nullable boolean) true. `limit` stays `stop_before_meridian`; `minutes` and `runs_paused` are 0. The notification keeps `related_entity_id` `mount.meridian_limit`, and its `payload` has `side_unknown` true too.
+- `resume` turns tracking on and runs the flip routine before the next frame. When the mount is on the right side already, the routine runs once for nothing. When a person sent the mount somewhere with a go-to before `resume`, no flip follows.
+- Without a side that was seen before the flip, the check after it cannot compare: `east` from such a driver counts as unknown there.
+- `mount-pier-side.json` has a new field `arrived`: the daemon saw the mount move to a place past the meridian. A file without it reads as before.
+
+**Reasoning:** some drivers work the pier side out from the hour angle and say "east" for a mount that never flipped. After a restart that lost the kept side, the plan went on with the tube on the wrong side.
+
+**Compatibility:** an older app ignores `side_unknown` and shows the words for `plan_waits`, which say to press Resume too. A newer app with an older daemon never gets the field.
+
+**Spec ref:** `Services/PierSideWatch.cs`, `Services/MeridianStopWatch.cs`, `Services/SequencerService.MeridianStop.cs`, `Trigger/MeridianFlip/MeridianFlipTrigger.cs` (`AsksAboutTheSide`), `Contracts/WsEvents/TelescopePayloads.cs`.
+
+**Related:** #2355, #2406, #1134, #2356; tests `PierSideWatchTest`, `PierSideRestartTest`, `MeridianStopWatchTest`, `MeridianFlipTriggerLateFlipByTimeTest`.
+
+---
+
 ## 2026-12-30 — The collimation verdict says when its size is a lower limit: `at_least` (#2363)
 
 **Endpoint(s) or area:** the event `autofocus.collimation_verdict`, and the notification that goes with it. No new routes, no stored field.

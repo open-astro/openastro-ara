@@ -17619,6 +17619,18 @@ abstract class AppLocalizations {
   /// **'Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.'**
   String get limitStoppedPlanWaits;
 
+  /// Error pill and notification (#2355): Ara did not see how the mount got past the meridian, so it stopped the tracking and asks the person. Resume is the button
+  ///
+  /// In en, this message translates to:
+  /// **'The target is past the meridian, and Ara can\'t tell if the mount made its flip. The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame.'**
+  String get limitStoppedSideUnknown;
+
+  /// As limitStoppedSideUnknown, when the mount did not take the stop
+  ///
+  /// In en, this message translates to:
+  /// **'The target is past the meridian, and Ara can\'t tell if the mount made its flip. The plan is paused, but the mount didn\'t stop tracking. Stop it by hand.'**
+  String get limitNotStoppedSideUnknown;
+
   /// As limitStoppedPlanWaits, when the mount did not take the stop
   ///
   /// In en, this message translates to:
@@ -18455,6 +18467,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tracking stopped before the meridian: the plan waits for you'**
   String get noticeMeridianPlanWaits;
+
+  /// Title of the notification with limitStoppedSideUnknown under it
+  ///
+  /// In en, this message translates to:
+  /// **'Check the mount: Ara can\'t tell if it made its meridian flip'**
+  String get noticeSideUnknown;
+
+  /// Title of the notification with limitNotStoppedSideUnknown under it
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did NOT stop tracking, and Ara can\'t tell if it made its meridian flip'**
+  String get noticeSideUnknownNotStopped;
 
   /// Title of the notification with limitNotStoppedPlanWaits under it
   ///

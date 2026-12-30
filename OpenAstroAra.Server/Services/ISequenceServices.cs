@@ -280,6 +280,10 @@ public interface ISequencerService {
     /// stays Ara's; <paramref name="alsoAdoptable"/>: the caller made it and knows that nothing in Ara does.</summary>
     void LeaveToThePerson(IReadOnlyCollection<Guid> ids, bool alsoAdoptable) { }
 
+    /// <summary>#2355 — a run waits for a person because nobody can say on which side the mount is, with its target past the
+    /// meridian.</summary>
+    bool AsksAboutTheMountsSide => false;
+
     /// <summary>
     /// #2406 — calls <paramref name="stopTracking"/> when every active run stands still until a person presses Resume: a
     /// person's Pause, a <c>WaitForUser</c> step, a question, a failure that asks for them. Null = there is no such run, or one

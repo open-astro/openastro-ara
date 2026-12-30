@@ -158,6 +158,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyTelescope {
         /// mount crossed it without a flip.</summary>
         public PierSide? SideBeforeMeridian { get; set; }
 
+        /// <summary>#2355: Ara neither saw this mount before the meridian nor saw it move to where it points, so with the target past
+        /// the meridian nobody can say if the mount made its flip. A driver can work its side out from the hour angle alone.</summary>
+        public bool SideInDoubt { get; set; }
+
         private double altitude = double.NaN;
 
         public double Altitude {

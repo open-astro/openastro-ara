@@ -21,6 +21,8 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.Interfaces;
+using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Sequencer.Utility;
 using System;
@@ -61,7 +63,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
 
         /// <summary>The boundary this many minutes after the meridian, asked as the engine asks it.</summary>
         private bool FlipIsDueAt(double minutesAfterMeridian, bool useSide, PierSide side, double decDeg = 20, double raHours = TargetRa,
-                PierSide? before = null) {
+                PierSide? before = null, bool inDoubt = false, ISequenceItem? next = null) {
             var at = new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(decDeg), Epoch.JNOW);
             var lst = Angle.ByHours(raHours + minutesAfterMeridian / 60);
             settings.SetupGet(m => m.UseSideOfPier).Returns(useSide);
@@ -72,10 +74,42 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 SiderealTime = lst.Hours,
                 SideOfPier = side,
                 SideBeforeMeridian = before,
+                SideInDoubt = inDoubt,
                 Coordinates = at,
                 TimeToMeridianFlip = OpenAstroAra.Astrometry.MeridianFlip.TimeToMeridianFlip(settings.Object, at, lst, side).TotalHours,
             });
-            return trigger.ShouldTrigger(null, null);
+            return trigger.ShouldTrigger(null, next);
+        }
+
+        private static ISequenceItem Exposure(string type) {
+            var frame = new Mock<IExposureItem>();
+            frame.SetupGet(f => f.ImageType).Returns(type);
+            return frame.Object;
+        }
+
+        // #2355 — only a picture of the sky, past the meridian, makes Ara ask. Before the flip window ends the flip comes by itself.
+        [TestCase("LIGHT", 20, true, true)]
+        [TestCase("LIGHT", 150, true, true)]
+        [TestCase("LIGHT", 20, false, false)]
+        [TestCase("DARK", 20, true, false)]
+        [TestCase(null, 20, true, false)]
+        [TestCase("LIGHT", -60, true, false)]
+        public async Task A_side_that_nobody_knows_pauses_the_run_before_a_light_frame_past_the_meridian(string? next, double at, bool inDoubt, bool asks) {
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            root.Add(trigger);
+            Assert.That(FlipIsDueAt(at, true, PierSide.pierEast, inDoubt: inDoubt, next: next is null ? null : Exposure(next)), Is.EqualTo(asks));
+            if (!asks) {
+                Assert.That(trigger.AsksAboutTheSide, Is.False);
+                return;
+            }
+
+            await trigger.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+
+            Assert.That((gate.IsPauseRequested, trigger.AsksAboutTheSide), Is.EqualTo((true, true)));
+            executor.Verify(x => x.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(trigger.FlipDueNow(), Is.True, "the person's Resume is the go");
+            Assert.That(FlipIsDueAt(at, true, PierSide.pierEast, inDoubt: false, next: Exposure("LIGHT")), Is.False, "a go-to moved the mount meanwhile");
         }
 
         // (switch off, whatever the driver says; switch on and no side reported) x (inside and past NINA's hour)

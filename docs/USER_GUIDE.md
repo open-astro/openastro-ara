@@ -757,6 +757,10 @@ Ara assumes you're asleep while it works:
   When clouds, a pause or a long wait before the first frame (cooling, autofocus) hold a plan past the whole flip
   time, Ara flips before the next frame if the mount was on this target before the meridian. If a go-to turned the mount in the meantime, it stays
   on its side and only the flip routine runs once more.
+  Ara may not know how the mount got past the meridian: the plan has no go-to, and Ara Server was off, or first connected to the
+  mount there. Then Ara takes no picture. It stops tracking and guiding, tells you, and the plan waits. Check that the mount can move
+  freely, then press **Resume**: Ara turns tracking on again and makes the meridian flip before the next frame. If the mount was
+  on the right side already, only the flip routine runs once more. A plan that starts with a go-to never asks this.
   A mount that reports no side at all needs no change. Ara treats it as if the switch were off:
   it flips once for each target by time alone and cannot check the side afterwards, so watch a
   flip by eye. If the flip go-to leaves such a mount on its old side (a mount set to flip later

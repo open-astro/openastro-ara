@@ -34,6 +34,7 @@ public sealed record TelescopeSlewAbortedPayload(double? HaltedRaHours, double? 
 /// person). <c>tracking_stopped</c> is
 /// false when the mount did not take the tracking-off command. <c>runs_paused</c> counts the runs a pause was asked
 /// on (0 with no plan running). <c>detail</c> is the English sentence. <c>plan_waits</c> (#2406): the flip is on and the plan
-/// waits for a person; their Resume turns tracking on and flips first.</summary>
+/// waits for a person; their Resume turns tracking on and flips first. <c>side_unknown</c> (#2355): with <c>plan_waits</c>, the
+/// stop came past the meridian, because nobody can say on which side the mount is.</summary>
 public sealed record TelescopeLimitReachedPayload(
-    string Limit, int Minutes, bool TrackingStopped, int RunsPaused, string Detail, bool? PlanWaits = null);
+    string Limit, int Minutes, bool TrackingStopped, int RunsPaused, string Detail, bool? PlanWaits = null, bool? SideUnknown = null);

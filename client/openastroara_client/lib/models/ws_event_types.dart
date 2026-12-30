@@ -447,6 +447,7 @@ final class TelescopeLimitReachedPayload {
     required this.runsPaused,
     required this.detail,
     this.planWaits,
+    this.sideUnknown,
   });
 
   factory TelescopeLimitReachedPayload.fromJson(Map<String, dynamic> json) =>
@@ -457,6 +458,7 @@ final class TelescopeLimitReachedPayload {
         runsPaused: json['runs_paused'] as int,
         detail: json['detail'] as String,
         planWaits: json['plan_waits'] as bool?,
+        sideUnknown: json['side_unknown'] as bool?,
       );
 
   final String limit;
@@ -465,6 +467,7 @@ final class TelescopeLimitReachedPayload {
   final int runsPaused;
   final String detail;
   final bool? planWaits;
+  final bool? sideUnknown;
 }
 
 /// Payload of `frame.complete`; a missing or mistyped field throws a [TypeError].

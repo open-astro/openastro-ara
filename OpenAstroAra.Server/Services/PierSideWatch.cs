@@ -42,48 +42,72 @@ internal sealed class PierSideWatch(PierSideSeen? seen = null) {
     // Long enough without a read for a flip that nobody saw.
     private static readonly TimeSpan Unwatched = TimeSpan.FromMinutes(1);
 
-    /// <summary>The last read of a mount that was seen before the meridian and did not move since; null when there is none.
-    /// A new daemon starts with what the last one stored (#2355).</summary>
+    private string? _deviceId = seen?.DeviceId;
+
+    // The mount moved while Ara looked, and no read has said yet where to.
+    private bool _moved;
+
+    /// <summary>The last read of a mount that did not move since it was seen before the meridian, or since Ara saw it arrive past
+    /// it; null when there is none. A new daemon starts with what the last one stored (#2355).</summary>
     public PierSideSeen? Seen { get; private set; } = seen;
 
     /// <summary>What the driver said before the meridian, since the mount last moved: "west" once it said so, else its last
     /// word, which can be "unknown". Null when the mount was not seen there.</summary>
-    public PierSide? SideBeforeMeridian => Seen?.SideBeforeMeridian;
+    public PierSide? SideBeforeMeridian => Seen is { Arrived: false } ? Seen.SideBeforeMeridian : null;
+
+    /// <summary>#2355 — past the meridian, nobody knows on which side the mount is: Ara did not see it before the meridian and did
+    /// not see it move to where it points.</summary>
+    public bool SideInDoubt => Seen is null && !_moved;
 
     /// <summary>A read of the mount: <paramref name="reported"/> is the driver's side, the result is the side the
     /// mount is on. With no <paramref name="here"/> (no position, no site) the driver's word stays as it is,
     /// unless the mount is known to be on the west side already.</summary>
     public PierSide Observe(string? deviceId, PierSide reported, PierSideSeen? here, bool slewing) {
-        if (Seen is not null && (slewing || deviceId != Seen.DeviceId || (here is not null && MayHaveMoved(Seen, here)))) {
-            NoteMoved();
+        if (deviceId != _deviceId) {
+            _deviceId = deviceId;
+            (Seen, _moved) = (null, false);
         }
-        if (here is not null && !slewing) {
-            if (here.HourAngleHours < 0 && SideBeforeMeridian != PierSide.pierWest && (Seen is null || reported != PierSide.pierUnknown)) {
+        if (slewing) {
+            NoteMoved();
+        } else if (here is not null) {
+            if (Seen is not null && MayHaveMoved(Seen, here)) {
+                var inSight = (here.AtUtc - Seen.AtUtc).Duration() <= Unwatched || FlippedInTheDriversWord(Seen, here);
+                (Seen, _moved) = (null, inSight);
+            }
+            if (here.HourAngleHours < 0 && SideBeforeMeridian != PierSide.pierWest
+                    && (Seen is null or { Arrived: true } || reported != PierSide.pierUnknown)) {
                 Seen = here;
             } else if (Seen is not null) {
-                Seen = here with { SideBeforeMeridian = Seen.SideBeforeMeridian };
+                Seen = here with { SideBeforeMeridian = Seen.SideBeforeMeridian, Arrived = Seen.Arrived };
+            } else if (_moved) {
+                Seen = here with { Arrived = true };
             }
+            _moved = false;
         }
         return SideBeforeMeridian == PierSide.pierWest && reported == PierSide.pierEast ? PierSide.pierWest : reported;
     }
 
     /// <summary>A go-to arrived: the driver's word counts again.</summary>
-    public void NoteMoved() => Seen = null;
+    public void NoteMoved() => (Seen, _moved) = (null, true);
 
     // The same for two reads in a row, over a reconnect and over a restart of the daemon. The clock can be set back a little at any time.
     private static bool MayHaveMoved(PierSideSeen before, PierSideSeen now) =>
         (now.AtUtc - before.AtUtc).Duration() > OneNight
         || Math.Abs(now.DecDeg - before.DecDeg) > MovedDecDeg
         || (Apart(now.RaHours, before.RaHours) > MovedHours && Apart(now.HourAngleHours, before.HourAngleHours) > MovedHours)
-        || (before.DriverSide == PierSide.pierWest && before.HourAngleHours > WellPastHours
-            && now.DriverSide == PierSide.pierEast && now.AtUtc - before.AtUtc > Unwatched);
+        || FlippedInTheDriversWord(before, now);
+
+    // Such a driver reads the side from the mount, so its word is enough for a flip that nobody saw.
+    private static bool FlippedInTheDriversWord(PierSideSeen before, PierSideSeen now) =>
+        before.DriverSide == PierSide.pierWest && before.HourAngleHours > WellPastHours
+            && now.DriverSide == PierSide.pierEast && now.AtUtc - before.AtUtc > Unwatched && now.AtUtc - before.AtUtc <= OneNight;
 
     /// <summary>Whether <paramref name="now"/> has to be stored in place of <paramref name="kept"/>: it says something else, or
     /// the mount drifted half the way to what reads as a move. While nothing happens, and the driver answers for its side each time, that is a write every 2 minutes.</summary>
     public static bool IsOutOfDate(PierSideSeen? kept, PierSideSeen? now) =>
         kept is null || now is null
             ? kept != now
-            : (kept.DeviceId, kept.SideBeforeMeridian, kept.DriverSide) != (now.DeviceId, now.SideBeforeMeridian, now.DriverSide)
+            : (kept.DeviceId, kept.SideBeforeMeridian, kept.DriverSide, kept.Arrived) != (now.DeviceId, now.SideBeforeMeridian, now.DriverSide, now.Arrived)
                 || Apart(kept.RaHours, now.RaHours) > MovedHours / 2
                 || Apart(kept.HourAngleHours, now.HourAngleHours) > MovedHours / 2
                 || Math.Abs(kept.DecDeg - now.DecDeg) > MovedDecDeg / 2;

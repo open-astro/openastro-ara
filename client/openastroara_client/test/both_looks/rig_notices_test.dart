@@ -168,6 +168,40 @@ void main() {
     });
   }
 
+  // #2355 — nobody can say on which side the mount is past the meridian.
+  for (final look in Look.values) {
+    testWidgets('${look.title}: the question about the side of the mount is said in the language of the app', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      final shell = await showLook(tester, look, rig, socket: link.call);
+      shell.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      await settle(tester);
+      rig.answers[_path] = _list([
+        _notice(
+          'a',
+          'Check the mount: Ara cannot tell if it made its meridian flip',
+          severity: 'critical',
+          condition: 'mount.meridian_limit',
+          payload: {'plan_waits': true, 'tracking_stopped': true, 'side_unknown': true},
+        ),
+      ]);
+      link.send('notification.posted', {'id': 'a', 'severity': 'critical'});
+      await settle(tester);
+      if (look == Look.full) {
+        await tester.tap(find.byTooltip('1 notificação não lida'));
+        await settle(tester);
+      }
+      expect(find.textContaining('o Ara não sabe se ela fez a virada de meridiano').hitTestable(), findsOneWidget);
+      expect(find.textContaining('toque em Retomar').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Check the mount'), findsNothing);
+      if (look == Look.full) {
+        await tester.tap(find.byTooltip('Fechar notificações'));
+        await settle(tester);
+      }
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets('Simple: the meridian stop shows once', (tester) async {
     final link = RigLink();
     final rig = FakeRig();

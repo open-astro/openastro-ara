@@ -86,6 +86,25 @@ void main() {
     ));
   });
 
+  test('a mount whose side nobody knows: the notice says to check it and press Resume, in both languages', () {
+    AraNotification stop({required bool taken}) => AraNotification.fromJson({
+      'title': "The rig's title",
+      'message': "The rig's words.",
+      'related_entity_type': 'condition',
+      'related_entity_id': 'mount.meridian_limit',
+      'payload': {'plan_waits': true, 'tracking_stopped': taken, 'side_unknown': true},
+    });
+    expect(noticeWords(en, stop(taken: true)), (
+      title: "Check the mount: Ara can't tell if it made its meridian flip",
+      message:
+          "The target is past the meridian, and Ara can't tell if the mount made its flip. The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame. Ara didn't move the mount.",
+    ));
+    expect(noticeWords(pt, stop(taken: true)).title, 'Confira a montagem: o Ara não sabe se ela fez a virada de meridiano');
+    expect(noticeWords(pt, stop(taken: true)).message, contains('toque em Retomar'));
+    expect(noticeWords(en, stop(taken: false)).message, contains("the mount didn't stop tracking. Stop it by hand."));
+    expect(noticeWords(pt, stop(taken: false)).title, startsWith('A montagem NÃO parou de rastrear'));
+  });
+
   test("a notice the app has no words for keeps the rig's own", () {
     for (final condition in [null, 'guider.link', 'mount.meridian_limit']) {
       expect(noticeWords(pt, notice(condition)), (title: "The rig's title", message: "The rig's words."));

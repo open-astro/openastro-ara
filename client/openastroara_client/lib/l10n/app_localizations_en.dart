@@ -10869,6 +10869,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.';
 
   @override
+  String get limitStoppedSideUnknown =>
+      'The target is past the meridian, and Ara can\'t tell if the mount made its flip. The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame.';
+
+  @override
+  String get limitNotStoppedSideUnknown =>
+      'The target is past the meridian, and Ara can\'t tell if the mount made its flip. The plan is paused, but the mount didn\'t stop tracking. Stop it by hand.';
+
+  @override
   String get limitNotStoppedPlanWaits =>
       'The mount didn\'t stop tracking before the meridian while the plan waits for you. Stop it by hand.';
 
@@ -11443,6 +11451,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noticeMeridianPlanWaits =>
       'Tracking stopped before the meridian: the plan waits for you';
+
+  @override
+  String get noticeSideUnknown =>
+      'Check the mount: Ara can\'t tell if it made its meridian flip';
+
+  @override
+  String get noticeSideUnknownNotStopped =>
+      'The mount did NOT stop tracking, and Ara can\'t tell if it made its meridian flip';
 
   @override
   String get noticeMeridianNotStopped =>
