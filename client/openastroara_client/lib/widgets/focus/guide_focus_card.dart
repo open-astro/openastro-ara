@@ -14,6 +14,7 @@ import '../../state/settings/phd2_settings_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../fit_pane.dart';
+import '../guider/guide_darks_view.dart' show GuideScopeCapNote;
 import '../imaging/guiding_assistant_dialog.dart';
 import 'focus_frame_view.dart';
 import 'focus_section.dart';
@@ -37,6 +38,7 @@ class GuideFocusCard extends ConsumerStatefulWidget {
     final latest = status.latest;
     if (status.active) {
       if (latest == null) return (l.guideFocusStarting, AraColors.accentInfo);
+      if (status.seesOnlyBlack) return (l.capStillOnShort, AraColors.accentBusy);
       if (latest.stars == 0) return (l.guideFocusNoStarsMeasured, AraColors.accentBusy);
       final hfr = status.smoothedHfr ?? latest.hfr;
       final atBest = status.atBest;
@@ -145,6 +147,11 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
           ],
           if (blocker != null) ...[
             InlineNotice.info(blocker),
+            const SizedBox(height: 16),
+          ],
+          // #2438 — while it runs, the readout asks.
+          if (!active && (guider?.asksAboutCap ?? false)) ...[
+            const GuideScopeCapNote(),
             const SizedBox(height: 16),
           ],
           // #1871 — the readout waits, and goes on with the camera.
@@ -428,6 +435,10 @@ GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int 
   final latest = status.latest;
   if (latest == null) {
     return GuideFocusHint(TurnAdvice.wait, l.bahtinovWaiting, l.bahtinovWaitingDetail);
+  }
+  // Before the stars: hot pixels behind a cap may count as some (#2438).
+  if (status.seesOnlyBlack) {
+    return GuideFocusHint(TurnAdvice.noStars, l.capStillOnShort, l.capStillOnDetail);
   }
   if (latest.stars == 0 || latest.hfr <= 0) {
     return GuideFocusHint(TurnAdvice.noStars, l.guideFocusNoStars, l.guideFocusNoStarsDetail);

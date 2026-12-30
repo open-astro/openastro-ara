@@ -121,6 +121,8 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         try {
             Directory.CreateDirectory(workDir);
             var link = capture.ConnectedLink();
+            // The guider takes no single frame while it loops, as it may after a start of guiding that failed (#2438).
+            await link.StopLoopForCaptureAsync(TimeSpan.FromSeconds(10), stopped.Token).ConfigureAwait(false);
             return await _guider.WithoutNoiseReductionAsync(async () => {
                 var (shortPixels, _, _, _) = await FrameAsync(link, shortMs, workDir, stopped.Token).ConfigureAwait(false);
                 var (longPixels, width, height, eightBit) = await FrameAsync(link, longMs, workDir, stopped.Token).ConfigureAwait(false);

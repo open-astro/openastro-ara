@@ -21,6 +21,9 @@ abstract interface class GuideDarksClient {
   /// The cap is on the guide scope: the build goes on.
   Future<GuideDarks> continueBuild();
   Future<void> stop();
+
+  /// The person took the cap off the guide scope (#2438).
+  Future<void> capIsOff();
   void close();
 }
 
@@ -68,6 +71,9 @@ class GuideDarksApi implements GuideDarksClient {
 
   @override
   Future<void> stop() => _data(_dio.post<dynamic>('$_base/stop'));
+
+  @override
+  Future<void> capIsOff() => _data(_dio.post<dynamic>('$_base/cap-off'));
 
   @override
   void close() => _dio.close(force: true);

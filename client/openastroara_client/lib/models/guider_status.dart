@@ -134,6 +134,29 @@ String guideCameraLostWhy(AppLocalizations l, String? token) => switch (token) {
   _ => l.guideCameraLostUnknown,
 };
 
+/// The first words of the rig's reason when guiding did not start and the guide
+/// camera sees only black, and what the guider itself said after them (#2438).
+const _capQuestion =
+    'Is the cap still on the guide scope? The guide camera sees only black.';
+const _guiderSaid = 'The guider said: ';
+
+/// #2438 — whether [reason], why guiding did not start, asks about the cap.
+bool asksAboutTheCap(String? reason) => reason?.startsWith(_capQuestion) ?? false;
+
+/// Why guiding did not start: the rig's words, with the question about the cap
+/// in the app's language.
+String guideStartReason(AppLocalizations l, String reason) {
+  if (!asksAboutTheCap(reason)) return reason;
+  final rest = reason.substring(_capQuestion.length).trim();
+  return [
+    l.capStillOn,
+    if (rest.startsWith(_guiderSaid))
+      l.capGuiderSaid(rest.substring(_guiderSaid.length))
+    else if (rest.isNotEmpty)
+      rest,
+  ].join(' ');
+}
+
 /// Snapshot of the guider's link + runtime state, with the latest guiding RMS
 /// (total/RA/Dec, arcsec) and the active OpenAstro Guider profile name when connected.
 class GuiderStatus {
@@ -176,6 +199,10 @@ class GuiderStatus {
   /// #1871 — what a dropped guide camera ended (`runtime.after_camera_drop`):
   /// `live_view_waits` or `guiding_ended`; null for neither.
   final String? afterCameraDrop;
+  /// #2438 — the cap from the guide darks (`runtime.guide_scope_cap`):
+  /// `take_off` while Ara asks to take it off, `still_on` when guiding did not
+  /// start and the guide camera sees only black; null for no cap.
+  final String? guideScopeCap;
   /// The guider's profiles, id → name (`runtime.profiles`), for the Settings
   /// profile picker. Empty until a guider has connected.
   final Map<int, String> profiles;
@@ -200,6 +227,7 @@ class GuiderStatus {
     this.outOfStepReason,
     this.guideCameraLost,
     this.afterCameraDrop,
+    this.guideScopeCap,
     this.profiles = const {},
   });
 
@@ -242,6 +270,12 @@ class GuiderStatus {
 
   /// The guider is there and its camera is not (#1871).
   bool get cameraGone => isConnected && guideCameraLost != null;
+
+  /// Ara asks about the cap from the guide darks (#2438).
+  bool get asksAboutCap => isConnected && guideScopeCap != null;
+
+  /// Guiding did not start, perhaps because the cap is still on (#2438).
+  bool get asksIfCapIsOn => isConnected && guideScopeCap == 'still_on';
 
   /// The live view is on and starts again when the camera is back: a Stop ends
   /// it as it ends a running one (#1871).
@@ -307,6 +341,7 @@ class GuiderStatus {
       outOfStepReason: _str(runtimeMap['out_of_step_reason']),
       guideCameraLost: _str(runtimeMap['guide_camera_lost']),
       afterCameraDrop: _str(runtimeMap['after_camera_drop']),
+      guideScopeCap: _str(runtimeMap['guide_scope_cap']),
       profiles: _profiles(runtimeMap['profiles']),
     );
   }
@@ -362,10 +397,11 @@ class GuiderStatus {
       other.outOfStepReason == outOfStepReason &&
       other.guideCameraLost == guideCameraLost &&
       other.afterCameraDrop == afterCameraDrop &&
+      other.guideScopeCap == guideScopeCap &&
       mapEquals(other.profiles, profiles);
 
   @override
   int get hashCode => Object.hash(deviceId, name, connectionState, runtimeState,
       rmsTotal, rmsRa, rmsDec, rmsTotalArcsec, rmsRaArcsec, rmsDecArcsec,
-      currentProfile, paResidual, outOfStepReason, guideCameraLost, afterCameraDrop, Object.hashAll(profiles.entries.map((e) => Object.hash(e.key, e.value))));
+      currentProfile, paResidual, outOfStepReason, guideCameraLost, afterCameraDrop, guideScopeCap, Object.hashAll(profiles.entries.map((e) => Object.hash(e.key, e.value))));
 }

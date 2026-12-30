@@ -131,6 +131,53 @@ namespace OpenAstroAra.Test {
             Assert.That(_toldTheRun, Is.EqualTo(Enumerable.Repeat(false, 1)));
         }
 
+        // #2438 — the cap from the guide darks is still on.
+        // A calibration that failed too: the plan and the Guiding step word that reason, and must not lose the question.
+        [TestCase("could not find a guide star", "could not find a guide star")]
+        [TestCase("RA Calibration Failed: star did not move enough", "the calibration failed: the guide star did not move enough in RA")]
+        public async Task A_start_that_fails_with_only_black_in_the_guide_camera_asks_about_the_cap_first(string guidersReason, string plain) {
+            var looks = CapIsOn(black: true);
+            _guider.RefuseGuide(guidersReason, times: 3);
+
+            var failed = await _svc.StartGuidingAsync(false, new Progress<ApplicationStatus>(), CancellationToken.None).Refusal().ConfigureAwait(false);
+
+            var asks = "Is the cap still on the guide scope? The guide camera sees only black. The guider said: " + plain;
+            Assert.That(failed!.Message, Is.EqualTo(asks));
+            Assert.That(OpenAstroAra.Sequencer.SequenceItem.Guider.StartGuiding.PlainReason(failed.Message), Is.EqualTo(asks));
+            Assert.That(looks(), Is.EqualTo(1));
+            Assert.That((await _svc.GetAsync(CancellationToken.None).ConfigureAwait(false))!.Runtime.GuideScopeCap, Is.EqualTo("still_on"));
+        }
+
+        [Test]
+        public async Task A_start_that_fails_under_a_dark_sky_keeps_the_guiders_reason() {
+            CapIsOn(black: false);
+            _guider.RefuseGuide("could not find a guide star", times: 3);
+
+            var failed = await _svc.StartGuidingAsync(false, new Progress<ApplicationStatus>(), CancellationToken.None).Refusal().ConfigureAwait(false);
+
+            Assert.That(failed!.Message, Is.EqualTo("could not find a guide star"));
+            Assert.That((await _svc.GetAsync(CancellationToken.None).ConfigureAwait(false))!.Runtime.GuideScopeCap, Is.EqualTo("take_off"));
+        }
+
+        [Test]
+        public async Task Guiding_that_starts_ends_the_reminder_of_the_cap() {
+            var looks = CapIsOn(black: true);
+            await _svc.StartGuidingAsync(false, new Progress<ApplicationStatus>(), CancellationToken.None).ConfigureAwait(false);
+            Assert.That((await _svc.GetAsync(CancellationToken.None).ConfigureAwait(false))!.Runtime.GuideScopeCap, Is.Null);
+            Assert.That(looks(), Is.Zero, "a start that works takes no frame");
+        }
+
+        private Func<int> CapIsOn(bool black) {
+            var looks = 0;
+            _svc.Cap = new GuideScopeCap(null);
+            _svc.Cap.PutOn(FakeGuideDarksRig.SmallCamera.Pair());
+            _svc.SeesOnlyBlack = _ => {
+                looks++;
+                return Task.FromResult(black);
+            };
+            return () => looks;
+        }
+
         [Test]
         public async Task The_guider_is_starting_until_its_calibration_and_settle_have_ended() {
             Assert.That(_svc.IsStartingGuiding, Is.False);

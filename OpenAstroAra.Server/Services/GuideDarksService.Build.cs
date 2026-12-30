@@ -99,6 +99,7 @@ public sealed partial class GuideDarksService {
     private async Task RunAsync(BuildPlan plan, Guid? profile, bool useCover, IDisposable claim, CancellationToken ct) {
         var changes = new Changes();
         var openCover = false;
+        var capped = false;
         Waiting? blockedBy = null;
         try {
             await PublishQuietlyAsync(WsEventCatalog.GuiderDarkLibraryStarted, new JsonObject {
@@ -127,9 +128,16 @@ public sealed partial class GuideDarksService {
                     }
                 }
                 changes.ExposureMs = await ExposureQuietlyAsync(ct).ConfigureAwait(false);
-                await CheckLightAsync(ct).ConfigureAwait(false);
+                var covered = await CheckLightAsync(ct).ConfigureAwait(false);
+                if (!useCover) {
+                    capped = true;
+                    _cap?.PutOn(covered);
+                }
                 (message, reason) = await BuildAllAsync(plan, profile, changes, ct).ConfigureAwait(false);
                 outcome = Done;
+                if (capped && _cap is not null) {
+                    await LookBehindCapAsync(ct).ConfigureAwait(false);
+                }
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
                 outcome = Stopped;
             } catch (BuildEndedException ex) {
@@ -141,6 +149,9 @@ public sealed partial class GuideDarksService {
                 message = "The guide darks could not be built: " + ex.Message;
             }
             var left = outcome == Done ? default : await PutBackAsync(changes).ConfigureAwait(false);
+            if (capped && left != default) {
+                _cap?.PutOn(null); // the guider has other darks or another binning now than at the light check
+            }
             if (left.DarksGone && !changes.RecordHolds && _rig.ProfileId() == profile && Record() is { Sets.Count: > 0 } record) {
                 // Darks that may not be there any more are not counted: a match must be known.
                 Save(record with { Sets = [] });
@@ -198,19 +209,64 @@ public sealed partial class GuideDarksService {
         throw new BuildEndedException("earlier_build", "The guider still takes the darks of an earlier build. Try again in a few minutes.");
     }
 
-    private async Task CheckLightAsync(CancellationToken ct) {
+    private async Task<GuideDarksTestFrames> CheckLightAsync(CancellationToken ct) {
         lock (_gate) {
             _state = Checking;
         }
-        var light = GuideDarksLightCheck.Judge(await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct)
-            .ConfigureAwait(false));
+        var frames = await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct).ConfigureAwait(false);
+        var light = GuideDarksLightCheck.Judge(frames);
         LogLightCheck(light.Seen ?? "nothing", light.Stars, light.SoftStars, light.ShortMedian, light.LongMedian, light.RegionRise);
         if (light.Seen is { } seen) {
+            _cap?.SawLight();
             throw new BuildEndedException(seen, seen == "stars"
                 ? "The guide camera sees stars. Cover the guide scope fully, then try again."
                 : "The guide camera sees light. Cover the guide scope fully, then try again.");
         }
+        return frames;
     }
+
+    /// <summary>#2438 — what the guide camera shows behind the cap with the new darks in use: the guider takes them off every
+    /// frame from now on, so the frames of the light check do not compare. It never changes how the build ended.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The darks are built. Without this look Ara reminds of the cap, and cannot tell that it is still on.")]
+    private async Task LookBehindCapAsync(CancellationToken ct) {
+        try {
+            var frames = await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct).ConfigureAwait(false);
+            if (GuideDarksLightCheck.Judge(frames).Seen is null) {
+                _cap?.PutOn(frames);
+            } else {
+                _cap?.SawLight(); // it is off already
+            }
+        } catch (Exception ex) {
+            _cap?.PutOn(null);
+            LogNoLook(ex);
+        }
+    }
+
+    /// <summary>#2438 — guiding did not start: does the guide camera see only black, as behind the cap of the guide darks? It
+    /// takes no frame when no such cap is known, and any fault is a no.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A look after a start that failed already; without an answer the person gets the guider's own reason.")]
+    public async Task<bool> SeesOnlyBlackAsync(CancellationToken ct) {
+        if (_cap is not { CanLook: true } cap) {
+            return false;
+        }
+        try {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(LookLimit);
+            var frames = await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, limit.Token).ConfigureAwait(false);
+            return cap.Look(frames, GuideDarksRules.LightCheckLongMs) == GuideScopeView.Black;
+        } catch (Exception ex) {
+            LogNoLook(ex);
+            return false;
+        }
+    }
+
+    /// <summary>How long that look may hold up the answer to a start that failed.</summary>
+    private static readonly TimeSpan LookLimit = TimeSpan.FromSeconds(20);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guide scope: no look at whether the cap is on")]
+    private partial void LogNoLook(Exception ex);
 
     /// <summary>Every binning of the plan, then the record. Returns what the person should know about darks that were
     /// built.</summary>

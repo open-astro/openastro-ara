@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../models/guide_darks.dart';
 import '../../screens/simple/phone_pick.dart' show PhonePick;
 import '../../state/guider/guide_darks_state.dart';
+import '../../state/guider/guider_state.dart' show guiderPollProvider, guiderStatusProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
@@ -96,6 +99,74 @@ String guideDarksMissingNow(AppLocalizations l10n, WidgetRef ref) {
       : l10n.darksMissingLine;
 }
 
+/// #2438 — asks to take the cap of the guide darks off, or whether it is still
+/// on, until the guide camera sees light or the person says that it is off.
+/// Nothing when Ara knows of no cap.
+class GuideScopeCapNote extends ConsumerStatefulWidget {
+  const GuideScopeCapNote({super.key});
+
+  @override
+  ConsumerState<GuideScopeCapNote> createState() => _GuideScopeCapNoteState();
+}
+
+class _GuideScopeCapNoteState extends ConsumerState<GuideScopeCapNote> {
+  bool _busy = false;
+  Object? _error;
+
+  Future<void> _off() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    Object? error;
+    try {
+      await ref.read(guiderStatusProvider.notifier).capIsOff();
+    } catch (e) {
+      error = e;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final asks = ref.watch(
+      guiderStatusProvider.select(
+        (s) => switch (s.value) {
+          final g? when g.asksIfCapIsOn => l10n.capStillOn,
+          final g? when g.asksAboutCap =>
+            l10n.capTakeOff,
+          _ => null,
+        },
+      ),
+    );
+    if (asks == null) return const SizedBox.shrink();
+    // So that it goes by itself: the rig pushes nothing when it sees light.
+    ref.watch(guiderPollProvider);
+    final warn = AraText.body.copyWith(color: AraColors.accentWarning);
+    return Column(
+      key: const Key('guide-scope-cap'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: AraSpace.s4,
+      children: [
+        Text(asks, style: warn),
+        if (_error case final error?)
+          Text(failureReason(l10n, error), style: warn),
+        _GuideDarksFlowState._quiet(
+          'guide-scope-cap-off',
+          l10n.capIsOff,
+          _busy ? null : _off,
+        ),
+      ],
+    );
+  }
+}
+
 /// One plain line saying what guide darks exist, for the guider settings and
 /// tools in both looks; with [offerBuild], a button opens the build, also when
 /// the darks are all there.
@@ -125,7 +196,13 @@ class GuideDarksLine extends ConsumerWidget {
         color: d.missing ? AraColors.accentWarning : AraColors.textSecondary,
       ),
     );
-    if (!offerBuild) return text;
+    if (!offerBuild) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [text, const GuideScopeCapNote()],
+      );
+    }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: AraSpace.s8,
@@ -138,6 +215,7 @@ class GuideDarksLine extends ConsumerWidget {
           onPressed: () => showGuideDarksDialog(context),
           child: Text(d.missing || d.sets.isEmpty ? l10n.darksBuild : l10n.darksBuildAgain),
         ),
+        const GuideScopeCapNote(),
       ],
     );
   }
@@ -194,6 +272,10 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
     final l10n = context.l10n;
     // A build that is done: the next one starts at what Ara guides with.
     ref.listen(guideDarksProvider.select((s) => s.darks.state), (was, now) {
+      if (now != was && const {'done', 'stopped', 'failed'}.contains(now)) {
+        // Whether the cap is on the guide scope now (#2438).
+        unawaited(ref.read(guiderStatusProvider.notifier).refresh());
+      }
       if (now == was || now != 'done') return;
       setState(() {
         _choice = null;
@@ -282,6 +364,7 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
           Text(ended, key: const Key('guide-darks-failed'), style: warn),
         );
       }
+      if (d.state != 'idle' && !_again) children.add(const GuideScopeCapNote());
       if (done && !_again) {
         buttons.add(
           _quiet(

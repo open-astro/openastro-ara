@@ -99,6 +99,8 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
     // The guide optics (focal length mm, pixel µm, aperture mm) read from the profile at status time.
     private readonly Func<(double FocalLengthMm, double PixelSizeUm, double ApertureMm)?>? _optics;
     private readonly Func<double?>? _defaultExposure;
+    private readonly GuideScopeCap? _cap;
+    private bool _seesOnlyBlack;
     private readonly SemaphoreSlim _opLock = new(1, 1);
     private readonly object _gate = new();
 
@@ -127,7 +129,8 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
             ILogger<GuideFocusService>? logger = null,
             Func<(ushort[] Pixels, int Width, int Height)>? syntheticFrames = null,
             Func<(double FocalLengthMm, double PixelSizeUm, double ApertureMm)?>? optics = null,
-            Func<double?>? defaultExposure = null) {
+            Func<double?>? defaultExposure = null,
+            GuideScopeCap? cap = null) {
         _guider = guider ?? throw new ArgumentNullException(nameof(guider));
         _fetcher = fetcher ?? throw new ArgumentNullException(nameof(fetcher));
         _decoder = decoder ?? new CfitsioGuideFrameDecoder();
@@ -135,6 +138,7 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
         _syntheticFrames = syntheticFrames;
         _optics = optics;
         _defaultExposure = defaultExposure;
+        _cap = cap;
     }
 
     /// <summary>Seeing FWHM assumed for the expected-HFR target; a typical backyard night.</summary>
@@ -266,6 +270,7 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
                 _frame = null;
                 _frameSeq = 0;
                 _stopReason = null;
+                _seesOnlyBlack = false;
                 _inFocusHeld = false;
                 _recent.Clear();
                 _error = null;
@@ -336,7 +341,8 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
                 HasFrame: _frame is not null,
                 ExpectedHfr: expected?.ExpectedHfrPx,
                 PlateScaleArcsec: expected?.PlateScaleArcsec,
-                StopReason: _stopReason);
+                StopReason: _stopReason,
+                SeesOnlyBlack: _seesOnlyBlack);
         }
     }
 
@@ -454,6 +460,10 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
             // The seq is taken last: a frame that fails to render never advances it past the stored picture,
             // which would make the client refetch the same JPEG on every poll.
             var sample = Measure(pixels, width, height, NextSeq(), DateTimeOffset.UtcNow);
+            var black = _cap?.Look(pixels, width, height, exposureMs) == GuideScopeView.Black;
+            lock (_gate) {
+                _seesOnlyBlack = black;
+            }
             return (sample, jpeg);
         } finally {
             if (localPath is not null) {

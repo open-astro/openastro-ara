@@ -35,6 +35,7 @@ import '../../state/settings/phd2_settings_state.dart';
 import '../../widgets/focus/guide_focus_card.dart'
     show GuideFocusCard, TurnAdvice, guideFocusBlocker, guideFocusHint;
 import '../../widgets/focus/v_curve_chart.dart';
+import '../../widgets/guider/guide_darks_view.dart' show GuideScopeCapNote;
 import '../../state/setup/setup_readiness.dart';
 import '../../state/simple_preflight_state.dart';
 import 'phone_sheet.dart';
@@ -1639,6 +1640,8 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         ),
       ],
       if (blocker != null) Text(blocker, style: AraText.caption),
+      // #2438 — while it runs, the hint asks.
+      if (!status.active) const GuideScopeCapNote(),
       // #1871 — the live focus waits, and goes on with the camera.
       if (status.active)
         if (guideCameraLostText(l10n, guider, next: l10n.guideCameraLostGoesOn) case final lost?)

@@ -79,6 +79,8 @@ class GuideFocusStatus {
   /// Why a stopped loop stopped: [GuideFocusStates.stopReasonInFocus] when
   /// the daemon ended it itself, null for a user stop.
   final String? stopReason;
+  /// #2438 — the last frame is as black as behind the cap of the guide darks.
+  final bool seesOnlyBlack;
 
   const GuideFocusStatus({
     this.active = false,
@@ -96,6 +98,7 @@ class GuideFocusStatus {
     this.expectedHfr,
     this.plateScaleArcsec,
     this.stopReason,
+    this.seesOnlyBlack = false,
   });
 
   static const idle = GuideFocusStatus();
@@ -127,6 +130,7 @@ class GuideFocusStatus {
       expectedHfr: (json['expected_hfr'] as num?)?.toDouble(),
       plateScaleArcsec: (json['plate_scale_arcsec'] as num?)?.toDouble(),
       stopReason: json['stop_reason'] is String ? json['stop_reason'] as String : null,
+      seesOnlyBlack: json['sees_only_black'] == true,
     );
   }
 }

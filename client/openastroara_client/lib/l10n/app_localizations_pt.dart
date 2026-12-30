@@ -13175,6 +13175,28 @@ class AppLocalizationsPt extends AppLocalizations {
   String get darksDone => 'Guide darks are ready.';
 
   @override
+  String get capTakeOff => 'Take the cap off the guide scope.';
+
+  @override
+  String get capStillOn =>
+      'Is the cap still on the guide scope? The guide camera sees only black.';
+
+  @override
+  String get capStillOnShort => 'Is the cap still on?';
+
+  @override
+  String get capStillOnDetail =>
+      'The guide camera sees only black. Take the cap off the guide scope.';
+
+  @override
+  String get capIsOff => 'The cap is off';
+
+  @override
+  String capGuiderSaid(String words) {
+    return 'The guider said: $words';
+  }
+
+  @override
   String get darksStopped => 'Stopped. No new guide darks were kept.';
 
   @override
@@ -28318,6 +28340,28 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksDone => 'Os darks de guiagem estão prontos.';
+
+  @override
+  String get capTakeOff => 'Tire a tampa da luneta guia.';
+
+  @override
+  String get capStillOn =>
+      'A tampa ainda está na luneta guia? A câmera de guiagem só vê preto.';
+
+  @override
+  String get capStillOnShort => 'A tampa ainda está na luneta guia?';
+
+  @override
+  String get capStillOnDetail =>
+      'A câmera de guiagem só vê preto. Tire a tampa da luneta guia.';
+
+  @override
+  String get capIsOff => 'Já tirei a tampa';
+
+  @override
+  String capGuiderSaid(String words) {
+    return 'O guia disse: $words';
+  }
 
   @override
   String get darksStopped =>

@@ -22,6 +22,13 @@ void main() {
         "Guiding didn't start. See the Guider log for why.");
   });
 
+  test('a guiding start that failed on a black picture asks about the cap in the language of the app (#2438)', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    const failed = GuideStartFailed(
+        'Is the cap still on the guide scope? The guide camera sees only black. The guider said: no star found');
+    expect(friendlyError(pt, failed), allOf(contains(pt.capStillOn), contains('O guia disse: no star found')));
+  });
+
   test('guide logs that the rig may not read say so (#1874)', () {
     expect(friendlyError(_en, const GuideLogsUnreadable(), action: 'read the guide logs'),
         "Ara on your rig is not allowed to read the guider's logs.");

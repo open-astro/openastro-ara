@@ -192,17 +192,33 @@ public sealed record GuidingTuneRecordDto(
 /// <para><c>GuideDarks</c>: the guide darks Ara built per binning (<see cref="GuideDarksRecordDto"/>); null = none.</para>
 /// <para><c>CameraAngle</c>: how the main camera stood at the last look, kept for an off-axis guider only (#2361). When it
 /// differs from the angle in <c>GuiderCalibration</c>, the camera turned after the guider calibrated.</para>
+/// <para><c>GuideScopeCap</c>: the cap a person put on for the guide darks, until the guide camera sees light (#2438).</para>
 public sealed record CalibrationStateDto(
     GuiderCalibrationEntryDto DarkLibrary,
     GuiderCalibrationEntryDto DefectMap,
     GuidingTuneRecordDto? GuiderCalibration = null,
     GuidingTuneRecordDto? GuidingAssistant = null,
     GuideDarksRecordDto? GuideDarks = null,
-    CameraAngleDto? CameraAngle = null) {
+    CameraAngleDto? CameraAngle = null,
+    GuideScopeCapDto? GuideScopeCap = null) {
 
     /// <summary>The never-calibrated default (both entries invalid, no timestamps).</summary>
     public static CalibrationStateDto Empty { get; } = new(new GuiderCalibrationEntryDto(), new GuiderCalibrationEntryDto());
 }
+
+/// <summary>#2438 — the cap a person put on the guide scope for the guide darks, and what a covered frame looked like then:
+/// its size and the level of a 0.5 s and a 4 s exposure, with the noise of one pixel (ADU). A <c>Width</c> of 0 means that this
+/// is not known. <c>SaidOff</c>: the person said that the cap is off, and the guide camera saw no light yet.</summary>
+public sealed record GuideScopeCapDto(
+    DateTimeOffset PutOnUtc,
+    string? CameraKey,
+    int Gain,
+    int Width = 0,
+    int Height = 0,
+    int ShortLevel = 0,
+    int LongLevel = 0,
+    double Noise = 0,
+    bool SaidOff = false);
 
 /// <summary>#1267 item 5 — one target the user prepared: typed by coordinates or resolved by name, with the
 /// J2000 position, the names it answers to and where it came from (<c>typed</c>, <c>index</c>, <c>cache</c>,

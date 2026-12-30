@@ -215,6 +215,22 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         friendlyError(l10n, GuideStartFailed(prompt.rigWords)),
         origin: SimpleStatusOrigin.guide,
       ),
+      RigPromptKind.capStillOn => _messages.show(
+        SimpleMessageKind.question,
+        l10n.capStillOn,
+        origin: SimpleStatusOrigin.guide,
+        actions: [
+          SimpleMessageAction(
+            l10n.capIsOff,
+            () => unawaited(
+              ref
+                  .read(rigPromptsProvider.notifier)
+                  .capIsOff(prompt)
+                  .catchError((Object _) {}),
+            ),
+          ),
+        ],
+      ),
       RigPromptKind.planTargetGone => _messages.show(
         SimpleMessageKind.warning,
         l10n.planEditedTargetGone(prompt.target!),

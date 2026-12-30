@@ -101,5 +101,8 @@ class FakeGuideDarks implements GuideDarksClient {
   }
 
   @override
+  Future<void> capIsOff() async => calls.add('cap off');
+
+  @override
   void close() {}
 }

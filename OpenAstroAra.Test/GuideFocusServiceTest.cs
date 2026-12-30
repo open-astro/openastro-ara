@@ -190,10 +190,10 @@ namespace OpenAstroAra.Test {
         // The in-process fake stands in for the Guider (ADR 0016 rule 5): a frame is "captured" and "fetched" at once,
         // the decoder hands back the synthetic star field, and a test waits on the fake's signals, never on a delay.
         private static GuideFocusService NewLoopService(FakeGuideCapture guider, Func<(ushort[] Pixels, int Width, int Height)> frames,
-                Func<(double FocalLengthMm, double PixelSizeUm, double ApertureMm)?>? optics = null) {
+                Func<(double FocalLengthMm, double PixelSizeUm, double ApertureMm)?>? optics = null, GuideScopeCap? cap = null) {
             var decoder = new Mock<IGuideFrameDecoder>();
             decoder.Setup(d => d.Decode(It.IsAny<string>())).Returns(frames);
-            return new GuideFocusService(guider, Mock.Of<IPolarAlignFrameFetcher>(), decoder.Object, optics: optics) {
+            return new GuideFocusService(guider, Mock.Of<IPolarAlignFrameFetcher>(), decoder.Object, optics: optics, cap: cap) {
                 FailureBackoff = TimeSpan.Zero,
             };
         }
@@ -255,6 +255,27 @@ namespace OpenAstroAra.Test {
             Assert.That(stopped.State, Is.EqualTo("stopped"));
             Assert.That(stopped.Active, Is.False);
             Assert.That(svc.IsActive, Is.False);
+        }
+
+        // #2438 — the scope is still covered from the guide darks, then the person takes the cap off.
+        [Test]
+        public async Task The_status_says_that_the_camera_sees_only_black_until_the_cap_is_off() {
+            var covered = FakeGuideDarksRig.SmallCamera with { AfterOldDarks = 0.02 };
+            var cap = new GuideScopeCap(null);
+            cap.PutOn(covered.Pair());
+            var (black, light) = ((covered with { Seed = 5 }).Frame(4), (covered with { Seed = 5, Stars = 30, Sky = 900 }).Frame(4));
+            var guider = NewGuider();
+            var off = false;
+            using var svc = NewLoopService(guider, () => (Volatile.Read(ref off) ? light : black, covered.Width, covered.Height), cap: cap);
+
+            await svc.StartAsync(new GuideFocusStartRequestDto(4), CancellationToken.None);
+            await guider.WhenCapturedAsync(2).WaitAsync(Timeout);
+            Assert.That((svc.GetStatus().SeesOnlyBlack, cap.Token), Is.EqualTo((true, "take_off")));
+
+            Volatile.Write(ref off, true);
+            await guider.WhenCapturedAsync(guider.Captures.Count + 3).WaitAsync(Timeout);
+            Assert.That((svc.GetStatus().SeesOnlyBlack, cap.Token), Is.EqualTo((false, (string?)null)));
+            await svc.StopAsync();
         }
 
         [Test]

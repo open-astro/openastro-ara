@@ -21137,6 +21137,42 @@ abstract class AppLocalizations {
   /// **'Guide darks are ready.'**
   String get darksDone;
 
+  /// The cap on the guide scope after the guide darks (#2438)
+  ///
+  /// In en, this message translates to:
+  /// **'Take the cap off the guide scope.'**
+  String get capTakeOff;
+
+  /// The cap on the guide scope after the guide darks (#2438)
+  ///
+  /// In en, this message translates to:
+  /// **'Is the cap still on the guide scope? The guide camera sees only black.'**
+  String get capStillOn;
+
+  /// The cap on the guide scope after the guide darks (#2438)
+  ///
+  /// In en, this message translates to:
+  /// **'Is the cap still on?'**
+  String get capStillOnShort;
+
+  /// The cap on the guide scope after the guide darks (#2438)
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera sees only black. Take the cap off the guide scope.'**
+  String get capStillOnDetail;
+
+  /// The cap on the guide scope after the guide darks (#2438)
+  ///
+  /// In en, this message translates to:
+  /// **'The cap is off'**
+  String get capIsOff;
+
+  /// The cap on the guide scope after the guide darks (#2438)
+  ///
+  /// In en, this message translates to:
+  /// **'The guider said: {words}'**
+  String capGuiderSaid(String words);
+
   /// Guide darks (guide camera dark frames per binning)
   ///
   /// In en, this message translates to:

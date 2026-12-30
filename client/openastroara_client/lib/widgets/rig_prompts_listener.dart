@@ -256,6 +256,15 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
         friendlyError(l, GuideStartFailed(p.rigWords)),
         const [],
       ),
+      RigPromptKind.capStillOn => (
+        l.capStillOn,
+        [
+          button(
+            l.capIsOff,
+            () => _do(p, null, (prompts) => prompts.capIsOff(p)),
+          ),
+        ],
+      ),
       RigPromptKind.dew => (
         l.simpleDewWarning,
         [
@@ -345,7 +354,8 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    // A run that stands still costs the night, so it comes first.
+    // A run that stands still costs the night, so it comes first, after the
+    // question that may say why.
     final open = [...ref.watch(rigPromptsProvider).where(rigPromptInDialog)]
       ..sort((a, b) => _rank(a).compareTo(_rank(b)));
     return AlertDialog(
@@ -385,6 +395,7 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
   }
 
   static int _rank(RigPrompt p) => switch (p.kind) {
+    RigPromptKind.capStillOn => -1,
     RigPromptKind.runWaits ||
     RigPromptKind.turnCamera ||
     RigPromptKind.filterSwap => 0,

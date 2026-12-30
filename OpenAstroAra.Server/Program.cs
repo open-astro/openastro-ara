@@ -598,6 +598,9 @@ public partial class Program {
             guider.GuideSwitchAllowed = async (binning, exposureMs, ct) =>
                 sp.GetService<GuideDarksService>() is not { } darks
                 || (await darks.BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed;
+            // #2438 — the cap that a person put on for the guide darks.
+            guider.Cap = sp.GetRequiredService<GuideScopeCap>();
+            guider.SeesOnlyBlack = ct => sp.GetService<GuideDarksService>()?.SeesOnlyBlackAsync(ct) ?? Task.FromResult(false);
             // A guiding start on a new target starts the live RMS window over.
             guider.ReadMountPositionFrom(() => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>());
             return guider;
@@ -634,7 +637,8 @@ public partial class Program {
                 mountClock: sp.GetRequiredService<IMountClockGate>(),
                 // L.2 — a start from here checks an unverified position with its first solve (resolved late: the check
                 // service depends on the mount and camera services).
-                poseCheck: () => sp.GetService<OpenAstroAra.Server.Services.IPoseSolveCheckService>()));
+                poseCheck: () => sp.GetService<OpenAstroAra.Server.Services.IPoseSolveCheckService>(),
+                cap: sp.GetRequiredService<GuideScopeCap>()));
         // Setup → Smart Focus: the guide-camera focus loop (frames through the guider, measured here).
         builder.Services.AddSingleton<IGuideFrameDecoder, CfitsioGuideFrameDecoder>();
         builder.Services.AddSingleton<IGuideFocusService>(sp =>
@@ -645,7 +649,8 @@ public partial class Program {
                 sp.GetRequiredService<ILogger<GuideFocusService>>(),
                 syntheticFrames: sp.GetService<SyntheticGuideFrames>() is { } synthetic ? synthetic.Next : null,
                 optics: () => GuideOpticsFor(sp.GetRequiredService<IProfileStore>()),
-                defaultExposure: () => sp.GetRequiredService<IProfileStore>().GetAutofocusSettings().ExposureSeconds));
+                defaultExposure: () => sp.GetRequiredService<IProfileStore>().GetAutofocusSettings().ExposureSeconds,
+                cap: sp.GetRequiredService<GuideScopeCap>()));
         // #1364 — the live guide-camera view: the guider's picture and star pick, through the daemon.
         builder.Services.AddSingleton<IGuiderLiveService>(sp =>
             new GuiderLiveService(
@@ -654,6 +659,8 @@ public partial class Program {
                 sp.GetRequiredService<ILogger<GuiderLiveService>>()));
         // The Checklist's Guiding step: the daemon runs move → calibrate → Guiding Assistant, so a client that drops
         // off does not break it.
+        // The cap that a person put on the guide scope for the guide darks, until the guide camera sees light (#2438).
+        builder.Services.AddSingleton(sp => new GuideScopeCap(sp.GetRequiredService<IProfileStore>(), logger: sp.GetRequiredService<ILogger<GuideScopeCap>>()));
         // Guide darks: built per binning Ara may guide with, behind a cover or a cap, and the rule every guide binning
         // or exposure switch asks first (GuideDarksService.BeforeSwitchAsync).
         builder.Services.AddSingleton(sp => new GuideDarksService(
@@ -665,7 +672,8 @@ public partial class Program {
                 sp.GetRequiredService<IProfileStore>()),
             sp.GetRequiredService<IProfileStore>(),
             logger: sp.GetRequiredService<ILogger<GuideDarksService>>(),
-            running: holding => sp.GetRequiredService<RigOccupancy>().Running(holding)));
+            running: holding => sp.GetRequiredService<RigOccupancy>().Running(holding),
+            cap: sp.GetRequiredService<GuideScopeCap>()));
         builder.Services.AddSingleton<IGuideDarkLibraryBuilder>(sp => sp.GetRequiredService<GuideDarksService>());
         builder.Services.AddSingleton(sp => new GuidingTuneService(
             new GuidingTuneRig(

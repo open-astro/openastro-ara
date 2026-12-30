@@ -73,7 +73,8 @@ public static class GuideDarksLightCheck {
     private const int SharpBlock = 64, SoftBlock = 32, Reach = 8;
     /// <summary>How many join on each side, one after the other: cells of 4, 8 and 16 pixels.</summary>
     private static readonly int[] SoftCells = [4, 2, 2];
-    private const double LitSigma = 5, PeakSigma = 8;
+    internal const double LitSigma = 5;
+    private const double PeakSigma = 8;
 
     public static GuideDarksLightReading Judge(GuideDarksTestFrames frames) {
         ArgumentNullException.ThrowIfNull(frames);
@@ -150,6 +151,15 @@ public static class GuideDarksLightCheck {
             }
         }
         return 0;
+    }
+
+    /// <summary>A frame's level, and the noise of one pixel (ADU). The noise comes from the pixels above the level: the guider
+    /// takes its dark off, and the pixels below then all end at 0.</summary>
+    internal static (int Median, double Noise) LevelOf(ReadOnlySpan<ushort> pixels) {
+        var sorted = pixels.ToArray();
+        Array.Sort(sorted);
+        var median = sorted[sorted.Length / 2];
+        return (median, Math.Max((sorted[(int)(sorted.Length * 0.75)] - median) / 0.6745, Step(pixels)));
     }
 
     private static (int Rise, int Level) Regions(ReadOnlySpan<ushort> shortPixels, ReadOnlySpan<ushort> longPixels, int width, int height) {

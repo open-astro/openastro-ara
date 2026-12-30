@@ -638,7 +638,11 @@ public sealed record GuiderStateDto(
     /// starts again by itself when the camera is back, until someone stops it (the guider's Stop does) or guiding or
     /// another activity takes the camera. <c>guiding_ended</c>: guiding that a person started; it moves the mount, so it
     /// stays off, also after the camera is back, until someone starts guiding. Null otherwise.</summary>
-    string? AfterCameraDrop = null);
+    string? AfterCameraDrop = null,
+    /// <summary>#2438 — the cap that the person put on the guide scope for the guide darks. <c>take_off</c>: ask to take it
+    /// off. <c>still_on</c>: guiding did not start and the guide camera sees only black, so ask whether the cap is still on.
+    /// Null when Ara knows of no cap, the guide camera saw light since, or the person said that the cap is off.</summary>
+    string? GuideScopeCap = null);
 
 /// <summary>One guider profile: the daemon's id and its name.</summary>
 public sealed record GuiderProfileDto(int Id, string Name);

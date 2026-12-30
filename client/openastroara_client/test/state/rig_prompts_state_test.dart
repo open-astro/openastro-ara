@@ -187,12 +187,13 @@ class _WheelRig implements EquipmentDeviceClient<FilterWheelStatus> {
 class _Guider extends GuiderStatusNotifier {
   @override
   Future<GuiderStatus?> build() async => null;
-  void now(GuiderRuntimeState runtime, {double? rms}) => state = AsyncData(
+  void now(GuiderRuntimeState runtime, {double? rms, String? cap}) => state = AsyncData(
     GuiderStatus(
       name: 'Guider',
       connectionState: GuiderConnectionState.connected,
       runtimeState: runtime,
       rmsTotal: rms,
+      guideScopeCap: cap,
     ),
   );
 }
@@ -908,6 +909,21 @@ void main() {
       await pumpEventQueue();
       expect(prompts(), hasLength(1));
       guider.now(GuiderRuntimeState.guiding);
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+    });
+
+    // #2438
+    test('with only black in the guide camera asks about the cap, until the rig no longer does', () async {
+      await start();
+      fails('Is the cap still on the guide scope? The guide camera sees only black.');
+      await pumpEventQueue();
+      expect(prompts(), [const RigPrompt(RigPromptKind.capStillOn)]);
+      expect(guiderIsRead, isTrue);
+      guider.now(GuiderRuntimeState.stopped, cap: 'still_on');
+      await pumpEventQueue();
+      expect(prompts(), hasLength(1));
+      guider.now(GuiderRuntimeState.stopped);
       await pumpEventQueue();
       expect(prompts(), isEmpty);
     });
