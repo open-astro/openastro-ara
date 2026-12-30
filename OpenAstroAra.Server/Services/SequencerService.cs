@@ -903,6 +903,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (!IsAbortableRun(state) || state is SequenceRunState.PausedAwaitingUser) {
                 continue;
             }
+            // Only a person ends this pause (guiding ran away, a full disk), also while its frame still runs: the caller must
+            // not get the run, or auto-resume would let it go on after bad weather.
+            if (run.IsTheDaemons && run.OnlyAPersonEndsThePause) {
+                if (interruptFrames && state != SequenceRunState.Paused) {
+                    run.RequestDaemonPause(interruptFrames: true);
+                }
+                continue;
+            }
             // An already-Paused run is excluded so the safety engine never "adopts" a pause the
             // user (or a flip failure) owns — auto-resume must release only pauses this call
             // created. The one exception is a pause its owner marked adoptable (§42.2 star-lost
@@ -920,11 +928,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (!run.DaemonPaused) {
                 run.GoodSkyAtPause = goodSky; // a second daemon pause before the first one lands keeps the first one's sky
                 run.LeftWithoutADevice = false;
+                run.OnlyAPersonEndsThePause = false; // who made this pause says so, if it is (LeaveToThePerson)
             }
             run.RequestDaemonPause(interruptFrames: adoptable || interruptFrames); // kept through a Resume's re-centre (#1589)
             run.DaemonPaused = true;
             run.AdoptablePause = adoptable;
-            run.OnlyAPersonEndsThePause = false; // who made this pause says so, if it is (LeaveToThePerson)
             paused.Add(id);
         }
         return Task.FromResult<IReadOnlyList<Guid>>(paused);
