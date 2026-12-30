@@ -55,6 +55,10 @@ namespace OpenAstroAra.Sequencer.Interfaces {
         /// unparked and tracking since. No flip is owed.</summary>
         bool GuidingLostAfterFlip { get; }
 
+        /// <summary>#2355 — this trigger paused the run because nobody can say on which side the mount is past the meridian, and that is
+        /// still so. The person's Resume is the go for the flip routine.</summary>
+        bool AsksAboutTheSide { get; }
+
         /// <summary>#1589 — the profile's pause around the meridian (before it, after it), where the mount
         /// must not stand on the target; null when the profile sets no pause before the meridian.</summary>
         (TimeSpan Before, TimeSpan After)? MeridianPause { get; }

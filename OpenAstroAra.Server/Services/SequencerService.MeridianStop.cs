@@ -65,6 +65,9 @@ public sealed partial class SequencerService {
         }
     }
 
+    public bool AsksAboutTheMountsSide =>
+        _runs.Values.Any(run => IsAbortableRun(run.State) && run.Root is ISequenceContainer root && NextFlipTrigger(root) is { AsksAboutTheSide: true });
+
     public async Task<bool?> StopTrackingWhileAPersonIsAwaitedAsync(Func<bool> stopTracking, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(stopTracking);
         await _stopOrResume.WaitAsync(ct).ConfigureAwait(false);

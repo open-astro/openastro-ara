@@ -1,0 +1,2 @@
+### Fixed
+- **A plan asks you when Ara cannot tell on which side the mount is** (meridian flip, #2355): when Ara Server was restarted or first connected to the mount after the target had crossed the meridian, and the plan had no go-to, Ara could take the mount for flipped already and go on with the telescope on the wrong side. Now the plan takes no picture then. Ara stops tracking and guiding and tells you to check the mount. Press Resume: Ara turns tracking on again and makes the meridian flip before the next frame. Update Ara Server too, not only the app.

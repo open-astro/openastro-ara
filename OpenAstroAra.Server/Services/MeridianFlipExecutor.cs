@@ -306,7 +306,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // Snapshot the pier side BEFORE the flip so §58.5 can verify it actually changed afterward — a
             // mount that reports the same (non-unknown) pier side after the slew likely didn't flip.
             // Not compared when "Use telescope side of pier" is off for the profile (see VerifySideOfPier).
-            var pierSideBeforeFlip = telescopeMediator.GetInfo().SideOfPier;
+            // #2355 — nor when that side is only the driver's guess: "east" from the hour angle says nothing about this flip.
+            var beforeFlip = telescopeMediator.GetInfo();
+            var pierSideBeforeFlip = beforeFlip is { SideInDoubt: true, SideOfPier: PierSide.pierEast } ? PierSide.pierUnknown : beforeFlip.SideOfPier;
 
             stop.ThrowIfStopped();
             var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, stop, token);

@@ -10869,6 +10869,14 @@ class AppLocalizationsPt extends AppLocalizations {
       'Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame.';
 
   @override
+  String get limitStoppedSideUnknown =>
+      'The target is past the meridian, and Ara can\'t tell if the mount made its flip. The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame.';
+
+  @override
+  String get limitNotStoppedSideUnknown =>
+      'The target is past the meridian, and Ara can\'t tell if the mount made its flip. The plan is paused, but the mount didn\'t stop tracking. Stop it by hand.';
+
+  @override
   String get limitNotStoppedPlanWaits =>
       'The mount didn\'t stop tracking before the meridian while the plan waits for you. Stop it by hand.';
 
@@ -11443,6 +11451,14 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get noticeMeridianPlanWaits =>
       'Tracking stopped before the meridian: the plan waits for you';
+
+  @override
+  String get noticeSideUnknown =>
+      'Check the mount: Ara can\'t tell if it made its meridian flip';
+
+  @override
+  String get noticeSideUnknownNotStopped =>
+      'The mount did NOT stop tracking, and Ara can\'t tell if it made its meridian flip';
 
   @override
   String get noticeMeridianNotStopped =>
@@ -25964,6 +25980,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Rastreamento parado antes do meridiano. O plano ainda espera por você. Toque em Retomar para continuar: o Ara liga o rastreamento de novo e, se for hora da virada de meridiano, ela vem antes do próximo quadro.';
 
   @override
+  String get limitStoppedSideUnknown =>
+      'O alvo já passou do meridiano, e o Ara não sabe se a montagem fez a virada. O plano está pausado e o rastreamento está parado. Confira se a montagem pode se mover livremente e toque em Retomar: o Ara liga o rastreamento de novo e vira a montagem antes do próximo quadro.';
+
+  @override
+  String get limitNotStoppedSideUnknown =>
+      'O alvo já passou do meridiano, e o Ara não sabe se a montagem fez a virada. O plano está pausado, mas a montagem não parou de rastrear. Pare-a manualmente.';
+
+  @override
   String get limitNotStoppedPlanWaits =>
       'A montagem não parou de rastrear antes do meridiano enquanto o plano espera por você. Pare-a manualmente.';
 
@@ -26547,6 +26571,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get noticeMeridianPlanWaits =>
       'Rastreamento parado antes do meridiano: o plano espera por você';
+
+  @override
+  String get noticeSideUnknown =>
+      'Confira a montagem: o Ara não sabe se ela fez a virada de meridiano';
+
+  @override
+  String get noticeSideUnknownNotStopped =>
+      'A montagem NÃO parou de rastrear, e o Ara não sabe se ela fez a virada de meridiano';
 
   @override
   String get noticeMeridianNotStopped =>

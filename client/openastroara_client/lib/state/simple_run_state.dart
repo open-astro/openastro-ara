@@ -2537,6 +2537,9 @@ class SimpleMountLimitNotifier extends Notifier<String?> {
       final planWaits = p.planWaits ?? false;
       final text = [
         switch ((p.trackingStopped, planWaits)) {
+          // #2355 — past the meridian, on a side that nobody knows.
+          (true, _) when p.sideUnknown ?? false => l.limitStoppedSideUnknown,
+          (false, _) when p.sideUnknown ?? false => l.limitNotStoppedSideUnknown,
           (true, true) => l.limitStoppedPlanWaits,
           (true, false) => l.limitStoppedMeridian(p.minutes),
           (false, true) => l.limitNotStoppedPlanWaits,

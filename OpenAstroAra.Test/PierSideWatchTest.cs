@@ -126,6 +126,45 @@ namespace OpenAstroAra.Test {
             Assert.That(watch.SideBeforeMeridian, Is.Null);
         }
 
+        // #2355 — what Ara saw past the meridian: whether anyone can say on which side the mount is.
+        [TestCase("first seen past the meridian", ExpectedResult = true)]
+        [TestCase("first seen before it", ExpectedResult = false)]
+        [TestCase("a slew that a read saw", ExpectedResult = false)]
+        [TestCase("a go-to between two reads", ExpectedResult = false)]
+        [TestCase("moved between two reads in a row", ExpectedResult = false)]
+        [TestCase("moved while nobody looked", ExpectedResult = true)]
+        [TestCase("the next night", ExpectedResult = true)]
+        [TestCase("another mount", ExpectedResult = true)]
+        [TestCase("another mount after a slew", ExpectedResult = true)]
+        [TestCase("flipped while nobody looked, by a driver that said west well past the meridian", ExpectedResult = false)]
+        public bool The_side_is_in_doubt_when_Ara_did_not_see_how_the_mount_got_past_the_meridian(string what) {
+            var watch = new PierSideWatch();
+            var later = 5.0;
+            var (mount, ra) = (Mount, Ra);
+            if (what != "first seen past the meridian") {
+                Read(watch, Mount, PierSide.pierWest, Ra, -0.1, slewing: false);
+            }
+            switch (what) {
+                case "a slew that a read saw": Read(watch, Mount, PierSide.pierEast, Ra, 0.5, slewing: true); break;
+                case "a go-to between two reads": watch.NoteMoved(); break;
+                case "moved between two reads in a row": ra = Ra - 2; break;
+                case "moved while nobody looked": (ra, later) = (Ra - 2, 600); break;
+                case "the next night": later = 24 * 3600; break;
+                case "another mount": mount = "mount-2"; break;
+                case "another mount after a slew":
+                    Read(watch, Mount, PierSide.pierEast, Ra, 0.5, slewing: true);
+                    mount = "mount-2";
+                    break;
+                case "flipped while nobody looked, by a driver that said west well past the meridian":
+                    Read(watch, Mount, PierSide.pierWest, Ra, 0.4, slewing: false, seconds: 1);
+                    later = 600;
+                    break;
+            }
+            Read(watch, mount, PierSide.pierEast, ra, 0.5, slewing: false, later);
+            Read(watch, mount, PierSide.pierEast, ra, 0.5, slewing: false, later + 2);
+            return watch.SideInDoubt;
+        }
+
         [Test]
         public void An_unknown_side_is_never_made_up() {
             var watch = SeenWestBeforeTheMeridian();

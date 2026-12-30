@@ -230,6 +230,40 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Notices, Has.Count.EqualTo(1));
         }
 
+        // #2355 — the plan asks the person, because nobody can say on which side the mount is past the meridian.
+        [TestCase(0)]
+        [TestCase(10)]
+        public async Task A_mount_whose_side_nobody_knows_is_stopped_past_the_meridian_and_the_person_is_told_once(int pause) {
+            var rig = new Rig(Safety(flipAuto: true, stopBefore: null, pause: pause), Tracking(-40)) { PlanWaits = true };
+            await rig.Watch.TickAsync(CancellationToken.None);
+            rig.Mount.Verify(m => m.SetTrackingEnabled(It.IsAny<bool>()), Times.Never, "the plan waits for something else");
+            rig.Sequencer.SetupGet(s => s.AsksAboutTheMountsSide).Returns(true);
+            rig.PlanWaits = false;
+            await rig.Watch.TickAsync(CancellationToken.None);
+            Assert.That(rig.Notices, Is.Empty, "the run is still on its way to the pause");
+            var takes = false;
+            rig.Mount.Setup(m => m.SetTrackingEnabled(false)).Returns(() => takes);
+
+            rig.PlanWaits = true;
+            await rig.Watch.TickAsync(CancellationToken.None);
+            takes = true;
+            await rig.Watch.TickAsync(CancellationToken.None);
+            await rig.Watch.TickAsync(CancellationToken.None); // the person turned tracking on by hand
+
+            rig.Mount.Verify(m => m.SetTrackingEnabled(false), Times.Exactly(2), "sent again until it was taken");
+            var payload = rig.Published.Single().Payload;
+            Assert.That((payload.GetProperty("plan_waits").GetBoolean(), payload.GetProperty("side_unknown").GetBoolean(),
+                payload.GetProperty("tracking_stopped").GetBoolean()), Is.EqualTo((true, true, false)));
+            var notice = rig.Notices.Single();
+            Assert.That(notice.Title, Is.EqualTo("Ara cannot tell if the mount made its meridian flip, and it did NOT stop tracking"));
+            Assert.That(notice.Payload!.Value.GetProperty("side_unknown").GetBoolean(), Is.True);
+
+            rig.Sequencer.Setup(s => s.RunsSetGoing).Returns(1); // Resume, and the plan asks again
+            await rig.Watch.TickAsync(CancellationToken.None);
+            Assert.That(rig.Notices[^1].Title, Is.EqualTo("Check the mount: Ara cannot tell if it made its meridian flip"));
+            Assert.That(rig.Notices[^1].Message, Does.Contain("press Resume"));
+        }
+
         [TestCase(11.0)]
         [TestCase(-2.0)]
         public async Task Outside_the_window_or_past_the_meridian_it_does_not_trip(double minutesToMeridian) {

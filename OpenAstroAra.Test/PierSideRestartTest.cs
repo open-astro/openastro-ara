@@ -262,6 +262,89 @@ namespace OpenAstroAra.Test {
             Assert.That(new FilePierSideStore(_dir).Read(), Is.Null);
         }
 
+        // Ara saw the mount go to a target past the meridian, so nobody has to be asked about it, also after a restart. Not when the
+        // mount may have moved while Ara was off.
+        [TestCase(false, ExpectedResult = false)]
+        [TestCase(true, ExpectedResult = true)]
+        public async Task<bool> A_go_to_past_the_meridian_is_remembered_over_a_restart(bool movedWhileOff) {
+            _now = Meridian + TimeSpan.FromMinutes(20);
+            using (var service = await StartTheServerAsync().ConfigureAwait(false)) {
+                Assert.That(service.GetInfo().SideInDoubt, Is.True, "first seen past the meridian");
+                var target = new Coordinates(_mount.RaHours, _mount.DecDeg, Epoch.JNOW, Coordinates.RAType.Hours);
+                Assert.That(await service.SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None).ConfigureAwait(false), Is.True);
+                await ReadAgainAsync().ConfigureAwait(false);
+                Assert.That(service.GetInfo().SideInDoubt, Is.False);
+            }
+            _now += TimeSpan.FromMinutes(30);
+            if (movedWhileOff) {
+                _mount = _mount with { RaHours = TargetRa - 0.2 };
+            }
+
+            using var restarted = await StartTheServerAsync().ConfigureAwait(false);
+
+            Assert.That(restarted.GetInfo().SideBeforeMeridian, Is.Null, "it says nothing about the side before the meridian");
+            return restarted.GetInfo().SideInDoubt;
+        }
+
+        // A plan with no go-to, started past the meridian on a mount that may have moved, or that Ara never saw. 150 minutes: past the
+        // hour in which NINA still makes a late flip. No "Stop before meridian" is set, and the mount is stopped all the same.
+        [TestCase("known", 20)]
+        [TestCase("known", 150)]
+        [TestCase("not reported", 20)]
+        [TestCase("switched off", 150)]
+        [TestCase("right", 150)]
+        public async Task A_plan_on_a_mount_whose_side_nobody_knows_asks_first_and_flips_after_Resume_before_its_first_frame(string pierSide, double minutes) {
+            await using var night = await NightAfterARestartAsync(minutes, PierSide.pierWest, pierSide, unreadable: true).ConfigureAwait(false);
+
+            await night.StartAsync().ConfigureAwait(false);
+            var asks = await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser).ConfigureAwait(false);
+            await night.MeridianWatchTickAsync().ConfigureAwait(false);
+
+            Assert.That((night.Frames.Count, night.Mount.GoTos.Count, night.Mount.Tracking, night.Guiding), Is.EqualTo((0, 0, false, false)), night.TimelineText);
+            Assert.That(asks.CurrentInstructionDescription, Does.Contain("press Resume"));
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None).ConfigureAwait(false);
+            await night.WaitForStateAsync(SequenceRunState.Completed).ConfigureAwait(false);
+
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), night.TimelineText);
+            Assert.That(night.Frames, Has.Count.EqualTo(2));
+            Assert.That(night.Frames.Select(f => (f.MechanicalSide, f.Tracking, f.Guiding)), Is.All.EqualTo((PierSide.pierEast, true, true)), night.TimelineText);
+            Assert.That(night.Mount.AtPark, Is.False);
+        }
+
+        // The person's Resume can come before the watch looked at the mount, and the mount can be on the right side already.
+        [TestCase(PierSide.pierWest)]
+        [TestCase(PierSide.pierEast)]
+        public async Task A_Resume_that_comes_before_the_mount_was_stopped_flips_too(PierSide side) {
+            await using var night = await NightAfterARestartAsync(20, side, unreadable: true).ConfigureAwait(false);
+            await night.StartAsync().ConfigureAwait(false);
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser).ConfigureAwait(false);
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None).ConfigureAwait(false);
+            await night.WaitForStateAsync(SequenceRunState.Completed).ConfigureAwait(false);
+
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), night.TimelineText);
+            Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), night.TimelineText);
+            Assert.That(night.Notifications.Select(n => n.Title), Has.None.EqualTo(FlipNightRig.FailedTitle));
+        }
+
+        // The person's own go-to puts the mount on the right side: nothing is left to flip.
+        [Test]
+        public async Task A_person_who_sends_the_mount_to_the_target_before_Resume_gets_no_flip_after_it() {
+            await using var night = await NightAfterARestartAsync(20, PierSide.pierWest, unreadable: true).ConfigureAwait(false);
+            await night.StartAsync().ConfigureAwait(false);
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser).ConfigureAwait(false);
+            var target = new Coordinates(FlipNightRig.TargetRaHours, FlipNightRig.TargetDecDeg, Epoch.JNOW, Coordinates.RAType.Hours);
+            Assert.That(await night.Telescope.SlewToCoordinatesAsync(target, MoveAsker.Session, CancellationToken.None).ConfigureAwait(false), Is.True);
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None).ConfigureAwait(false);
+            await night.WaitForStateAsync(SequenceRunState.Completed).ConfigureAwait(false);
+
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), "the person's own. " + night.TimelineText);
+            Assert.That(night.Timeline, Has.None.EqualTo("recentre"), night.TimelineText);
+            Assert.That(night.Frames.Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast), night.TimelineText);
+        }
+
         [Test]
         public void A_side_that_could_not_be_removed_from_the_file_is_removed_later() {
             var store = new FilePierSideStore(_dir);
@@ -312,7 +395,7 @@ namespace OpenAstroAra.Test {
         }
 
         // Ara saw the mount on its target 10 minutes before the meridian; its server is back that long after it.
-        private async Task<FlipNightRig> NightAfterARestartAsync(double minutes, PierSide side, string pierSide = "known") {
+        private async Task<FlipNightRig> NightAfterARestartAsync(double minutes, PierSide side, string pierSide = "known", bool unreadable = false) {
             var mount = pierSide switch {
                 "not reported" => FakeGemBehaviour.Unknown,
                 "right" => FakeGemBehaviour.Physical,
@@ -324,7 +407,10 @@ namespace OpenAstroAra.Test {
             var before = await FlipNightRig.ConnectAsync(plan).ConfigureAwait(false);
             await Poll.UntilAsync(() => File.Exists(Path.Combine(_dir, FilePierSideStore.FileName)), TimeSpan.FromSeconds(10), "the side to be kept").ConfigureAwait(false);
             await before.DisposeAsync().ConfigureAwait(false);
-            plan = plan with { StartsAt = TimeSpan.FromMinutes(minutes), MountStartsOn = side, PierSideStore = new FilePierSideStore(_dir) };
+            if (unreadable) {
+                await File.WriteAllTextAsync(Path.Combine(_dir, FilePierSideStore.FileName), "{").ConfigureAwait(false);
+            }
+            plan = plan with { StartsAt = TimeSpan.FromMinutes(minutes), MountStartsOn = side, PierSideStore = new FilePierSideStore(_dir), ReadsTheMountInTheBackground = unreadable };
             return await FlipNightRig.ConnectAsync(plan).ConfigureAwait(false);
         }
     }

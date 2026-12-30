@@ -712,10 +712,7 @@ namespace OpenAstroAra.Test {
                 await DuringAsync(who);
                 await Task.Delay(500, token); // the picture and its solve, before the slew
             }
-            if (!_plan.TargetBlock) {
-                return true;
-            }
-            var centred = await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, MoveAsker.Center, token);
+            var centred = !_plan.TargetBlock || await _telescope.SlewToCoordinatesAsync(inTheMountsFrame, MoveAsker.Center, token);
             if (_plan.ReadsTheMountInTheBackground) { // the picture that proves it takes longer than a read of the mount
                 var still = 0; // in a row: a read begun during the slew can still come in late
                 await Poll.UntilAsync(() => Task.FromResult((still = _telescope.GetInfo().Slewing ? 0 : still + 1) >= 10), TimeSpan.FromSeconds(10),

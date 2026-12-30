@@ -39,6 +39,8 @@ namespace OpenAstroAra.Server.Services;
 /// <para>#2406 — with the flip on it stops only a mount whose plan waits for a person, at <c>meridian_pause_min</c>: the flip
 /// trigger, which stops there otherwise, is asked only between two steps. The plan stays as it is, and its next Resume turns
 /// tracking on and flips first (<see cref="ISequencerService.StopTrackingWhileAPersonIsAwaitedAsync"/>).</para>
+/// <para>#2355 — with the flip on, and also with no <c>meridian_pause_min</c>, it stops the mount past the meridian while the plan
+/// asks the person about the side the mount is on (<see cref="ISequencerService.AsksAboutTheMountsSide"/>).</para>
 /// One trip per approach: it re-arms once the target is outside the window again
 /// (past the meridian, or a slew elsewhere), so a user who turns tracking back on inside the window is not fought. It
 /// re-arms too when a run was started or resumed since (#2344): the plan's go-to turns tracking on again, and nothing else
@@ -81,6 +83,8 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     private bool _tripped;
     // The sequencer's RunsSetGoing when the watch tripped.
     private long _runsSetGoingAtTrip;
+    // #2355 — the stop for a mount whose side nobody knows: the RunsSetGoing it was made at, and whether the mount took it.
+    private (long RunsSetGoing, bool Taken)? _sideUnknownStop;
     // Where the mount pointed when its tracking did not stop; null when nothing is owed.
     private Coordinates? _stopOwedAt;
 
@@ -122,11 +126,16 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             _tripped = false;
             _stopOwedAt = null;
         }
+        var sequencer = _sequencer();
+        if (flipOn && sequencer?.AsksAboutTheMountsSide == true) {
+            await StopWhileTheSideIsUnknownAsync(sequencer, ct).ConfigureAwait(false);
+            return;
+        }
+        _sideUnknownStop = null;
         if (stopBefore is null) {
             return;
         }
         var info = _telescope.GetInfo();
-        var sequencer = _sequencer();
         if (_stopOwedAt is { } owedAt) {
             // The last stop did not take: the mount still tracks toward (or past) the meridian.
             if (info.Connected && info.TrackingEnabled && !info.AtPark && SameTarget(info.Coordinates, owedAt)) {
@@ -173,17 +182,41 @@ public sealed partial class MeridianStopWatch : BackgroundService {
             paused = held.Count;
         }
         var detail = flipOn ? WaitDetail(stopped) : Detail(stopBefore.Value, stopped, paused);
-        LogTripped(detail);
+        await TellAsync(new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, stopBefore.Value, stopped, paused, detail, PlanWaits: flipOn), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>#2355 — once for each time the plan asks; a stop that the mount did not take is sent again each tick. Tracking that a
+    /// person turns on after a stop that was taken stays on.</summary>
+    private async Task StopWhileTheSideIsUnknownAsync(ISequencerService sequencer, CancellationToken ct) {
+        var info = _telescope.GetInfo();
+        var runsSetGoing = sequencer.RunsSetGoing;
+        var told = _sideUnknownStop is { } last && last.RunsSetGoing == runsSetGoing;
+        if (!info.Connected || !info.TrackingEnabled || info.Slewing || info.AtPark || (told && _sideUnknownStop is { Taken: true })) {
+            return;
+        }
+        if (await StopTrackingAsync(flipOn: true, sequencer, ct).ConfigureAwait(false) is not bool stopped) {
+            return; // the run is only just on its way to the pause, or a Resume took it on
+        }
+        _sideUnknownStop = (runsSetGoing, stopped);
+        await StopGuidingQuietlyAsync().ConfigureAwait(false);
+        if (told) {
+            LogStopRepeated(stopped);
+            return;
+        }
+        await TellAsync(new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, 0, stopped, 0, SideUnknownDetail(stopped), PlanWaits: true, SideUnknown: true), ct).ConfigureAwait(false);
+    }
+
+    private async Task TellAsync(TelescopeLimitReachedPayload payload, CancellationToken ct) {
+        LogTripped(payload.Detail);
         // The event goes out first: an app that shows it knows the notice that follows is about the same stop.
         try {
             if (_ws is not null) {
-                var payload = new TelescopeLimitReachedPayload(StopBeforeMeridianLimit, stopBefore.Value, stopped, paused, detail, PlanWaits: flipOn);
                 await _ws.PublishAsync(WsEventCatalog.TelescopeLimitReached,
                     JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.TelescopeLimitReachedPayload),
                     ct).ConfigureAwait(false);
             }
         } finally {
-            await NotifyQuietlyAsync(flipOn, stopped, paused, detail).ConfigureAwait(false);
+            await NotifyQuietlyAsync(payload).ConfigureAwait(false);
         }
     }
 
@@ -199,30 +232,37 @@ public sealed partial class MeridianStopWatch : BackgroundService {
     // morning, and Full's bell, say why the mount stopped, as they do for the clearance limit.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort step: a notification store fault must not end the watch's tick; logged, never rethrown.")]
-    private async Task NotifyQuietlyAsync(bool flipOn, bool trackingStopped, int runsPaused, string detail) {
+    private async Task NotifyQuietlyAsync(TelescopeLimitReachedPayload stop) {
         if (_notifications is null) {
             return;
+        }
+        var (flipOn, sideUnknown, trackingStopped) = (stop.PlanWaits == true, stop.SideUnknown == true, stop.TrackingStopped);
+        var payload = flipOn ? new JsonObject { ["plan_waits"] = true, ["tracking_stopped"] = trackingStopped } : null;
+        if (sideUnknown) {
+            payload!["side_unknown"] = true;
         }
         try {
             // A plan goes back to its own target on Resume, wherever the person slewed. A run that waited for the user already
             // was not paused by this stop, and does the same.
-            var planWaits = runsPaused > 0 || _sequencer()?.HasUnfinishedRun == true;
+            var planWaits = stop.RunsPaused > 0 || _sequencer()?.HasUnfinishedRun == true;
             await _notifications.CreateAsync(new NotificationDto(
                 Id: Guid.NewGuid(),
                 PostedUtc: DateTimeOffset.UtcNow,
                 Severity: NotificationSeverity.Critical,
                 Category: NotificationCategory.Safety,
-                Title: trackingStopped
-                    ? flipOn ? "Tracking stopped before the meridian: the plan waits for you" : "Meridian limit reached: tracking stopped"
+                Title: sideUnknown ? trackingStopped
+                        ? "Check the mount: Ara cannot tell if it made its meridian flip"
+                        : "Ara cannot tell if the mount made its meridian flip, and it did NOT stop tracking"
+                    : trackingStopped ? flipOn ? "Tracking stopped before the meridian: the plan waits for you" : "Meridian limit reached: tracking stopped"
                     : "Meridian limit reached: the mount did NOT stop tracking",
-                Message: detail
+                Message: stop.Detail
                     + (!trackingStopped || flipOn ? ""
                         : planWaits ? " Skip this target, or wait until it is past the meridian. Then resume the plan."
                         : " Slew to another target before you turn tracking back on."),
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,
-                Payload: flipOn ? JsonElement.Parse(new JsonObject { ["plan_waits"] = true, ["tracking_stopped"] = trackingStopped }.ToJsonString()) : null,
+                Payload: payload is null ? null : JsonElement.Parse(payload.ToJsonString()),
                 RelatedEntityType: NotificationConditions.RelatedEntityType,
                 RelatedEntityId: NotificationConditions.MeridianLimit), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
@@ -277,6 +317,14 @@ public sealed partial class MeridianStopWatch : BackgroundService {
         trackingStopped
             ? "Tracking stopped before the meridian. The plan still waits for you. Press Resume to go on: Ara turns tracking on again, and a meridian flip that is due comes before the next frame. Ara didn't move the mount."
             : "The mount did not stop tracking before the meridian while the plan waits for you; Ara keeps trying, but stop it by hand. Ara didn't move the mount.";
+
+    // #2355
+    internal static string SideUnknownDetail(bool trackingStopped) =>
+        "The target is past the meridian, and Ara did not see how the mount got there. "
+        + (trackingStopped
+            ? "The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame."
+            : "The plan is paused, but the mount did not stop tracking; Ara keeps trying, but stop it by hand.")
+        + " Ara didn't move the mount.";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Meridian stop (#2044): {Detail}")]
     private partial void LogTripped(string detail);

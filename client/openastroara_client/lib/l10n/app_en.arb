@@ -12801,6 +12801,14 @@
   "@limitStoppedPlanWaits": {
     "description": "Error pill and notification (#2406): the meridian flip is on, the plan waits for the person, and the rig stopped tracking before the meridian. Resume is the button"
   },
+  "limitStoppedSideUnknown": "The target is past the meridian, and Ara can't tell if the mount made its flip. The plan is paused and tracking is stopped. Check that the mount can move freely, then press Resume: Ara turns tracking on again and flips the mount before the next frame.",
+  "@limitStoppedSideUnknown": {
+    "description": "Error pill and notification (#2355): Ara did not see how the mount got past the meridian, so it stopped the tracking and asks the person. Resume is the button"
+  },
+  "limitNotStoppedSideUnknown": "The target is past the meridian, and Ara can't tell if the mount made its flip. The plan is paused, but the mount didn't stop tracking. Stop it by hand.",
+  "@limitNotStoppedSideUnknown": {
+    "description": "As limitStoppedSideUnknown, when the mount did not take the stop"
+  },
   "limitNotStoppedPlanWaits": "The mount didn't stop tracking before the meridian while the plan waits for you. Stop it by hand.",
   "@limitNotStoppedPlanWaits": {
     "description": "As limitStoppedPlanWaits, when the mount did not take the stop"
@@ -13228,6 +13236,10 @@
   "@noticeSkyFlatsOtherPlanDetail": {"description": "The text under noticeSkyFlatsOtherPlan"},
   "noticeMeridianPlanWaits": "Tracking stopped before the meridian: the plan waits for you",
   "@noticeMeridianPlanWaits": {"description": "Title of the notification with limitStoppedPlanWaits under it"},
+  "noticeSideUnknown": "Check the mount: Ara can't tell if it made its meridian flip",
+  "@noticeSideUnknown": {"description": "Title of the notification with limitStoppedSideUnknown under it"},
+  "noticeSideUnknownNotStopped": "The mount did NOT stop tracking, and Ara can't tell if it made its meridian flip",
+  "@noticeSideUnknownNotStopped": {"description": "Title of the notification with limitNotStoppedSideUnknown under it"},
   "noticeMeridianNotStopped": "The mount did NOT stop tracking before the meridian",
   "@noticeMeridianNotStopped": {"description": "Title of the notification with limitNotStoppedPlanWaits under it"},
   "rigNoticesReview": "Review",

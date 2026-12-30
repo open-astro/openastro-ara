@@ -340,9 +340,10 @@ public sealed record MountPoseEntry(string DeviceId, string Reason);
 public sealed record MountPoseFile(IReadOnlyList<MountPoseEntry> Unverified);
 
 /// <summary>#2355 — one read of a mount as <c>PierSideWatch</c> remembers it: what the driver said before the meridian, what it says
-/// now, and where the mount points at <c>AtUtc</c>. On-disk shape of <c>mount-pier-side.json</c>.</summary>
+/// now, and where the mount points at <c>AtUtc</c>. <c>Arrived</c>: Ara saw the mount move to a place past the meridian, so the
+/// driver's side counts and <c>SideBeforeMeridian</c> says nothing. On-disk shape of <c>mount-pier-side.json</c>.</summary>
 public sealed record PierSideSeen(string DeviceId, OpenAstroAra.Core.Enums.PierSide SideBeforeMeridian, OpenAstroAra.Core.Enums.PierSide DriverSide,
-    double RaHours, double HourAngleHours, double DecDeg, DateTimeOffset AtUtc);
+    double RaHours, double HourAngleHours, double DecDeg, DateTimeOffset AtUtc, bool Arrived = false);
 
 /// <param name="Force">A slew while a sequence run is in progress stops guiding and pauses the run,
 /// so it is refused (409) unless the caller says it knows: the client asks, then repeats with

@@ -130,6 +130,7 @@ public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMo
                 CanSetTrackingEnabled = connected && caps?.CanSetTracking == true,
                 SideOfPier = connected ? _sideOfPier : PierSide.pierUnknown,
                 SideBeforeMeridian = connected ? _pierSideWatch.SideBeforeMeridian : null,
+                SideInDoubt = connected && _pierSideWatch.SideInDoubt,
                 SiderealTime = double.NaN,
                 TimeToMeridianFlip = double.NaN,
             };
