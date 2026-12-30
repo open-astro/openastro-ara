@@ -53,22 +53,28 @@ public sealed partial class GuideScopeCap {
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger _logger;
     private readonly object _gate = new();
-    private GuideScopeCapDto? _withoutStore;
+    // What the profile holds. The guider status and each guide focus frame ask for it, and a read of the profile would wait
+    // while the profile is written to the disk.
+    private volatile GuideScopeCapDto? _known;
     private volatile bool _asks;
 
     public GuideScopeCap(IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuideScopeCap>? logger = null) {
         _store = store;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        if (store is not null) {
+            store.Changed += (_, _) => ReadProfile(); // also when another profile is chosen
+            ReadProfile();
+        }
     }
 
     /// <summary>Ara knows what a covered frame of this evening looks like, and saw no light since. The person may have said that
     /// the cap is off.</summary>
-    internal bool CanLook => Read() is { Width: > 0 };
+    internal bool CanLook => _known is { Width: > 0 };
 
     /// <summary>For the app: <c>take_off</c> while Ara asks to take the cap off, <c>still_on</c> when guiding did not start and
     /// the guide camera saw only black, else null.</summary>
-    public string? Token => Read() is not { } cap ? null : _asks ? "still_on" : cap.SaidOff ? null : "take_off";
+    public string? Token => _known is not { } cap ? null : _asks ? "still_on" : cap.SaidOff ? null : "take_off";
 
     /// <summary>The guide camera sees nothing behind the person's cap. <paramref name="covered"/> is what it looks like, as the
     /// guider sends its frames from now on; null when that is not known, and Ara then only reminds.</summary>
@@ -87,7 +93,7 @@ public sealed partial class GuideScopeCap {
     /// <summary>The person says that the cap is off.</summary>
     public void SaidOff() {
         _asks = false;
-        if (Read() is { SaidOff: false } cap) {
+        if (_known is { SaidOff: false } cap) {
             Write(cap with { SaidOff = true });
         }
     }
@@ -95,7 +101,7 @@ public sealed partial class GuideScopeCap {
     /// <summary>The guide camera saw the sky, so the cap is off.</summary>
     public void SawLight() {
         _asks = false;
-        if (Read() is not null) {
+        if (_known is not null) {
             Write(null);
             LogOff();
         }
@@ -112,7 +118,7 @@ public sealed partial class GuideScopeCap {
     /// one.</summary>
     internal GuideScopeView Look(GuideDarksTestFrames frames, int longMs) {
         ArgumentNullException.ThrowIfNull(frames);
-        if (Read() is not { } cap) {
+        if (_known is not { } cap) {
             return GuideScopeView.Unknown;
         }
         var above = Above(cap, frames, longMs);
@@ -152,24 +158,23 @@ public sealed partial class GuideScopeCap {
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A profile read fault reads as no cap.")]
-    private GuideScopeCapDto? Read() {
-        try {
-            lock (_gate) {
-                return _store is null ? _withoutStore : _store.GetCalibrationState().GuideScopeCap;
+    private void ReadProfile() {
+        lock (_gate) { // two changes at once: the last one to read has the newest
+            try {
+                _known = _store?.GetCalibrationState().GuideScopeCap;
+            } catch (Exception) {
+                _known = null;
             }
-        } catch (Exception) {
-            return null;
         }
     }
 
+    // Not under the lock: the store writes to the disk and then tells everyone who listens.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store fault only loses the reminder.")]
     private void Write(GuideScopeCapDto? cap) {
+        _known = cap;
         try {
-            lock (_gate) {
-                _withoutStore = cap;
-                _store?.PutCalibrationState(_store.GetCalibrationState() with { GuideScopeCap = cap });
-            }
+            _store?.PutCalibrationState(_store.GetCalibrationState() with { GuideScopeCap = cap });
         } catch (Exception ex) {
             LogNotKept(ex);
         }

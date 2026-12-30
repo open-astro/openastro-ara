@@ -10,6 +10,7 @@
 */
 #endregion "copyright"
 
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -148,6 +149,42 @@ namespace OpenAstroAra.Test {
             var frame = StillCovered.Pair();
             Assert.That(_cap.Look(frame.LongPixels.ToArray(), frame.Width, frame.Height, 4000), Is.EqualTo(GuideScopeView.Black));
             Assert.That(_cap.Look(frame.ShortPixels.ToArray(), frame.Width, frame.Height, 500), Is.EqualTo(GuideScopeView.Unknown));
+        }
+
+        // The guider's old darks may be gone, so its frames no longer look like the ones behind the cap.
+        [Test]
+        public async Task Darks_that_did_not_come_back_leave_nothing_to_compare_a_frame_with() {
+            _rig.KeepsCopies = false;
+            _rig.Has(1, "old", 1000, 2000);
+            using var svc = Darks();
+            var exposures = 0;
+            _rig.OnExposure = _ => ++exposures == 3 ? throw new InvalidOperationException("the link is gone") : Task.CompletedTask;
+            await BuildAsync(svc).ConfigureAwait(false);
+            Assert.That(await svc.GetAsync(CancellationToken.None).ConfigureAwait(false), Has.Property("MessageReason").EqualTo("darks_may_be_gone"));
+            Assert.That(_cap.Token, Is.EqualTo("take_off"));
+            Assert.That(_cap.CanLook, Is.False);
+        }
+
+        // The guider status is read all the time, and the profile is locked while it is written to the disk.
+        [Test]
+        public void Asking_for_the_cap_does_not_read_the_profile() {
+            var state = _store.GetCalibrationState() with { GuideScopeCap = new GuideScopeCapDto(Now, "camera", 50) { Width = 320, Height = 240 } };
+            var store = new Mock<IProfileStore>();
+            store.Setup(s => s.GetCalibrationState()).Returns(state);
+            var cap = new GuideScopeCap(store.Object);
+            store.Invocations.Clear();
+            Assert.That(cap.Token, Is.EqualTo("take_off"));
+            Assert.That(cap.CanLook, Is.True);
+            Assert.That(store.Invocations, Is.Empty);
+        }
+
+        [Test]
+        public void Another_profile_brings_its_own_cap() {
+            var none = _store.GetCalibrationState();
+            _store.PutCalibrationState(none with { GuideScopeCap = new GuideScopeCapDto(Now, "camera", 50) });
+            Assert.That(_cap.Token, Is.EqualTo("take_off"));
+            _store.PutCalibrationState(none);
+            Assert.That(_cap.Token, Is.Null);
         }
 
         [Test]
