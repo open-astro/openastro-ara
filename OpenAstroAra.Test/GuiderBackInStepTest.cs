@@ -467,6 +467,34 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Count(Pushed), Is.Zero, "they would land in the other profile");
         }
 
+        [Test]
+        public async Task A_push_that_fails_after_its_guider_was_let_go_says_nothing_about_the_next_connection() {
+            await using var rig = await ConnectedAsync().ConfigureAwait(false);
+            rig.CameraAway = true;
+            rig.Connected = false;
+            var connecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var letGo = new ManualResetEventSlim();
+            rig.OnConnecting = () => {
+                connecting.TrySetResult();
+                letGo.Wait(TimeSpan.FromSeconds(15));
+            };
+            var push = rig.Svc.PushGuiderProfileAsync(null, CancellationToken.None);
+            await connecting.Task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+
+            await rig.Svc.DisconnectAsync(null, CancellationToken.None).ConfigureAwait(false);
+            letGo.Set();
+            await Assert.ThatAsync(() => push, Throws.Exception).ConfigureAwait(false);
+
+            Assert.That(rig.Svc.OutOfStepReason, Is.Null, "the push was for the connection before");
+            rig.OnConnecting = null;
+            rig.CameraAway = false;
+            await rig.Svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", rig.Fake.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            await Until(() => rig.Svc.GetReading().Connected && rig.Svc.ReconcileTask.IsCompleted, "the guider to connect again").ConfigureAwait(false);
+            var pushes = rig.Count(Pushed);
+            await StartQuietlyAsync(rig).ConfigureAwait(false);
+            Assert.That((rig.OutOfStep, rig.Count("guide"), rig.Count(Pushed)), Is.EqualTo(((string?)null, 1, pushes)), "it guides, and no push is owed");
+        }
+
         private static async Task StartRefusedAsync(Rig rig) {
             await Assert.ThatAsync(() => rig.Svc.StartGuidingAsync(false, null!, CancellationToken.None), Throws.InstanceOf<EquipmentRefusedException>()).ConfigureAwait(false);
             Assert.That(rig.Count("guide"), Is.Zero);
