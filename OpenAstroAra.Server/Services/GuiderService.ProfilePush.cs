@@ -78,6 +78,21 @@ public sealed partial class GuiderService {
     private async Task<OperationAcceptedDto> PushAsync(
             OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PHD2Guider guider, string? idempotencyKey,
             bool refuseUnservedSelection, CancellationToken ct) {
+        await _pushLock.WaitAsync(ct).ConfigureAwait(false);
+        try {
+            return await PushLockedAsync(guider, idempotencyKey, refuseUnservedSelection, ct).ConfigureAwait(false);
+        } finally {
+            _pushLock.Release();
+        }
+    }
+
+    /// <summary>The caller holds <see cref="_pushLock"/>.</summary>
+    /// <param name="again">#2439 — Ara's own try after a push that failed: no new message to the person, and a guider that keeps
+    /// another profile or another camera has not taken it.</param>
+    private async Task<OperationAcceptedDto> PushLockedAsync(
+            OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PHD2Guider guider, string? idempotencyKey,
+            bool refuseUnservedSelection, CancellationToken ct, bool again = false) {
+        var profileId = ActiveProfileId;
         // Capture the selection BEFORE the push so the §63.17 invalidation compare is against what this push
         // actually sent (a concurrent settings edit mid-push shouldn't skew the decision).
         var settings = _profileService.ActiveProfile.GuiderSettings;
@@ -96,14 +111,16 @@ public sealed partial class GuiderService {
         var cameraId = settings.GuiderCameraId;
         IReadOnlyList<string> methods;
         try {
-            methods = await guider.RepushGuiderEngineConfigAsync(ct).ConfigureAwait(false);
+            methods = await guider.RepushGuiderEngineConfigAsync(ct, again).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
-            MarkOutOfStep(ex.Message);
+            MarkPushFailed(guider, ex);
             throw;
         }
-        if (refuseUnservedSelection) {
+        if (profileId != ActiveProfileId) {
+            // Switched while this push ran: the guider holds the settings of the profile before. The switch's own push decides.
+        } else if (refuseUnservedSelection) {
             lock (_gate) {
-                _outOfStepReason = null;
+                InStepLocked();
             }
         } else {
             // A select's push skipped the checks, so passing proves nothing: the selection is judged here.
@@ -159,8 +176,27 @@ public sealed partial class GuiderService {
             + "Fix it in Guider settings and press Apply, or reconnect the Guider.";
         lock (_gate) {
             _outOfStepReason = message;
+            _pushOwed = false;
         }
         LogOutOfStep(message);
+    }
+
+    // #2439 — the guider's equipment was away, for one: the next push may work, so Ara tries it by itself.
+    private void MarkPushFailed(OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PHD2Guider guider, Exception ex) {
+        lock (_gate) {
+            if (!ReferenceEquals(guider, _guider)) {
+                return; // let go meanwhile: the connect decides for the new one
+            }
+            _outOfStepReason = PushFailedText(ex);
+            _pushOwed = true;
+        }
+        LogOutOfStep(ex.Message);
+    }
+
+    // Caller holds _gate.
+    private void InStepLocked() {
+        _outOfStepReason = null;
+        _pushOwed = false;
     }
 
     /// <summary>#1665 — refuse an operation that would capture with another profile's Guide Camera.</summary>
@@ -182,7 +218,7 @@ public sealed partial class GuiderService {
                 return;
             }
             lock (_gate) {
-                _outOfStepReason = null;
+                InStepLocked();
             }
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             LogSelectionRecheckFailed(ex);

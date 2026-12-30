@@ -205,6 +205,13 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return new AraProfileSelection(AraProfileActionKind.Create, 0, araName);
         }
 
+        /// <summary>The guider has the active Ara profile's own profile selected, by the list it last gave.</summary>
+        private bool HoldsActiveAraProfileTwin() {
+            var (id, name) = ResolveAraProfileIdentity();
+            return ResolveAraProfileSelection(profileService.ActiveProfile.GuiderSettings.PHD2ProfileId, SelectedProfile?.Id, name, id,
+                AvailableProfiles.ToList()).Kind == AraProfileActionKind.None;
+        }
+
         /// <summary>
         /// Ensure the active ARA profile's <c>ara-&lt;slug&gt;</c> PHD2 profile is selected on connect (§63.4),
         /// creating it on first connect. Runs after <c>GetProfiles</c> and before the §63.5 param push so the

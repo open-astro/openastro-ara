@@ -448,7 +448,6 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         // #1589 — and it follows the run's rule for a new calibration: the run goes on with this one after Resume.
         Interlocked.Increment(ref _panelStarts);
         _ = EndPanelStartAsync(RunAndReportAsync(accepted, async () => {
-            ThrowIfOutOfStep("Start guiding");
             return (await TryStartGuidingAsync(forceCalibration: false, _noProgress, CancellationToken.None).ConfigureAwait(false)).Started;
         }, ditherGuider: null, startGuider: guider));
         return Task.FromResult(accepted);
@@ -493,12 +492,13 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 await GiveUpLiveViewAsync().ConfigureAwait(false);
                 return true;
             }
+            var endedStart = await EndStartsWaitingForPushAsync(guider).ConfigureAwait(false);
             if (await guider.StopGuiding(CancellationToken.None).ConfigureAwait(false)) {
                 return true;
             }
             if (view != LiveViewStop.Starting && guider.State != PhdAppState.LOOPING && guider.State != PhdAppState.SELECTED
                 && guider.State != PhdAppState.PAUSED) {
-                return false;
+                return endedStart;
             }
             await guider.StopCaptureAsync(CancellationToken.None).ConfigureAwait(false);
             await GiveUpLiveViewAsync().ConfigureAwait(false);
@@ -824,8 +824,12 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                     || !AffectsGuiding(e.DeviceType)) {
                 return;
             }
-            if (_cameraFault is null) {
-                return; // no open camera-drop fault (an unsolicited or repeated reconnect)
+            if (_cameraFault is null) { // no open camera-drop fault (an unsolicited or repeated reconnect)
+                if (_pushOwed) { // #2439 — with a drop open, its end sends them
+                    var token = _shutdownCts.Token;
+                    _ = Task.Run(() => PushAgainAfterCameraAsync(token), token);
+                }
+                return;
             }
             // #2169 rig check — the guider said "camera back" while the camera was still unplugged. The event
             // is only a hint: the fault stays open until real frames come (a guide step, or the check frame
@@ -1202,7 +1206,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             _guider.Disconnect();
             _guider.Dispose();
             _guider = null;
-            _outOfStepReason = null;
+            InStepLocked();
             ResetPaResidual();
             ResetStarLostWatchLocked();
             ResetDecRunawayLocked();
@@ -1216,6 +1220,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             }
             _disposed = true;
             _liveViewRpc.Dispose();
+            _pushLock.Dispose();
             _twinDeleteLock.Dispose(); // §63.4 — no drain can start past _disposed
             ResetStarLostRecoveryLocked();
             // Cancel + dispose the in-flight recovery pass (if any). RunRecoveryAsync's finally also

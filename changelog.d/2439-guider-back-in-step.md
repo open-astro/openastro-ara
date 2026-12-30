@@ -1,0 +1,2 @@
+### Fixed (guiding)
+- **Guiding starts again after the guide camera was unplugged** (#2439): when the Guider could not take the profile's settings because its camera was off USB, Ara refused every start of guiding with "out of step", also after the camera was back, until the computer was restarted. Ara now sends the settings again by itself when the guide camera is back, and once more before it refuses a start. The message says in plain words what is wrong and what to do. A guide camera that does not fit the profile is still refused until you change it.

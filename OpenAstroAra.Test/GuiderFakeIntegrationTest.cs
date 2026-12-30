@@ -4047,7 +4047,7 @@ namespace OpenAstroAra.Test {
             await Assert.ThatAsync(() => svc.PushGuiderProfileAsync(null, CancellationToken.None),
                 Throws.TypeOf<GuiderRpcException>()).ConfigureAwait(false);
 
-            Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false))!.Runtime.OutOfStepReason, Does.Contain("reconnect"));
+            Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false))!.Runtime.OutOfStepReason, Does.Contain("could not connect"));
             await svc.StartGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => ws.Of("guider.operation_complete").Count == 1, TimeSpan.FromSeconds(3)).ConfigureAwait(false), Is.True);
             Assert.That(fake.ReceivedMethods, Has.No.Member("guide"));

@@ -237,6 +237,7 @@ public sealed partial class GuiderService {
             // The guider's own word: after a drop the state from its events can be old.
             await guider.PingAsync().ConfigureAwait(false);
             await TellLostGuidingAsync().ConfigureAwait(false);
+            await PushAgainAfterCameraAsync(ct).ConfigureAwait(false); // #2439 — before the loop, which it would stop
             await RestartLiveViewAsync(ct).ConfigureAwait(false);
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             // the service is disposed

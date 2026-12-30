@@ -123,7 +123,8 @@ public sealed partial class GuiderService : IGuiderPort {
 
     private int _panelStarts; // starts asked for on the panel and not ended yet
 
-    public bool IsStartingGuiding => Volatile.Read(ref _panelStarts) > 0 || ConnectedGuiderOrNull()?.IsStartingGuiding == true;
+    public bool IsStartingGuiding =>
+        Volatile.Read(ref _panelStarts) > 0 || Volatile.Read(ref _startsWaitingForPush) > 0 || ConnectedGuiderOrNull()?.IsStartingGuiding == true;
 
     public void EndStartAfterMountStop() {
         if (ConnectedGuiderOrNull() is { } guider) {
@@ -150,6 +151,7 @@ public sealed partial class GuiderService : IGuiderPort {
 
     internal async Task<GuidingStart> TryRecalibrateAndGuideAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         var asked = StartAskedNow();
+        await SendOwedSettingsOrRefuseAsync(token).ConfigureAwait(false);
         // #2360 — read before the guider calibrates, because a calibration that completes changes the answer.
         if (CalibrationTonightStale() is { } stale and not NoneTonight) {
             LogCalibrationTonightStale(stale);
@@ -260,6 +262,7 @@ public sealed partial class GuiderService : IGuiderPort {
 
     private async Task<GuidingStart> TryStartGuidingAsync(bool forceCalibration, (PHD2Guider Guider, int StartsEnded)? asked,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
+        await SendOwedSettingsOrRefuseAsync(token).ConfigureAwait(false);
         if (!forceCalibration && CalibrationTonightStale() is { } stale and not NoneTonight) {
             LogCalibrationTonightStale(stale);
             return await CalibrateForTonightAsync(asked, progress, token).ConfigureAwait(false);
@@ -287,6 +290,7 @@ public sealed partial class GuiderService : IGuiderPort {
 
     private async Task<GuidingStart> CalibrateForTonightAsync((PHD2Guider Guider, int StartsEnded)? asked, IProgress<ApplicationStatus> progress,
             CancellationToken token, bool leaveGuidingAlone = false) {
+        await SendOwedSettingsOrRefuseAsync(token).ConfigureAwait(false);
         var start = await StartGuidingCore(forceCalibration: true, asked, progress, token, leaveGuidingAlone).ConfigureAwait(false);
         if (start.Started) {
             NoteCalibrationOfTheStart();
@@ -367,6 +371,7 @@ public sealed partial class GuiderService : IGuiderPort {
 
     public async Task<bool> StopGuidingAsync(CancellationToken ct) {
         var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
+        await EndStartsWaitingForPushAsync(guider).ConfigureAwait(false);
         var stop = await guider.StopGuidingAsync(ct).ConfigureAwait(false);
         if (stop.Outcome is GuiderStopOutcome.Stopped or GuiderStopOutcome.WasNotGuiding) {
             return stop.Outcome == GuiderStopOutcome.Stopped;
