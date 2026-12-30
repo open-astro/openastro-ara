@@ -92,8 +92,9 @@ namespace OpenAstroAra.Test {
                 var store = new FileProfileStore(dir);
                 var old = store.GetCalibrationState();
                 Assert.That((old.GuiderCalibration?.RigKey, old.GuiderCalibration?.CameraAngle, old.CameraAngle), Is.EqualTo(("rig", (CameraAngleDto?)null, (CameraAngleDto?)null)));
+                Assert.That(old.GuiderCalibration?.UnderWrongPierSide, Is.Null, "nobody kept it then (#2355)");
 
-                var state = old with { GuiderCalibration = old.GuiderCalibration! with { CameraAngle = new CameraAngleDto(10, 20, true) }, CameraAngle = new CameraAngleDto(35, 41, true) };
+                var state = old with { GuiderCalibration = old.GuiderCalibration! with { CameraAngle = new CameraAngleDto(10, 20, true), UnderWrongPierSide = true }, CameraAngle = new CameraAngleDto(35, 41, true) };
                 store.PutCalibrationState(state);
                 Assert.That(new FileProfileStore(dir).GetCalibrationState(), Is.EqualTo(state), "after a restart (#2361)");
             } finally {

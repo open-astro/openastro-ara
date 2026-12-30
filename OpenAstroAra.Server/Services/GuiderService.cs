@@ -949,6 +949,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             guider = _guider!; // non-null: ReferenceEquals(sender, _guider) with a non-null sender
             pixelScale = guider.PixelScale;
         }
+        KeepCalibrationOnceGuiding();
         // Every step counts for the frames being exposed, settling ones too: the picture saw them.
         FeedFrameRecordings(step, pixelScale);
         FeedSelfTuner(step, settling, guider.GuidingAssistantActive);

@@ -109,6 +109,7 @@ public sealed partial class GuiderService : IGuiderPort {
         // Read from the guider that was asked, and now: when its link drops, or another start runs, the reason is still this one's.
         var failed = new GuidingStart(false, guider.LastStartError,
             guider.LastStartFailure is GuiderStartFailure.CalibrationFailed or GuiderStartFailure.Stopped);
+        KeepTonightsCalibration(); // the guider may have calibrated before the start failed
         await DropCalibrationThatNoLongerFitsAsync().ConfigureAwait(false);
         return failed;
     }
@@ -208,8 +209,17 @@ public sealed partial class GuiderService : IGuiderPort {
 
     // #1134 — the guider's last completed calibration was made while the driver named the wrong side, so the guider keeps
     // it under that side: right until the mount flips, wrong from then on. Not forgotten when the guider's link drops: its
-    // profile still holds the calibration. Guarded by _gate.
-    private bool _calibrationUnderTheWrongSide;
+    // profile still holds the calibration. Null = none completed since Ara started: the record in the profile says it (#2355).
+    // Guarded by _gate.
+    private bool? _calibrationUnderTheWrongSide;
+
+    private bool CalibrationIsUnderTheWrongSide() {
+        bool? seen;
+        lock (_gate) {
+            seen = _calibrationUnderTheWrongSide;
+        }
+        return seen ?? ReadQuietly(() => _profileStore?.GetCalibrationState())?.GuiderCalibration?.UnderWrongPierSide == true;
+    }
 
     internal void ReadPierSidesFrom(Func<TelescopeService?> mount) {
         static string? Name(PierSide? side) => side switch {
@@ -227,25 +237,11 @@ public sealed partial class GuiderService : IGuiderPort {
 
     // True when the guider would guide the wrong way on the calibration it holds, whatever is known of the Dec direction:
     // it turns it over with the mount unflipped, or does not with the mount flipped.
-    private bool CalibrationSideMisleadsTheGuider() {
-        lock (_gate) {
-            if (_calibrationUnderTheWrongSide) {
-                return true;
-            }
-        }
-        return PierSideNotAsTheDriverSays();
-    }
+    private bool CalibrationSideMisleadsTheGuider() => CalibrationIsUnderTheWrongSide() || PierSideNotAsTheDriverSays();
 
     // The guider turns a calibration over when the driver's side changes. One made while the driver named the same wrong side
     // is right as long as that stands, so a guider that guides on it now guides the right way.
-    private bool CalibratedOnTheSideTheDriverNamesNow() {
-        lock (_gate) {
-            if (!_calibrationUnderTheWrongSide) {
-                return false;
-            }
-        }
-        return PierSideNotAsTheDriverSays();
-    }
+    private bool CalibratedOnTheSideTheDriverNamesNow() => CalibrationIsUnderTheWrongSide() && PierSideNotAsTheDriverSays();
 
     /// <summary>Every guiding (re)start goes through here: a run's Start Guiding, a Dither's restart, guiding restore, star-lost
     /// recovery, a slew's resume and the flip's resume, and a start from the panel. Without a forced calibration tonight's
