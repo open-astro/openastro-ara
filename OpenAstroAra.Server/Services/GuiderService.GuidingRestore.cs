@@ -221,7 +221,10 @@ public sealed partial class GuiderService {
         }
         var frame = new TaskCompletionSource<SingleFrameCompleteEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnFrame(object? sender, SingleFrameCompleteEventArgs e) => frame.TrySetResult(e);
+        // A frame that was asked for as the link went down never arrives. Waiting for it would hold up the check on the new link.
+        void OnLinkLost(object? sender, EventArgs e) => frame.TrySetResult(new SingleFrameCompleteEventArgs(false, "the guider link went down", null));
         guider.SingleFrameComplete += OnFrame;
+        guider.PHD2ConnectionLost += OnLinkLost;
         try {
             await guider.CaptureSolverFrameAsync((int)GuideCameraCheckExposure.TotalMilliseconds, binning: null, gain: null,
                 subframe: null, path: null, save: false, ct,
@@ -238,6 +241,7 @@ public sealed partial class GuiderService {
             return false;
         } finally {
             guider.SingleFrameComplete -= OnFrame;
+            guider.PHD2ConnectionLost -= OnLinkLost;
         }
         lock (_gate) {
             return !ReferenceEquals(fault, _cameraFault); // OnSingleFrame closed it
