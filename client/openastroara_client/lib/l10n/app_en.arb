@@ -12314,7 +12314,7 @@
     "placeholders": {"missing": {"type": "String"}}
   },
   "refusalFocuserNotConnected": "No focuser is connected. Connect it, then try again.",
-  "@refusalFocuserNotConnected": {"description": "Refusal (focuser-not-connected): the focus offset calibration was started with no focuser connected"},
+  "@refusalFocuserNotConnected": {"description": "Refusal (focuser-not-connected): the focus offset calibration was started, or the focuser was to move, stop, set its zero or calibrate, with no focuser connected"},
   "refusalFilterWheelNotConnected": "No filter wheel is connected. Connect it, then try again.",
   "@refusalFilterWheelNotConnected": {"description": "Refusal (filter-wheel-not-connected): the focus offset calibration was started, or a filter picked, with no filter wheel connected"},
   "refusalNotManualFilterWheel": "The manual filter wheel is not in use, so there is no hand swap to confirm or cancel.",

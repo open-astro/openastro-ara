@@ -12,14 +12,17 @@
 
 #endregion "copyright"
 
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.Contract;
 using System;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Test {
@@ -67,6 +70,11 @@ namespace OpenAstroAra.Test {
         [TestCase("dome/setpark", null, "dome-not-connected", "No dome is connected")]
         [TestCase("dome/shutter/open", null, "dome-not-connected", "No dome is connected")]
         [TestCase("dome/shutter/close", null, "dome-not-connected", "No dome is connected")]
+        [TestCase("focuser/move", """{"target_position":1000}""", "focuser-not-connected", "No focuser is connected")]
+        [TestCase("focuser/halt", null, "focuser-not-connected", "No focuser is connected")]
+        [TestCase("focuser/setzero", null, "focuser-not-connected", "No focuser is connected")]
+        [TestCase("focuser/calibrate", null, "focuser-not-connected", "No focuser is connected")]
+        [TestCase("focuser/calibrate/abort", null, "focuser-not-connected", "No focuser is connected")]
         public async Task A_command_to_a_device_that_is_not_connected_answers_its_reason_and_a_human_title(
                 string command, string? json, string reason, string title) {
             var (status, body) = await PostAsync(http, command, json);
@@ -95,6 +103,27 @@ namespace OpenAstroAra.Test {
             Assert.That(problem.RootElement.TryGetProperty("reason", out _), Is.False, body);
         }
 
+        /// <summary>What a focuser can reach is read from the focuser itself, so this one is connected.</summary>
+        [Test]
+        public async Task A_position_past_the_travel_of_the_focuser_is_a_400_without_a_reason() {
+            using var focuser = new FakeFocuserDevice();
+            using var bench = new AraHost();
+            using var rig = bench.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+                s.AddSingleton(_ => new FocuserService { DeviceFactory = _ => focuser, RefreshPeriod = TimeSpan.FromMilliseconds(50) })));
+            using var client = rig.CreateClient();
+            var svc = rig.Services.GetRequiredService<FocuserService>();
+            await svc.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("bench", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false)), null, CancellationToken.None);
+            for (var i = 0; i < 200 && (await svc.GetAsync(CancellationToken.None))?.Capabilities is null; i++) {
+                await Task.Delay(25);
+            }
+
+            var (status, body) = await PostAsync(client, "focuser/move", $$"""{"target_position":{{focuser.MaxStep + 1}}}""");
+
+            Assert.That(status, Is.EqualTo(400), body);
+            using var problem = JsonDocument.Parse(body);
+            Assert.That(problem.RootElement.TryGetProperty("reason", out _), Is.False, body);
+        }
+
         /// <summary>The test server hands on what no route and no handler answered; Kestrel makes the 500 of it.</summary>
         [Test]
         public async Task A_command_while_the_daemon_shuts_down_stays_a_fault() {
@@ -103,6 +132,7 @@ namespace OpenAstroAra.Test {
             stopping.Services.GetRequiredService<RotatorService>().Dispose();
             ((IDisposable)stopping.Services.GetRequiredService<IFlatDeviceService>()).Dispose();
             stopping.Services.GetRequiredService<DomeService>().Dispose();
+            stopping.Services.GetRequiredService<FocuserService>().Dispose();
 
             foreach (var (command, json) in new (string, string?)[] {
                 ("rotator/move", """{"target_angle_deg":360}"""),
@@ -118,6 +148,11 @@ namespace OpenAstroAra.Test {
                 ("dome/setpark", null),
                 ("dome/shutter/open", null),
                 ("dome/shutter/close", null),
+                ("focuser/move", """{"target_position":1000}"""),
+                ("focuser/halt", null),
+                ("focuser/setzero", null),
+                ("focuser/calibrate", null),
+                ("focuser/calibrate/abort", null),
             }) {
                 await Assert.ThrowsAsync<ObjectDisposedException>(() => PostAsync(client, command, json), command);
             }

@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
@@ -135,12 +136,14 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
         _runtime = IdleRuntime; // don't serve a prior device's runtime
     }
 
+    private static RefusalException NoFocuserConnected() => new(RefusalCatalog.FocuserNotConnected, "focuser is not connected");
+
     // The rotator's panic-stop shape: await Halt so the 202 means the stop reached the driver.
     // CancellationToken.None: an already-cancelled token would skip the stop.
     public async Task<OperationAcceptedDto> HaltAsync(string? idempotencyKey, CancellationToken ct) {
         var client = _lifecycle.ConnectedDevice();
         if (client is null) {
-            throw new InvalidOperationException("focuser is not connected");
+            throw NoFocuserConnected();
         }
         await Task.Run(() => client.Halt(), CancellationToken.None).ConfigureAwait(false);
         _lifecycle.RequestRefresh();
@@ -169,7 +172,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             runtime = Shown;
         }
         if (client is null) {
-            throw new InvalidOperationException("focuser is not connected");
+            throw NoFocuserConnected();
         }
         if (caps is null || !offered(caps)) {
             throw new InvalidOperationException($"the focuser's driver does not offer {action}");
@@ -199,7 +202,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             caps = _capabilities;
         }
         if (client is null) {
-            throw new InvalidOperationException("focuser is not connected");
+            throw NoFocuserConnected();
         }
         // Validate the target against known capabilities when available; the device validates the
         // bound itself otherwise (ASCOM Move throws InvalidValue out of range).

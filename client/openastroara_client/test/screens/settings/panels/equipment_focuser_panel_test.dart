@@ -19,6 +19,8 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/advanced_settings_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 
+import '../../../support/refused_answer.dart';
+
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
   final List<AraServer> _stored;
@@ -104,6 +106,9 @@ class _FakeFocuserApi implements EquipmentDeviceClient<FocuserStatus> {
   _FakeFocuserApi(this.status);
   FocuserStatus? status;
   final List<String> calls = [];
+
+  /// What a refused command throws; null: every command is taken.
+  Object? refusal;
   @override
   Future<FocuserStatus?> getStatus() async => status;
   @override
@@ -112,8 +117,11 @@ class _FakeFocuserApi implements EquipmentDeviceClient<FocuserStatus> {
   @override
   Future<void> disconnect() async => calls.add('disconnect');
   @override
-  Future<void> command(String subpath, [Map<String, dynamic>? body]) async =>
-      calls.add('command:$subpath:${body?['target_position']}');
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    calls.add('command:$subpath:${body?['target_position']}');
+    if (refusal case final refusal?) throw refusal;
+  }
+
   @override
   void close() {}
 }
@@ -350,6 +358,45 @@ void main() {
     // Sent as-is (no clamp to the 0..0 absolute range).
     expect(api.calls, contains('command:move:-300'));
   });
+
+  testWidgets(
+    'a command the rig refuses because no focuser is connected says so in Brazilian Portuguese (#2366)',
+    (tester) async {
+      for (final (command, calibration, act) in [
+        (
+          'move',
+          'not_calibrated',
+          find.widgetWithText(FilledButton, 'Mover'),
+        ),
+        (
+          'calibrate',
+          'not_calibrated',
+          find.byKey(const Key('focuser-calibrate')),
+        ),
+        (
+          'calibrate/abort',
+          'calibrating',
+          find.byKey(const Key('focuser-calibrate-stop')),
+        ),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        final api = await _pump(
+          tester,
+          _status(calibrate: true, calibration: calibration),
+          locale: const Locale('pt', 'BR'),
+        );
+        api.refusal = refusedAnswer('focuser-not-connected');
+        await tester.tap(act);
+        await tester.pumpAndSettle();
+        expect(api.calls.single, startsWith('command:$command:'));
+        expect(
+          find.textContaining('Nenhum focalizador está conectado. Conecte-o'),
+          findsOneWidget,
+          reason: command,
+        );
+      }
+    },
+  );
 
   testWidgets('no device connected shows the empty state + Connect…', (
     tester,

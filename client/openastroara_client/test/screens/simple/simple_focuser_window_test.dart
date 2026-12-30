@@ -20,9 +20,12 @@ import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/focus/focus_presets.dart';
 import 'package:openastroara/state/settings/autofocus_settings_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/simple_mode_state.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
+import '../../support/refused_answer.dart';
 import '../../support/settings_values.dart';
 
 /// A focuser that records where it was sent.
@@ -31,13 +34,18 @@ class _Focuser extends FocuserNotifier {
   final Map<String, dynamic> json;
   final moves = <int>[];
 
+  /// What a refused command throws; null: every command is taken.
+  Object? refusal;
+
+  Future<bool> _answer() async => refusal == null ? true : throw refusal!;
+
   @override
   Future<FocuserStatus?> build() async => FocuserStatus.fromJson(json);
 
   @override
   Future<bool> move(int targetPosition, {bool useTempComp = false}) async {
     moves.add(targetPosition);
-    return true;
+    return _answer();
   }
 
   final actions = <String>[];
@@ -45,13 +53,13 @@ class _Focuser extends FocuserNotifier {
   @override
   Future<bool> setZero() async {
     actions.add('setzero');
-    return true;
+    return _answer();
   }
 
   @override
   Future<bool> calibrate({bool abort = false}) async {
     actions.add(abort ? 'calibrate/abort' : 'calibrate');
-    return true;
+    return _answer();
   }
 }
 
@@ -105,6 +113,7 @@ Future<_Focuser> _pump(
   bool inSettings = false,
   List<String>? wheel,
   bool afLoaded = true,
+  bool pills = false, // as in the app: a refusal goes to a pill
 }) async {
   // Tall: the window's Simple settings (#1544) make it taller than the default surface; the shell scrolls it.
   tester.view.physicalSize = const Size(800, 1600);
@@ -121,6 +130,7 @@ Future<_Focuser> _pump(
       autofocusSettingsProvider.overrideWith(() => _af),
       autofocusLiveProvider.overrideWith(() => _live),
       focuserProvider.overrideWith(() => focuser),
+      if (pills) simpleModeActiveProvider.overrideWithValue(true),
       deviceDriverProvider.overrideWith((ref, type) async => null),
       if (wheel != null)
         filterWheelProvider.overrideWith(
@@ -299,6 +309,66 @@ void main() {
       await tester.tap(find.byKey(const Key('simple-focuser-calibrate-stop')));
       await tester.pump();
       expect(f.actions, ['calibrate', 'calibrate/abort']);
+    },
+  );
+
+  testWidgets(
+    'a command the rig refuses because no focuser is connected says so in a pill (#2366)',
+    (tester) async {
+      Future<void> tap(Finder button) async {
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pump();
+      }
+
+      for (final (command, calibration, act) in [
+        ('move', null, () => _roll(tester, 'fine', 1)),
+        (
+          'setzero',
+          null,
+          () async {
+            await tap(find.byKey(const Key('simple-focuser-set-zero')));
+            await tap(find.widgetWithText(TextButton, 'Set zero'));
+          },
+        ),
+        (
+          'calibrate',
+          'not_calibrated',
+          () => tap(find.byKey(const Key('simple-focuser-calibrate'))),
+        ),
+        (
+          'calibrate/abort',
+          'calibrating',
+          () => tap(find.byKey(const Key('simple-focuser-calibrate-stop'))),
+        ),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        final f = await _pump(
+          tester,
+          _withActions(
+            _wire(),
+            zero: true,
+            calibrate: calibration != null,
+            calibration: calibration,
+          ),
+          scrolling: true,
+          inSettings: command != 'move',
+          pills: true,
+        );
+        f.refusal = refusedAnswer('focuser-not-connected');
+        await act();
+        await tester.pump();
+        expect(
+          command == 'move' ? f.moves : f.actions,
+          hasLength(1),
+          reason: command,
+        );
+        expect(
+          _c.read(simpleMessagesProvider).single.detail,
+          'No focuser is connected. Connect it, then try again.',
+          reason: command,
+        );
+      }
     },
   );
 
