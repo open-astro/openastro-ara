@@ -85,7 +85,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
                     return;
                 }
                 AutofocusFailure? failure = null;
+                var failed = $"Autofocus failed {MaxAttempts} times";
                 for (var attempt = 1; attempt <= MaxAttempts; attempt++) {
+                    // #2437: a focuser that drops off USB for a few seconds must not cost all the attempts at once.
+                    if (await autofocusExecutor.BringFocuserBackAsync(progress, token) is { } away) {
+                        failure = new AutofocusFailure(away);
+                        failed = "Autofocus did not run";
+                        break;
+                    }
                     if (await autofocusExecutor.RunAutofocusAsync(progress, token)) {
                         if (attempt > 1) {
                             Logger.Info($"Autofocus: succeeded on attempt {attempt}");
@@ -107,11 +114,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
                     ? " The best focus sat at the focuser's travel limit: re-zero the focuser or move it out, then press Resume."
                     : " Check the focuser and sky, then press Resume to try again.";
                 if (gate is null) {
-                    throw new SequenceEntityFailedException($"Autofocus failed after {MaxAttempts} attempts: {why}.{hint}");
+                    throw new SequenceEntityFailedException($"{failed}: {why}.{hint}");
                 }
-                Logger.Warning($"Autofocus: failed {MaxAttempts} times ({why}) - pausing the run awaiting the user");
+                Logger.Warning($"{failed} ({why}) - pausing the run awaiting the user");
                 progress.Report(new ApplicationStatus() {
-                    Status = $"Autofocus failed {MaxAttempts} times ({why}).{hint}"
+                    Status = $"{failed} ({why}).{hint}"
                 });
                 gate.RequestPause(PauseKind.AwaitingUser);
                 await gate.WaitWhilePausedAsync(token);

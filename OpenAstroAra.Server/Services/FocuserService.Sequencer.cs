@@ -63,6 +63,8 @@ public sealed partial class FocuserService : IFocuserPort {
         }
     }
 
+    public bool MayComeBack => _lifecycle.State != EquipmentConnectionState.Disconnected;
+
     public Task MoveToAsync(int position, CancellationToken ct) => MoveBlockingAsync(position, ct);
 
     public async Task MoveByAsync(int steps, CancellationToken ct) =>

@@ -47,6 +47,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
         /// filter offsets, fakes) need no change. Read right after the run returns: it describes the latest run.</summary>
         AutofocusFailure? LastFailure => null;
 
+        /// <summary>#2437 — called before a run of a plan: waits, for a limited time, for a focuser that was lost, and puts it
+        /// back where the last run found it when that run could not. Null = go on. Otherwise what is wrong, for the user:
+        /// another run now makes no sense.</summary>
+        Task<string?> BringFocuserBackAsync(IProgress<ApplicationStatus> progress, CancellationToken token) => Task.FromResult<string?>(null);
+
         /// <summary>#1589 — where the focuser stands now and the filter in the beam: a focus found earlier holds only while
         /// both are the same. Null when the focuser cannot be read.</summary>
         FocusPlace? CurrentFocus => null;

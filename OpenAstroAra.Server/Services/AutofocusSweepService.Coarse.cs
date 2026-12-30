@@ -151,7 +151,7 @@ public sealed partial class AutofocusSweepService {
 
         async Task<int> GoTo(int position) {
             var reached = at is int from && position < from
-                ? await _focuser.MoveAndReadAsync(position, token).ConfigureAwait(false)
+                ? await MoveFocuserAndReadAsync(position, token).ConfigureAwait(false)
                 : await LandAndReadAsync(position, landing, token).ConfigureAwait(false);
             at = position;
             return reached;

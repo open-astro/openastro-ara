@@ -1,0 +1,2 @@
+### Fixed
+- **A focuser that drops off USB for a few seconds no longer ends the night** (autofocus, #2437): when the focuser was lost during an autofocus of a plan, Ara used up all three tries at once, paused the plan and later shut the rig down, although the focuser was back in a moment. Now Ara waits up to 2 minutes for the focuser before the next try and first moves it back to where it was. If it does not come back, the plan pauses and the message names the focuser. If it comes back with a different position count, Ara does not move it and asks you to check it.

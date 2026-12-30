@@ -180,7 +180,7 @@ public sealed partial class AutofocusSweepService {
                 SmartShot Side(SmartShot side) => side with {
                     FarOut = side.FarOut && !(double.IsFinite(shot1.Binned) && side.Hfr >= FineGateRatio * shot1.Hfr),
                 };
-                var minusPosition = await _focuser.MoveAndReadAsync(minusTarget, token).ConfigureAwait(false);
+                var minusPosition = await MoveFocuserAndReadAsync(minusTarget, token).ConfigureAwait(false);
                 // Shot 1 was in focus, so both sides are near it whatever they read: too few stars there means
                 // a short exposure (seven brackets were refused for it on 2026-12-21).
                 var minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
@@ -190,15 +190,15 @@ public sealed partial class AutofocusSweepService {
                 // move needs a measured backlash, and the probe measures at the V's flat bottom where it cannot
                 // see one: 2026-10-17 it stored 0 "verified" on a ZWO EAF whose upward move then landed ≈ 40
                 // steps short (1.27 where the downward sweep read 1.8), and the bracket saw "no clear rise".
-                await _focuser.MoveToAsync(overshoot, token).ConfigureAwait(false);
-                var plusPosition = await _focuser.MoveAndReadAsync(plusTarget, token).ConfigureAwait(false);
+                await MoveFocuserAsync(overshoot, token).ConfigureAwait(false);
+                var plusPosition = await MoveFocuserAndReadAsync(plusTarget, token).ConfigureAwait(false);
                 var plus = Side(await TakeSmartShotAsync(3, plusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
                 var finalShots = 3;
                 // HFR shifts a few percent with the exposure, so the shots taken at a shorter one than the
                 // run ended up with are taken again: the three must compare like with like.
                 if (plus.Trustworthy && minus.Trustworthy) {
                     if (minus.Exposure < _exposure) {
-                        await _focuser.MoveToAsync(minusPosition, token).ConfigureAwait(false);
+                        await MoveFocuserAsync(minusPosition, token).ConfigureAwait(false);
                         minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false));
                         _tracker?.ShotRepeated(minusPosition, useNew: true);
                         finalShots++;
@@ -459,20 +459,20 @@ public sealed partial class AutofocusSweepService {
     /// the very top has no room above it, so it is moved to directly.</summary>
     private async Task LandFromAboveAsync(int position, Landing landing, CancellationToken token) {
         await GoAboveAsync(position, landing, token).ConfigureAwait(false);
-        await _focuser.MoveToAsync(position, token).ConfigureAwait(false);
+        await MoveFocuserAsync(position, token).ConfigureAwait(false);
     }
 
     /// <summary>As <see cref="LandFromAboveAsync"/>, and returns where the focuser came to rest. Fails when it does not say:
     /// a landing that only puts the focuser back uses the other one.</summary>
     private async Task<int> LandAndReadAsync(int position, Landing landing, CancellationToken token) {
         await GoAboveAsync(position, landing, token).ConfigureAwait(false);
-        return await _focuser.MoveAndReadAsync(position, token).ConfigureAwait(false);
+        return await MoveFocuserAndReadAsync(position, token).ConfigureAwait(false);
     }
 
     private async Task GoAboveAsync(int position, Landing landing, CancellationToken token) {
         var above = (int)Math.Min((long)position + landing.Approach, landing.Travel.Max);
         if (above > position) {
-            await _focuser.MoveToAsync(above, token).ConfigureAwait(false);
+            await MoveFocuserAsync(above, token).ConfigureAwait(false);
         }
     }
 
@@ -484,7 +484,7 @@ public sealed partial class AutofocusSweepService {
     /// sample was reached: a downward move directly, an upward one from above. A straight upward move stops
     /// a backlash short while the counter reads the target (≈ 48 steps on the CM4's EAF, 2026-10-17).</summary>
     private Task<int> LandAsync(int from, int target, Landing landing, CancellationToken token) =>
-        target > from ? LandAndReadAsync(target, landing, token) : _focuser.MoveAndReadAsync(target, token);
+        target > from ? LandAndReadAsync(target, landing, token) : MoveFocuserAndReadAsync(target, token);
 
     /// <summary>The overshoot a landing from above passes through: one sweep step, or 1.5× the backlash the
     /// calibration's probe measured when that is more. The downward return only lands where the counter says
