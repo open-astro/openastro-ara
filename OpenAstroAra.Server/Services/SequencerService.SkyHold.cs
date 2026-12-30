@@ -30,8 +30,10 @@ public sealed partial class SequencerService {
     private bool SkyWasSafeAllThePause(RunState run) => run.GoodSkyAtPause is { } then && GoodSkyNow() == then;
 
     // Paused, or still Running with the pause to land at the next step.
-    private static bool PauseStands(RunState run) =>
-        run.State == SequenceRunState.Paused || (run.State == SequenceRunState.Running && run.Gate.IsPauseRequested);
+    private static bool PauseStands(RunState run) {
+        var state = run.State; // read once: a pause that lands between two reads would look like no pause
+        return state == SequenceRunState.Paused || (state == SequenceRunState.Running && run.Gate.IsPauseRequested);
+    }
 
     public SkyHold WaitsForTheSky(Guid id) {
         if (!_runs.TryGetValue(id, out var run) || !PauseStands(run)) {
