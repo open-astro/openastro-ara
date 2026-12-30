@@ -205,6 +205,8 @@ namespace OpenAstroAra.Test {
             var result = await EquipmentEndpoints.PushGuiderProfileAsync(null, svc.Object, CancellationToken.None);
 
             Assert.That(ProblemStatusOf(result), Is.EqualTo(StatusCodes.Status422UnprocessableEntity));
+            Assert.That(((ProblemHttpResult)result).ProblemDetails.Detail, Does.Contain("could not connect").And.Not.Contain("set_connected"),
+                "Apply shows this to the person (#2439)");
         }
 
         // ── §63.17 PR 4: calibration-files delete ──

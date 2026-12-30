@@ -104,7 +104,7 @@ public sealed partial class GuiderService {
         if (_cameraFault is not null) {
             LogCameraFramesBack();
             RecoverFaultLocked(ref _cameraFault);
-            if (_guider is { } guider && (_liveViewWaits || _guidingLostWithCamera)) {
+            if (_guider is { } guider && (_liveViewWaits || _guidingLostWithCamera || _pushOwed)) {
                 var token = _shutdownCts.Token;
                 _ = Task.Run(() => AfterCameraBackAsync(guider, token), token);
             }

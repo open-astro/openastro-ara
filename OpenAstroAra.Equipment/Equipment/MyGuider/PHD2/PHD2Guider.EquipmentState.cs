@@ -54,6 +54,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
         /// <summary>True when a message that needs the guider's equipment off is still in the plan.</summary>
         public bool OpensDisconnectWindow => Messages.Any(PHD2Guider.RequiresDisconnectedEquipment);
+
+        /// <summary>#2439 — once sent: a message that picks the guide camera did not land.</summary>
+        public bool CameraRefused { get; init; }
     }
 
     public sealed partial class PHD2Guider {

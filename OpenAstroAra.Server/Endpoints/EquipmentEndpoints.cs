@@ -1698,7 +1698,7 @@ public static partial class EquipmentEndpoints {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             // Push landed per-message best-effort, but the post-push equipment reconnect failed — actionable.
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            return Results.Problem(GuiderService.PushFailedText(ex), statusCode: StatusCodes.Status422UnprocessableEntity);
         }
     }
 

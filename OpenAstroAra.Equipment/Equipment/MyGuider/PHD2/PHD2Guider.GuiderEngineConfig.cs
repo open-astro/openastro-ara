@@ -99,8 +99,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 (false, false, true) => " (equipment left connected: setup unchanged)",
                 _ => string.Empty,
             };
-            await SendEngineConfigMessagesAsync(messages, setup, ct);
-            return plan;
+            return plan with { CameraRefused = !await SendEngineConfigMessagesAsync(messages, setup, ct) };
         }
 
         /// <summary>What the latest push did not land (#1748): a skipped setting, a value left out, or a refused
@@ -113,13 +112,14 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// guider's reason, recorded in <see cref="LastPushNotApplied"/> and skipped, never raised as a
         /// notification (#1748); then one summary line reports applied-vs-attempted (the per-message lines only
         /// appear on failure, so without it a successful push is silent). Shared by the connect-time push and
-        /// the tuning-only repush.</summary>
+        /// the tuning-only repush. False when a message that picks the guide camera did not land.</summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Best-effort §63.5 push boundary: each setter RPC may throw (socket drop, a PHD2 build that doesn't expose a param) — it's logged and skipped so a config push can never fail or block the caller.")]
-        private async Task SendEngineConfigMessagesAsync(IReadOnlyList<Phd2Method> messages, string summarySuffix, CancellationToken ct,
+        private async Task<bool> SendEngineConfigMessagesAsync(IReadOnlyList<Phd2Method> messages, string summarySuffix, CancellationToken ct,
                 bool nearestExposure = true) {
             var applied = 0;
             var skipped = 0;
+            var cameraTaken = true;
             var notApplied = GuiderAdvancedLimits.Apply(AdvancedSettingsQuietly()).Violations
                 .Select(v => new GuiderSettingNotApplied(v.Setting, v.Reason)).ToList();
             foreach (var left in notApplied) {
@@ -155,6 +155,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // a true PHD2 rejection and a transport failure — "not applied" reads correctly for both.
                         Logger.Warning($"PHD2 §63.5 push - {msg.Method} not applied: {resp.error.message}");
                         notApplied.Add(new(DescribeSetting(msg), resp.error.message ?? "The Guider refused it."));
+                        cameraTaken &= !PicksCamera(msg);
                     } else {
                         applied++;
                     }
@@ -163,6 +164,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 } catch (Exception ex) {
                     Logger.Warning($"PHD2 §63.5 push - {msg.Method} failed: {ex.Message}");
                     notApplied.Add(new(DescribeSetting(msg), ex.Message));
+                    cameraTaken &= !PicksCamera(msg);
                 }
             }
             _lastPushNotApplied = notApplied;
@@ -175,7 +177,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             } else {
                 Logger.Warning($"PHD2 §63.5 push - applied {applied} of {attempted} guider-engine setting message(s); {attempted - applied} did not land (see warnings above){summarySuffix}.");
             }
+            return cameraTaken;
         }
+
+        private static bool PicksCamera(Phd2Method message) => message is Phd2SetAlpacaServer or Phd2SetSelectedCamera or Phd2SetSelectedCameraId;
 
         /// <summary>Told when a push set another guide exposure than the profile's (asked, used; ms), because the guider does not
         /// offer that one. The profile then has to say what is used.</summary>
@@ -270,6 +275,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         private const string CameraGainSetter = "set_camera_gain";
+
+        /// <summary>The <see cref="GuiderRpcException.RpcMethod"/> of a push after which the guider's equipment did not connect.</summary>
+        public const string EquipmentConnectSetter = "set_connected";
 
         /// <summary>Ara's guiding self-tuning between frames: RA and Dec aggressiveness (0..1) and the guide exposure
         /// (ms), sent with the runtime-safe RPCs only (set_algo_param, set_exposure), so guiding and its calibration
@@ -578,9 +586,12 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// a selection or setup message the guider already held is not sent, so it is not listed (#2074).
         /// Requires a connected guider (throws <see cref="InvalidOperationException"/>).
         /// </summary>
+        /// <param name="again">#2439 — a try that Ara makes by itself after a push that failed. The person is not told again that
+        /// the equipment does not connect, and a guider that kept another profile or refused the guide camera is a failure too:
+        /// it would guide with another profile's camera.</param>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Catch-and-rethrow-typed boundary: a post-push equipment reconnect failure (transport drop, daemon contract break) is converted to GuiderRpcException so the service layer maps it to an actionable 422 instead of a raw 500. OperationCanceledException is rethrown untouched.")]
-        public async Task<IReadOnlyList<string>> RepushGuiderEngineConfigAsync(CancellationToken ct) {
+        public async Task<IReadOnlyList<string>> RepushGuiderEngineConfigAsync(CancellationToken ct, bool again = false) {
             if (!Connected) {
                 throw new InvalidOperationException("guider is not connected");
             }
@@ -588,7 +599,13 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             // to be sitting on (a web-UI switch or a fresh daemon selects some other profile, and a push
             // there silently configures the wrong rig).
             await SelectActiveAraProfileTwinAsync(ct);
+            if (again && !HoldsActiveAraProfileTwin()) {
+                throw new GuiderRpcException("set_profile_by_name", -1, "the guider did not select the active profile's own guider profile");
+            }
             var plan = await PushGuiderEngineConfigAsync(ct);
+            if (again && plan.CameraRefused) {
+                throw new GuiderRpcException("set_selected_camera", -1, "the guider refused the active profile's guide camera");
+            }
             var pushed = plan.Messages.Select(m => m.Method).Append(CameraGainSetter).Distinct().ToList();
             // The push only reconnects equipment when it opened the disconnect window; make the post-push
             // state deterministic for the caller either way. A reconnect failure here is a real, actionable
@@ -600,15 +617,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             // daemon contract break (e.g. a non-boolean get_connected result throws InvalidCastException).
             bool equipmentConnected;
             try {
-                equipmentConnected = await EnsurePHD2EquipmentConnected();
+                equipmentConnected = await EnsurePHD2EquipmentConnected(notifyOnError: !again);
             } catch (OperationCanceledException) {
                 throw;
             } catch (Exception ex) {
-                throw new GuiderRpcException("set_connected", -1,
+                throw new GuiderRpcException(EquipmentConnectSetter, -1,
                     $"profile pushed, but reconnecting the guider's equipment failed: {ex.Message}");
             }
             if (!equipmentConnected) {
-                throw new GuiderRpcException("set_connected", -1,
+                throw new GuiderRpcException(EquipmentConnectSetter, -1,
                     "profile pushed, but the daemon could not reconnect its equipment — check that the "
                     + "selected camera/mount/rotator are reachable (get_connected/set_connected failed).");
             }
