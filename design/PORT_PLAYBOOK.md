@@ -8779,6 +8779,7 @@ If any check fails, the flip does **not start**. Sequence pauses, urgent notific
 Once the slew is in flight, a server-side watchdog samples mount state every 5 seconds:
 
 - **Position must be progressing** — if reported RA/Dec hasn't changed for 15 seconds, mount is stalled → issue `AbortSlew`, mark flip failed
+- **No position is not a stall while the mount says that it slews** (#2436) — a Celestron CGX looks for its home switches before it changes the pier side (27 to 39 s seen) and gives no RA/Dec until then. Only the time between positions that were read counts for the 15 seconds. The missing position has its own limit of 2 minutes. A mount that gives no position and does not say that it slews gets 15 seconds
 - **Hard timeout** — flip slew must complete within 3× predicted duration or 5 minutes, whichever is shorter. Exceeded → `AbortSlew`, fail.
 - **No Alpaca fault events** — driver reports a fault mid-slew → `AbortSlew`, fail
 - **Pier side must change** — if mount reports `SideOfPier` unchanged after `IsSlewing = false` and for the 15 seconds after it (§58.5), flip likely didn't actually flip → fail (don't resume imaging on a possibly-still-on-wrong-side mount)

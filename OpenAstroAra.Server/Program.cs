@@ -599,19 +599,7 @@ public partial class Program {
                 sp.GetService<GuideDarksService>() is not { } darks
                 || (await darks.BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed;
             // A guiding start on a new target starts the live RMS window over.
-            guider.MountRaDec = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
-                && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
-                ? (t.RightAscension, t.Declination)
-                : null;
-            guider.MountPointing = () => {
-                var info = sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo();
-                if (info is not { Connected: true } || !double.IsFinite(info.SiderealTime)) {
-                    return null;
-                }
-                var ha = (info.SiderealTime - info.RightAscension) % 24.0;
-                ha = ha >= 12 ? ha - 24 : ha < -12 ? ha + 24 : ha;
-                return (info.Declination, ha);
-            };
+            guider.ReadMountPositionFrom(() => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>());
             return guider;
         });
         builder.Services.AddSingleton<IGuiderService>(sp => sp.GetRequiredService<GuiderService>());

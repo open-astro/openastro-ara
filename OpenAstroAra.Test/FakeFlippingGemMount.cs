@@ -317,6 +317,10 @@ namespace OpenAstroAra.Test {
         /// <summary>From now on a slew goes on until it is stopped, or until this is false again.</summary>
         public volatile bool SlewsGoOn;
 
+        /// <summary>#2436 — while this is set, a slew looks for the mount's home switches first: Slewing stays true, and the
+        /// position and the pier side answer an error, as on a Celestron CGX.</summary>
+        public volatile bool SlewsLookForHome;
+
         /// <summary>Runs before the mount does or answers a request ("get slewing", "put sideofpier"): a test holds it back.</summary>
         public volatile Action<string>? OnRequest;
 
@@ -398,12 +402,15 @@ namespace OpenAstroAra.Test {
             var name = path[(path.LastIndexOf('/') + 1)..];
             OnRequest?.Invoke("get " + name);
             lock (_gate) {
+                if (_slewing && SlewsLookForHome && name is "rightascension" or "declination" or "sideofpier") {
+                    return ScriptedAlpacaDevice.Error(InvalidOperation, "encoder reference is unknown");
+                }
                 switch (name) {
                     case "slewing":
                         if (!_slewing) {
                             return "false";
                         }
-                        if (_behaviour == FakeGemBehaviour.NeverArrives || SlewsGoOn || _slewReadsLeft > 0) {
+                        if (_behaviour == FakeGemBehaviour.NeverArrives || SlewsGoOn || SlewsLookForHome || _slewReadsLeft > 0) {
                             _slewReadsLeft--;
                             return "true";
                         }

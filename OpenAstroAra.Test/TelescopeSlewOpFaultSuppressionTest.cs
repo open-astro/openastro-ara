@@ -60,7 +60,7 @@ namespace OpenAstroAra.Test {
                 AlpacaDeviceNumber: 0, UseHttps: false);
             await svc.ConnectAsync(new ConnectRequestDto(device), null, CancellationToken.None);
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
-            while (Math.Abs(((ITelescopeMediator)svc).GetInfo().RightAscension - 6.0) > 1e-9 && DateTime.UtcNow < deadline) {
+            while (((ITelescopeMediator)svc).GetInfo().RightAscension != 6.0 && DateTime.UtcNow < deadline) {
                 await Task.Delay(50);
             }
             var target = new Coordinates(Angle.ByHours(6.0), Angle.ByDegree(45.0), Epoch.J2000);

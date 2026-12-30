@@ -118,8 +118,9 @@ public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMo
                 Connected = connected,
                 Name = _lifecycle.Device?.Name ?? string.Empty,
                 DeviceId = _lifecycle.Device?.UniqueId ?? string.Empty,
-                RightAscension = connected ? runtime.RightAscensionHours ?? 0 : 0,
-                Declination = connected ? runtime.DeclinationDegrees ?? 0 : 0,
+                // #2436 — NaN: the mount gives no position now. A 0 there read as a mount that stands still at 0h/0°.
+                RightAscension = connected ? runtime.RightAscensionHours ?? double.NaN : 0,
+                Declination = connected ? runtime.DeclinationDegrees ?? double.NaN : 0,
                 TrackingEnabled = connected && runtime.Tracking,
                 AtPark = connected && runtime.Parked,
                 AtHome = connected && runtime.AtHome,

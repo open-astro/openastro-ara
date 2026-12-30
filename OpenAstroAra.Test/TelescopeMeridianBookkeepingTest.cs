@@ -223,6 +223,29 @@ namespace OpenAstroAra.Test {
                 "an unreadable pier side is 'unknown' — the old pierEast default made §58.5 'verify' a flip that never moved the pier");
         }
 
+        [TestCase("/rightascension")]
+        [TestCase("/declination")]
+        [Category("bench")]
+        public async Task GetInfo_says_not_known_for_a_position_the_mount_does_not_give(string unread) {
+            // #2436 — a Celestron CGX has none while it looks for its home switches. A 0 there read as a real position.
+            var gone = false;
+            var mount = Mount(6.0, sideOfPier: "1");
+            await using var box = ScriptedAlpacaDevice.Start(path =>
+                Volatile.Read(ref gone) && path.EndsWith(unread, StringComparison.Ordinal)
+                    ? ScriptedAlpacaDevice.Error("encoder reference is unknown") : mount(path));
+            using var profile = ProfileWith(false);
+            using var svc = await ConnectAsync(box, profile);
+            Assert.That((svc.GetInfo().RightAscension, svc.GetInfo().Declination), Is.EqualTo((6.0, 30.0)));
+
+            Volatile.Write(ref gone, true);
+            await svc.WaitForSlew(CancellationToken.None); // reads the mount
+
+            var info = svc.GetInfo();
+            Assert.That(info.Connected, Is.True);
+            Assert.That(info.Coordinates, Is.Null);
+            Assert.That(unread == "/rightascension" ? info.RightAscension : info.Declination, Is.NaN);
+        }
+
         [Test]
         [Category("bench")]
         public async Task The_flip_trigger_does_not_fire_at_the_first_boundary_for_a_target_hours_from_the_meridian() {

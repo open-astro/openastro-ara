@@ -88,6 +88,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // (a 5 s watchdog sample would make every watchdog test take wall-clock seconds).
     internal TimeSpan WatchdogSampleInterval { get; set; } = TimeSpan.FromSeconds(5);
     internal TimeSpan WatchdogStallWindow { get; set; } = TimeSpan.FromSeconds(15);
+    // #2436 — three times the longest home search seen on a CGX (39 s). It leaves 150 s of the default 270 s hard timeout
+    // for the way to the target, which is expected to take 90 s.
+    internal TimeSpan WatchdogNoPositionLimit { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan WatchdogHardCap { get; set; } = TimeSpan.FromMinutes(5);
     internal TimeSpan ReconnectPollInterval { get; set; } = TimeSpan.FromSeconds(2);
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(30);
@@ -1316,9 +1319,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// <summary>Runs the flip slew under the Layer-2 watchdog: samples mount state every
     /// <see cref="WatchdogSampleInterval"/> while the slew is in flight, and aborts the slew
     /// (StopSlew + cancel) on a position stall (&#8805; <see cref="WatchdogStallWindow"/> with no
-    /// RA/Dec movement), a mid-slew fault (mount drops Connected), or the hard timeout
-    /// (min(3 × expected, <see cref="WatchdogHardCap"/>)). The pier-side-changed assertion runs
-    /// separately in <see cref="VerifySideOfPier"/> as soon as the slew returns.</summary>
+    /// RA/Dec movement) or a position that stays away (<see cref="FlipPositionWatch"/>), a mid-slew fault
+    /// (mount drops Connected), or the hard timeout (min(3 × expected, <see cref="WatchdogHardCap"/>)). The
+    /// pier-side-changed assertion runs separately in <see cref="VerifySideOfPier"/> as soon as the slew returns.</summary>
     private async Task<bool> FlipWithWatchdog(Coordinates target, int expectedSlewSeconds, CancellationToken token) {
         var expected = TimeSpan.FromSeconds(Math.Max(1, expectedSlewSeconds));
         var hardTimeout = TimeSpan.FromTicks(Math.Min(expected.Ticks * 3, WatchdogHardCap.Ticks));
@@ -1328,8 +1331,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         var flipTask = telescopeMediator.MeridianFlip(target, slewCts.Token);
 
         var elapsed = Stopwatch.StartNew();
-        var lastMovementAt = TimeSpan.Zero;
-        double lastRa = double.NaN, lastDec = double.NaN;
+        var position = new FlipPositionWatch(WatchdogStallWindow, WatchdogNoPositionLimit, line => Logger.Info("Meridian Flip - " + line));
 
         while (!flipTask.IsCompleted) {
             var finished = await Task.WhenAny(flipTask, Task.Delay(WatchdogSampleInterval, token));
@@ -1342,18 +1344,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             if (!info.Connected) {
                 return await AbortWatchedSlew(flipTask, slewCts, "the mount dropped its connection mid-slew");
             }
-            // Position progressing? Any RA/Dec change counts (the epsilon absorbs driver jitter in
-            // the last decimals of an unmoving report).
-            var moved = double.IsNaN(lastRa)
-                || Math.Abs(info.RightAscension - lastRa) > 1e-4
-                || Math.Abs(info.Declination - lastDec) > 1e-4;
-            if (moved) {
-                lastRa = info.RightAscension;
-                lastDec = info.Declination;
-                lastMovementAt = elapsed.Elapsed;
-            } else if (elapsed.Elapsed - lastMovementAt >= WatchdogStallWindow) {
-                return await AbortWatchedSlew(flipTask, slewCts,
-                    $"the mount position has not changed for {WatchdogStallWindow.TotalSeconds:0}s (stalled slew)");
+            if (position.Observe(info, elapsed.Elapsed) is { } fault) {
+                return await AbortWatchedSlew(flipTask, slewCts, fault);
             }
             if (elapsed.Elapsed >= hardTimeout) {
                 return await AbortWatchedSlew(flipTask, slewCts,

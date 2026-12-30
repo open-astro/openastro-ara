@@ -14,6 +14,7 @@
 
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Interfaces;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -37,9 +38,25 @@ public sealed partial class GuiderService : IFrameGuidingRecorder {
     private readonly GuidingFrameRecorder _frameRecorder = new();
     private (double RaHours, double DecDeg)? _lastGuidingStartRaDec;
 
-    /// <summary>The mount's RA (hours) and Dec (degrees), or null when it is not connected. Program.cs wires it to
-    /// the telescope; it tells a guiding start on a new target from a restart on the same one.</summary>
+    /// <summary>The mount's RA (hours) and Dec (degrees), or null when it is not connected or gives no position
+    /// (<see cref="ReadMountPositionFrom"/>); it tells a guiding start on a new target from a restart on the same one.</summary>
     public Func<(double RaHours, double DecDeg)?>? MountRaDec { get; set; }
+
+    /// <summary>Wires <see cref="MountRaDec"/> and <see cref="MountPointing"/> to the telescope.</summary>
+    internal void ReadMountPositionFrom(Func<ITelescopeMediator?> mount) {
+        MountRaDec = () => mount()?.GetInfo() is { Connected: true } t && double.IsFinite(t.RightAscension) && double.IsFinite(t.Declination)
+            ? (t.RightAscension, t.Declination)
+            : null;
+        MountPointing = () => {
+            if (mount()?.GetInfo() is not { Connected: true } t
+                    || !double.IsFinite(t.SiderealTime) || !double.IsFinite(t.RightAscension) || !double.IsFinite(t.Declination)) {
+                return null;
+            }
+            var ha = (t.SiderealTime - t.RightAscension) % 24.0;
+            ha = ha >= 12 ? ha - 24 : ha < -12 ? ha + 24 : ha;
+            return (t.Declination, ha);
+        };
+    }
 
     public Guid StartFrameRecording() => _frameRecorder.Start();
 

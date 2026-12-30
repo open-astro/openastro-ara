@@ -302,6 +302,26 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task FakeFlippingGemMount_that_looks_for_home_slews_and_gives_no_position() {
+            await using var mount = MountAt(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(7));
+            mount.SlewsLookForHome = true;
+            Assert.That(await ReadSideAsync(mount), Is.EqualTo(PierSide.pierWest), "it looks only when it slews");
+
+            Assert.That(await GoToAsync(mount, TargetRaHours), Is.Zero);
+            for (var i = 0; i < 2 * FakeFlippingGemMount.SlewReads; i++) {
+                Assert.That((await GetAsync(mount, "slewing")).GetBoolean(), Is.True);
+            }
+            foreach (var read in new[] { "rightascension", "declination", "sideofpier" }) {
+                using var answer = JsonDocument.Parse(await _http.GetStringAsync(new Uri(mount.BaseUri, "api/v1/telescope/0/" + read)));
+                Assert.That(answer.RootElement.GetProperty("ErrorNumber").GetInt32(), Is.Not.Zero, read);
+            }
+
+            mount.SlewsLookForHome = false;
+            await ReadSlewingUntilDoneAsync(mount);
+            Assert.That(await ReadSideAsync(mount), Is.EqualTo(PierSide.pierEast));
+        }
+
+        [Test]
         public async Task FakeFlippingGemMount_Unknown_answers_no_pier_side() {
             await using var mount = MountAt(FakeGemBehaviour.Unknown, TimeSpan.FromMinutes(7));
 
