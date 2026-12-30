@@ -461,25 +461,45 @@ public sealed partial class ShutdownLadder {
         }
     }
 
+    private const int WarmStartLooks = 6;
+    private static readonly TimeSpan WarmStartLookEvery = TimeSpan.FromSeconds(10);
+
+    // A cooler whose state could not be read counts as on when Ara switched it on.
+    private static bool MayBeCooling(ICameraService camera, CameraDto? dto) =>
+        dto?.Runtime is { CoolerOn: true } || (dto?.Runtime is { CoolerStateKnown: false } && camera.CoolerCommandedOn);
+
+    // Where the warm-up starts: at the sensor's temperature, or at the set-point, where a running cooler holds the sensor.
+    private static double? WarmStart(CameraDto? dto) => dto?.Runtime.CcdTemperature ?? dto?.Runtime.CoolerSetpointC;
+
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A ramp step that throws (interlock refusal, driver rejection) is logged and cuts the ramp short so the final cooler-off still runs; the profile read is best-effort.")]
     private async Task<LadderStep> WarmAsync(ICameraService camera, Action<int>? minutesLeft, CancellationToken abandon) {
         var dto = await camera.GetAsync(CancellationToken.None).ConfigureAwait(false);
+        // One failed read must not end in a cold sensor without power: look again before that is decided.
+        for (var look = 0; look < WarmStartLooks && MayBeCooling(camera, dto) && WarmStart(dto) is null; look++) {
+            try {
+                await Task.Delay(WarmStartLookEvery / WarmTimeScale, abandon).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+                return new(LadderOutcome.Cancelled, "Cooler warm-up abandoned before it began — cooler left ON. ");
+            }
+            dto = await camera.GetAsync(CancellationToken.None).ConfigureAwait(false);
+        }
         if (dto is { State: EquipmentConnectionState.Error or EquipmentConnectionState.Connecting }) {
             return new(LadderOutcome.CutShort, "Ara has no contact with the camera: it was not warmed up and may still be cold. ");
         }
-        var runtime = dto?.Runtime;
-        if (runtime is not { CoolerOn: true }) {
+        if (!MayBeCooling(camera, dto)) {
             // Nothing to warm. A cooler that stopped by itself is switched off, or Ara would switch it on again.
             if (camera.CoolerCommandedOn) await camera.SetCoolerAsync(false, null, CancellationToken.None).ConfigureAwait(false);
             return new(LadderOutcome.Skipped, string.Empty);
         }
-        if (runtime.CcdTemperature is not double startTemp || startTemp >= WarmTargetC) {
-            // No readable temperature to ramp from (or already warm): just cut
+        if (WarmStart(dto) is not double startTemp || startTemp >= WarmTargetC) {
+            // Nothing to ramp from (or already warm): just cut
             // the cooler — with the TEC near ambient there's no thermal shock.
             await camera.SetCoolerAsync(false, null, CancellationToken.None).ConfigureAwait(false);
             return new(LadderOutcome.Done, "Cooler switched off. ");
         }
+
+        var temperatureRead = dto?.Runtime.CcdTemperature is not null;
 
         double rampPerMin = 1.0;
         try {
@@ -537,6 +557,8 @@ public sealed partial class ShutdownLadder {
             ? $"Cooler warm-up step to {setpoint:F0}°C FAILED — cooler switched off early. "
             : asWarmAs is double reached
                 ? AsWarmAsTheNightText(WholeDegrees(startTemp), WholeDegrees(reached), warmed: reached > startTemp)
+            : setpoint >= WarmTargetC && !temperatureRead
+                ? $"Cooler warmed slowly from its {startTemp:F0}°C setting and switched off; the sensor's temperature could not be read. "
             : setpoint >= WarmTargetC
                 ? $"Cooler warmed from {startTemp:F0}°C and switched off. "
                 : $"Cooler warm-up HIT THE {WarmHardCap.TotalMinutes:F0}-minute cap at {setpoint:F0}°C set-point (target {WarmTargetC:F0}°C) — switched off early. ";

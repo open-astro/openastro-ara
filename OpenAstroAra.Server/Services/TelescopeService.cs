@@ -2939,28 +2939,6 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             : new LiveDriverActions(listed, () => _lifecycle.IsLive(client), client.Action);
     }
 
-    /// <summary>One pass over the mount's abilities, each read on its own. A property the driver does not implement is
-    /// an answer (the mount cannot); any other error is not: the ability keeps what an earlier pass of this connection
-    /// read, and the pass is asked for again.</summary>
-    private sealed class CapabilityReads {
-        public List<string> Failed { get; } = [];
-        public string? FirstReason { get; private set; }
-
-        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-            Justification = "Per-field read boundary: one ability that throws must not fail the rest; it is recorded, logged once and read again. CA1031's log-and-recover boundary applies.")]
-        public T Read<T>(string property, Func<T> read, T notImplemented, T lastKnown) {
-            try {
-                return read();
-            } catch (ASCOM.NotImplementedException) {
-                return notImplemented;
-            } catch (Exception ex) {
-                Failed.Add(property);
-                FirstReason ??= ex.Message;
-                return lastKnown;
-            }
-        }
-    }
-
     /// <summary>#2073 — the mount type read at connect; see <see cref="IMountMotionControl.MountAlignmentMode"/>.</summary>
     public AlignmentMode? MountAlignmentMode {
         get {

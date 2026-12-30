@@ -598,6 +598,65 @@ namespace OpenAstroAra.Test {
                 "the camera still disconnects after the early cut-off");
         }
 
+        private static CameraDto Unreadable(double? setpoint, bool stateKnown = true) =>
+            new("cam-1", "Test Cam", EquipmentConnectionState.Connected, null,
+                new CameraStateDto("idle", null, null, stateKnown, null, CoolerSetpointC: setpoint, CoolerStateKnown: stateKnown));
+
+        private async Task<List<(bool on, double? target)>> CoolerCallsOfAShutdownAsync() {
+            using var sut = CreateSUT();
+            sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
+            await WaitUntilAsync(() => { lock (published) return published.Count > 0; }, "ladder completes");
+            lock (coolerCalls) return [.. coolerCalls];
+        }
+
+        [Test]
+        public async Task A_shutdown_with_no_readable_temperature_warms_from_the_set_point() {
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Unreadable(setpoint: -10));
+
+            var calls = await CoolerCallsOfAShutdownAsync();
+
+            Assert.That(calls[0], Is.EqualTo((true, (double?)-5)), "a first small step, not a cut-off");
+            Assert.That(calls[^1].on, Is.False);
+            Assert.That(published[0].Message, Does.Contain("temperature could not be read"));
+        }
+
+        [Test]
+        public async Task A_shutdown_that_meets_one_failed_look_at_the_camera_still_warms_it() {
+            camera.Setup(c => c.CoolerCommandedOn).Returns(true);
+            camera.SetupSequence(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Unreadable(setpoint: null, stateKnown: false))
+                .ReturnsAsync(Camera(coolerOn: true, temperature: -10))
+                .ReturnsAsync(Camera(coolerOn: true, temperature: -5));
+
+            var calls = await CoolerCallsOfAShutdownAsync();
+
+            Assert.That(calls.Count(c => c.on), Is.GreaterThan(1), "warmed in steps");
+            Assert.That(calls[^1].on, Is.False);
+        }
+
+        [Test]
+        public async Task A_shutdown_that_loses_the_camera_while_it_looks_again_says_that_it_is_still_cold() {
+            camera.Setup(c => c.CoolerCommandedOn).Returns(true);
+            camera.SetupSequence(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Unreadable(setpoint: null, stateKnown: false))
+                .ReturnsAsync(Camera(coolerOn: false, temperature: null) with { State = EquipmentConnectionState.Error });
+
+            var calls = await CoolerCallsOfAShutdownAsync();
+
+            Assert.That(calls, Is.Empty);
+            Assert.That(published[0].Message, Does.Contain("may still be cold"));
+        }
+
+        [Test]
+        public async Task A_shutdown_that_never_gets_a_reading_still_switches_the_cooler_off() {
+            camera.Setup(c => c.CoolerCommandedOn).Returns(true);
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Unreadable(setpoint: null, stateKnown: false));
+
+            var calls = await CoolerCallsOfAShutdownAsync();
+
+            Assert.That(calls, Is.EqualTo(new[] { (false, (double?)null) }));
+        }
+
         [Test]
         public async Task A_cooler_that_stopped_by_itself_is_switched_off_so_Ara_does_not_start_it_again() {
             camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))

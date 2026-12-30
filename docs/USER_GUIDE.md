@@ -930,7 +930,8 @@ Ara assumes you're asleep while it works:
 - **Unattended shutdown**: if a failure pauses a run and nobody responds within the configured window
   (30 min on a new profile), the daemon puts the rig to bed — guider stopped, mount parked,
   accessories disconnected, cooler warmed gently at your ramp rate, camera last — and leaves a morning
-  summary. Any sign of you (opening the app, closing the alert, any command) starts the full wait
+  summary. When the camera's temperature cannot be read, the warm-up starts at the temperature the
+  cooler was set to. Any sign of you (opening the app, closing the alert, any command) starts the full wait
   again, for as long as the run still waits for you: one tap does not leave the rig powered all night.
   **Resume** or **Stop** ends the countdown. When the app that controls the rig connects again by
   itself, or reads in the background, that is no sign of you. A second app that only watches is one
