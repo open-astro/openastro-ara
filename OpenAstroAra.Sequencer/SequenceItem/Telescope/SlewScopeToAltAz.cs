@@ -81,19 +81,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             }
         }
 
-        // #2406 — kept when a pause stops this step in the middle: it runs again after Resume, finds the guider stopped, and
-        // still owes the restart.
-        private bool stoppedGuiding;
-
-        public override void SequenceBlockInitialize() {
-            stoppedGuiding = false;
-            base.SequenceBlockInitialize();
-        }
-
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             // A patch of sky under the horizon limit pauses too. It is no target of the night to skip to the next one from.
             var skips = ErrorBehavior == InstructionErrorBehavior.SkipInstructionSetOnError;
             var gate = skips || ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
+            var stoppedGuiding = false;
             var dawnIsOver = false;
             await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async _ => {
                 TakeSiteFromProfile();
@@ -116,7 +108,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 if (info.AtPark) {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
-                stoppedGuiding |= await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
+                stoppedGuiding |= await OwedGuiding.StopForAsync(this, guider, token);
                 if (!await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, MoveAsker.Session, token)) {
                     throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
                 }
@@ -124,10 +116,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             if (dawnIsOver) {
                 NextDawnOnly.End(this);
             }
-            if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guider, this, progress, token);
-                stoppedGuiding = false;
-            }
+            await Guider.StartGuiding.RestartAfterSlew(guider, this, stoppedGuiding, progress, token);
         }
 
         /// <summary>Whether the sun is higher than at sunset, as Wait for Sun Altitude has it, or its place cannot be worked out

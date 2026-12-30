@@ -1,0 +1,2 @@
+### Fixed (guiding)
+- **Guiding comes back after you skip a slew** (#2423): Ara stops guiding while the mount slews. When you skipped the slew step, guiding stayed off, and a plan that starts guiding only once took its next frames without it. In a loop, the next pass could also start guiding after the plan's own Stop Guiding step. Now guiding starts again before the next light frame. It stays off after a Stop, after a Stop Guiding, Park or Find Home step, and when you started and stopped guiding yourself meanwhile.

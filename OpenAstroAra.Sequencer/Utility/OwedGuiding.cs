@@ -44,6 +44,28 @@ namespace OpenAstroAra.Sequencer.Utility {
         private bool IsPaidBy(ISequenceItem step) =>
             ReferenceEquals(step, _stoppedBy) || (step is IExposureItem exposure && UnguidedExposureWriter.IsLight(exposure));
 
+        /// <summary>Stops guiding for <paramref name="step"/>, and the run owes it from then on. True: it guided and is
+        /// stopped.</summary>
+        internal static async Task<bool> StopForAsync(ISequenceItem step, IGuiderRole guider, CancellationToken token) {
+            var guided = guider.GetReading() is { Connected: true, GuidingStoppedUtc: null };
+            try {
+                if (!await StopGuiding.BeforeMountMoveAsync(guider, token)) {
+                    return false;
+                }
+            } catch (OperationCanceledException) when (guided) {
+                Owe(); // a Skip or a Pause ended the wait for the guider's answer: the stop was sent
+                throw;
+            }
+            Owe();
+            return true;
+
+            void Owe() {
+                if (ItemUtility.GetPauseGate(step.Parent) is { } gate) {
+                    gate.GuidingOwed = new OwedGuiding(guider, step);
+                }
+            }
+        }
+
         /// <summary>Starts the guiding that the run owes, when <paramref name="step"/> is one that pays it. A guider that does not
         /// start pauses the run, as in a Start Guiding step. True: it is on now. False: there was nothing to start.</summary>
         internal static async Task<bool> StartAsync(ISequenceItem step, IProgress<ApplicationStatus> progress, CancellationToken token) {
@@ -54,7 +76,14 @@ namespace OpenAstroAra.Sequencer.Utility {
                 gate.GuidingOwed = null;
                 return false;
             }
-            await StartGuiding.StartOrPause(step, owed._guider, gate, () => owed._guider.StartGuidingAsync(false, progress, token), progress, token);
+            token.ThrowIfCancellationRequested(); // the step was skipped before it came to this: the next one that pays starts guiding
+            try {
+                await StartGuiding.StartOrPause(step, owed._guider, gate, () => owed._guider.StartGuidingAsync(false, progress, token), progress, token);
+            } catch (OperationCanceledException) when (gate.GuidingOwed == owed) {
+                // A Pause, and Ara can stop the guider with it (unsafe weather). Guiding may have begun, so that stop is no person's.
+                gate.GuidingOwed = new OwedGuiding(owed._guider, owed._stoppedBy);
+                throw;
+            }
             return true;
         }
 

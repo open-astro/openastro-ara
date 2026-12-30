@@ -99,15 +99,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             }
         }
 
-        // #2406 — kept when a pause stops this step in the middle: it runs again after Resume, finds the guider stopped, and
-        // still owes the restart.
-        private bool stoppedGuiding;
-
-        public override void SequenceBlockInitialize() {
-            stoppedGuiding = false;
-            base.SequenceBlockInitialize();
-        }
-
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (Inherited) {
                 var contextCoordinates = ItemUtility.RetrieveContextCoordinates(this.Parent);
@@ -116,17 +107,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 }
             }
 
+            var stoppedGuiding = false;
             await GoToOrPause.RunAsync(this, async atTarget => {
                 if (telescopeMediator.GetInfo().AtPark) {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
-                stoppedGuiding |= await Guider.StopGuiding.BeforeMountMoveAsync(guider, token);
+                stoppedGuiding |= await OwedGuiding.StopForAsync(this, guider, token);
                 await GoToTarget(atTarget, progress, token);
             }, progress, token, autofocusExecutor);
-            if (stoppedGuiding) {
-                await Guider.StartGuiding.RestartAfterSlew(guider, this, progress, token);
-                stoppedGuiding = false;
-            }
+            await Guider.StartGuiding.RestartAfterSlew(guider, this, stoppedGuiding, progress, token);
         }
 
         private async Task GoToTarget(bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
