@@ -1,0 +1,80 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 - present Open Astro contributors
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+
+using NUnit.Framework;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    // Ara paused the run for a reason that only a person can settle, and then the weather turned: the good weather settles nothing.
+    public partial class DomeInBadWeatherEndToEndTest {
+
+        private async Task<EquipmentFaultEvent> GuidingRanAwayAsync() {
+            var fault = Lose(DeviceType.Guider, "dec_runaway", EquipmentFaultKind.TrackingLost);
+            await DomeRigForSafety.UntilAsync(() => { lock (faultNotices) { return faultNotices.Count > 0; } }, "the notice about guiding");
+            return fault;
+        }
+
+        [Test]
+        public async Task A_run_paused_for_guiding_that_ran_away_is_not_brought_back_by_good_weather([Values] bool theFrameStillRuns) {
+            await StartAsync(withFrame: true, withDome: false);
+            await GuidingRanAwayAsync();
+            if (!theFrameStillRuns) {
+                FrameInHand.Ends.SetResult();
+                await PausedAsync();
+            }
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            FrameInHand.Ends.TrySetResult();
+            await PausedAsync();
+
+            await rig.WeatherAsync(safe: true);
+            await StaysPausedAsync("guiding would run away again");
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+
+            await ResumeAsync();
+            await CompletedAsync();
+        }
+
+        [Test]
+        public async Task A_run_paused_for_a_full_disk_whose_frame_still_runs_is_not_brought_back_by_good_weather() {
+            await StartAsync(withFrame: true, withDome: false);
+            sequencer.LeaveToThePerson(await sequencer.PauseActiveRunsAsync(CancellationToken.None), alsoAdoptable: false);
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+
+            await rig.WeatherAsync(safe: true);
+            await StaysPausedAsync("the disk is still full");
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+        }
+
+        // The mark belongs to one pause: the next one is Ara's again.
+        [Test]
+        public async Task A_run_that_went_on_after_guiding_ran_away_is_brought_back_after_the_next_bad_weather() {
+            await StartAsync(withFrame: true, withDome: false);
+            await GuiderIsBackAsync(await GuidingRanAwayAsync());
+            Assert.That((await sequencer.DaemonPausedRunsAsync([id], CancellationToken.None)), Is.Empty, "it goes on");
+
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+            Assert.That(await sequencer.StopTrackingWhileAPersonIsAwaitedAsync(() => true, CancellationToken.None), Is.Null, "this pause waits for the weather, not for a person");
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+    }
+}
