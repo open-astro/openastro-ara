@@ -854,6 +854,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `focuser-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
@@ -866,25 +867,53 @@ paths:
               $ref: '#/components/schemas/FocuserMoveRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/focuser/halt:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `focuser-not-connected` (ADR 0022).
       parameters:
         - name: Idempotency-Key
           in: header
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/focuser/setzero:
     post:
       tags:
         - Equipment
       summary: Make where the focuser is now 0 (the driver's SetZero action); it doesn't move.
+      description: 'With no focuser connected the 409 problem carries the `reason` `focuser-not-connected` (ADR 0022). An action the driver does not offer, or a focuser that moves or calibrates, is a 409 without one.'
       operationId: SetFocuserZero
       parameters:
         - name: Idempotency-Key
@@ -892,13 +921,24 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/focuser/calibrate:
     post:
       tags:
         - Equipment
       summary: Start the driver's travel calibration (it runs to both stops).
+      description: 'With no focuser connected the 409 problem carries the `reason` `focuser-not-connected` (ADR 0022). An action the driver does not offer, or a focuser that moves or calibrates, is a 409 without one.'
       operationId: CalibrateFocuser
       parameters:
         - name: Idempotency-Key
@@ -906,13 +946,24 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/focuser/calibrate/abort:
     post:
       tags:
         - Equipment
       summary: Stop a travel calibration.
+      description: With no focuser connected the 409 problem carries the `reason` `focuser-not-connected` (ADR 0022). A driver without a calibration is a 409 without one.
       operationId: AbortFocuserCalibration
       parameters:
         - name: Idempotency-Key
@@ -920,8 +971,18 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/focuser/autofocus:
     post:
       tags:

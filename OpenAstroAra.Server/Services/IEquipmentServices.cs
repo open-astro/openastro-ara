@@ -253,20 +253,21 @@ public interface IFocuserService {
     /// InvalidOperationException (→ 409) while Connecting/Connected: disconnect first, so a removal
     /// on live hardware is always an explicit two-step.</summary>
     Task<bool> ForgetAsync(CancellationToken ct);
+    /// <summary>Move the focuser. Refused (ADR 0022) as <c>focuser-not-connected</c> when not connected, as every
+    /// focuser command below is.</summary>
     Task<OperationAcceptedDto> MoveAsync(FocuserMoveRequestDto request, string? idempotencyKey, CancellationToken ct);
-    /// <summary>#1542: stop a focuser move now, the same panic-stop shape as the rotator. Throws
-    /// InvalidOperationException when not connected.</summary>
+    /// <summary>#1542: stop a focuser move now, the same panic-stop shape as the rotator.</summary>
     Task<OperationAcceptedDto> HaltAsync(string? idempotencyKey, CancellationToken ct);
 
     /// <summary>Make where the focuser is now 0; it doesn't move. Throws InvalidOperationException (→ 409)
-    /// when not connected, moving or calibrating, or when the driver offers no SetZero.</summary>
+    /// when moving or calibrating, or when the driver offers no SetZero.</summary>
     Task<OperationAcceptedDto> SetZeroAsync(string? idempotencyKey, CancellationToken ct);
 
     /// <summary>Start the driver's travel calibration (it runs to both stops); the runtime's
     /// <c>Calibration</c> reads "calibrating" until it ends. Throws as <see cref="SetZeroAsync"/>.</summary>
     Task<OperationAcceptedDto> CalibrateAsync(string? idempotencyKey, CancellationToken ct);
 
-    /// <summary>Stop a travel calibration. Throws when not connected or the driver can't calibrate.</summary>
+    /// <summary>Stop a travel calibration. Throws when the driver can't calibrate.</summary>
     Task<OperationAcceptedDto> AbortCalibrationAsync(string? idempotencyKey, CancellationToken ct);
 }
 

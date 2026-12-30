@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
@@ -106,10 +107,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_action_routes_answer_409_when_refused_not_500() {
-            // Not connected, then connected without the actions: each refusal is a state conflict.
-            using (var idle = new FocuserService()) {
-                Assert.That(await StatusOfAsync(() => idle.SetZeroAsync(null, CancellationToken.None)), Is.EqualTo(StatusCodes.Status409Conflict));
-            }
+            // Connected without the actions: a state conflict.
             var (svc, _) = await ConnectFakeAsync();
             using (svc) {
                 Assert.That(await StatusOfAsync(() => svc.SetZeroAsync(null, CancellationToken.None)), Is.EqualTo(StatusCodes.Status409Conflict));
@@ -150,9 +148,10 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task HaltAsync_when_not_connected_throws_InvalidOperation() {
+        public async Task HaltAsync_when_not_connected_is_refused() {
             using var svc = new FocuserService();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.HaltAsync(null, CancellationToken.None));
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => svc.HaltAsync(null, CancellationToken.None));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.FocuserNotConnected));
         }
 
         [Test]
@@ -257,10 +256,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void MoveAsync_when_not_connected_throws_InvalidOperation() {
+        public void MoveAsync_when_not_connected_is_refused() {
             using var svc = new FocuserService();
-            Assert.Throws<InvalidOperationException>(
+            var refusal = Assert.Throws<RefusalException>(
                 () => { _ = svc.MoveAsync(new FocuserMoveRequestDto(1000), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.FocuserNotConnected));
         }
 
         [Test]

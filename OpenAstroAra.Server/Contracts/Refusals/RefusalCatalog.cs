@@ -72,7 +72,8 @@ public static class RefusalCatalog {
     // not connected. The build could then change the binning in use.
     public static readonly RefusalCause GuideBinningUnknown = new("guide-binning-unknown", 409, "The guide camera's binning is not known");
     // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
-    // no-camera too) lists them all: camera, focuser, filter_wheel. A filter change without its wheel has no `missing`.
+    // no-camera too) lists them all: camera, focuser, filter_wheel. A filter change without its wheel and a focuser
+    // command without its focuser (#2366) have no `missing`.
     public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
     public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected", "missing");
     // What a focus offset calibration cannot run with: a wheel turned by hand, a focuser without positions, one filter alone.

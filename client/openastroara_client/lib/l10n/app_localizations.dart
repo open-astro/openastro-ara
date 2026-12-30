@@ -16769,7 +16769,7 @@ abstract class AppLocalizations {
   /// **'{missing, select, camera_focuser{The camera and the focuser are not connected.} camera_filter_wheel{The camera and the filter wheel are not connected.} focuser_filter_wheel{The focuser and the filter wheel are not connected.} other{The camera, the focuser and the filter wheel are not connected.}} Connect them, then try again.'**
   String refusalDevicesNotConnected(String missing);
 
-  /// Refusal (focuser-not-connected): the focus offset calibration was started with no focuser connected
+  /// Refusal (focuser-not-connected): the focus offset calibration was started, or the focuser was to move, stop, set its zero or calibrate, with no focuser connected
   ///
   /// In en, this message translates to:
   /// **'No focuser is connected. Connect it, then try again.'**

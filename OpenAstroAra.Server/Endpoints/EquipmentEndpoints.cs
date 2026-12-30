@@ -498,18 +498,32 @@ public static partial class EquipmentEndpoints {
         focuser.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         focuser.MapPost("/move", async ([FromBody] FocuserMoveRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.MoveAsync(request, key, ct)));
+            await CommandWithValueAsync(() => svc.MoveAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .RefusedWhenNotConnected(RefusalCatalog.FocuserNotConnected);
         focuser.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.HaltAsync(key, ct)));
+            Results.Accepted(value: await svc.HaltAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.FocuserNotConnected);
         focuser.MapPost("/setzero", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             await StateConflictAs409Async(async () => Results.Accepted(value: await svc.SetZeroAsync(key, ct))))
-            .WithName("SetFocuserZero").WithSummary("Make where the focuser is now 0 (the driver's SetZero action); it doesn't move.");
+            .WithName("SetFocuserZero").WithSummary("Make where the focuser is now 0 (the driver's SetZero action); it doesn't move.")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no focuser connected the 409 problem carries the `reason` `focuser-not-connected` (ADR 0022). An action the driver does not offer, or a focuser that moves or calibrates, is a 409 without one.");
         focuser.MapPost("/calibrate", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             await StateConflictAs409Async(async () => Results.Accepted(value: await svc.CalibrateAsync(key, ct))))
-            .WithName("CalibrateFocuser").WithSummary("Start the driver's travel calibration (it runs to both stops).");
+            .WithName("CalibrateFocuser").WithSummary("Start the driver's travel calibration (it runs to both stops).")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no focuser connected the 409 problem carries the `reason` `focuser-not-connected` (ADR 0022). An action the driver does not offer, or a focuser that moves or calibrates, is a 409 without one.");
         focuser.MapPost("/calibrate/abort", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             await StateConflictAs409Async(async () => Results.Accepted(value: await svc.AbortCalibrationAsync(key, ct))))
-            .WithName("AbortFocuserCalibration").WithSummary("Stop a travel calibration.");
+            .WithName("AbortFocuserCalibration").WithSummary("Stop a travel calibration.")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("With no focuser connected the 409 problem carries the `reason` `focuser-not-connected` (ADR 0022). A driver without a calibration is a 409 without one.");
         // §59 — run one autofocus V-curve sweep with the profile's §37.11 settings, as a
         // §65.5 background job (a sweep is minutes of focuser moves + probe exposures — far too
         // long for a request). Returns 202 + the job; poll GET /api/v1/jobs/{id} for state, and

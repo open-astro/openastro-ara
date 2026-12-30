@@ -1979,7 +1979,7 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Endpoint(s) or area:** new `POST /api/v1/equipment/focuser/halt` (202); `CalibrateEachNight` on the Start Guiding instruction; `RecalibrateGuider` on the Meridian Flip trigger; diagnostic `guider.calibration.failed`.
 
-**Decision:** the halt has the rotator's shape: the 202 means the stop reached the driver, and a focuser that is not connected answers 500. Both new sequence fields default to false, so a body without them behaves as before. Simple Mode sets both. `CalibrateEachNight`: the night's first start (a night starts at local noon) recalibrates, later starts that night reuse the calibration. `RecalibrateGuider`: guiding comes back after the flip on a new calibration, unless `meridian_guider_recal` is `skip`. When a calibration fails, the daemon calls the Guider's `restore_calibration` and guides on the earlier calibration. The diagnostic `guider.calibration.failed` (yellow) stays open until a calibration works. With nothing to restore, or a Guider without the call, the start fails and the run pauses awaiting the user.
+**Decision:** the halt has the rotator's shape: the 202 means the stop reached the driver, and a focuser that is not connected answers 409 `focuser-not-connected` (since #2366; see the entry of 2026-12-29). Both new sequence fields default to false, so a body without them behaves as before. Simple Mode sets both. `CalibrateEachNight`: the night's first start (a night starts at local noon) recalibrates, later starts that night reuse the calibration. `RecalibrateGuider`: guiding comes back after the flip on a new calibration, unless `meridian_guider_recal` is `skip`. When a calibration fails, the daemon calls the Guider's `restore_calibration` and guides on the earlier calibration. The diagnostic `guider.calibration.failed` (yellow) stays open until a calibration works. With nothing to restore, or a Guider without the call, the start fails and the run pauses awaiting the user.
 
 **Reasoning:** the Guider erases its calibration before it calibrates, so a failed run left none. An unattended plan should not end the night for that.
 
@@ -3825,6 +3825,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`CommandWithValueAsync`, `StateConflictAs409Async`), `Services/DomeService.cs`, `Services/DomeFollower.cs`; client `lib/services/refusal.dart`, `lib/util/friendly_error.dart`.
 
 **Related:** #2366, #1847, ADR 0022; tests `DeviceCommandAnswersTest`, `RefusalHandlerTest`, client `simple_dome_window_test`, `equipment_dome_panel_test`.
+
+---
+
+## 2026-12-29 — A focuser that is not connected is a 409 `focuser-not-connected` (#2366)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/focuser/move`, `/halt`, `/setzero`, `/calibrate` and `/calibrate/abort`. No new routes and no new `reason`.
+
+**Decision:**
+- With no focuser connected each of the five answers 409 with the `reason` `focuser-not-connected`, which the focus offset calibration has too. There is no `missing` here. Nothing is sent. Before, `/move` and `/halt` answered a 500, and the other three a 409 without a `reason`. This replaces the 500 that the entry of 2026-11-10 gave for the halt.
+- The other 409 answers of `/setzero`, `/calibrate` and `/calibrate/abort` stay as they are, with the cause in `detail`.
+- A `target_position` past the travel of the focuser on `/move` is a 400 without a `reason`. Before, it was a 500. Ara reads the travel from the focuser, so with no focuser connected the answer is the 409.
+- A daemon that shuts down still answers 5xx, and so does a halt that the driver does not take.
+- The focuser is the fourth device class of #2366, after the rotator, the flat panel and the dome.
+
+**Reasoning:** the same as for the rotator: the person only has to connect the focuser.
+
+**Compatibility:** an app from before this change knows the `reason` already and shows its own words for it. An app from after it, on an older rig, still gets the 500.
+
+**Spec ref:** `Endpoints/EquipmentEndpoints.cs` (`CommandWithValueAsync`, `StateConflictAs409Async`), `Services/FocuserService.cs`; client `lib/util/friendly_error.dart`.
+
+**Related:** #2366, #1847, #1542, #1856, ADR 0022; tests `DeviceCommandAnswersTest`, `FocuserServiceTest`, client `simple_focuser_window_test`, `equipment_focuser_panel_test`.
 
 ---
 

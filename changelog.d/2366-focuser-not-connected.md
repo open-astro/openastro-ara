@@ -1,0 +1,2 @@
+### Fixed (focuser)
+- **A focuser that is not connected is named, not reported as an error of the rig** (#2366): when a move or a stop reached the rig after the focuser was gone, Ara said "Your rig hit an error. Support → Logs has the details." Now it says that no focuser is connected and to connect it, in English and in Brazilian Portuguese. Set zero and Calibrate say the same. For a script: the five focuser commands answer 409 with the `reason` `focuser-not-connected`, and a position past the travel of the focuser answers 400. For a move and a halt both were a 500.
