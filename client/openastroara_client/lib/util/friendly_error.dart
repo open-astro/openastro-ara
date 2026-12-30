@@ -192,6 +192,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       _degrees(l, r.parameters['max_deg']),
     ),
     RefusalCause.rotatorAngleUnreadable => l.refusalRotatorAngleUnreadable,
+    RefusalCause.rotatorNotConnected => l.refusalRotatorNotConnected,
     null => _firstLine(r.detail),
   };
 }

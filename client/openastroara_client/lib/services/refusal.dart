@@ -37,6 +37,7 @@ enum RefusalCause {
   hostBusy('host-busy'),
   rotatorOutOfRange('rotator-out-of-range'),
   rotatorAngleUnreadable('rotator-angle-unreadable'),
+  rotatorNotConnected('rotator-not-connected'),
   storageFull('storage-full'),
   bahtinovFocusActive('bahtinov-focus-active'),
   noTargetInHand('no-target-in-hand'),

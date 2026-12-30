@@ -155,6 +155,8 @@ public static class RefusalCatalog {
     public static readonly RefusalCause RotatorOutOfRange = new("rotator-out-of-range", 409, "The rotator cannot turn to that angle", "target_deg", "min_deg", "max_deg");
     // The profile limits the rotator, and the rotator does not report where it is: Ara cannot keep it inside them.
     public static readonly RefusalCause RotatorAngleUnreadable = new("rotator-angle-unreadable", 409, "The rotator's angle cannot be read");
+    // #2366 — a move, a reverse, a sync or a halt with no rotator connected.
+    public static readonly RefusalCause RotatorNotConnected = new("rotator-not-connected", 409, "No rotator is connected");
 
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
@@ -170,5 +172,6 @@ public static class RefusalCatalog {
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
         DomeNotOpen, GuideBinningUnknown, MountFrameUnknown,
+        RotatorNotConnected,
     ];
 }

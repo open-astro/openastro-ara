@@ -14867,6 +14867,10 @@
   "@refusalRotatorAngleUnreadable": {
     "description": "Refusal (rotator-angle-unreadable): the profile limits the rotator, and it reports no angle"
   },
+  "refusalRotatorNotConnected": "No rotator is connected. Connect it, then try again.",
+  "@refusalRotatorNotConnected": {
+    "description": "Refusal (rotator-not-connected, #2366): the rotator was to turn, stop, sync or reverse, with no rotator connected"
+  },
   "deviceTargetShort": "Target",
   "@deviceTargetShort": {
     "description": "Camera panel on a sideways phone: the cooler's target temperature, beside its slider"

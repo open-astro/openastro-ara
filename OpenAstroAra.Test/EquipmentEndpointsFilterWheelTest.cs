@@ -53,15 +53,15 @@ namespace OpenAstroAra.Test {
         public async Task Change_maps_bad_slot_to_400_and_not_connected_to_409() {
             var (router, alpaca, manual) = NewRouter();
             using (router) using (alpaca) using (manual) {
-                Assert.That(await RefusalOf(() => EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(0), null, router, CancellationToken.None)),
+                Assert.That(await RefusalOf(() => EquipmentEndpoints.CommandWithValueAsync(() => router.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None))),
                     Is.EqualTo(RefusalCatalog.FilterWheelNotConnected), "Alpaca wheel not connected");
-                Assert.That(StatusOf(await EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(-1), null, router, CancellationToken.None)),
+                Assert.That(StatusOf(await EquipmentEndpoints.CommandWithValueAsync(() => router.ChangeFilterAsync(new FilterChangeRequestDto(-1), null, CancellationToken.None))),
                     Is.EqualTo(StatusCodes.Status400BadRequest));
 
                 await router.ConnectAsync(new ConnectRequestDto(ManualFilterWheelService.Descriptor), null, CancellationToken.None);
-                Assert.That(StatusOf(await EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(5), null, router, CancellationToken.None)),
+                Assert.That(StatusOf(await EquipmentEndpoints.CommandWithValueAsync(() => router.ChangeFilterAsync(new FilterChangeRequestDto(5), null, CancellationToken.None))),
                     Is.EqualTo(StatusCodes.Status400BadRequest));
-                Assert.That(StatusOf(await EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(1), null, router, CancellationToken.None)),
+                Assert.That(StatusOf(await EquipmentEndpoints.CommandWithValueAsync(() => router.ChangeFilterAsync(new FilterChangeRequestDto(1), null, CancellationToken.None))),
                     Is.EqualTo(StatusCodes.Status202Accepted));
             }
         }

@@ -167,12 +167,11 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    /// <summary>POST /equipment/filterwheel/change. Out of range is the caller's mistake (400); a wheel that is not
-    /// connected, or a manual one with no filters, is refused by the wheel's service (ADR 0022) as
-    /// <c>filter-wheel-not-connected</c> or <c>manual-wheel-no-filters</c>.</summary>
-    internal static async Task<IResult> ChangeFilterAsync(FilterChangeRequestDto request, string? key, IFilterWheelService svc, CancellationToken ct) {
+    /// <summary>A device command that takes a value: out of range is the caller's mistake (400). A device that is not
+    /// connected is refused by its service (ADR 0022).</summary>
+    internal static async Task<IResult> CommandWithValueAsync(Func<Task<OperationAcceptedDto>> command) {
         try {
-            return Results.Accepted(value: await svc.ChangeFilterAsync(request, key, ct));
+            return Results.Accepted(value: await command());
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         }
@@ -536,7 +535,7 @@ public static partial class EquipmentEndpoints {
         // An out-of-range slot is the caller's mistake (400), and a wheel that is not connected
         // (or a manual one with no filters) a refusal (409).
         filterwheel.MapPost("/change", ([FromBody] FilterChangeRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IFilterWheelService svc, CancellationToken ct) =>
-            ChangeFilterAsync(request, key, svc, ct))
+            CommandWithValueAsync(() => svc.ChangeFilterAsync(request, key, ct)))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -569,13 +568,27 @@ public static partial class EquipmentEndpoints {
         rotator.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         rotator.MapPost("/move", async ([FromBody] RotatorMoveRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.MoveAsync(request, key, ct)));
+            await CommandWithValueAsync(() => svc.MoveAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `rotator-not-connected`, or on a profile with rotator limits `rotator-out-of-range` (with `target_deg`, `min_deg` and `max_deg`) or `rotator-angle-unreadable`.");
         rotator.MapPost("/reverse", async ([FromBody] RotatorReverseRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.SetReverseAsync(request, key, ct)));
+            Results.Accepted(value: await svc.SetReverseAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).");
         rotator.MapPost("/sync", async ([FromBody] RotatorSyncRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.SyncAsync(request, key, ct)));
+            await CommandWithValueAsync(() => svc.SyncAsync(request, key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).");
         rotator.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IRotatorService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.HaltAsync(key, ct)));
+            Results.Accepted(value: await svc.HaltAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `rotator-not-connected` (ADR 0022).");
 
         // ─── Dome ───
         var dome = equipment.MapGroup("/dome");

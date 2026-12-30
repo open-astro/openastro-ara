@@ -135,7 +135,7 @@ namespace OpenAstroAra.Test {
         public async Task A_manual_wheel_that_is_away_or_has_no_filters_answers_the_cause_to_a_change_and_a_report(bool connected, string reason, string title, string detail) {
             string[] labels = connected ? ["", ""] : ["L", "Ha"];
             var change = await ManualWheelAnswerAsync(labels, connected,
-                router => EquipmentEndpoints.ChangeFilterAsync(new FilterChangeRequestDto(0), null, router, CancellationToken.None));
+                router => EquipmentEndpoints.CommandWithValueAsync(() => router.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None)));
             var report = await ManualWheelAnswerAsync(labels, connected,
                 router => EquipmentEndpoints.ReportFilterInstalledAsync(new FilterInstalledRequestDto(0), router, CancellationToken.None));
 
