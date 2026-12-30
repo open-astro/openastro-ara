@@ -86,10 +86,10 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), true, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(0);
             sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(0);
-            // Default: any tracked run still reads back Paused, so the countdown's
-            // liveness filter keeps it (stale-run tests override this per-id).
-            sequencer.Setup(s => s.GetRunStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => MakeRunState(id, SequenceRunState.Paused));
+            // Default: Ara still holds each tracked run paused, so the countdown keeps
+            // it (stale-run tests override this).
+            sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. ids]);
             SetPolicy("pause_and_park", autoResume: true, delayMin: 1);
 
             service = new SafetyReactionService(
@@ -133,9 +133,6 @@ namespace OpenAstroAra.Test {
                     : new SafetyMonitorDto("sm1", "Cloudwatcher",
                         connected ? EquipmentConnectionState.Connected : EquipmentConnectionState.Disconnected,
                         safe ?? false, DateTimeOffset.UtcNow.ToString("O")));
-
-        private static SequenceRunStateDto MakeRunState(Guid id, SequenceRunState state) =>
-            new(id, Guid.NewGuid(), state, null, null, DateTimeOffset.UtcNow, null, 0, 1, null);
 
         private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 2000) {
             var sw = Stopwatch.StartNew();
@@ -497,8 +494,7 @@ namespace OpenAstroAra.Test {
             var runId = Guid.NewGuid();
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<Guid> { runId });
-            sequencer.Setup(s => s.GetRunStateAsync(runId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(MakeRunState(runId, SequenceRunState.Stopped));
+            sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
             SetMonitor(safe: false);
             await service.TickAsync();

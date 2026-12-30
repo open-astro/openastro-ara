@@ -1,0 +1,4 @@
+### Fixed (safety)
+- **Ara leaves the mount alone for a plan that you paused** (#2397): after bad weather Ara counts down to the automatic resume. When you resumed the plan and paused it again during that time, Ara still unparked the mount and turned tracking on. Now it leaves the mount alone, because the plan is yours.
+- **A lost guide star moves nothing after bad weather when automatic resume is off** (#2397): Ara could center the target again and start guiding when it was safe again, although you had switched "auto-resume when safe" off. Now the plan waits for your Resume.
+- **Ara says that the plan still waits** (#2397): when it is safe again and automatic resume is off, the notice "Safe again — the plan stays paused" comes for each plan that the weather paused. Before, only a rig with a closed dome got such a notice.
