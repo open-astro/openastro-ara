@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/rotator_status.dart';
@@ -66,5 +68,76 @@ void main() {
     c.read(_link.notifier).set(true);
     await pumpEventQueue();
     expect(c.read(turnsByHandProvider), isTrue);
+  });
+
+  test('a rig that did not answer once is asked again', () {
+    fakeAsync((time) {
+      var asked = 0;
+      final c = app((_) async {
+        if (++asked == 1) throw DioException(requestOptions: RequestOptions());
+        return info();
+      });
+      time.flushMicrotasks();
+      expect((asked, c.read(turnsByHandProvider)), (1, false));
+      time.elapse(const Duration(seconds: 1));
+      expect((asked, c.read(turnsByHandProvider)), (2, true));
+      time.elapse(const Duration(hours: 1));
+      expect(asked, 2, reason: 'it answered');
+    });
+  });
+
+  test('a rig that never answers is not asked in a busy loop', () {
+    fakeAsync((time) {
+      var asked = 0;
+      final c = app((_) async {
+        asked++;
+        throw DioException(requestOptions: RequestOptions());
+      });
+      time.elapse(const Duration(seconds: 10));
+      expect(asked, inInclusiveRange(2, 7), reason: 'the waits get longer');
+      expect(c.read(turnsByHandProvider), isFalse);
+      time.elapse(const Duration(hours: 1));
+      expect(asked, lessThan(15));
+    });
+  });
+
+  test('a rig that comes back after a long time is asked more than once', () {
+    fakeAsync((time) {
+      var asked = 0;
+      var answers = false;
+      final c = app((_) async {
+        asked++;
+        if (!answers) throw DioException(requestOptions: RequestOptions());
+        return info();
+      });
+      time.elapse(const Duration(hours: 1));
+      final before = asked;
+      c.read(_link.notifier).set(false);
+      time.elapse(Duration.zero);
+      c.read(_link.notifier).set(true);
+      time.elapse(Duration.zero);
+      expect(asked, before + 1, reason: 'asked at once, and that request is lost too');
+      answers = true;
+      time.elapse(const Duration(seconds: 1));
+      expect((asked, c.read(turnsByHandProvider)), (before + 2, true));
+    });
+  });
+
+  test('a rig that said it waits keeps that when a later request is lost', () {
+    fakeAsync((time) {
+      var answers = true;
+      final c = app((_) async {
+        if (!answers) throw DioException(requestOptions: RequestOptions());
+        return info();
+      });
+      time.elapse(Duration.zero);
+      expect(c.read(turnsByHandProvider), isTrue);
+      answers = false;
+      c.read(_link.notifier).set(false);
+      time.elapse(Duration.zero);
+      c.read(_link.notifier).set(true);
+      time.elapse(const Duration(hours: 1));
+      expect(c.read(turnsByHandProvider), isTrue);
+    });
   });
 }

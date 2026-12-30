@@ -6,19 +6,17 @@ import 'equipment/rotator_state.dart';
 import 'saved_server_state.dart';
 import 'ws/ws_providers.dart' show serverLinkUpProvider;
 
-/// Whether the plans of a rig wait for the camera to be turned. One that gives
-/// no answer counts as an older one, which images at any angle. Asked again
-/// when the link comes back: the rig may have been updated.
+/// Whether the plans of a rig wait for the camera to be turned. An older rig
+/// does not say so, and images at any angle. No answer is not a "no": Riverpod
+/// asks again, with longer waits each time. Also asked again when the link
+/// comes back: the rig may have been updated.
 final _rigWaitsForTurnsProvider = FutureProvider.autoDispose
     .family<bool, AraServer>((ref, rig) async {
       ref.listen(serverLinkUpProvider, (was, up) {
-        if (was == false && up) ref.invalidateSelf();
+        // As a reload: that also starts the count of the retries again.
+        if (was == false && up) ref.invalidateSelf(asReload: true);
       });
-      try {
-        return (await ref.watch(newRigInfoProvider)(rig)).cameraTurns;
-      } catch (_) {
-        return false;
-      }
+      return (await ref.watch(newRigInfoProvider)(rig)).cameraTurns;
     });
 
 /// Whether a plan waits for a person to turn the camera to its framing angles
