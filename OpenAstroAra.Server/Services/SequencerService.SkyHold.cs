@@ -13,6 +13,8 @@
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -43,6 +45,21 @@ public sealed partial class SequencerService {
         }
         return _safetyReactionResolver?.Invoke()?.BringsBack(id) == true ? SkyHold.GoesOnByItself : SkyHold.WaitsForThePerson;
     }
+
+    public IReadOnlyList<Guid> RunsPausedForTheWeather() => _safetyReactionResolver?.Invoke() is { } safety
+        ? [.. _runs.Where(kv => kv.Value.IsTheDaemons && PauseStands(kv.Value) && safety.Has(kv.Key)).Select(kv => kv.Key)]
+        : [];
+
+    public void LeaveToThePersonWithoutADevice(IReadOnlyCollection<Guid> ids) {
+        ArgumentNullException.ThrowIfNull(ids);
+        foreach (var id in ids) {
+            if (_runs.TryGetValue(id, out var run) && run.DaemonPaused) {
+                run.LeftWithoutADevice = true;
+            }
+        }
+    }
+
+    public bool WaitsWithoutADevice(Guid id) => _runs.TryGetValue(id, out var run) && run.LeftWithoutADevice && IsAbortableRun(run.State);
 
     /// <summary>The run stays paused for the sky. One the weather reaction has stays Ara's: that reaction, or the person who
     /// opens the dome, takes it on. Any other is the person's from now on, so nothing re-centers or resumes it later.</summary>

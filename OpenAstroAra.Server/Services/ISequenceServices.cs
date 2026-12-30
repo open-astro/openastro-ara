@@ -284,6 +284,18 @@ public interface ISequencerService {
     /// meridian.</summary>
     bool AsksAboutTheMountsSide => false;
 
+    /// <summary>The runs that the weather reaction has paused and has not let go of. A device that is lost meanwhile joins that
+    /// pause (<see cref="FaultReactionService"/>).</summary>
+    IReadOnlyList<Guid> RunsPausedForTheWeather() => [];
+
+    /// <summary>A device was lost during the pause of <paramref name="ids"/>, and Ara does not look for it any more. From now on
+    /// the weather reaction leaves these runs paused too: only a person's Resume takes them on.</summary>
+    void LeaveToThePersonWithoutADevice(IReadOnlyCollection<Guid> ids) { }
+
+    /// <summary>Whether run <paramref name="id"/> waits for the person's Resume since
+    /// <see cref="LeaveToThePersonWithoutADevice"/>.</summary>
+    bool WaitsWithoutADevice(Guid id) => false;
+
     /// <summary>
     /// #2406 — calls <paramref name="stopTracking"/> when every active run stands still until a person presses Resume: a
     /// person's Pause, a <c>WaitForUser</c> step, a question, a failure that asks for them. Null = there is no such run, or one

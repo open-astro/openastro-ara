@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -26,6 +27,8 @@ namespace OpenAstroAra.Server.Services;
 /// them. An episode whose device is needed just as much joins that pause: the run goes on when the last of them has its
 /// device back. Without this the first device back resumed the run without the other one, and a guided run went on
 /// unguided because the guider's episode had found no run to pause.
+/// The weather's pause is joined too. That run goes on through the weather reaction, which unparks the mount first, so that
+/// reaction asks here whether a device is still away.
 /// </summary>
 public sealed partial class FaultReactionService {
 
@@ -56,7 +59,8 @@ public sealed partial class FaultReactionService {
             // Before the new pause: one the user ended meanwhile is nobody's any more.
             var held = await StillDaemonPausedAsync(shared).ConfigureAwait(false);
             var paused = await PauseActiveRunsAsync(adoptable, interruptFrames).ConfigureAwait(false);
-            IReadOnlyList<Guid> mine = join ? [.. paused.Union(held)] : paused;
+            // After the pause: a run the weather paused a moment ago counts.
+            IReadOnlyList<Guid> mine = join ? [.. paused.Union(held).Union(RunsPausedForTheWeather())] : paused;
             lock (_gate) {
                 foreach (var id in mine) {
                     if (!held.Contains(id) || !_sharedPauses.TryGetValue(id, out var pause)) {
@@ -82,6 +86,48 @@ public sealed partial class FaultReactionService {
         } catch (Exception ex) {
             LogRungFailed("custody", ex);
             return [];
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort read: with no answer from the sequencer an episode joins no pause, as if it were alone. CA1031's log-and-recover boundary applies.")]
+    private IReadOnlyList<Guid> RunsPausedForTheWeather() {
+        try {
+            return _sequencerResolver?.Invoke()?.RunsPausedForTheWeather() ?? [];
+        } catch (Exception ex) {
+            LogRungFailed("weather_pauses", ex);
+            return [];
+        }
+    }
+
+    // Under _gate. An episode that shares a pause is about a lost device, but for a guider that lost its star or ran away.
+    private bool IsForALostDevice(object holder) =>
+        !_recoveryWaiters.TryGetValue(holder, out var guider) || guider.Fault.Kind == EquipmentFaultKind.Disconnected;
+
+    // Under _gate. A guider that is back starts guiding again only when the weather has let go of the run: it is not away.
+    private bool IsAway(object holder) =>
+        IsForALostDevice(holder) && !(_recoveryWaiters.TryGetValue(holder, out var guider) && guider.Recovered.Task.IsCompleted);
+
+    /// <summary>A device that one of these runs still waits for; null = there is none.</summary>
+    internal DeviceType? DeviceAwayFor(IReadOnlyCollection<Guid> ids) {
+        lock (_gate) {
+            foreach (var id in ids) {
+                if (_sharedPauses.TryGetValue(id, out var pause) && pause.Holders.FirstOrDefault(IsAway) is DeviceType device) {
+                    return device;
+                }
+            }
+            return null;
+        }
+    }
+
+    /// <summary>The weather reaction lets its runs go on with <paramref name="resume"/>, never between the loss of a device and
+    /// the pause for it. Null = a device is away, and nothing was resumed.</summary>
+    internal async Task<int?> ResumeUnlessADeviceIsAwayAsync(IReadOnlyCollection<Guid> ids, Func<Task<int>> resume) {
+        await _pauseTurn.WaitAsync(_cts.Token).ConfigureAwait(false);
+        try {
+            return DeviceAwayFor(ids) is null ? await resume().ConfigureAwait(false) : null;
+        } finally {
+            _pauseTurn.Release();
         }
     }
 
@@ -112,6 +158,7 @@ public sealed partial class FaultReactionService {
 
     // The episode ends. A run it still holds stays paused, as before, also when another device of the same hub is back.
     private void LeavePausedRuns(object key) {
+        LeaveWithoutADeviceQuietly(key); // first: the weather reaction must not find the device neither away nor given up
         var left = new List<Guid>();
         lock (_gate) {
             foreach (var (id, pause) in _sharedPauses.ToArray()) {
@@ -136,6 +183,25 @@ public sealed partial class FaultReactionService {
             LogRungFailed("leave_to_person", ex);
         }
     }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best-effort note at the end of an episode: a sequencer fault must not keep the episode from ending. CA1031's log-and-recover boundary applies.")]
+    private void LeaveWithoutADeviceQuietly(object key) {
+        Guid[] ids;
+        lock (_gate) {
+            ids = IsForALostDevice(key) ? [.. _sharedPauses.Where(p => p.Value.Holders.Contains(key)).Select(p => p.Key)] : [];
+        }
+        try {
+            if (ids.Length > 0) {
+                _sequencerResolver?.Invoke()?.LeaveToThePersonWithoutADevice(ids);
+            }
+        } catch (Exception ex) {
+            LogRungFailed("leave_without_device", ex);
+        }
+    }
+
+    // What else a run waits for that goes on by itself.
+    private string AndForTheSky(IReadOnlyList<Guid> ids) => WaitsForTheSky(ids) == SkyHold.GoesOnByItself ? " and it is safe again" : string.Empty;
 
     // After a resume that left runs out: why one is still paused (null = none is any more), and whether it needs the person's
     // Resume. The holders are read first: the person can have stopped or resumed the run since they joined, and the other

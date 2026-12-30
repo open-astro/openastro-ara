@@ -526,6 +526,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_weather_reaction_reaches_the_live_reaction_to_a_lost_device() {
+            // Without it a plan the weather paused would go on with its camera, mount or guider still missing.
+            var safety = app.Services.GetRequiredService<SafetyReactionService>();
+            Assert.That(safety.LostDevices, Is.SameAs(app.Services.GetRequiredService<FaultReactionService>()));
+        }
+
+        [Test]
         public void The_guider_hands_the_camera_over_through_the_one_custody_module() {
             // 2026-10-16 — a run with an abandoned Polar Align step paused at "Guiding did not start". The
             // hand-over is no longer wired by functions set in Program.cs: the guider takes the one

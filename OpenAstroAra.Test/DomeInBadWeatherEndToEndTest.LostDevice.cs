@@ -12,7 +12,11 @@
 
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving;
+using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -277,7 +281,7 @@ namespace OpenAstroAra.Test {
                     GuiderIsBackAsync(fault).Wait(TimeSpan.FromSeconds(5));
                 }
                 return sequencer;
-            }, dome: () => null, telescope: gear.Mount.Service);
+            }, dome: () => null, telescope: gear.Mount.Service, faults: () => faults);
 
             await ItIsUnsafeAndTheMountIsParkedAsync();
             Assert.That(lost, Is.Null);
@@ -302,30 +306,25 @@ namespace OpenAstroAra.Test {
             ToldThatTheRunWaitsForTheirResume("Guide star back");
         }
 
-        // The pause for the camera still waits for the frame, so the weather takes the run too. The camera is back just when
-        // the weather brings the run back: one of them lets it go, after the unpark.
+        // The pause for the camera still waits for the frame, so the weather takes the run too, and both have to be over.
+        // The weather brings it back: the reaction to the lost camera does not take it out of its hands.
         [Test]
-        public async Task A_device_that_is_back_during_the_automatic_resume_does_not_take_the_run_from_it() {
+        public async Task A_run_paused_for_a_lost_device_and_the_weather_at_once_goes_on_when_both_are_over() {
             await StartAsync(withFrame: true, withDome: false);
             Lose(DeviceType.Camera);
             await DomeRigForSafety.UntilAsync(() => sequencer.DaemonPausedRunsAsync([id], CancellationToken.None).Result.Count == 1, "the pause for the camera");
             await ItIsUnsafeAndTheMountIsParkedAsync();
             FrameInHand.Ends.SetResult();
             await PausedAsync();
-            NotificationDto? said = null;
-            // The mount reads parked until the camera is back: else the weather can bring the run back first.
-            rig.Safety.UnparkTimeout = TimeSpan.FromSeconds(10);
-            gear.Driver.StaysParked = true;
-            gear.Driver.OnUnpark = () => {
-                IsBackAsync(DeviceType.Camera).Wait(TimeSpan.FromSeconds(5));
-                said = LastFaultNotice();
-                gear.Driver.IsUnparked();
-            };
 
             await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.WaitsForADeviceTitle);
+            await StaysPausedAsync("it is safe again, and the camera is still away");
+
+            await IsBackAsync(DeviceType.Camera);
             await CompletedAsync();
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
-            Assert.That(said!.Message, Does.EndWith(FaultReactionService.SkyGoesOnText));
+            Assert.That(wentOn, Is.EqualTo(1));
             Assert.That(rig.Titles, Does.Contain("Safe again — sequence resumed"));
         }
 
@@ -389,7 +388,7 @@ namespace OpenAstroAra.Test {
         public async Task A_sky_that_turns_while_the_run_is_let_go_on_keeps_it_paused([Values] bool theWeatherFoundItRunning) {
             await StartAsync(withDome: false);
             await LoseAndPauseAsync(DeviceType.Camera);
-            rig.Restart(sequencer: () => theWeatherFoundItRunning ? sequencer : null, dome: () => null, telescope: gear.Mount.Service);
+            rig.Restart(sequencer: () => theWeatherFoundItRunning ? sequencer : null, dome: () => null, telescope: gear.Mount.Service, faults: () => faults);
             Task? weather = null;
             onEvent = e => {
                 if (e == WsEventCatalog.SequenceResumed.Token) {
@@ -412,6 +411,190 @@ namespace OpenAstroAra.Test {
             } else {
                 await StaysPausedAsync("nobody pressed Resume");
             }
+        }
+
+        // The other way round: the weather has the run paused, and then a device goes. Both have to be over.
+        [TestCase(DeviceType.Camera, "camera")]
+        [TestCase(DeviceType.Telescope, "mount")]
+        [TestCase(DeviceType.Guider, "guider")]
+        public async Task A_run_the_weather_paused_waits_for_a_device_that_is_lost_meanwhile(DeviceType device, string named) {
+            looksOnlyDuringTheTries = true; // a mount that stays away ends the run
+            var fault = await TheWeatherPausesAndThenLoseAsync(device);
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.WaitsForADeviceTitle);
+            await StaysPausedAsync("it is safe again, and the device is still away");
+            Assert.That(rig.Notices[^1].Message, Does.Contain("lost the " + named).And.Contain("goes on by itself when the device is back"));
+            Assert.That(rig.Titles.Count(t => t == SafetyReactionService.WaitsForADeviceTitle), Is.EqualTo(1), "told once");
+            if (device == DeviceType.Guider) {
+                Assert.That(LastFaultNotice().Message, Does.Contain("once the guider is back and it is safe again"));
+            }
+
+            await (device == DeviceType.Guider ? GuiderIsBackAsync(fault) : IsBackAsync(device));
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "unparked and tracking, once");
+            Assert.That(wentOn, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_device_that_is_back_in_the_rain_leaves_the_run_to_the_weather() {
+            await TheWeatherPausesAndThenLoseAsync(DeviceType.Camera);
+
+            await IsBackAsync(DeviceType.Camera);
+            await StaysPausedAsync("the sky is unsafe");
+            Assert.That(LastFaultNotice().Message, Does.EndWith(FaultReactionService.SkyGoesOnText));
+
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+            Assert.That(rig.Titles, Has.None.EqualTo(SafetyReactionService.WaitsForADeviceTitle));
+        }
+
+        [Test]
+        public async Task A_run_the_weather_paused_waits_for_the_person_when_the_lost_device_never_comes_back([Values] bool givenUpBeforeItIsSafe) {
+            faults.LingerMaxAttempts = givenUpBeforeItIsSafe ? 1 : 40;
+            await TheWeatherPausesAndThenLoseAsync(DeviceType.Camera);
+            if (givenUpBeforeItIsSafe) {
+                await TheEpisodesEndAsync();
+            }
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+            Assert.That(rig.Notices[^1].Message, Does.Contain("does not look for it any more").And.Contain("press Resume"));
+            Assert.That(rig.Titles.Contains(SafetyReactionService.WaitsForADeviceTitle), Is.EqualTo(!givenUpBeforeItIsSafe));
+            await StaysPausedAsync("nobody pressed Resume");
+            Assert.That(rig.Safety.IsHoldingRig, Is.False, "the plan is the person's now");
+
+            await rig.WeatherAsync(safe: false);
+            await rig.WeatherAsync(safe: true);
+            await StaysPausedAsync("the next bad weather does not take it over");
+
+            await ResumeAsync();
+            await CompletedAsync();
+        }
+
+        // The device they gave up is forgotten with the person's Resume.
+        [Test]
+        public async Task A_run_the_person_took_on_after_a_lost_device_is_brought_back_after_the_next_bad_weather() {
+            faults.LingerMaxAttempts = 1;
+            await StartAsync(withFrame: true, withDome: false);
+            Lose(DeviceType.Camera);
+            await DomeRigForSafety.UntilAsync(() => sequencer.DaemonPausedRunsAsync([id], CancellationToken.None).Result.Count == 1, "the pause for the camera");
+            await TheEpisodesEndAsync();
+            Assert.That(sequencer.WaitsWithoutADevice(id), Is.True);
+            await ResumeAsync();
+            Assert.That(sequencer.WaitsWithoutADevice(id), Is.False);
+
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        [Test]
+        public async Task The_persons_Resume_takes_a_run_on_that_waits_for_a_device() {
+            await TheWeatherPausesAndThenLoseAsync(DeviceType.Camera);
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.WaitsForADeviceTitle);
+
+            await ResumeAsync();
+            await CompletedAsync();
+            await DomeRigForSafety.UntilAsync(() => !rig.Safety.IsHoldingRig, "the weather reaction to let go");
+            Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)));
+        }
+
+        [Test]
+        public async Task Bad_weather_during_the_wait_for_a_device_keeps_the_run_paused_when_it_is_back() {
+            await TheWeatherPausesAndThenLoseAsync(DeviceType.Camera);
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.WaitsForADeviceTitle);
+            await rig.WeatherAsync(safe: false);
+
+            await IsBackAsync(DeviceType.Camera);
+            await StaysPausedAsync("the sky is unsafe");
+
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        // Lost while the mount leaves its park, or while it re-centers: it goes back, and the run waits as if it had stayed there.
+        [Test]
+        public async Task A_device_that_is_lost_during_the_automatic_resume_sends_the_mount_back_to_its_park([Values] bool duringTheRecenter) {
+            await StartAsync(withDome: false, aimed: true);
+            var lost = 0;
+            void TheCameraIsLost() {
+                if (Interlocked.Exchange(ref lost, 1) == 0) {
+                    Lose(DeviceType.Camera);
+                    DomeRigForSafety.UntilAsync(() => faults.DeviceAwayFor([id]) == DeviceType.Camera, "the pause for the camera").Wait(TimeSpan.FromSeconds(5));
+                }
+            }
+            var solver = new Mock<ICenteringService>();
+            solver.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                    TheCameraIsLost();
+                    return new PlateSolveResult { Success = true };
+                });
+            rig.Restart(sequencer: () => sequencer, dome: () => null, telescope: gear.Mount.Service, centering: () => solver.Object, faults: () => faults);
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            await PausedAsync();
+            if (!duringTheRecenter) {
+                gear.Driver.OnUnpark = TheCameraIsLost;
+            }
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.WaitsForADeviceTitle);
+            await DomeRigForSafety.UntilAsync(() => gear.Driver.Parked, "the park");
+            await DomeRigForSafety.AWhileAsync();
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+            Assert.That(gear.Driver.Parked, Is.True);
+            Assert.That(rig.Titles, Has.None.Contains("resumed"));
+
+            await IsBackAsync(DeviceType.Camera);
+            await CompletedAsync();
+            Assert.That(wentOn, Is.EqualTo(1));
+        }
+
+        // The last look at the devices and the release are one step: a loss in between would let the run go on without the device.
+        [Test]
+        public async Task The_release_asks_for_the_devices_itself() {
+            await TheWeatherPausesAndThenLoseAsync(DeviceType.Camera);
+            var released = false;
+            Task<int> Release() {
+                released = true;
+                return Task.FromResult(1);
+            }
+
+            Assert.That(await faults.ResumeUnlessADeviceIsAwayAsync([id], Release), Is.Null);
+            Assert.That(released, Is.False);
+
+            await IsBackAsync(DeviceType.Camera);
+            Assert.That(await faults.ResumeUnlessADeviceIsAwayAsync([id], Release), Is.EqualTo(1));
+            Assert.That(released, Is.True);
+        }
+
+        // It starts guiding again only when the weather has let go of the run: a wait for that would have no end.
+        [Test]
+        public async Task A_guider_that_is_connected_again_and_does_not_guide_yet_does_not_hold_the_automatic_resume() {
+            guider.Setup(g => g.GuidedWhenLost(It.IsAny<EquipmentFaultEvent>())).Returns(true);
+            guider.Setup(g => g.RestoreGuidingAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => !rig.Safety.IsHoldingRig);
+            faults.GuiderRetryBackoff = [TimeSpan.FromMilliseconds(10)];
+            var fault = await TheWeatherPausesAndThenLoseAsync(DeviceType.Guider);
+            faults.OnRecovered(fault);
+
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+            await TheEpisodesEndAsync();
+        }
+
+        private async Task<EquipmentFaultEvent> TheWeatherPausesAndThenLoseAsync(DeviceType device) {
+            await StartAsync(withDome: false);
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            await PausedAsync();
+            var fault = Lose(device, "link_down");
+            await DomeRigForSafety.UntilAsync(() => faults.DeviceAwayFor([id]) == device, "the pause for the device");
+            return fault;
         }
     }
 }

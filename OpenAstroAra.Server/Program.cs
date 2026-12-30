@@ -1233,7 +1233,9 @@ public partial class Program {
                 // #1901 — the dome closes on the parked mount, and never after an Emergency Stop or in a shutdown of the rig.
                 () => sp.GetService<IDomePort>(),
                 () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
-                () => sp.GetService<EndNightService>()?.IsRunning == true || sp.GetService<UnattendedShutdownService>()?.IsShuttingDown == true));
+                () => sp.GetService<EndNightService>()?.IsRunning == true || sp.GetService<UnattendedShutdownService>()?.IsShuttingDown == true,
+                // A plan the weather paused waits for a device that was lost meanwhile too (Func<>: registered later in this file).
+                () => sp.GetService<FaultReactionService>()));
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());

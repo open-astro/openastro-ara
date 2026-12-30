@@ -463,6 +463,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.LeftToThePersonByTheSky = false;
             run.OnlyAPersonEndsThePause = false;
+            run.LeftWithoutADevice = false;
             run.DaemonPaused = false;
             run.AdoptablePause = false;
             // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
@@ -918,6 +919,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // other pause lets the frame finish.
             if (!run.DaemonPaused) {
                 run.GoodSkyAtPause = goodSky; // a second daemon pause before the first one lands keeps the first one's sky
+                run.LeftWithoutADevice = false;
             }
             run.RequestDaemonPause(interruptFrames: adoptable || interruptFrames); // kept through a Resume's re-centre (#1589)
             run.DaemonPaused = true;
@@ -967,6 +969,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (!bySafety && !SkyWasSafeAllThePause(run)) {
                 KeepPausedForTheSky(id, run);
                 continue;
+            }
+            if (bySafety && run.LeftWithoutADevice) {
+                continue; // the good weather does not bring the device back
             }
             if (run.PausedBehindDome && _safetyReactionResolver?.Invoke()?.DomeInTheWay() is not null) {
                 continue; // #1901 — the person opens the dome and presses Resume
@@ -2291,6 +2296,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// <summary>#2368 — the sky was unsafe during a daemon pause, and the reaction that made it wanted to let go: only the
         /// person's Resume takes the run on.</summary>
         public volatile bool LeftToThePersonByTheSky;
+
+        /// <summary>A device was lost during this daemon pause, and Ara does not look for it any more: only the person's Resume takes
+        /// the run on, also when the weather is good again.</summary>
+        public volatile bool LeftWithoutADevice;
 
         /// <summary>#2067 — the mount's stop count when the person last pressed Resume; null when the mount service gives none. A stop
         /// of theirs after it holds the run again, whatever Resume was doing.</summary>
