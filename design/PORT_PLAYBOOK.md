@@ -948,6 +948,9 @@ The first screen:
 
 ### 12.3 App shell — clone NINA's layout
 
+> **Superseded in part.** The desktop tabs and the mobile layout below are the first plan, kept as
+> history: §25.5 has the tabs of today, and a phone runs Simple Mode (§41, record 0027).
+
 The client UX deliberately mirrors NINA so existing users feel at home. **See §25 for the full visual design reference**, which the AI must read before writing any client UI code. Brief summary here:
 
 **Desktop layout** (macOS / Windows / Linux):
@@ -1624,8 +1627,8 @@ Crash handling: server logs unhandled exceptions and continues where safe. Clien
 - README, About, Help → `github.com/open-astro/openastro-ara` and `github.com/open-astro/openastro-ara/discussions`
 - No Patreon/donate/Discord links until those channels exist; `TODO(community): add links when channels exist`
 
-### 18.E — Localization: **ENGLISH ONLY**
-Delete `crowdin.yml`. Delete non-English `Locale.*.resx`. No language picker. Hard-code `CultureInfo.InvariantCulture` where formatting was locale-influenced. Client is English-only; localization is a deferred problem (ROADMAP).
+### 18.E — Localization: **ENGLISH AND BRAZILIAN PORTUGUESE**
+Delete `crowdin.yml`. Delete non-English `Locale.*.resx`. Hard-code `CultureInfo.InvariantCulture` where formatting was locale-influenced. The first plan was English only; since #1484 the client has a language picker with English and Brazilian Portuguese (its texts are in `lib/l10n/`).
 
 ### 18.F — Code signing: **SHIP UNSIGNED**
 - Server: no signing (Linux daemons don't typically sign).
@@ -1746,7 +1749,7 @@ Historical. The protocol resumed from `design/PORT_PROGRESS.md` + `design/PORT_T
 
 ## 21. Localization
 
-ARA is English-only in the initial release. The English `Locale.resx` is preserved for remaining `Locale.Instance[...]` references in non-UI code. All other language files were deleted in §4.3.
+NINA's languages are gone; the client has its own texts (§18.E). The English `Locale.resx` is preserved for remaining `Locale.Instance[...]` references in non-UI code. All other language files were deleted in §4.3.
 
 When porting NINA logic into ASP.NET Core endpoints, replace `Loc.Instance[...]` in API responses with hard-coded English strings — the API does not localize. Client-side localization is deferred (ROADMAP).
 
@@ -1981,7 +1984,7 @@ Use Material 3 `ThemeData` with these tokens. Material's default dark theme is t
 A horizontal `Row` of equipment "chips" — one per device type. Each chip:
 - Icon (Material icon; hand-drawn glyphs for Mount — a telescope — and Filter Wheel, which Material lacks)
 - Device name below the icon: "Camera", "Mount", "Guider", "Focuser", "Filter Wheel", "Rotator", "Flat Panel", "Switch", "Weather", "Safety", "Dome". Every chip is the same width so the icons are evenly spaced; below 600 px wide the name is dropped (icon only) and stays as the tooltip; wherever the eleven named chips do not fit the top bar (a landscape phone, an iPad in portrait, a narrowed desktop window) they also drop to icons only, so none is pushed off screen
-- Colored dot indicator (top-right of icon): gray (disconnected), green (connected + idle), blinking green (connected and working: exposing, slewing, moving), amber (needs a look), red (error)
+- Colored dot indicator (top-right of icon): gray (disconnected), green (connected + idle), blinking green (connected and working: exposing, slewing, moving), blue (changing: connecting, waiting, calibrating), amber (needs a look), red (error)
 - Tap: opens that device's Settings page (connect + its settings)
 - Long-press / right-click: disconnect, or open device-specific properties panel
 
@@ -2014,9 +2017,9 @@ Two vertical sections:
 
 ### 25.5 Center tabs — workspace
 
-Five tabs along the top of the center area:
+Four tabs on a rail at the left, in the order of the night: Planning, Checklist (the steps before imaging), Sequence, Live. Settings opens from the gear in the top bar.
 
-1. **Imaging** — the live capture workspace
+1. **Live** (was Imaging) — the live capture workspace
    - Main area: the most-recent frame's preview JPEG, rendered with `Image.network(previewUrl)`. Zoom + pan via `InteractiveViewer`.
    - Overlay (toggle-able): plate-solve results (RA/Dec, rotation, pixel scale)
    - Right-side controls: exposure/gain/offset, "Take One" button, "Live View" toggle, sequence shortcut to start
@@ -2033,7 +2036,7 @@ Five tabs along the top of the center area:
    - Per-instruction editor pane on the right when selected
    - Top toolbar: New / Load / Save / Validate / Run / Pause / Abort
    - Below toolbar: progress bar + currently-executing instruction label
-4. **Settings** (opened from a gear in the top bar, not the rail)
+4. **Settings**
    - Tree-based settings: Imaging, Plate Solving, Astrometry, File Saving, Telescope, Astronomy, Sequence, Application. The per-device Equipment pages are opened from the top-bar chips (§25.3) and ⌘K, not listed in the tree
    - Right pane: settings for selected node
    - "Save Profile" / "Save Profile As..." buttons in the toolbar
@@ -2049,15 +2052,15 @@ Three stacked sections, each collapsible:
 ### 25.7 Bottom status bar
 
 `Row` along the bottom of the main window:
+- Left end: server connection state ("Connected: pi-observatory.local — v0.0.1-ara.1"). No address is stored on the client (#1129), only the last rig's name (ALP-4890), so there is no "Forget this server"; the Launchpad action returns to the network scan. Then **[Emergency Stop]** (§35.3)
 - Left: local time + sidereal time (computed from server's reported lat/long)
 - Center: current operation ("Capturing target M42 — frame 4/20, 180s") + progress bar
-- Right: server connection state ("Connected: pi-observatory.local — v0.0.1-ara.1"). No address is stored on the client (#1129), only the last rig's name (ALP-4890), so there is no "Forget this server"; the Launchpad action returns to the network scan
 
 ### 25.8 Mobile differences
 
 iPad: same desktop layout, slightly more compact, side panels can be drawer-style if needed.
 
-iPhone/Android: bottom-tab navigation as in §12.3. Per-tab the layout collapses to the relevant content only (no side panels). Sequence editing is read-only or limited on phone in the initial release — full editing is a desktop-class workflow; phone is for monitoring.
+iPhone/Android: Simple Mode, with no Standard Mode behind it (§41). The sequence editor stays off phones.
 
 ### 25.9 Reference materials
 
@@ -2077,7 +2080,7 @@ These are deliberate departures, documented up front so the AI doesn't try to cl
 - **Plugin browser tab** — gone (plugin support deferred — see the `P1`–`P5` issue backlog).
 - **Built-in updater UI** — gone (per §18.A).
 - **Patreon / donate banner** — gone (per §18.D).
-- **Language picker** — gone (English-only, §18.E).
+- **Language picker** — NINA's list of languages is gone. Ara has its own picker, with English and Brazilian Portuguese (#1484).
 - **Web browser panel** (NINA's WebView2 panel for catalog access) — replaced by "Open in external browser" buttons.
 - **Settings tree depth** — flatten where NINA goes deep for things that no longer exist (vendor-specific camera settings, MGEN settings, plugin settings, etc.).
 
@@ -2463,7 +2466,7 @@ Future: UPS GPIO signal pin can trigger a proactive checkpoint + park sequence a
 **Pause vs Abort vs Stop:**
 - **Pause** — described above; everything stays connected and ready; resume restores the running state
 - **Abort** — sequence ends; mount stays where it is; cooler stays on; user controls what happens next
-- **Emergency Stop** (§35.3) — sequence ends; the mount stops where it is (§35.3 step 3); the cooler is switched straight off as the stop's last rung, whatever `cooler_warmup_on_session_end` says (§28.13 does not apply to it); equipment disconnects per safety policy
+- **Emergency Stop** (§35.3) — sequence ends; the mount stops where it is (§35.3 step 3); the cooler is switched straight off as the stop's last rung, whatever `cooler_warmup_on_session_end` says (§28.13 does not apply to it); every device stays connected
 
 ### 28.13 Cooler warmup at session end
 
@@ -3222,6 +3225,10 @@ Modal with a file picker:
 
 ### 30.7 Equipment-change check on profile load
 
+> **Superseded (#1362).** The prompt and its banner were not built. Ara Server reads each device's
+> Alpaca identity when it connects and when a sequence starts. When a device has changed, Ara says so in
+> a notice and clears the calibrations that were measured through the old one. The design below is history.
+
 Fires between profile selection (§30.2) and main app load. **Only shown on subsequent launches of a profile that has been used before** — first-time profile load skips the prompt because there's nothing to invalidate yet.
 
 **Why this exists:** several ARA subsystems calibrate against the user's specific physical rig — Smart Focus calibration table (§59), backlash values (§59.7), dither auto-magnitude based on pixel scale (§62), §58 first-flip-confirm, filter focus offsets, PHD2 calibration. If the user changes gear between sessions and ARA doesn't know, those calibrations are silently stale. NINA has no equivalent check; users discover stale values the hard way.
@@ -3658,6 +3665,9 @@ WILMA loses Wi-Fi mid-session. WebSocket dies. The sequence keeps running on the
 - After 5s of failed silent attempts, show the disconnect modal
 
 ### 32.2 Disconnect modal
+
+> **Superseded (#1559, #2245).** There is no modal and no [Verify Network] flow (§32.3). While the link is
+> down, both looks show the Connect to your rig card (DESIGN.md "No rig connected").
 
 ```
 ┌──────────────────────────────────────────┐
@@ -4461,7 +4471,7 @@ User can override every single default.
 
 ### 35.3 User-triggered emergency abort
 
-Persistent **[Emergency Stop]** button in WILMA's main app shell (top-right of status bar). Press and hold for 2 s to abort ("Hold to confirm", a fill sweeping across; letting go early sends nothing). Keyboard and screen-reader activation can't hold, so it opens a "Stop everything now?" confirmation instead; Simple Mode's versions, which show no popups, ask for a second press within 3 s. Fires `POST /api/v1/server/emergency-stop`:
+Persistent **[Emergency Stop]** button in WILMA's main app shell (at the left of the bottom status bar, right after the connection state). Press and hold for 2 s to abort ("Hold to confirm", a fill sweeping across; letting go early sends nothing). Keyboard and screen-reader activation can't hold, so it opens a "Stop everything now?" confirmation instead; Simple Mode's versions, which show no popups, ask for a second press within 3 s. Fires `POST /api/v1/server/emergency-stop`:
 
 Server shutdown sequence, numbered by device. It runs in this order, so a hung step can't hold up the mount: abort runs, step 3 (mount), step 3a (the Polar Aligner), the rotator in step 4, step 1, step 1a, step 2, step 3 and step 3a again if a polar alignment was running (it can move the mount until it stops), step 5, step 6 (#1739).
 
@@ -5691,8 +5701,8 @@ Multi-select frames via Shift+Click (desktop) or long-press + tap (mobile):
 | **Setup wizard** | Same wizard as desktop (§37), laid out for phone screens, so a new rig can be set up from the phone alone |
 | **Location and time push** | When the rig reports no recent time sync, a question pill (Not now, Send) offers the phone's location and time (§31, §41.5). Not now holds until the next session |
 | **Sky Atlas + Tonight's Sky + Simple search** | The embedded Stellarium Web Engine planetarium (§36); Simple search finds sky objects, Simple Settings, modes and imaged targets |
-| **Every Simple Mode section** | Preview, Focus, P.A., Guider and Plan (the menu button's words), and the device windows, reachable on the phone: behind the strip's Gear button upright, as icons in the banner sideways, each a 44 px target |
-| **Preflight and Autopilot** | Preflight runs step by step; Autopilot (Image this) starts the night from the phone |
+| **Every Simple Mode section** | Preview, Focus, P.A., Guider, Plan and Calib. (the menu button's words), and the device windows, reachable on the phone: behind the strip's Gear button upright, as icons in the banner sideways, each a 44 px target |
+| **Preflight and Image this** | Preflight runs step by step; **Image this** on a target in the Sky Map or the Sky Album opens Plan with it |
 | **Checking a running night** | The plan square, the latest frame, the pills and pause/stop on one screen; Monitor (#1724) as the read-only view. The menu holds every mode and page. The screen stays awake only while Monitor shows |
 | **Frame viewing** | Pinch to zoom the latest frame; HFR, star count and temperature as Simple Mode shows them |
 | **Emergency Stop** | The 60 px STOP, visible and holdable (2 s) from every section, including Monitor, and beside every open panel; same flow as desktop (§35.3). Only on first run, before any rig has ever been connected, it is drawn disabled in the same place, next to the "Rig not connected" banner (board pick, 2026-11-12). After a dropped link, or while planning offline, it stays enabled and answers a press as under DESIGN.md "No rig connected" |
@@ -6234,7 +6244,7 @@ NINA's TPPA plugin slews to 3 widely-separated points, plate-solves each, and co
 - **Slow over Alpaca/HTTP** — main camera at full resolution = 50+ MB FITS per point × 3 points × multiple iterations = lots of waiting on transfers
 - **Bad UX** — adjust the knob, wait 30s for the next solve, see the error jumped instead of decreased, adjust again, repeat
 
-ARA first dropped TPPA's *workflow* (re-measure after every adjustment). The user's tip-of-the-spear hardware (iPolar) shows the better path for the adjust loop: a tight feedback loop with small images and a visual aim point. Since 2026-11-19 (§45.16 "Revisited again") the *measurement* that seeds that loop is TPPA's: three solves with two 10° RA-motor turns, never a GoTo.
+ARA first dropped TPPA's *workflow* (re-measure after every adjustment). The user's tip-of-the-spear hardware (iPolar) shows the better path for the adjust loop: a tight feedback loop with small images and a visual aim point. Since 2026-11-19 (§45.16 "Revisited again") the *measurement* that seeds that loop is TPPA's: three solves with two RA-motor turns (30° each by default since #2249), never a GoTo.
 
 ### 45.2 iPolar's approach + ARA's adaptation
 
@@ -6356,7 +6366,7 @@ Given:
 - `P_solved` = where the mount's optical axis currently points (RA/Dec from plate solve)
 - `P_mount_axis` = direction the RA axis is pointing (≠ P_solved if mount isn't perfectly polar-aligned)
 
-To find `P_mount_axis`, server captures three frames with the mount's RA motor turning Δ (10° by default) between them (since 2026-11-19; before that, two frames one turn apart). The three solved positions lie on a small circle about the axis; its pole is `P_mount_axis` (`FitAxisThreePoint`, each solve moved to the last one's time by the Earth's turn). Difference between `P_mount_axis` and `P_pole` is the alignment error, decomposed into altitude + azimuth components per the user's site latitude.
+To find `P_mount_axis`, server captures three frames with the mount's RA motor turning Δ (30° by default) between them (since 2026-11-19; before that, two frames one turn apart). The three solved positions lie on a small circle about the axis; its pole is `P_mount_axis` (`FitAxisThreePoint`, each solve moved to the last one's time by the Earth's turn). Difference between `P_mount_axis` and `P_pole` is the alignment error, decomposed into altitude + azimuth components per the user's site latitude.
 
 Once `P_mount_axis` is known (after the initial 3-frame seed), subsequent single frames update the estimate via plate-solve + reverse-projection (no need to re-rotate the mount continuously).
 
@@ -6514,8 +6524,9 @@ When support is added for an iPolar / PoleMaster / dedicated PA camera attached 
 
 ### 45.16 Solve-error budget and the 2-point call (2026-10-19, #1133)
 
-> Superseded 2026-11-19: every stage now seeds with three solves and two 10° RA-motor turns (see
-> "Revisited again" at the end of this section). The 30°/60° defaults and the 2-point call below are history.
+> Superseded 2026-11-19: every stage now seeds with three solves and two RA-motor turns (10° each then,
+> 30° each by default since #2249; see "Revisited again" at the end of this section). The 2-point call and
+> its 30°/60° defaults below are history.
 
 Written down after the on-sky nights of 2026-10-04 (41″ final on the HAE29C / ASI120MM Mini guide
 scope, +1.9° residual confirmed by the rotate-by-hand readout) and 2026-10-16/18 (CM4 rig; the
@@ -8123,7 +8134,7 @@ ARA commits to a **targeted accessibility baseline** that benefits many user gro
 | High-contrast theme variant | Not built; the plan is in §53.3 below |
 | Reduce-motion OS setting honored | Wrap animations in a check on `reduceMotionOf(context)` (`lib/util/reduce_motion.dart`; covers iOS `AccessibilityFeatures.reduceMotion` plus the Android `disableAnimations` flag, with `ReduceMotionScope` at the app root); transitions become instant when user has reduced motion enabled |
 | Keyboard navigation on desktop | Flutter Material widgets handle this by default; ARA verifies tab order on every screen |
-| Visible focus indicators | Flutter Material default (focus ring on focused element); ARA does not strip them |
+| Visible focus indicators | Not met yet: the theme sets no focus colour. Most controls get only Material's faint overlay, under the 3:1 above, and Standard Mode's device buttons and Settings list show nothing |
 | Touch targets ≥ 44pt | Flutter Material default for most controls; verified on custom controls |
 | Semantic widget annotations on custom controls | Custom CustomPaint widgets (e.g., polar-align bullseye, frame viewer, sky atlas overlays) wrapped in `Semantics(label: ...)` to give screen readers a description |
 | Screen reader smoke test | Manual test of major flows on VoiceOver (macOS/iOS) + TalkBack (Android) before the first public release. Verify nav rail, equipment chips, sequence editor, settings are announceable. |
@@ -8419,7 +8430,7 @@ For existing NINA users coming to ARA, here's what's different and how to bring 
 | Your NINA profile | Different schema; rebuild in the wizard (§37) — ~10-15 minutes for a typical rig |
 | Your AvalonDock UI layout | ARA's UI is fixed (§25); no dockable panels in the initial release |
 | NINA plugins | No plugin support yet; the plugin SDK is on the `P1`–`P5` issue backlog and authors must port to Avalonia-native API |
-| Crowdin translations | English-only in the initial release (§18.E); other languages may return in future versions |
+| Crowdin translations | The client keeps its own English and Brazilian Portuguese texts (§18.E); other languages may return in future versions |
 | ASCOM COM equipment | Use AlpacaBridge on Windows to expose COM drivers as Alpaca (§52.2). Direct COM is gone permanently. |
 | Native vendor SDK support | All native SDKs removed (Nikon, Canon, ZWO direct, QHY direct, etc.). Use the vendor's Alpaca driver (most vendors ship one) or AlpacaBridge. |
 | MGEN guider integration | Removed; use PHD2 (via openastro-phd2 for cross-platform) |
@@ -8473,7 +8484,7 @@ The reasons to migrate, honestly:
 | **Multi-year target alignment via Resume Target** | Manual | Automated — server replays plate-solve + rotator angle (§40.6) |
 | **Real-time backup stream to desktop** | No | Yes — §44 |
 | **Sky atlas and Tonight's Sky planetarium** | External tool needed | Native, embedded Stellarium Web Engine with bundled catalogs (§36) |
-| **First-launch wizard guides full setup** | Sprawling settings tree | 18-screen guided wizard (§37) |
+| **First-launch wizard guides full setup** | Sprawling settings tree | Guided wizard with five screens (§76) |
 | **WILMA-pushed updates from app to Pi** | N/A | Yes — no internet on Pi needed (§33) |
 
 ### 56.4 Migration paths
@@ -8537,7 +8548,7 @@ The button surfaces (as a large, prominent overlay near the top of the active vi
 - **Recovery slew** — §28 mount-home or slew-to-saved-target during crash recovery
 - **Plate-solve re-center slew** — post-slew correction
 - **Park / unpark / home** — these are also slews; the button appears
-- **Polar-align turns** — §45's single-axis motor moves (MoveAxis, not slews): the 5° Dec tilt off the pole and the two 10° RA turns of each stage's seed and of the check
+- **Polar-align turns** — §45's single-axis motor moves (MoveAxis, not slews): the RA turns of each stage's seed and of the check
 
 Does **not** appear for:
 - Sidereal tracking (not a slew event)
@@ -11161,7 +11172,7 @@ DELETE /api/v1/frames/{id}/preview/variants    → flush all alt-stretch variant
 
 ### 65.8 Mobile companion behavior (§41)
 
-§41 (Companion Mode) keeps the sequence editor and templates off phones; the earlier view-only cap on equipment control no longer holds, since a phone runs Simple Mode's Preflight, Autopilot and device windows. Stretching is a **viewing** capability (the underlying FITS is unchanged), so mobile gets the full stretch palette + manual sliders via the same `?stretch=` API. Mobile UX uses tap-to-cycle through the preset stretches and manual sliders that open inline in the Simple Mode panel (no popup, §41.3).
+§41 (Companion Mode) keeps the sequence editor and templates off phones; the earlier view-only cap on equipment control no longer holds, since a phone runs Simple Mode's Preflight and device windows. Stretching is a **viewing** capability (the underlying FITS is unchanged), so mobile gets the full stretch palette + manual sliders via the same `?stretch=` API. Mobile UX uses tap-to-cycle through the preset stretches and manual sliders that open inline in the Simple Mode panel (no popup, §41.3).
 
 ### 65.9 Frame viewer UI integration (§40.5)
 
@@ -11726,6 +11737,8 @@ see COMMIT-PR-RULES.md's reviewer-history table.)
 
 ### 69.5 Per-screen "Learn more" link (complementary to per-control help)
 
+**Not built.** No screen has this link; the help in the app is per control (§69.1).
+
 Independent of per-control help, every major screen header includes a single `[Learn more]` link in the top-right:
 
 ```
@@ -12057,7 +12070,7 @@ The `OpenAstroAra.Server.csproj` sets:
 </PropertyGroup>
 ```
 
-`InvariantGlobalization=true` drops the ICU library (~30 MB savings) — ARA is English-only per §18.E so locale-sensitive comparisons aren't needed. UTC throughout per §31.5 means no timezone math relies on ICU.
+`InvariantGlobalization=true` drops the ICU library (~30 MB savings) — the translated texts are in the client (§18.E), so the server needs no locale-sensitive comparisons. UTC throughout per §31.5 means no timezone math relies on ICU.
 
 **No runtime reflection or code generation.** That rules out:
 - `System.Reflection.Emit` (no dynamic IL)

@@ -8,13 +8,18 @@ Shaped 2026-11-02 (`/impeccable shape`). Paperclip: ALP-4825 (part of ALP-4810).
 - **Job:** learn what just happened (a result, a failure, a question) without a popup. Messages sit in the image, out of the way, and never block a control.
 - **Mode:** Operate. Precision and restraint; nothing decorative.
 
-## The three kinds
+## The kinds
 
 | Kind | Look | Lifetime |
 |---|---|---|
-| Result | green dot, title, optional detail | fades after 6 s |
-| Error | red outline, title, detail in `error-text` | stays until × |
+| Result | green dot, title, optional detail | fades after 10 s |
+| Refused (nothing went wrong) | amber dot and outline | fades after 10 s |
+| Error | red outline, title, detail in `error-text` | fades after 20 s on screen, or on ×; one that must be read (a failed step of Emergency Stop) stays until × |
+| Warning (done, but the rig needs a look) | amber dot and outline | stays until × |
 | Question | amber outline, title, its buttons | stays until answered |
+| News (a newer version of the app) | grey dot | stays until × |
+
+The outline shows only on a pill that stands free. In the status card the dot carries the colour, and a warning has an amber tint.
 
 ## Placement and stacking
 

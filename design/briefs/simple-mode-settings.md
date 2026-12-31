@@ -47,7 +47,7 @@ Devices lists only the devices the profile has, each with its state. Every Alpac
 
 ## States
 
-- A device not in the profile: not listed. Connecting: amber dot (Devices: Cancel). Failed or stuck: red dot and the reason (Devices: Reconnect). Disconnected: grey dot (Devices: Connect).
+- A device not in the profile: not listed. Connecting: blue ring (Devices: Cancel). Failed or stuck: red dot and the reason (Devices: Reconnect). Disconnected: grey dot (Devices: Connect).
 - No rig link: every window reads its last values greyed with "Rig not connected", controls disabled.
 - A running plan: changes apply to the next frame or step; the Rig section keeps the "plan keeps running" line by Change profile / Change rig.
 - Text up to 3.1x and Night mode (WCAG 2.2 AA bar; night mode exempt from contrast).

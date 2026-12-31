@@ -91,11 +91,11 @@ you close Ara. Much of Standard is still in English only.
 
 ## 2. The setup wizard
 
-First run walks you through profile creation (about 18 short screens across 7 stages): site
-location and horizon, optics and camera, mount, guiding (PHD2/openastro-guider), plate solving,
-safety policies, storage, and optional sky-data downloads. Notes:
+First run walks you through profile creation in five short screens: the profile's name and your site,
+the connection to AlpacaBridge, your equipment, guiding, and a review that saves. Notes:
 
-- **Skip is always available** — anything skipped shows as "Default" in Settings and can be set later.
+- **Skip** takes the defaults of a screen; you can change them later in Settings. It is off while the
+  screen has something to fix, such as AlpacaBridge not found.
 - The **sky catalogs** (stars + deep-sky objects) ship inside the rig server package, so the
   planetarium, search and Tonight's Sky work offline from the first start. The **plate-solver star
   database** is the one download: the review screen works out the field of view of your camera
@@ -150,12 +150,12 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
   port. The top-bar Guider button opens its Settings page: connect it from the connection card
   there, and the page's Calibration section builds its **dark library / defect
   map** and can also **delete** either artifact (with confirmation). The daemon's own equipment (guide
-  camera, mount, rotator, Alpaca server) is configured entirely from **Settings → Guider → Guider
-  equipment**: refresh the daemon's device choices, discover Alpaca servers on its network, pick
+  camera, mount, rotator, Alpaca server) is configured entirely under **Guider equipment** on that
+  page: refresh the daemon's device choices, discover Alpaca servers on its network, pick
   devices, and **Apply to guider** — no visit to the daemon's web portal is ever needed. If you
   change the guide camera, Ara flags the existing dark library as stale and recommends a rebuild.
 - **Guide darks** — the guide camera's dark library is the same build everywhere: in the Checklist's
-  Guiding step, Rig setup, the setup wizard, Simple's Calibration page and Settings → Guider. Build it
+  Guiding step, Rig setup, the setup wizard, Simple's Calibration page and the Guider's Settings page. Build it
   once and every page knows it. **Build again** takes them anew at any time. Press **Build guide darks**: Ara asks for the cap on the guide scope
   (or closes a cover that it can close, and leaves it as it was after), checks that no light gets in, and takes darks for the
   exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
@@ -274,12 +274,12 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   and without a daemon.
 - **Framing** — the Frame overlay draws your camera's true field of view (from the profile optics)
   with rotation and a mosaic grid. What you frame here seeds the sequence target.
-- Moon/twilight context is annotated; your custom horizon (Settings → Safety → Site) shades the
+- Moon/twilight context is annotated; your custom horizon (Settings → Location & sky → Where you observe) shades the
   sky the trees actually block.
 
 ## 5. Sequencing
 
-The **Sequencer** tab is where the night gets defined.
+The **Sequence** tab is where the night gets defined.
 
 - Build sequences in the tree editor: drag instructions from the catalog, reorder by drag,
   edit coordinates/filters inline, and **Validate** checks the plan against connected gear.
@@ -388,14 +388,14 @@ framing/focus loop when you need to point or focus by eye.
   frames in view, leaving out the frames taken while settling after a dither (they are the dither,
   not the guiding; PHD2's own graph counts them): RMS RA / Dec / Total, peak per axis, and the RA oscillation index. The axis is in
   arcseconds once the guider has reported its pixel scale (or you have set the guide focal length
-  and pixel size under **Settings → Guider**), and in guide-camera pixels until then. Tap the
+  and pixel size on the Guider's Settings page), and in guide-camera pixels until then. Tap the
   header to collapse the graph to a one-line status. A client that connects while guiding is already
   running gets the guider's last frames (up to 400) drawn straight away. **Tune** opens **Tune Guiding**: RA/Dec
   aggressiveness, minimum move, Dec guide mode, dither pixels, the **guide exposure** (0.5 s is a
   good start on a harmonic mount; the guider has a fixed list of exposures, and for one that is not on it Ara takes the
   closest one, keeps that in your profile and tells you) and the **guide camera gain** (percent of the camera's range, 50 %
   by default; lower it if guide frames look grainy and stars are hard to find). Apply sends only these runtime-safe values to the guider, so
-  guiding keeps running; equipment and optics changes live in **Settings → Guider** and do
+  guiding keeps running; equipment and optics changes live on the Guider's Settings page and do
   reconnect the guider. **More…** opens **Guider settings** for everything else the guider offers —
   multi-star, star detection, auto exposure, noise reduction, subframes, the RA and Dec algorithms,
   maximum pulses, Dec backlash, mount options, dither scale and variable delay. Each row shows the
@@ -420,14 +420,14 @@ framing/focus loop when you need to point or focus by eye.
   first, because the assistant needs the star to drift uncorrected. Run it on a calm night after polar alignment, and again after you change the
   guide camera, scope or mount.
 - **Starting Polar Align.** Send the mount **Home** first (tube at the pole, counterweights down),
-  then start. From Home its two short RA turns are safe on any equatorial mount. With no view of the
+  then start. From Home its two RA turns are safe on any equatorial mount. With no view of the
   pole, point the scope at clear sky and start from there: Ara checks the whole turn first. A mount that can find Home by itself and is not there is refused ("The mount is
   not at Home"); a mount that cannot find Home is not asked: set it to its home position yourself.
   Polar Align never slews the mount and never moves its Dec axis with a motor command of its own, as
   NINA's three-point alignment; after **Done** it sends the mount Home with the mount's own Home
   command. A parked mount is refused ("Mount is parked — unpark it and send it Home
   first"); Polar Align never unparks it. There is no checklist and nothing to confirm: tap **Start**
-  and the RA motor turns about 10° twice. In Simple Mode's Preflight, the polar step does not start
+  and the RA motor turns about 30° twice. In Simple Mode's Preflight, the polar step does not start
   on its own: start it from the shutter.
 - **Turn direction.** Settings › Imaging › Polar align › **Turn direction** picks which way the RA
   motor turns: **Automatic** (east in the north, west in the south, as NINA), **East** or **West**.
@@ -470,7 +470,7 @@ framing/focus loop when you need to point or focus by eye.
   counterweight above level. When there is no safe turn left, Ara stops and says so. It cannot take back
   the last turn: leave some room when you point near a limit.
 - **One button starts Polar Align, one button finishes it.** **Start**: from Home, the RA motor makes
-  two 10° turns, never a GoTo, the camera solving a frame at each of the three stops; the circle
+  two turns of 30°, never a GoTo, the camera solving a frame at each of the three stops; the circle
   through them is where the mount's axis really points. Then the camera follows your knob moves live,
   a frame a second on the guide camera. **Done**, when you are happy with the readout: Ara stops the
   mount, sends it Home, and verifies the alignment by itself with a new measurement over the same
@@ -496,12 +496,12 @@ framing/focus loop when you need to point or focus by eye.
   each point's frames scattered. A point is never counted surer than the solver can measure: about
   0.15 pixel per frame at the pixel scale of the camera that took it (guide or main camera), shared
   among the point's frames (÷ √3 for three); when Ara does not know the pixel scale it counts 1″.
-  With 10° turns, each arcsecond of solve noise is about 1.3′ of axis error.
+  With turns of 30°, each arcsecond of solve noise is about 0.15′ of axis error.
   The screen says **inside your tolerance** only when the error plus twice its uncertainty is inside
   it. While only the error is, it says the measurement can't confirm the alignment; **Done**
-  stays available. Larger turns shrink the uncertainty most: 20° in place of 10°
-  (**Polar align turn** in Settings → Imaging → Polar align) cuts it about four
-  times; more frames per point help a little. The verdict after Done (Excellent, Very good, …) is rated
+  stays available. Larger turns shrink the uncertainty most: **Measurement spread**
+  (Settings → Imaging → Polar align) is both turns together, 60° by default, and that measures the
+  axis about nine times more surely than 20°; more frames per point help a little. The verdict after Done (Excellent, Very good, …) is rated
   on the error plus twice its uncertainty too, so a noisy measurement does not read Excellent. The
   uncertainty of the live readout covers only what the frames of each point show: a mount that shifts
   between points (flexure, a slipping clutch) is not in it. The check after Done has a fourth point
@@ -613,7 +613,7 @@ framing/focus loop when you need to point or focus by eye.
 Ara assumes you're asleep while it works:
 
 - **End-of-session flats**: starting a run pops the "Capture calibration frames tonight?" dialog
-  in the app (or silently applies your remembered preference — set it under **Settings → Session →
+  in the app (or silently applies your remembered preference — set it under **Settings → Your night →
   Calibration**). Answer "Panel flats at end" and, when the run completes, ARA generates a
   matching-flats sequence from tonight's session — each filter at tonight's exact focus, gain,
   and offset — and starts it immediately (light your panel when notified); "Sky flats at
@@ -634,7 +634,7 @@ Ara assumes you're asleep while it works:
 - **Flats expose themselves**: each generated per-filter set is a **Flat Panel Flats** step — it
   lights a connected flat panel, probes short exposures until the frame's mean brightness hits
   your target ADU, then captures the set at the converged exposure. Tune the target, tolerance,
-  frames per filter, and whether the mount parks after flats under **Settings → Session →
+  frames per filter, and whether the mount parks after flats under **Settings → Your night →
   Calibration**; the same step is available in the sequence editor's Calibration category for
   hand-built plans (manual EL panels work too — the probe measures whatever light is there).
 - **Twilight sky flats**: prefer the sky to a panel? The **Sky Flats** step captures against the
@@ -643,7 +643,7 @@ Ara assumes you're asleep while it works:
   tracking, then re-probes the sky before **every** frame because twilight brightness drifts minute to minute — and stops honestly
   if the sky climbs above or falls below the usable brightness window before the set finishes.
   Set the target ADU, frames per filter, the sky patch (azimuth/altitude), the stop-above/below
-  bounds, and the wait-for sun altitude under **Settings → Session → Calibration**; the step is
+  bounds, and the wait-for sun altitude under **Settings → Your night → Calibration**; the step is
   also in the sequence editor's Calibration category for hand-built plans. Wherever you choose sky
   flats, Ara says that the telescope will move and where it will point. Ara does not unpark the
   mount for them. When the mount is parked, or cannot reach that part of the sky, the run pauses
@@ -669,11 +669,11 @@ Ara assumes you're asleep while it works:
   **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing cannot silence it.
   The alarm ends a move of the mount by hand. An Emergency Stop you press on this device raises no
   alarm on it; other devices still get one. Pick the tone and
-  delay under **Settings → Session → Notifications**; the master switch is the "Sound alert"
+  delay under **Settings → Notifications**; the master switch is the "Sound alert"
   toggle there.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every
-  10 seconds and reacts the moment it reports unsafe, per **Settings → Safety → Policies → "When
-  conditions turn unsafe"**: pause the sequence + stop guiding + park + close the dome (the default),
+  10 seconds and reacts the moment it reports unsafe, per **Settings → Unattended running → When
+  to stop → "On unsafe weather"**: pause the sequence + stop guiding + park + close the dome (the default),
   park only, abort + park, or notify only. The app gets a `safety.unsafe` alert before the action runs. If
   **auto-resume when safe** is on, the daemon waits your configured delay after conditions clear,
   unparks, restores tracking, and resumes the paused run — verify pointing afterwards unless your
@@ -695,8 +695,8 @@ Ara assumes you're asleep while it works:
   while the dome does not read fully open. If the dome does read fully open, auto-resume goes on by
   itself. After an Emergency Stop, and while the rig shuts down, Ara does not close the dome.
 - **Weather thresholds**: beyond the boolean safety monitor, Ara can react to the numbers from a
-  connected weather station — turn on **Settings → Safety → Policies → "React to weather-station
-  thresholds"** and set your wind (km/h, sustained or gust), humidity (%), and dew-delta (°C)
+  connected weather station — turn on **Settings → Unattended running → When to stop →
+  "React to weather-station thresholds"** and set your wind (km/h, sustained or gust), humidity (%), and dew-delta (°C)
   limits. A breached threshold is treated exactly like the safety monitor reporting unsafe: your
   configured action runs and the alert names which threshold tripped ("wind 54 km/h over the 36
   km/h limit"). Auto-resume waits until every source — monitor and weather — reads safe. Off by
@@ -711,7 +711,7 @@ Ara assumes you're asleep while it works:
   auto-resume on and without a dome. Open the dome if you have one, and press **Resume**: Ara
   unparks the mount and goes on. A source that you connect again is watched again.
 - **Guide star lost**: when the guider loses its star for more than 30 s (a cloud), the run pauses
-  under **"When the guider is lost"** and resumes on its own as soon as the guider locks on again.
+  under **"On guider lost"** and resumes on its own as soon as the guider locks on again.
   After 3 min Ara starts checking the guider's own frames once a minute: while they are starless it
   waits; once stars are back and the guider still has no lock (the mount drifted while unguided),
   Ara stops guiding, re-centers the target by plate solve, restarts guiding and resumes the run,
@@ -725,11 +725,11 @@ Ara assumes you're asleep while it works:
 - **Dec guiding runs away**: when the Dec error keeps growing for 10 guide frames in a row while the
   Dec corrections are at the guider's Max Dec Duration (a wrong Dec direction after a meridian flip
   does this), Ara
-  stops guiding and runs **"When the guider is lost"**, with a notification. Calibrate the guider again
+  stops guiding and runs **"On guider lost"**, with a notification. Calibrate the guider again
   (after a flip, check the guider's **Meridian flip reverses Dec** setting), then start guiding: once
   guiding has settled, a paused run resumes on its own.
 - **Guider loss mid-sequence**: if the guider connection drops while a run is executing, the
-  daemon applies **Settings → Safety → Policies → "When the guider is lost"** immediately —
+  daemon applies **Settings → Unattended running → When to stop → "On guider lost"** immediately —
   pause the run (default), skip the current target, or abort — while §63.3 process recovery
   tries to restart the guider daemon in the background. A *wedged* guider (socket alive, RPC
   unresponsive) is caught the same way by an active liveness ping. When recovery succeeds, ARA
@@ -787,7 +787,7 @@ Ara assumes you're asleep while it works:
 - A flip that comes due at a filter change runs before the change: it re-centers through the
   filter that just finished.
 - **Confirm a flip on each profile.** Until you confirm one, every flip sends a critical alert at
-  least 60 s before the mount moves. The alert and the Run tab say how long it is until the mount moves, the wait for
+  least 60 s before the mount moves. The alert and the Sequence tab say how long it is until the mount moves, the wait for
   the meridian included (often about 10 minutes). The app shows the same countdown in a popup with a
   sound, on every screen, also when you open the app during the wait. Press **Stop run** there if the
   scope could hit the mount; the mount then tracks again, and the popup offers **Stop tracking** and
@@ -877,10 +877,10 @@ Ara assumes you're asleep while it works:
     below your horizon limit, Resume goes on as usual and the plan's own conditions decide what
     runs next. If the mount is still on the side the flip must leave when it gets there, the flip
     runs at once and the plate solve is left to it.
-  - **Resume waits, and the Run tab says why,** while conditions are unsafe (the safety monitor or
+  - **Resume waits, and the Sequence tab says why,** while conditions are unsafe (the safety monitor or
     your weather limits, unless your safety policy is "take no action"), while the target is
     inside your profile's pause around the meridian or would reach it in the 5 minutes Ara may
-    need to bring the mount back (the Run tab says how many minutes to wait), or while the mount
+    need to bring the mount back (the Sequence tab says how many minutes to wait), or while the mount
     is parked and the target is below your horizon limit.
   - If Ara cannot bring the mount back, the run waits for you again and says what happened. A
     mount that the failed flip had parked is parked again.
@@ -911,7 +911,7 @@ Ara assumes you're asleep while it works:
     guided, Ara starts guiding again after Resume, before the next frame, the same way as after
     a flip that worked: a Simple Mode plan calibrates again, other plans follow **Guiding after
     flip**, and Ara asks the guider a second time and waits for a dropped guider link as above. The
-    Run tab shows "Resuming guiding" or "Recalibrating the guider" meanwhile. The same happens
+    Sequence tab shows "Resuming guiding" or "Recalibrating the guider" meanwhile. The same happens
     when the flip itself worked and only guiding did not come back. An unguided plan is left
     alone. So is a guider you already started yourself, unless Ara has to move the mount back to
     the target: then Ara stops it before the move and starts guiding again, as above, once the
@@ -919,7 +919,7 @@ Ara assumes you're asleep while it works:
     it before the move but does not start it again: the alert after the move says so, and the
     frames are unguided until you start guiding yourself. A plan that dithers does not dither
     until guiding is back.
-  - **If guiding does not start, no frame is taken.** The run waits for you again, and the Run
+  - **If guiding does not start, no frame is taken.** The run waits for you again, and the Sequence
     tab and the critical alert **Guiding did not start again** give the guider's reason. Each
     Resume is one more try. Ara does not start guiding on a mount that is parked, not tracking
     or still moving; it says so and waits. A mount parked while the run waits keeps it waiting
@@ -1070,9 +1070,9 @@ in Standard it is a line under the top bar. On the start screens it is a line at
 
 ## 9. Health, diagnostics, and when things go wrong
 
-The always-visible **health pill** aggregates open diagnostics (green/amber/red) and survives
-reconnects — tap it for the panel with each issue, what the daemon did about it, and the
-recommended action. Diagnostics mode (notify-only vs auto-correct) is a profile setting.
+The **health pill** at the top of the **Live** tab aggregates open diagnostics (green/amber/red) and
+survives reconnects — tap it for the panel with each issue, what the daemon did about it, and the
+recommended action. In Simple Mode the same panel is in the bell's list. Diagnostics mode (notify-only vs auto-correct) is a profile setting.
 
 To report a bug, open Settings → **Logs & bug report** (Settings → Rig → **Logs & bug report** in Simple Mode).
 **Prepare & download** makes a ZIP file with the logs and your profile. Your private details stay out unless you choose
@@ -1103,7 +1103,7 @@ then disappear from the library (their files stay on disk, and the startup scan 
 re-register them).
 
 **Real-time frame mirroring (§44)** — stream every newly-captured FITS to one desktop as the
-night runs: enable **Settings → Session → Storage → "Stream new frames to this device"**, pick a
+night runs: enable **Settings → Your night → Storage → "Stream new frames to this device"**, pick a
 backup folder, and each frame is pulled, SHA-256-verified, and filed under
 `<server>/<session>/` within seconds of capture. If the imaging drive dies overnight, everything
 already pulled is safe on the desktop — the worst case is losing the single in-flight exposure.
@@ -1118,14 +1118,14 @@ resumes where it left off, and transfers pause while an exposure is downloading 
 |---|---|
 | ask for help or report a bug | the **?** in Standard's bottom bar, or Settings › Rig in Simple Mode |
 | check the rig before bed | Checklist → Before you sleep, or Settings › Rig → Before you sleep in Simple Mode |
-| see a device's driver and firmware | Settings → the device, in both looks |
+| see a device's driver and firmware | the device's button in the top bar, or Settings → the device in Simple Mode |
 | find any setting | ⌘K / Ctrl-K, in both looks |
 | open Settings | ⌘, / Ctrl-, in both looks |
 | connect gear | top-bar equipment chips |
 | pick tonight's target | Planning → Tonight's Sky |
-| define the night | Sequencer (or import your NINA sequence) |
+| define the night | Sequence (or import your NINA sequence) |
 | shut down or restart the rig's computer | the power button, right of the gear, in both looks |
 | restart Ara on the rig, or cancel a restart that waits | Settings → Logs & bug report, behind All settings in Simple Mode |
 | check on it from bed | Monitor (phone works — same app) |
-| see why the pill is amber | tap the health pill |
-| morning report | Notifications + the Stats tab |
+| see why the health pill is amber | tap it on the Live tab; in Simple Mode, open the bell |
+| morning report | Notifications + Stats |

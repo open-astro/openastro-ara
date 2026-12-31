@@ -18,7 +18,7 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 - **Image first:** the latest frame fills the screen.
 - **Simpler than ASIAir, not a copy of it.**
 - **Controls:** they float on translucent panels, in one layout with two arrangements (since 2026-12-24): **upright** on a phone, and on a tablet that is rotated; **sideways** on a phone or a tablet on its side, and always on a computer:
-  - **top:** a status strip upright, a banner sideways (devices, Night mode, Settings), with the attention banner centred under it when needed;
+  - **top:** a status strip upright, a banner sideways (devices, Night mode, Settings);
   - **top-left:** one status card: the status lines first (what the rig is doing, one per source), then the message pills (results, errors, questions) behind hairlines, as wide as its widest line up to 420 px; see `simple-mode-pills.md`;
   - **one bar**, along the bottom upright and down the right sideways: the menu button (names the mode or page that shows), Sky Map, the shutter, the settings chip (the current mode's options under the settings icon: "5 s · 100" in Preview, "Auto" or "Manual" in Focus) and STOP;
   - **Emergency Stop:** the last control of the bar on every device, a 60 px red square with an octagon and STOP, with a 2 s hold; a 2 s hold on any shutter is Emergency Stop too (#1911);
@@ -33,7 +33,7 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 
 ## Scope
 
-- **One screen:** a mode grid with Autopilot · Preview · Focus · Polar align · Plan.
+- **One screen:** a menu with the modes Preview · Focus · Polar align · Guider · Plan · Calibration · Preflight.
 - **Settings:** the strip's gear opens a menu: System (the server's figures: storage free, CPU, memory, uptime), the rig and profile with Change profile and Change rig, and All settings, which opens Settings over Simple Mode. Device dots and ⌘, open Settings over Simple Mode too. The strip's Switch look button, between Night mode and Settings (#1677, 2026-11-09), or its hit in search is the way to Standard Mode.
 - **Getting in:** the Switch look button in Standard Mode's top-right cluster, between Night mode and the gear, or the same words in search. Until 2026-12-16 it needed Settings → System → Experimental → Simple Mode.
 - **Plan** (named Run until 2026-11-02): a quick plan builder only. It sets exposure and frame count per filter for the current target, and autofocus, dither and flats follow the profile's defaults. The sequence editor stays in Standard Mode only.
@@ -49,7 +49,6 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 | Top-left, under the strip or banner | Status card: status lines, then message pills (results, errors, questions) |
 | Bottom-right, above the bottom row (upright only) | Plan squares (the running plan in the corner, queued plans to its left); sideways the settings button counts the frames |
 | Across the column upright, bottom-right beside the bar sideways | Info card (when on) |
-| Centre, under the strip | Attention banner, when something needs the person |
 | The bar (bottom upright, right sideways) | Menu, Sky Map, shutter, settings chip, STOP |
 | Above the bar upright, under the banner sideways | Guiding graph (RMS, RA/Dec trace) and histogram |
 | On the bar upright, beside it sideways | Plan's sheet; Night done when the plan finishes |
@@ -65,7 +64,7 @@ Shaped 2026-11-01 (`/impeccable shape simple-mode`). Paperclip: ALP-4810. Render
 
 Where a line below names a rail or a centred sheet, read the bar and its sheets (2026-12-24): the bar has the mode's name, the shutter and the chip, and every panel, Plan's too, stands on the bar upright and beside it sideways.
 
-- **Mode order:** Autopilot · Preview · Focus · Polar align · Plan (Target folded in, Run renamed Plan, Autopilot added, 2026-11-02). Autopilot walks Focus → Polar align → Plan with a step strip, each step handing over to the next; Preview offers it while nothing is done tonight. On the right rail Polar align reads "P.A." and Autopilot "Auto" (the full names don't fit 60 px); the mode grid spells them out. Autopilot marks a skipped step amber and a done one green; its chip names the step whose settings it shows.
+- **Mode order:** Preview · Focus · Polar align · Guider · Plan · Calibration · Preflight (Target folded in, Run renamed Plan, 2026-11-02; Autopilot, which came first, is now Preflight and last). Preflight walks Plan → Focus → Polar align → Guide with a step strip, each step handing over to the next; it starts from the menu. On the menu button Polar align reads "P.A."; the menu spells it out. Preflight marks a skipped step amber and a done one green; its chip names the step whose settings it shows.
 - **Mode panels:** every mode except Preview opens its panel to the left of the right rail, a floating card like the settings popover, level with the rail's top. Plan uses a centred sheet instead (decided 2026-11-01).
 - **Preview:** shoot and loop, from the right rail: the shutter and the settings chip (Exposure, Gain, Filter, Loop/Single). The last frame's facts (HFR, stars, exposure · filter, gain · offset, clipped) come from Info. Single saves the frame (the daemon registers every Take One); Loop is live view and saves nothing. No Save frame button.
 - **Polar align:** the polar-align camera's frames fill the image while it runs (nothing drawn on them). The shutter starts the routine and its red square stops it (Loop or Single). The mode panel holds Exposure and Loop/Single, and while it runs the error, the zone (under 10′ green, under 60′ amber, otherwise red), the bullseye, the altitude and azimuth turns, Take frame (Single) and Done, the blue main button. The rail reads "P.A."; the chip reads "45 s" over "Single" (two lines under the settings icon). A bolt turned the wrong way gets an amber line saying so.
@@ -73,11 +72,11 @@ Where a line below names a rail or a centred sheet, read the bar and its sheets 
 - **Plan:** the quick plan builder as a sheet centred over the image between the status pill and the bottom row, the rails still visible (on a wide window tonight's best sits in a column beside the plan): tonight's best, the target (a search, or Pick in Sky; Sky's card offers Image this), a row per filter (frames split the target's dark hours), then Add to queue and Create and start (Start now once a queue exists). Add to queue keeps the sheet up for the next pick. The queue is decided in ADR 0010; plan squares in the bottom-right corner line up right to left as far as there is room (then a "+N" square), each with the target's catalog tag, frames of its total, filter and sub, and time; any square opens the queue panel beside the rail, where a tap edits a target's rows, × deletes one that hasn't started, and Add target opens the sheet. Info and System are fact tiles in the bottom-left corner. The shutter starts the plan (play, white ring), pauses it at once (pause bars): the frame in hand is stopped, not saved, and taken again on Resume (#2172); resumes it (play, amber ring). To keep the frame in hand, Pause after this frame, a button under the plan, lets it finish and then pauses (while it waits, the shutter stays live and reads Pause; a tap pauses now and the frame in hand is stopped); Stop plan… in Plan's panel stops the plan after an in-place question, and a 2 s hold on the shutter is Emergency Stop (decided 2026-11-02: the shutter always starts; #1911).
 - **Plan finished:** a Night done summary, in the same centred sheet: times, duration, how it ended and where it stopped, frames per filter for each target, then New plan (integration, best HFR, issues, flats and mount parked still to come).
 - **No rig / no frame:** the stars-only wallpaper behind a Connect to your rig card (Sky shows tonight's planetarium) (discovered rigs, Add by address). Device dots go grey, the mode name dims, and Emergency Stop shows disabled.
-- **Always visible in both modes:** Emergency Stop (except in the upright immersive view), the attention banner, device status dots, Night mode and the Simple Mode ↔ Standard Mode switch.
+- **Always visible in both modes:** Emergency Stop (except in the upright immersive view), device status dots, Night mode and the Simple Mode ↔ Standard Mode switch.
 
 ## Errors, horizon and the way out (decided 2026-11-01)
 
-- **Errors inside a mode** (plate solve failed, autofocus failed, slew failed): while the person works a mode, the error shows inside that mode's panel, naming the cause and the fix, with a Retry (for example "Too few stars in a 2 s frame", then "Retry with 10 s"). During an unattended run the same errors use the centred attention banner.
+- **Errors inside a mode** (plate solve failed, autofocus failed, slew failed): while the person works a mode, the error shows inside that mode's panel, naming the cause and the fix, with a Retry (for example "Too few stars in a 2 s frame", then "Retry with 10 s"). During an unattended run the same errors show as messages in the status card.
 - **Below the horizon (including the custom horizon):** Go to is disabled with the reason ("Below your horizon until 22:40"), and "Go to at 22:40" waits, then slews and centres on its own. In Plan such a target can be queued but not started: its square reads "rises 22:40" and the shutter waits for it (the app holds the start; the daemon waiting itself is ALP-4857).
 
 ## Still open
@@ -98,4 +97,3 @@ What still keeps a whole night out of Simple Mode once the parity gaps and pills
 10. **Bahtinov mask helper** in Focus on Manual, as Standard Mode's Smart Focus has (ALP-4874).
 
 - Exact copy for every state and error, written against the daemon's real failure reasons.
-- Where the attention banner goes while the Info line is showing (both sit under the strip).

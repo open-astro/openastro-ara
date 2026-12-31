@@ -121,7 +121,7 @@ Simple Mode's ordered walk through the steps before imaging (plan, focus, polar 
 _Avoid_: Night Setup, Guided Run, Autopilot
 
 **Screen**:
-One of Simple Mode's five views (Preview, Focus, Polar align, Guide, Queue). Preflight is not a Screen; it chooses which Screen shows.
+One of Simple Mode's six views (Preview, Focus, Polar align, Guide, Calibration, Queue). The app shows Guide as Guider and Queue as Plan. Preflight is not a Screen; it chooses which Screen shows.
 _Avoid_: mode, panel, page
 
 **Monitor**:

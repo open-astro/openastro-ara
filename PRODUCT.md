@@ -6,7 +6,7 @@
 
 web
 
-One Flutter codebase (`client/openastroara_client`) runs on Windows, iOS, Linux, macOS and Android (the spec calls these five "WILMA"), and it uses one custom Ara design language on all of them rather than per-OS native conventions. The desktop is the primary surface. Mobile Companion Mode (playbook §41) is a spec only: the iOS/Android platform folders build and side-load, but mobile distribution is deferred.
+One Flutter codebase (`client/openastroara_client`) runs on Windows, iOS, Linux, macOS and Android (the spec calls these five "WILMA"), and it uses one custom Ara design language on all of them rather than per-OS native conventions. The desktop is the primary surface. Mobile Companion Mode (playbook §41) is built: the iOS and Android apps build and side-load, but mobile distribution is deferred.
 
 ## Users
 
@@ -34,7 +34,7 @@ An open appliance with NINA depth. ARA has ASIAir's "close the laptop, imaging k
 
 - **Discovery and control:** the daemon listens on port 5555 and announces itself over mDNS. The app discovers it, or the user adds it by hostname or IP. One client holds the **control slot** at a time. A second client can request a takeover, and the current client sees an Allow / Keep-connected prompt.
 - **Network:** LAN-only (no TLS, no auth). The network is treated as trusted, or reached over a VPN.
-- **First run:** a profile setup wizard (about 18 screens in 7 stages: site and horizon, optics and camera, mount, guiding, plate solving, safety policies, storage, sky data). Skip is always available.
+- **First run:** a profile setup wizard with five screens (profile name and site, AlpacaBridge, your equipment, guiding, review and save; playbook §76). Skip takes a screen's defaults; it is off while that screen has something to fix, such as AlpacaBridge not found.
 - **Night use:** the app has a persisted night mode, a red colour filter over the whole UI (⌘N / Ctrl+N), so users keep their dark adaptation at the telescope.
 - **Equipment:** the top bar shows one chip per device (camera, mount, filter wheel, focuser, rotator, guider, …). Everything is discovered over Alpaca, typically through AlpacaBridge on the same Pi.
 - **Unattended night ("the 3 a.m. story"):** end-of-session panel or twilight sky flats, user-configurable safety policies, per-device fault recovery, notifications, and an always-visible **Emergency Stop** on the bottom status bar of every tab.
