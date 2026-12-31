@@ -10,6 +10,7 @@ import '../models/preflight_checklist.dart';
 import '../state/preflight/preflight_state.dart';
 import '../state/simple_messages_state.dart';
 import '../state/settings/settings_nav.dart';
+import 'own_dialog.dart';
 import 'preflight/preflight_checklist_card.dart';
 
 /// §58.14 / #1138 — the bedtime card. Once per night, when a sequence is
@@ -38,22 +39,46 @@ class _PreflightChecklistListenerState
     extends ConsumerState<PreflightChecklistListener> {
   bool _showing = false;
 
-  /// Simple Mode's pill is up and not answered yet: one at a time.
-  bool _pillUp = false;
+  final _dialog = OwnDialog();
+
+  /// Simple Mode's pill, while it is not answered: one at a time.
+  int? _pillUp;
+  late final SimpleMessagesNotifier _messages;
 
   @override
-  Widget build(BuildContext context) {
-    ref.listen<AsyncValue<PreflightPromptState>>(preflightPromptProvider, (
-      prev,
-      next,
-    ) {
-      if (next.asData?.value.shouldPrompt != true) return;
-      if (_showing || _pillUp) return;
-      _showing = true;
-      unawaited(_show());
-    });
-    return widget.child;
+  void initState() {
+    super.initState();
+    _messages = ref.read(simpleMessagesProvider.notifier);
+    ref.listenManual(preflightPromptProvider, (_, _) => _ask());
+    // Not answered yet in the other look.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) _ask();
+      })
+      ..ensureVisualUpdate();
   }
+
+  void _ask() {
+    if (ref.read(preflightPromptProvider).asData?.value.shouldPrompt != true) {
+      return;
+    }
+    if (_showing || _pillUp != null) return;
+    _showing = true;
+    unawaited(_show());
+  }
+
+  @override
+  void dispose() {
+    // It stays unanswered for the other look.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _dialog.close();
+      if (_pillUp case final id?) _messages.dismiss(id);
+    });
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 
   Future<void> _show() async {
     try {
@@ -70,8 +95,8 @@ class _PreflightChecklistListenerState
       }
       await ref.read(emergencyStopHeldProvider.notifier).released();
       if (!mounted) return;
-      await showDialog<void>(
-        context: context,
+      await _dialog.show(
+        context,
         barrierDismissible: false,
         builder: (dialogContext) => PreflightChecklistDialog(
           checklist: checklist,
@@ -84,18 +109,15 @@ class _PreflightChecklistListenerState
         ),
       );
       if (!mounted) return;
-      _answer();
+      // Either way out answers tonight: the card is a once-per-night surface.
+      unawaited(
+        ref.read(preflightPromptProvider.notifier).acknowledgeTonight(),
+      );
     } catch (_) {
       // An unreachable daemon is not a bedtime card; the pane shows the error.
     } finally {
       _showing = false;
     }
-  }
-
-  // Either way out answers tonight: the card is a once-per-night surface.
-  void _answer() {
-    _pillUp = false;
-    unawaited(ref.read(preflightPromptProvider.notifier).acknowledgeTonight());
   }
 
   /// What needs a look (or that nothing does), and the one answer.
@@ -105,26 +127,17 @@ class _PreflightChecklistListenerState
       for (final i in checklist.items)
         if (i.status != 'ok') '${i.title}: ${i.detail}',
     ];
-    _pillUp = true;
-    // The pill can outlive this listener (a switch to the full UI): its
-    // answer goes through the container, never this widget's ref.
-    final container = ProviderScope.containerOf(context, listen: false);
-    container
-        .read(simpleMessagesProvider.notifier)
-        .show(
-          SimpleMessageKind.question,
-          l10n.shellBedtimeTitle,
-          detail: needs.isEmpty ? l10n.shellBedtimeAllGood : needs.join('\n'),
-          actions: [
-            SimpleMessageAction(l10n.shellBedtimeAnswer, () {
-              if (mounted) _pillUp = false;
-              unawaited(
-                container
-                    .read(preflightPromptProvider.notifier)
-                    .acknowledgeTonight(),
-              );
-            }),
-          ],
-        );
+    final prompt = ref.read(preflightPromptProvider.notifier);
+    _pillUp = _messages.show(
+      SimpleMessageKind.question,
+      l10n.shellBedtimeTitle,
+      detail: needs.isEmpty ? l10n.shellBedtimeAllGood : needs.join('\n'),
+      actions: [
+        SimpleMessageAction(l10n.shellBedtimeAnswer, () {
+          _pillUp = null;
+          unawaited(prompt.acknowledgeTonight());
+        }),
+      ],
+    );
   }
 }

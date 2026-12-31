@@ -454,6 +454,7 @@ void _askGuideCover(
         l.calibrationGuideCover,
         origin: SimpleStatusOrigin.calibration,
         urgent: true,
+        bothLooks: true,
         actions: [
           SimpleMessageAction(l.calibrationNotNow, () {}),
           SimpleMessageAction(l.calibrationGuideCovered, build),

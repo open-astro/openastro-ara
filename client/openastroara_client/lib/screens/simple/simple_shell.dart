@@ -766,17 +766,28 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   Future<void> _askCoolingFan() async {
     if (!await claimCoolingFanAsk(ref.read) || !mounted) return;
     final l10n = context.l10n;
+    final container = ref.container;
     ref
         .read(simpleMessagesProvider.notifier)
         .show(
           SimpleMessageKind.question,
           l10n.coolingFanAsk,
           origin: SimpleStatusOrigin.camera,
+          // It asks once for a profile.
+          bothLooks: true,
           actions: [
             SimpleMessageAction(l10n.coolingFanNotNow, () {}),
             SimpleMessageAction(
               l10n.coolingFanChoose,
-              () => _openFromPill(SimpleStatusOrigin.camera),
+              () {
+                if (mounted) return _openFromPill(SimpleStatusOrigin.camera);
+                container
+                    .read(selectedSettingsPanelProvider.notifier)
+                    .select('eq.camera');
+                container
+                    .read(selectedTabIndexProvider.notifier)
+                    .select(kOptionsTabIndex);
+              },
             ),
           ],
         );

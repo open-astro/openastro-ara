@@ -12,6 +12,7 @@ import '../state/ws/ws_providers.dart';
 import '../util/friendly_error.dart';
 import '../util/sky_flats_note.dart';
 import '../l10n/l10n.dart';
+import 'own_dialog.dart';
 
 /// §48 "capture calibration tonight?" surfacing. Wraps the app shell's body
 /// and listens for the daemon's `sequence.auto_flats_prompt` event (emitted
@@ -32,10 +33,11 @@ class AutoFlatsPromptListener extends ConsumerStatefulWidget {
 
 class _AutoFlatsPromptListenerState
     extends ConsumerState<AutoFlatsPromptListener> {
-  /// Pops the currently-shown prompt, if any. A second prompt can only mean a
-  /// newer run started (one decision per run server-side), so a still-open
-  /// first dialog answers a run that no longer wants it — close it.
-  VoidCallback? _dismissPrompt;
+  /// The prompt on screen. A second one can only mean a newer run started (one
+  /// decision per run server-side), so a still-open first dialog answers a run
+  /// that no longer wants it — close it.
+  final _dialog = OwnDialog();
+  var _asked = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -76,43 +78,35 @@ class _AutoFlatsPromptListenerState
   }
 
   Future<void> _showPrompt(String sequenceId) async {
-    _dismissPrompt?.call();
-    var dismissed = false;
-    var open = false;
-    _dismissPrompt = () {
-      if (!dismissed && mounted) {
-        dismissed = true;
-        if (open) Navigator.of(context, rootNavigator: true).pop();
-      }
-    };
+    _dialog.close();
+    final asked = ++_asked;
+    // The dialog can outlive this shell (a change of look): its answer goes
+    // through these.
+    final container = ref.container;
+    final notify = userNotifier(context);
+    final l10n = context.l10n;
     await ref.read(emergencyStopHeldProvider.notifier).released();
-    if (!mounted || dismissed) return;
-    open = true;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        // Barrier-dismiss is a valid answer ("decide later") — the daemon
-        // treats an unanswered run exactly like "not tonight".
-        barrierDismissible: true,
-        builder: (dialogContext) => _AutoFlatsPromptDialog(
-          onAnswer: (choice, remember) async {
-            final api = ref.read(sequenceApiProvider);
-            if (api == null) return;
-            try {
-              await api.decideAutoFlats(sequenceId,
-                  choice: choice, remember: remember);
-            } catch (e) {
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                  content:
-                      Text(friendlyError(context.l10n, e, action: context.l10n.actionSendCalibrationChoice))));
-            }
-          },
-        ),
-      ).whenComplete(() {
-        dismissed = true;
-        _dismissPrompt = null;
-      }),
+    if (!mounted || asked != _asked) return;
+    await _dialog.show(
+      context,
+      // Barrier-dismiss is a valid answer ("decide later") — the daemon
+      // treats an unanswered run exactly like "not tonight".
+      builder: (dialogContext) => _AutoFlatsPromptDialog(
+        onAnswer: (choice, remember) async {
+          final api = container.read(sequenceApiProvider);
+          if (api == null) return;
+          try {
+            await api.decideAutoFlats(sequenceId,
+                choice: choice, remember: remember);
+          } catch (e) {
+            notify(
+              friendlyError(l10n, e, action: l10n.actionSendCalibrationChoice),
+              error: true,
+              snackBarRed: false,
+            );
+          }
+        },
+      ),
     );
   }
 }
