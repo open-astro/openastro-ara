@@ -21,8 +21,8 @@ fails the run, so it cannot lead to a mark or a close.
 
 Runs in .github/workflows/stale.yml, with GH_TOKEN and GH_REPO from the environment.
 open-astro/AlpacaBridge has the same script (scripts/stale_issues.py). Keep the two
-the same, except for P5: it is exempt here, where it means parked, and not there,
-where it means follow-up work.
+the same, except for P5: it is exempt here, where some P5 issues wait for a
+maintainer decision, and not there.
 
 Usage: [--dry-run | --self-test]
 """
@@ -33,7 +33,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 LABEL = "stale"
-# P5 is parked: it waits for a maintainer decision, so it has no activity by design.
+# P5 is exempt because some P5 issues wait for a maintainer decision and have no activity by design.
 EXEMPT = {"p1", "p2", "p5", "on hold", "testing", "safe-to-review"}
 STALE_AFTER = timedelta(days=30)
 CLOSE_AFTER = timedelta(days=30)
@@ -253,8 +253,8 @@ def self_test():
         ("exempt label", FakeGh([], labels=["P2"]), []),
         ("exempt label, other case", FakeGh([], labels=["On Hold"]), []),
         ("another label is not exempt", FakeGh([], labels=["ready-for-agent"]), mark),
-        ("a parked issue is not marked", FakeGh([], labels=["P5"]), []),
-        ("a parked issue is not closed", FakeGh([comment(70)] + own, [LABEL, "P5"]), []),
+        ("a P5 issue is not marked", FakeGh([], labels=["P5"]), []),
+        ("a P5 issue is not closed", FakeGh([comment(70)] + own, [LABEL, "P5"]), []),
         ("P3 is not exempt", FakeGh([], labels=["P3"]), mark),
         ("P4 is not exempt", FakeGh([], labels=["P4"]), mark),
         ("P6 is not exempt", FakeGh([], labels=["P6"]), mark),

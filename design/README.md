@@ -11,8 +11,9 @@ in [`../docs/`](../docs/)).
 
 ## Where "what's left" lives
 
-**GitHub issues, labelled `P1`–`P5`** (`P1` = blocks the first release or breaks a real install;
-`P5` = parked on a maintainer decision or speculative). Filter:
+**GitHub issues, labelled `P1`–`P5`** (`P1` = unsafe or broken for real users now;
+`P5` = follow-up or housekeeping; all of them are in
+[`docs/agents/issue-tracker.md`](../docs/agents/issue-tracker.md)). Filter:
 `gh issue list --label P1` … `--label P5`.
 
 ## Retired on 2026-09-28

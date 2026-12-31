@@ -23,7 +23,7 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 Every open issue carries one label from each of three groups. The `Issue labels` workflow (`.github/workflows/issue-labels.yml`, `scripts/check-issue-labels.py`) runs when an issue is opened, reopened, labelled or unlabelled. While a group is missing it keeps **one** comment on the issue naming the missing groups, and deletes the comment once all three are set. It never sets these three groups or closes an issue. Issues opened by a bot, or labelled `dependencies` or `github_actions`, are exempt.
 
 - **Type**: `bug`, `enhancement`, `documentation` or `question`.
-- **Priority**: `P1` (show-stopper: blocks the next release or breaks a real install or night), `P2` (important: correctness or safety before people rely on it), `P3` (should do: product completeness), `P4` (nice to have), `P5` (parked: needs a maintainer decision, or speculative), `P6` (deferred until the end).
+- **Priority**: `P1` (unsafe or broken for real users now), `P2` (wrong behavior a user or ConformU will hit), `P3` (real defect, narrow trigger), `P4` (latent, cosmetic, tooling or docs), `P5` (follow-up or housekeeping), `P6` (deferred until the end). `P1` to `P5` have the same meaning as in AlpacaBridge; `P6` is only in this repo.
 - **Size**, as the estimated work for one agent:
   - `XS`: under 250k Opus tokens. A docs change or one-liner, one pass.
   - `S`: 250k to 1M tokens. One file and its test, one CI round.
@@ -40,7 +40,7 @@ The `Stale` workflow (`.github/workflows/stale.yml`, `scripts/stale-issues.py`) 
 - An open issue with no activity for 30 days gets the `stale` label and one comment. The comment names the reporter and gives the date the issue will be closed. If there is still no activity on that date, 30 days later, it is closed as not planned.
 - Activity is any event on the issue (a comment, an edit, a label change, an assignment, a reopen), and also a mention in a pull request or in another issue. An open pull request that mentions the issue keeps it active for as long as that pull request itself moves.
 - Any activity after the mark removes the label and starts the count again.
-- Issues labelled `P1`, `P2`, `P5`, `testing` or `safe-to-review` are never marked and never closed. `P5` is parked until a maintainer decides, so it has no activity by design. `P3`, `P4` and `P6` are not exempt. The script also exempts AlpacaBridge's `on hold`, a label this repo does not have.
+- Issues labelled `P1`, `P2`, `P5`, `testing` or `safe-to-review` are never marked and never closed. `P5` stays exempt because some `P5` issues wait for a maintainer decision, so they have no activity by design. `P3`, `P4` and `P6` are not exempt. The script also exempts AlpacaBridge's `on hold`, a label this repo does not have.
 - It changes at most 30 issues in one run. A failed read of GitHub fails the run before anything is changed.
 
 A run by hand is a dry run unless you clear its `dry-run` box. To see locally what it would do: `GH_REPO=open-astro/openastro-ara python3 scripts/stale-issues.py --dry-run`.
