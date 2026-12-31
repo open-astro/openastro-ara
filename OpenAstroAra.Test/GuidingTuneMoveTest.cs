@@ -282,12 +282,12 @@ namespace OpenAstroAra.Test {
         private static void Refuse(double ra, double dec) => throw new ASCOM.InvalidOperationException("refused");
 
         [Test]
-        public async Task A_goto_that_the_mount_refused_ends_the_step_with_that_reason_and_no_stop([Values] bool planSlews) {
+        public async Task A_goto_that_the_mount_refused_ends_the_step_with_that_reason_and_no_stop([Values] bool planSlews, [Values] bool superseded) {
             using var rig = await StepRig.MakeAsync();
             if (planSlews) {
                 await rig.PlanSlewsAsync();
             }
-            rig.Mount.Fake.OnSlew = Refuse;
+            rig.Mount.Fake.OnSlew = superseded ? (_, _) => throw new ASCOM.DriverException("superseded by a newer command") : Refuse;
 
             await rig.StartAsync();
             var ended = await rig.EndedAsync();
@@ -361,12 +361,15 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.StoppedBy, taken ? Is.EqualTo(OnceByTheStep) : Is.Empty);
         }
 
+        /// <summary>The answer of the mount that got lost: on the way to Ara, or behind a bridge, which then reports a plain driver error.</summary>
+        private static Exception Lost(bool behindTheBridge) => behindTheBridge ? new ASCOM.DriverException("the mount did not reply") : new TimeoutException("no answer");
+
         [Test]
-        public async Task A_goto_without_an_answer_is_aborted_as_the_mount_may_have_taken_it([Values] bool moves) {
+        public async Task A_goto_without_an_answer_is_aborted_as_the_mount_may_have_taken_it([Values] bool moves, [Values] bool behindTheBridge) {
             using var rig = await StepRig.MakeAsync();
             rig.Mount.Fake.OnSlew = (_, _) => {
                 rig.Mount.Fake.IsSlewing = moves;
-                throw new TimeoutException("no answer");
+                throw Lost(behindTheBridge);
             };
             await rig.StartAsync();
             await rig.Mount.SlewedAsync();
@@ -382,11 +385,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Stopping_the_step_after_a_newer_goto_without_an_answer_sends_no_stop() {
+        public async Task Stopping_the_step_after_a_newer_goto_without_an_answer_sends_no_stop([Values] bool behindTheBridge) {
             using var rig = await StepRig.MakeAsync();
             await rig.StartAsync();
             await rig.Mount.SlewedAsync();
-            rig.Mount.Fake.OnSlew = (_, _) => throw new TimeoutException("no answer");
+            rig.Mount.Fake.OnSlew = (_, _) => throw Lost(behindTheBridge);
             await ((Task)rig.GoToAsync(MoveAsker.Session)).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             var abortsBefore = rig.Mount.Fake.Aborts;
 

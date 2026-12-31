@@ -60,13 +60,13 @@ public sealed partial class TelescopeService {
         public HeldSlewState State => mount.StateOf(note);
 
         public async Task AbortAsync(string reason, CancellationToken takenOver) {
-            bool IsToAbort() => State is HeldSlewState.HasTheMount or HeldSlewState.MayHaveTheMount
-                || (State is HeldSlewState.Undecided && takenOver.IsCancellationRequested);
+            bool IsToAbort(HeldSlewState state) => state is HeldSlewState.HasTheMount or HeldSlewState.MayHaveTheMount
+                || (state is HeldSlewState.Undecided && takenOver.IsCancellationRequested);
             note.Withdrawn = true;
-            while (State is HeldSlewState.Undecided || IsToAbort()) {
-                if (IsToAbort()) {
+            for (var state = State; state is HeldSlewState.Undecided || IsToAbort(state); state = State) {
+                if (IsToAbort(state)) {
                     // Asked again in the step that counts the stop: a newer move may have come since. Once counted, it is Stopped.
-                    await mount.AbortSlewCoreAsync(mount.RequireConnectedClient(), reason, rethrow: true, onlyIf: IsToAbort).ConfigureAwait(false);
+                    await mount.AbortSlewCoreAsync(mount.RequireConnectedClient(), reason, rethrow: true, onlyIf: () => IsToAbort(State)).ConfigureAwait(false);
                 } else {
                     await Task.Delay(HeldSlewPoll, CancellationToken.None).ConfigureAwait(false);
                 }

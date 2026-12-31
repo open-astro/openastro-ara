@@ -106,7 +106,7 @@ public enum HeldSlewState {
     Undecided,
     /// <summary>The mount took this GoTo, and no move after it.</summary>
     HasTheMount,
-    /// <summary>As <see cref="HasTheMount"/>, but the GoTo got no answer: the mount may not have taken it.</summary>
+    /// <summary>As <see cref="HasTheMount"/>, but the GoTo got no answer, or an error that is no refusal: the mount may not have taken it.</summary>
     MayHaveTheMount,
     /// <summary>The mount refused this GoTo, or it was dropped before it was sent.</summary>
     NotTaken,

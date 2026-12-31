@@ -1113,7 +1113,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         Taken,
         /// <summary>Refused by the mount, or dropped before its call.</summary>
         NotTaken,
-        /// <summary>The call got no answer (<see cref="AlpacaTelescopeDevice.IsNoAnswer"/>): the mount may have taken it.</summary>
+        /// <summary>The call failed, but nobody refused it: no answer, or a plain driver error, as a bridge reports an answer of the
+        /// mount that it lost. The mount may have taken it.</summary>
         NoAnswer,
     }
 
@@ -1276,11 +1277,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         try {
             send();
         } catch (Exception ex) {
-            var noAnswer = AlpacaTelescopeDevice.IsNoAnswer(ex);
-            NoteMotionFailed(token, noAnswer);
-            if (noAnswer) {
+            var canceled = ex.GetType() == typeof(OperationCanceledException);
+            NoteMotionFailed(token, noAnswer: !(canceled || IsRefusal(ex) || IsSuperseded(ex)));
+            if (AlpacaTelescopeDevice.IsNoAnswer(ex)) {
                 StopAgainIfOvertaken(stops, what, asked); // the mount may have taken it
-            } else if (ex.GetType() == typeof(OperationCanceledException)) {
+            } else if (canceled) {
                 TurnTrackingOffAgain(client, trackingTurnedOn); // whoever asked for it does not want it any more: it was not sent
             }
             throw;
@@ -1374,7 +1375,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         : _pendingMotions.Values.Any(note => note.OnTheWireTo == stops && !note.MayBeIgnored && note.From >= epoch) ? NewerMotionState.Pending
         : NewerMotionState.None;
 
-    // Under _abortReasonsGate. The mount took a command after this one, or may have: that one got no answer.
+    // Under _abortReasonsGate. The mount took a command after this one, or may have (MotionOutcome.NoAnswer).
     private bool MayBeReplaced(PendingMotion note) => _motionUnanswered > note.Order || NewerMove(note) == NewerMotionState.Sent;
 
     // Under _abortReasonsGate. By the order of the calls: whether another command has come after this one, or will: its checks
@@ -1633,7 +1634,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private string WhyDropped(ITelescopeDevice client, long? since = null) => UserLeft(client) ? "the mount was disconnected"
         : since is long epoch ? $"the mount was stopped ({StoppedSinceWords(epoch)})" : "the mount was stopped";
 
-    /// <summary>#2067 — the driver refused a motor's start, so nothing moves: the ASCOM errors that say so. Any other one leaves it
+    /// <summary>#2067 — the driver refused a motor's start, or a move (#2503), so nothing moves: the ASCOM errors that say so. Any other one leaves it
     /// open.</summary>
     private static bool IsRefusal(Exception ex) => ex is ASCOM.InvalidValueException or ASCOM.NotImplementedException or ASCOM.ParkedException
         or ASCOM.InvalidOperationException or ASCOM.NotConnectedException or ASCOM.SlavedException;
