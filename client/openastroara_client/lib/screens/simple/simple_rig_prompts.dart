@@ -222,12 +222,7 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         actions: [
           SimpleMessageAction(
             l10n.capIsOff,
-            () => unawaited(
-              ref
-                  .read(rigPromptsProvider.notifier)
-                  .capIsOff(prompt)
-                  .catchError((Object _) {}),
-            ),
+            () => _answer(prompt, null, (prompts) => prompts.capIsOff(prompt)),
           ),
         ],
       ),
@@ -296,19 +291,30 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
     );
   }
 
-  Future<void> _resume(RigPrompt prompt) async {
+  Future<void> _resume(RigPrompt prompt) => _answer(
+    prompt,
+    context.l10n.planActionResume,
+    (prompts) => prompts.resume(prompt, recenter: false),
+  );
+
+  /// Gives the rig an answer to [prompt]. Refused, it says why, and the
+  /// question, which the tap put away, is back while the rig waits for it.
+  Future<void> _answer(
+    RigPrompt prompt,
+    String? action,
+    Future<void> Function(RigPromptsNotifier prompts) answer,
+  ) async {
     final prompts = ref.read(rigPromptsProvider.notifier);
     try {
-      await prompts.resume(prompt, recenter: false);
+      await answer(prompts);
     } catch (e) {
-      if (!mounted) return;
-      final l10n = context.l10n;
-      _messages.show(
-        SimpleMessageKind.error,
-        friendlyError(l10n, e, action: l10n.planActionResume),
-      );
-      // The tap put the question away, and the run still waits for its answer.
-      if (prompt.kind == RigPromptKind.turnCamera) prompts.askAgain(prompt);
+      if (mounted) {
+        _messages.show(
+          SimpleMessageKind.error,
+          friendlyError(context.l10n, e, action: action),
+        );
+      }
+      prompts.askAgain(prompt);
     }
   }
 

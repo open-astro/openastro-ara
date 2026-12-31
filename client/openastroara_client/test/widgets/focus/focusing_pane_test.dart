@@ -73,6 +73,13 @@ class _Reading extends BahtinovFocusNotifier {
   Future<void> refresh() async {}
 }
 
+class _RefusedBahtinov extends BahtinovFocusNotifier {
+  @override
+  BahtinovFocusLive build() => const BahtinovFocusLive(actionError: 'refused');
+  @override
+  Future<void> refresh() async {}
+}
+
 class _OagPhd2 extends Phd2SettingsNotifier {
   @override
   LoadedSection<Phd2Settings> build() => LoadedSection(value: const TestPhd2Settings(guiderSetupType: 'oag', guiderCamera: 'Alpaca Camera [rc91.lan:6800/1]'),
@@ -184,6 +191,19 @@ final _png = Uint8List.fromList(const [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0,
 final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
+  testWidgets('Smart Focus opens without what was refused the last time (#2491)', (tester) async {
+    await tester.pumpWidget(_harness(
+      autofocus: const AutofocusLive(actionError: 'refused'),
+      guide: const GuideFocusLive(actionError: 'refused'),
+      extra: [bahtinovFocusProvider.overrideWith(_RefusedBahtinov.new)],
+    ));
+    await tester.pump();
+    final c = ProviderScope.containerOf(tester.element(find.byType(FocusingPane)));
+    expect(c.read(autofocusLiveProvider).actionError, isNull);
+    expect(c.read(guideFocusProvider).actionError, isNull);
+    expect(c.read(bahtinovFocusProvider).actionError, isNull);
+  });
+
   group('fits the window', () {
     // A 1080p laptop at 150 % leaves a ≈ 1280×640 window (the compact tier);
     // a 1470×956 MacBook Air ≈ 1470×860.

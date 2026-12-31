@@ -16,14 +16,24 @@ class RotationAssistLive {
   final Uint8List? frame;
   final int frameSeq;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// Start, Done or Stop did not get through. It stays until the next command,
+  /// or until the readout has started or ended since: the checks go on by
+  /// themselves and say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
 
   const RotationAssistLive({
     this.status = RotationAssistStatus.idle,
     this.frame,
     this.frameSeq = 0,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
   });
 
   static const idle = RotationAssistLive();
@@ -35,7 +45,8 @@ class RotationAssistLive {
       : RotationAssistLive(
           status: status.withoutReading(),
           busy: busy,
-          error: error,
+          readError: readError,
+          actionError: actionError,
         );
 
   RotationAssistLive copyWith({
@@ -43,15 +54,18 @@ class RotationAssistLive {
     Uint8List? frame,
     int? frameSeq,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
     bool clearFrame = false,
   }) => RotationAssistLive(
     status: status ?? this.status,
     frame: clearFrame ? null : (frame ?? this.frame),
     frameSeq: clearFrame ? 0 : (frameSeq ?? this.frameSeq),
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
   );
 }
 
@@ -104,7 +118,11 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
       final status = await api.status();
       if (!ref.mounted || gen != _generation) return;
       _consecutiveErrors = 0;
-      state = state.copyWith(status: status, clearError: true);
+      state = state.copyWith(
+        status: status,
+        clearReadError: true,
+        clearActionError: status.busy != state.status.busy,
+      );
       if (status.hasFrame && status.frameSeq != state.frameSeq) {
         final frame = await api.fetchFrame();
         if (!ref.mounted || gen != _generation) return;
@@ -115,7 +133,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
       _consecutiveErrors++;
-      state = state.copyWith(error: e);
+      state = state.copyWith(readError: e);
     }
     _schedule();
   }
@@ -132,6 +150,9 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
           );
     _timer = Timer(delay, () => unawaited(refresh()));
   }
+
+  /// Its page opens: what was refused the last time is old news.
+  void pageOpened() => state = state.copyWith(clearActionError: true);
 
   /// Start (or, in single mode, take one more frame of) the readout toward
   /// [positionAngleDeg]. The frame is kept: toward the same target the daemon
@@ -156,7 +177,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     String mode,
     int? binning,
   ) async {
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await api.start(
         positionAngleDeg: positionAngleDeg,
@@ -169,7 +190,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 
@@ -180,7 +201,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     final api = ref.read(rotationAssistApiProvider);
     if (api == null || state.busy) return;
     _loop = null; // the check stops it, and finishes on its own
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await api.confirm();
       if (!ref.mounted) return;
@@ -188,7 +209,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 
@@ -207,7 +228,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     final api = ref.read(rotationAssistApiProvider);
     if (api == null || state.busy) return;
     _loop = null;
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await api.stop();
       if (!ref.mounted) return;
@@ -215,7 +236,7 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 }

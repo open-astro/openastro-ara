@@ -32,7 +32,16 @@ class GuiderLiveState {
   final Uint8List? frame;
   final GuiderCalibrationView calibration;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// A button of the guide camera did not get through. It stays until the next
+  /// command, or until the guider begins to guide: the checks go on by
+  /// themselves and say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
 
   /// [error] came from Find star: it reads as "Couldn't find a star: …".
   final bool findStarFailed;
@@ -41,7 +50,8 @@ class GuiderLiveState {
     this.frame,
     this.calibration = GuiderCalibrationView.disconnected,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
     this.findStarFailed = false,
   });
 
@@ -50,17 +60,20 @@ class GuiderLiveState {
     Uint8List? frame,
     GuiderCalibrationView? calibration,
     bool? busy,
-    Object? error,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
     bool findStarFailed = false,
-    bool clearError = false,
+    bool clearActionError = false,
     bool clearFrame = false,
   }) => GuiderLiveState(
     live: live ?? this.live,
     frame: clearFrame ? null : (frame ?? this.frame),
     calibration: calibration ?? this.calibration,
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
-    findStarFailed: clearError ? false : (error != null ? findStarFailed : this.findStarFailed),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
+    findStarFailed: clearActionError ? false : (actionError != null ? findStarFailed : this.findStarFailed),
   );
 }
 
@@ -119,11 +132,13 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
         frame: frame,
         calibration: calibration,
         clearFrame: !live.hasFrame && frame == null,
-        clearError: true,
+        clearReadError: true,
+        // Not by any other change: Find star starts the loop itself.
+        clearActionError: live.isGuidingNow && !state.live.isGuidingNow,
       );
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(error: e);
+      state = state.copyWith(readError: e);
     }
     _schedule();
   }
@@ -143,7 +158,7 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
   }) async {
     final api = ref.read(guiderLiveApiProvider);
     if (api == null || state.busy) return;
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await op(api);
       if (!ref.mounted) return;
@@ -153,7 +168,7 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
       if (!ref.mounted) return;
       state = state.copyWith(
         busy: false,
-        error: e,
+        actionError: e,
         findStarFailed: findingStar,
       );
     }

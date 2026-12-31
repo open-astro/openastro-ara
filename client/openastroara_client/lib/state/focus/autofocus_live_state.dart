@@ -31,7 +31,16 @@ class AutofocusLive {
   final Uint8List? frame;
   final int frameSeq;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// Start or Cancel did not get through. It stays until the next command, or
+  /// until a run has started or ended since: the checks go on by themselves and
+  /// say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
 
   /// True once a run has completed in this app session — the OAG gate for the
   /// guide-camera card. A failed/cancelled run does not count.
@@ -60,7 +69,8 @@ class AutofocusLive {
     this.frame,
     this.frameSeq = 0,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
     this.focusedThisSession = false,
     this.hydrated = false,
     this.manualMarkSinceRun = false,
@@ -75,8 +85,10 @@ class AutofocusLive {
     Uint8List? frame,
     int? frameSeq,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
     bool clearFrame = false,
     bool? focusedThisSession,
     bool? hydrated,
@@ -89,7 +101,8 @@ class AutofocusLive {
     frame: clearFrame ? null : (frame ?? this.frame),
     frameSeq: clearFrame ? 0 : (frameSeq ?? this.frameSeq),
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
     focusedThisSession: focusedThisSession ?? this.focusedThisSession,
     hydrated: hydrated ?? this.hydrated,
     manualMarkSinceRun: manualMarkSinceRun ?? this.manualMarkSinceRun,
@@ -191,7 +204,10 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
     try {
       final run = await api.state();
       if (!ref.mounted || gen != _generation) return;
-      state = applyRunSnapshot(state, run).copyWith(clearError: true);
+      state = applyRunSnapshot(state, run).copyWith(
+        clearReadError: true,
+        clearActionError: run.isRunning != state.run.isRunning,
+      );
       if (run.hasFrame && run.frameSeq != state.frameSeq) {
         final frame = await api.fetchFrame();
         if (!ref.mounted || gen != _generation) return;
@@ -202,7 +218,7 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
       _armPoll(run.isRunning);
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(error: e);
+      state = state.copyWith(readError: e);
       _armPoll(state.run.isRunning);
     } finally {
       _refreshing = false;
@@ -216,12 +232,15 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
     _poll = Timer(_pollInterval, () => unawaited(refresh()));
   }
 
+  /// Its page opens: what was refused the last time is old news.
+  void pageOpened() => state = state.copyWith(clearActionError: true);
+
   /// Start a run (the focuser endpoint's job). The record flips to `running`
   /// on the next refresh.
   Future<void> start() async {
     final api = ref.read(autofocusApiProvider);
     if (api == null || state.busy) return;
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await api.start();
       if (!ref.mounted) return;
@@ -229,7 +248,7 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 
@@ -237,7 +256,7 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
   Future<void> cancel() async {
     final api = ref.read(autofocusApiProvider);
     if (api == null || state.busy) return;
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await api.cancel();
       if (!ref.mounted) return;
@@ -245,7 +264,7 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 

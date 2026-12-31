@@ -37,7 +37,17 @@ class BahtinovFocusLive {
   /// belongs to, null when it is a whole frame (nothing measured).
   final BahtinovOverlay? overlay;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// Start, Stop or a picked star did not get through. It stays until the next
+  /// command, or until the readout has started or ended since: the checks go on
+  /// by themselves and say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
+
   final bool finished;
 
   const BahtinovFocusLive({
@@ -46,7 +56,8 @@ class BahtinovFocusLive {
     this.frameSeq = 0,
     this.overlay,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
     this.finished = false,
   });
 
@@ -58,9 +69,11 @@ class BahtinovFocusLive {
     int? frameSeq,
     BahtinovOverlay? overlay,
     bool? busy,
-    Object? error,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
     bool? finished,
-    bool clearError = false,
+    bool clearActionError = false,
     bool clearFrame = false,
   }) =>
       BahtinovFocusLive(
@@ -69,7 +82,8 @@ class BahtinovFocusLive {
         frameSeq: clearFrame ? 0 : (frameSeq ?? this.frameSeq),
         overlay: clearFrame ? null : (overlay ?? this.overlay),
         busy: busy ?? this.busy,
-        error: clearError ? null : (error ?? this.error),
+        readError: clearReadError ? null : (readError ?? this.readError),
+        actionError: clearActionError ? null : (actionError ?? this.actionError),
         finished: finished ?? this.finished,
       );
 }
@@ -119,7 +133,11 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
       final status = await api.status();
       if (!ref.mounted || gen != _generation) return;
       _consecutiveErrors = 0;
-      state = state.copyWith(status: status, clearError: true);
+      state = state.copyWith(
+        status: status,
+        clearReadError: true,
+        clearActionError: status.active != state.status.active,
+      );
       // Against the frame's own sample, not the latest one: a sample whose
       // picture failed to render would otherwise re-fetch the same old frame
       // on every poll until a render succeeded.
@@ -137,7 +155,8 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
             frameSeq: frame.seq,
             overlay: latest != null && latest.seq == frame.seq ? latest.overlay : null,
             busy: state.busy,
-            error: state.error,
+            readError: state.readError,
+            actionError: state.actionError,
             finished: state.finished,
           );
         }
@@ -145,7 +164,7 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
       _consecutiveErrors++;
-      state = state.copyWith(error: e);
+      state = state.copyWith(readError: e);
     }
     _schedule();
   }
@@ -159,6 +178,9 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
     _timer = Timer(delay, () => unawaited(refresh()));
   }
 
+  /// Its page opens: what was refused the last time is old news.
+  void pageOpened() => state = state.copyWith(clearActionError: true);
+
   /// [exposureSec] null: the readout runs at the profile's autofocus exposure.
   Future<void> start({double? exposureSec}) async {
     final api = ref.read(bahtinovFocusApiProvider);
@@ -167,7 +189,7 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
     // result (and the mask-off confirmation) stays in view even with a
     // focuser connected, where the card would otherwise default to autofocus.
     ref.read(mainFocusMethodProvider.notifier).pick(MainFocusMethod.bahtinov);
-    state = state.copyWith(busy: true, finished: false, clearError: true, clearFrame: true);
+    state = state.copyWith(busy: true, finished: false, clearActionError: true, clearFrame: true);
     try {
       await api.start(exposureSec: exposureSec);
       if (!ref.mounted) return;
@@ -176,20 +198,20 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 
   Future<void> stop() async {
     final api = ref.read(bahtinovFocusApiProvider);
     if (api == null || state.busy) return;
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     _timer?.cancel();
     try {
       await api.stop();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(error: e);
+      state = state.copyWith(actionError: e);
     }
     if (!ref.mounted) return;
     state = state.copyWith(busy: false);
@@ -204,11 +226,11 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
     try {
       await api.pick(x: x, y: y);
       if (!ref.mounted) return;
-      state = state.copyWith(clearError: true);
+      state = state.copyWith(clearActionError: true);
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(error: e);
+      state = state.copyWith(actionError: e);
     }
   }
 
@@ -219,11 +241,11 @@ class BahtinovFocusNotifier extends Notifier<BahtinovFocusLive> {
     try {
       await api.clearPick();
       if (!ref.mounted) return;
-      state = state.copyWith(clearError: true);
+      state = state.copyWith(clearActionError: true);
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(error: e);
+      state = state.copyWith(actionError: e);
     }
   }
 

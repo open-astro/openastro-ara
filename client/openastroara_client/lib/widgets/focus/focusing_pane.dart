@@ -46,7 +46,11 @@ class _FocusingPaneState extends ConsumerState<FocusingPane>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(autofocusLiveProvider.notifier).refresh();
+      ref.read(autofocusLiveProvider.notifier)
+        ..pageOpened()
+        ..refresh();
+      ref.read(bahtinovFocusProvider.notifier).pageOpened();
+      ref.read(guideFocusProvider.notifier).pageOpened();
     });
   }
 

@@ -32,10 +32,20 @@ class FilterOffsetLive {
   final FilterOffsetCalibration? calibration;
   final Set<int>? picks;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// Start, Cancel, Save or Discard did not get through. It stays until the
+  /// next command, or until the calibration is somewhere else: the checks go on
+  /// by themselves and say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
+
   final bool saved;
 
-  const FilterOffsetLive({this.calibration, this.picks, this.busy = false, this.error, this.saved = false});
+  const FilterOffsetLive({this.calibration, this.picks, this.busy = false, this.readError, this.actionError, this.saved = false});
 
   static const idle = FilterOffsetLive();
 
@@ -46,14 +56,17 @@ class FilterOffsetLive {
     bool clearCalibration = false,
     Set<int>? picks,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
     bool? saved,
   }) => FilterOffsetLive(
     calibration: clearCalibration ? null : (calibration ?? this.calibration),
     picks: picks ?? this.picks,
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
     saved: saved ?? this.saved,
   );
 }
@@ -92,11 +105,16 @@ class FilterOffsetCalibrationNotifier extends Notifier<FilterOffsetLive> {
     try {
       final calibration = await api.calibration();
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(calibration: calibration, clearCalibration: calibration == null, clearError: true);
+      state = state.copyWith(
+        calibration: calibration,
+        clearCalibration: calibration == null,
+        clearReadError: true,
+        clearActionError: calibration?.state != state.calibration?.state,
+      );
       _armPoll(calibration?.isRunning ?? false);
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(error: e);
+      state = state.copyWith(readError: e);
       _armPoll(state.isRunning);
     } finally {
       _refreshing = false;
@@ -112,10 +130,13 @@ class FilterOffsetCalibrationNotifier extends Notifier<FilterOffsetLive> {
   /// The filters to measure this time (the panel passes the defaults first).
   void setPicks(Set<int> picks) => state = state.copyWith(picks: picks);
 
+  /// Its page opens: what was refused the last time is old news.
+  void pageOpened() => state = state.copyWith(clearActionError: true);
+
   Future<void> _act(Future<void> Function(FilterOffsetCalibrationApi api) action, {bool saved = false}) async {
     final api = ref.read(filterOffsetCalibrationApiProvider);
     if (api == null || state.busy) return;
-    state = state.copyWith(busy: true, clearError: true, saved: false);
+    state = state.copyWith(busy: true, clearActionError: true, saved: false);
     try {
       await action(api);
       if (!ref.mounted) return;
@@ -123,7 +144,7 @@ class FilterOffsetCalibrationNotifier extends Notifier<FilterOffsetLive> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
     }
   }
 

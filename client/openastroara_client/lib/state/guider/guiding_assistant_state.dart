@@ -58,25 +58,39 @@ class GuidingAssistantState {
   final GuidingAssistantStatus status;
   final bool loaded;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// Start or Accept did not get through. It stays until the next command, or
+  /// until a run has started or ended since: the checks go on by themselves and
+  /// say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
+
   const GuidingAssistantState({
     this.status = GuidingAssistantStatus.disconnected,
     this.loaded = false,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
   });
 
   GuidingAssistantState copyWith({
     GuidingAssistantStatus? status,
     bool? loaded,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
   }) => GuidingAssistantState(
     status: status ?? this.status,
     loaded: loaded ?? this.loaded,
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
   );
 }
 
@@ -113,10 +127,15 @@ class GuidingAssistantNotifier extends Notifier<GuidingAssistantState> {
       if (status.isRunning) {
         ref.read(guidingAssistantAppliedProvider.notifier).clear();
       }
-      state = state.copyWith(status: status, loaded: true, clearError: true);
+      state = state.copyWith(
+        status: status,
+        loaded: true,
+        clearReadError: true,
+        clearActionError: status.isRunning != state.status.isRunning,
+      );
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(loaded: true, error: e);
+      state = state.copyWith(loaded: true, readError: e);
     }
     _schedule();
   }
@@ -138,7 +157,7 @@ class GuidingAssistantNotifier extends Notifier<GuidingAssistantState> {
     // and show the old state (idle right after Start) or re-arm the idle timer.
     _generation++;
     _timer?.cancel();
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       final status = await op(api);
       if (!ref.mounted) return;
@@ -146,7 +165,7 @@ class GuidingAssistantNotifier extends Notifier<GuidingAssistantState> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
       // The timer was cancelled above; a refused action (Stop on a run that
       // just finished, a Start that timed out client-side) must not end the
       // polling, or the guider's real state never reaches the screen.

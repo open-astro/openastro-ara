@@ -477,7 +477,7 @@ void main() {
     await tester.pump();
     final done = plot();
     expect(done.height, lessThan(start.height), reason: 'weak fit');
-    live.state = AutofocusLive(run: weak, error: StateError(List.filled(60, 'the star field drifted').join(' ')));
+    live.state = AutofocusLive(run: weak, actionError: StateError(List.filled(60, 'the star field drifted').join(' ')));
     await tester.pump();
     expect(plot(), done, reason: 'error');
   });
@@ -546,7 +546,7 @@ void main() {
 
     testWidgets('is never cut, and the chart stays', (tester) async {
       final (_, live) = await _pump(tester, focuser: _focuser());
-      live.state = AutofocusLive(run: AutofocusRun.idle, error: StateError(long));
+      live.state = AutofocusLive(run: AutofocusRun.idle, actionError: StateError(long));
       await tester.pump();
       expect(tester.renderObject<RenderParagraph>(find.text(long)).didExceedMaxLines, isFalse);
       expect(tester.takeException(), isNull);
@@ -555,7 +555,7 @@ void main() {
 
     testWidgets('over a weak fit takes the warning\'s room, so nothing overflows', (tester) async {
       final (_, live) = await _pump(tester, focuser: _focuser());
-      live.state = AutofocusLive(run: weak, error: StateError(long));
+      live.state = AutofocusLive(run: weak, actionError: StateError(long));
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('simple-focus-weak-fit')), findsNothing);
@@ -916,10 +916,11 @@ void main() {
         bool measuredWheel = false,
         AutofocusRun run = AutofocusRun.idle,
         bool reading = false,
+        bool refusedBahtinov = false,
         Object? error,
         Locale? locale,
         Widget child = const SimpleFocusPanel()}) async {
-      final o = _Offsets(FilterOffsetLive(calibration: calibration, saved: saved, error: error));
+      final o = _Offsets(FilterOffsetLive(calibration: calibration, saved: saved, actionError: error));
       _c = ProviderContainer(overrides: [
         focuserProvider.overrideWith(() => _Focuser(_focuser())),
         autofocusLiveProvider.overrideWith(() => _Live(AutofocusLive(run: run))),
@@ -930,6 +931,7 @@ void main() {
         if (camera) cameraStatusProvider.overrideWith(_Camera.new),
         if (plan) sequenceRunStateProvider.overrideWith(_PlanRunning.new),
         if (reading) bahtinovFocusProvider.overrideWith(_Reading.new),
+        if (refusedBahtinov) bahtinovFocusProvider.overrideWith(_RefusedBahtinov.new),
       ]);
       addTearDown(_c.dispose);
       await _c.read(focuserProvider.future);
@@ -992,18 +994,24 @@ void main() {
     testWidgets("a start that the rig refused says why in the app's language (#1847)", (tester) async {
       const locale = Locale('pt', 'BR');
       final request = RequestOptions();
-      await offsets(tester,
-          locale: locale,
-          error: DioException(
-            requestOptions: request,
-            response: Response(requestOptions: request, statusCode: 409, data: const {
-              'title': 'Another routine is running',
-              'reason': 'another-routine-running',
-              'routine': 'live_view',
-              'detail': 'THE DAEMON SENTENCE',
-            }),
-          ));
+      final o = await offsets(tester, locale: locale);
+      o.refuse(DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 409, data: const {
+          'title': 'Another routine is running',
+          'reason': 'another-routine-running',
+          'routine': 'live_view',
+          'detail': 'THE DAEMON SENTENCE',
+        }),
+      ));
+      await tester.pump();
       expect(find.text(lookupAppLocalizations(locale).refusalAnotherRoutineRunning('live_view')), findsOneWidget);
+    });
+
+    testWidgets('the Focus panel opens without what was refused the last time (#2491)', (tester) async {
+      final o = await offsets(tester, error: 'refused', refusedBahtinov: true);
+      expect(o.state.actionError, isNull);
+      expect(_c.read(bahtinovFocusProvider).actionError, isNull);
     });
 
     testWidgets('Offsets says it needs a motorised wheel', (tester) async {
@@ -1119,6 +1127,13 @@ final _doneJson = <String, dynamic>{
 };
 final _done = FilterOffsetCalibration.fromJson(_doneJson);
 
+class _RefusedBahtinov extends BahtinovFocusNotifier {
+  @override
+  BahtinovFocusLive build() => const BahtinovFocusLive(actionError: 'refused');
+  @override
+  Future<void> refresh() async {}
+}
+
 class _Offsets extends FilterOffsetCalibrationNotifier {
   _Offsets(this.initial);
   final FilterOffsetLive initial;
@@ -1126,6 +1141,7 @@ class _Offsets extends FilterOffsetCalibrationNotifier {
   int cancels = 0, saves = 0, discards = 0;
   @override
   FilterOffsetLive build() => initial;
+  void refuse(Object why) => state = state.copyWith(actionError: why);
   @override
   Future<void> refresh() async {}
   @override

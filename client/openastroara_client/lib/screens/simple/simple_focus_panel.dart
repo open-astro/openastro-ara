@@ -462,6 +462,19 @@ class SimpleFocusPanel extends ConsumerStatefulWidget {
 }
 
 class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
+  @override
+  void initState() {
+    super.initState();
+    // Not autofocus: the Focuser's window starts it too, and the reason of a
+    // refusal shows here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(bahtinovFocusProvider.notifier).pageOpened();
+      ref.read(guideFocusProvider.notifier).pageOpened();
+      ref.read(filterOffsetCalibrationProvider.notifier).pageOpened();
+    });
+  }
+
   /// Sideways, the two tools under the Focus tools row.
   bool _tools = false;
   final _lastTool = GlobalKey();

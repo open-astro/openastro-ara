@@ -7,6 +7,8 @@ library;
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/foundation.dart' show listEquals;
 
+import 'imaging_run_body.dart' show kCalibrationBlockName, kEndFlatsBlockName;
+
 String? _str(dynamic v) => v is String ? v : null;
 int _int(dynamic v) => v is int ? v : (v is num ? v.toInt() : 0);
 int? _intOrNull(dynamic v) => v is int ? v : (v is num ? v.toInt() : null);
@@ -448,6 +450,11 @@ class SequenceRunStateInfo {
   /// Calibration block); null between two, in the run's own start and end
   /// steps, or from an older daemon.
   final String? currentBlockName;
+
+  /// The flats, bias and darks are in hand: no target.
+  bool get inCalibrationBlock =>
+      currentBlockName == kEndFlatsBlockName ||
+      currentBlockName == kCalibrationBlockName;
 
   /// #1875 — the frames done over all the plan's rows: when it or
   /// [currentBlockName] changes, the plan is worth reading again.

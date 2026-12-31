@@ -1184,10 +1184,14 @@ class _ToolButton extends StatelessWidget {
 /// (default), [Re-center + refocus], and [Just resume]; dismissing the dialog
 /// cancels (no resume — the user backed out). Public: the tab's keyboard
 /// shortcuts (⌘R / Space on a paused run) drive the same path as the button.
+/// Flats, bias and darks have no target, so they just go on.
 /// The daemon skips the refinement gracefully when the run moved past the
 /// paused target or no plate solver is configured, so offering it is always safe.
 Future<void> promptAndResumeSequence(BuildContext context, ProviderReader read) async {
-  final choice = await askResume(context);
+  final choice =
+      read(sequenceRunStateProvider).value?.inCalibrationBlock ?? false
+      ? (false, false)
+      : await askResume(context);
   if (choice == null || !context.mounted) return; // dismissed — user backed out
   // #2168 — settings changed during the pause join the run first, so Resume
   // without Save still uses them. A refusal keeps the run paused (with the

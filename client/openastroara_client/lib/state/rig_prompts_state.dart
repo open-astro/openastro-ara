@@ -514,11 +514,26 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   /// The run that waits for the person now, also when they closed its Prompt.
   RigPrompt? get waiting => _waiting;
 
-  /// The person came back from the page a [RigPromptKind.turnCamera] opened,
-  /// and the run still waits: a tap on a button closed the pill.
+  /// The person came back from the page a [RigPromptKind.turnCamera] opened, or
+  /// an answer was refused: a tap on a button closed the pill. Asks again if the
+  /// rig still waits for the answer.
   void askAgain(RigPrompt prompt) {
-    if (prompt == _waiting) _raise(prompt);
+    if (!ref.mounted) return;
+    final waits = prompt.kind == RigPromptKind.capStillOn
+        ? ref.read(guiderStatusProvider).value?.asksIfCapIsOn == true
+        : prompt == _waiting;
+    if (waits) _raise(prompt);
   }
+
+  /// The run of [prompt] waits in its flats, bias and darks, which have no
+  /// target: a Resume has nothing to center on again.
+  bool hasNoTarget(RigPrompt prompt) => [
+    ref.read(simpleCalibrationRunStateProvider).value,
+    ref.read(sequenceRunStateProvider).value,
+    _unpicked,
+  ].nonNulls.any(
+    (run) => run.sequenceId == prompt.sequenceId && run.inCalibrationBlock,
+  );
 
   Future<void> _readUnpicked(String id) async {
     SequenceRunStateInfo? info;

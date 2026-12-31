@@ -220,7 +220,9 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
   }
 
   Future<void> _resume(RigPrompt prompt) async {
-    final choice = await askResume(context);
+    final choice = ref.read(rigPromptsProvider.notifier).hasNoTarget(prompt)
+        ? (false, false)
+        : await askResume(context);
     if (choice == null || !mounted) return;
     await _do(
       prompt,

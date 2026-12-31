@@ -79,6 +79,14 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   late RotationAssistNotifier _assist;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _assist.pageOpened();
+    });
+  }
+
+  @override
   void dispose() {
     // What was started here stops here: in Simple Mode nothing else shows it.
     if (_inSheet) unawaited(_assist.stopOwnLoop());

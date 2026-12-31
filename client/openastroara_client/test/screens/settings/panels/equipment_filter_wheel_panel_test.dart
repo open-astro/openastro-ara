@@ -123,6 +123,7 @@ class _Offsets extends FilterOffsetCalibrationNotifier {
   final calls = <String>[];
   @override
   FilterOffsetLive build() => initial;
+  void refuse(Object why) => state = state.copyWith(actionError: why);
   @override
   Future<void> refresh() async {}
   @override
@@ -266,8 +267,19 @@ void main() {
         'detail': 'THE DAEMON SENTENCE',
       }),
     );
-    await _pump(tester, _status(), offsets: _Offsets(FilterOffsetLive(error: refused)), locale: locale);
+    final offsets = _Offsets();
+    await _pump(tester, _status(), offsets: offsets, locale: locale);
+    offsets.refuse(refused);
+    await tester.pump();
     expect(find.text(lookupAppLocalizations(locale).refusalFocuserNotConnected), findsOneWidget);
+  });
+
+  testWidgets('the page of the filter wheel opens without what was refused the last time (#2491)', (tester) async {
+    final offsets = _Offsets(const FilterOffsetLive(actionError: 'refused', readError: 'no answer'));
+    await _pump(tester, _status(), offsets: offsets);
+    await tester.pump();
+    expect(offsets.state.actionError, isNull);
+    expect(offsets.state.readError, 'no answer');
   });
 
   testWidgets('a finished offset calibration lists each filter and offers Save and Discard', (tester) async {

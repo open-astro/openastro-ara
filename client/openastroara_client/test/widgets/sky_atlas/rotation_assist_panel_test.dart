@@ -84,6 +84,17 @@ void main() {
     ),
   );
 
+  testWidgets('opens without what was refused the last time (#2491)', (
+    tester,
+  ) async {
+    final (stub, _) = await _pump(
+      tester,
+      const RotationAssistLive(actionError: 'refused'),
+    );
+    await tester.pump();
+    expect(stub.state.actionError, isNull);
+  });
+
   testWidgets('shows the framed target and its planned angle', (tester) async {
     await _pump(tester, idleWithDefault);
     expect(find.text('NGC 7000'), findsOneWidget);
