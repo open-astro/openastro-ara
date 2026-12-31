@@ -710,7 +710,7 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
     final blocker = watchMountHoldBlocker(ref, context.l10n, widget.status);
     final rate = blocker == null ? _rate : null;
     // Locked while held (a plan started, the mount parked): stop at once.
-    if (rate == null && _hold.held != null) {
+    if (rate == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _hold.release());
     }
     return Column(
@@ -780,11 +780,9 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
   Widget _directionPad(double? rate) {
     Widget pad(IconData icon, String direction) => _HoldButton(
       icon: icon,
-      held: _hold.held == direction,
-      onDown: rate == null ? null : () => _press(direction, rate),
-      onUp: () {
-        if (_hold.held == direction) _hold.release();
-      },
+      hold: _hold,
+      direction: direction,
+      onPress: rate == null ? null : () => _press(direction, rate),
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -850,34 +848,34 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
   }
 }
 
-/// One arrow: [onDown] on touch, [onUp] when the touch ends however it ends.
+/// One arrow, drawn; [MountArrow] says when a press starts and ends.
 class _HoldButton extends StatelessWidget {
   final IconData icon;
-  final bool held;
+  final MountHold hold;
+  final String direction;
 
   /// Null: the arrow is off.
-  final VoidCallback? onDown;
-  final VoidCallback onUp;
+  final VoidCallback? onPress;
   const _HoldButton({
     required this.icon,
-    required this.held,
-    required this.onDown,
-    required this.onUp,
+    required this.hold,
+    required this.direction,
+    required this.onPress,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(4),
-      child: Listener(
-        onPointerDown: (_) => onDown?.call(),
-        onPointerUp: (_) => onUp(),
-        onPointerCancel: (_) => onUp(),
+      child: MountArrow(
+        hold: hold,
+        direction: direction,
+        onPress: onPress,
         child: Container(
           width: 52,
           height: 52,
           decoration: BoxDecoration(
-            color: held
+            color: hold.held == direction
                 ? AraColors.accentBusy.withValues(alpha: 0.25)
                 : AraColors.bgPanel,
             border: Border.all(color: AraColors.border),
@@ -885,7 +883,7 @@ class _HoldButton extends StatelessWidget {
           ),
           child: Icon(
             icon,
-            color: onDown != null ? null : AraColors.textDisabled,
+            color: onPress != null ? null : AraColors.textDisabled,
           ),
         ),
       ),

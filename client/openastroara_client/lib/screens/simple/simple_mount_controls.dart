@@ -246,8 +246,8 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
     _showKeyRing();
     if (e is KeyDownEvent) {
       _press(dir);
-    } else if (e is KeyUpEvent && _hold.held == dir) {
-      _hold.release();
+    } else if (e is KeyUpEvent) {
+      _hold.letGo(dir);
     }
     return KeyEventResult.handled;
   }
@@ -285,13 +285,10 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
       size: cellSize,
       label: label,
       semantics: semantics,
-      held: _hold.held == dir,
+      arrow: (_hold, dir),
       small: dir.length == 2,
       plain: sideways,
       onDown: off ? null : () => _press(dir),
-      onUp: () {
-        if (_hold.held == dir) _hold.release();
-      },
     );
     final n = l10n.padNorth,
         s = l10n.padSouth,
@@ -322,7 +319,6 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
               color: AraColors.textPrimary,
             ),
             onDown: widget.onHome,
-            onUp: () {},
           )
         else
           _PadCell(
@@ -337,7 +333,6 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
               child: const FittedBox(child: SimpleStopSquare()),
             ),
             onDown: _hold.stopAll,
-            onUp: () {},
           ),
         cell('e', e, l10n.padMoveEast),
       ],
@@ -465,9 +460,8 @@ class _PadCell extends StatelessWidget {
     required this.label,
     required this.semantics,
     required this.onDown,
-    required this.onUp,
     required this.size,
-    this.held = false,
+    this.arrow,
     this.small = false,
     this.plain = false,
     this.glyph,
@@ -493,9 +487,15 @@ class _PadCell extends StatelessWidget {
   final Widget? glyph;
   final String semantics;
   final VoidCallback? onDown;
-  final VoidCallback onUp;
-  final bool held;
+
+  /// The direction this cell holds; null for the centre.
+  final (MountHold, String)? arrow;
   final bool small;
+
+  bool get held => switch (arrow) {
+    (final hold, final dir) => hold.held == dir,
+    null => false,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -516,20 +516,32 @@ class _PadCell extends StatelessWidget {
         ? null
         : () {
             onDown!();
-            Future<void>.delayed(const Duration(milliseconds: 500), onUp);
+            if (arrow case (final hold, final dir)) {
+              Future<void>.delayed(
+                const Duration(milliseconds: 500),
+                () => hold.letGo(dir),
+              );
+            }
           },
     child: Opacity(
       opacity: onDown == null ? 0.35 : 1,
       // A tap, for Home: it loses the touch to a slide off or a scroll, so a
-      // swipe that starts on it sends nothing. Directions and Stop act on touch.
+      // swipe that starts on it sends nothing. A direction is held, and Stop
+      // acts on touch.
       child: onRelease
           ? GestureDetector(onTap: onDown, child: _face())
-          : Listener(
-              onPointerDown: onDown == null ? null : (_) => onDown!(),
-              onPointerUp: (_) => onUp(),
-              onPointerCancel: (_) => onUp(),
-              child: _face(),
-            ),
+          : switch (arrow) {
+              (final hold, final dir) => MountArrow(
+                hold: hold,
+                direction: dir,
+                onPress: onDown,
+                child: _face(),
+              ),
+              null => Listener(
+                onPointerDown: onDown == null ? null : (_) => onDown!(),
+                child: _face(),
+              ),
+            },
     ),
   );
 

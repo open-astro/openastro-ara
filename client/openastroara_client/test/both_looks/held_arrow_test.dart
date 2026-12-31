@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
+import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import 'fake_rig.dart';
@@ -95,7 +97,66 @@ void main() {
       await finger.up();
       await closeLook(tester, container);
     });
+
+    testWidgets('${look.title}: a swipe that starts on a mount arrow moves '
+        'nothing', (tester) async {
+      final rig = FakeRig(_idle);
+      final container = await showLook(tester, look, rig);
+      expect(await follow(tester, look, way), isNull);
+      final finger = await tester.startGesture(
+        tester.getCenter(arrow.hitTestable().first),
+      );
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await finger.moveBy(const Offset(0, -12));
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      await finger.up();
+      await settle(tester);
+      expect(rig.told, isNot(contains(_moveAxis)));
+      await closeLook(tester, container);
+    });
+
+    testWidgets('${look.title}: a finger that moves away from a held mount '
+        'arrow stops the mount before it lifts', (tester) async {
+      final rig = FakeRig(_idle);
+      final container = await showLook(tester, look, rig);
+      final finger = await hold(tester, rig);
+      expect((rig.sent[_moveAxis]! as Map)['rate'], isNot(0));
+
+      await finger.moveBy(const Offset(0, -80));
+      await settle(tester);
+      await expectStill(tester, rig);
+
+      await finger.up();
+      await closeLook(tester, container);
+    });
   }
+
+  testWidgets('a phone turned under a held mount arrow never leaves the mount '
+      'moving', (tester) async {
+    final rig = FakeRig(_idle);
+    final container = await showLook(tester, Look.phone, rig);
+    container.read(selectedSettingsPanelProvider.notifier).select('eq.mount');
+    container.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
+    await settle(tester);
+    final arrow = find.byKey(const Key('simple-mount-pad-n'));
+    await tester.ensureVisible(arrow);
+    await tester.pump();
+    final finger = await tester.startGesture(tester.getCenter(arrow));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((rig.sent[_moveAxis]! as Map)['rate'], isNot(0));
+
+    tester.view.physicalSize = tester.view.physicalSize.flipped;
+    await settle(tester);
+    await finger.up();
+    await settle(tester);
+    expect((rig.sent[_moveAxis]! as Map)['rate'], 0);
+    rig.told.clear();
+    await tester.pump(const Duration(seconds: 2));
+    expect(rig.told, isNot(contains(_moveAxis)));
+    await closeLook(tester, container);
+  });
 
   testWidgets(
     'the pad\'s Stop lets a held arrow go before it stops the mount',

@@ -4000,5 +4000,6 @@
   "planTurnTo": "girar câmera até {angle}°",
   "planFramingByHand": "{framing} · girar à mão",
   "runStartTurns": "Nenhum rotador está conectado. O Ara pausa nestes alvos se a câmera estiver em outro ângulo: {targets}.",
-  "refusalCameraTurnNotAsked": "O plano não está mais esperando a câmera ser girada."
+  "refusalCameraTurnNotAsked": "O plano não está mais esperando a câmera ser girada.",
+  "targetPreviewHoldToAim": "segure e arraste para apontar"
 }

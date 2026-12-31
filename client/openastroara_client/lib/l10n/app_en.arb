@@ -15658,5 +15658,7 @@
   "runStartTurns": "No rotator is connected. Ara pauses at these targets if the camera is at another angle: {targets}.",
   "@runStartTurns": {"description": "Start dialog of Standard; {targets} is a list such as M 31 (35°), M 33 (120°)", "placeholders": {"targets": {"type": "String"}}},
   "refusalCameraTurnNotAsked": "The plan no longer waits for the camera to be turned.",
-  "@refusalCameraTurnNotAsked": {"description": "The person pressed cameraTurnKeep, and the run had gone on"}
+  "@refusalCameraTurnNotAsked": {"description": "The person pressed cameraTurnKeep, and the run had gone on"},
+  "targetPreviewHoldToAim": "hold, then drag to aim",
+  "@targetPreviewHoldToAim": {"description": "Under the sky picture of a target in Plan it, after its width; also the hint for a screen reader. A finger aims the camera frame with a long press, then a drag"}
 }

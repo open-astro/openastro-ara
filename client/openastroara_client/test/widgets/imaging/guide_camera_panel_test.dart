@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -433,6 +434,44 @@ void main() {
       expect(find.text('Multi-star'), findsOneWidget);
     },
   );
+
+  testWidgets('a tap on the picture picks a star, and a screen reader finds nothing there to tap (#2465)', (t) async {
+    final handle = t.ensureSemantics();
+    final fake = _FakeLive(_looping());
+    await _pumpPanel(t, fake);
+    final picture = t.getRect(find.byType(GuideCameraView));
+
+    // Every node under the picture's middle: where a double tap would land.
+    final there = <SemanticsNode>[];
+    void walk(SemanticsNode node, Matrix4 at) {
+      final here = node.transform == null ? at : at.multiplied(node.transform!);
+      final box = MatrixUtils.transformRect(here, node.rect);
+      if (picture.contains(box.center)) there.add(node);
+      node.visitChildren((child) {
+        walk(child, here);
+        return true;
+      });
+    }
+
+    // The root is in physical pixels.
+    final scale = 1 / t.view.devicePixelRatio;
+    walk(t.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!, Matrix4.diagonal3Values(scale, scale, 1));
+    expect(
+      [
+        for (final n in there)
+          if (n.getSemanticsData() case final d
+              when d.hasAction(SemanticsAction.tap) || d.flagsCollection.isImage)
+            d,
+      ],
+      isEmpty,
+    );
+    expect(fake.calls, isEmpty);
+
+    await t.tapAt(picture.center);
+    await t.pump();
+    expect(fake.calls.single, startsWith('select '));
+    handle.dispose();
+  });
 
   testWidgets('the multi-star chip is disabled while guiding', (t) async {
     final fake = _FakeLive(

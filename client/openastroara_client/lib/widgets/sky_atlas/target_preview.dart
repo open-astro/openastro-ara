@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,8 +37,9 @@ class TargetPreview extends ConsumerWidget {
   final MosaicGrid mosaic;
 
   /// Where the frame is aimed: tangent-plane offset from the object in
-  /// arcmin (+east, +north). Drag the preview to change it via [onAim];
-  /// without [onAim] the frame stays on the object.
+  /// arcmin (+east, +north). Drag the preview to change it via [onAim], by
+  /// finger after a long press (#2465); without [onAim] the frame stays on the
+  /// object.
   final (double, double) aimOffsetArcmin;
   final ValueChanged<(double, double)>? onAim;
   const TargetPreview({
@@ -70,6 +72,7 @@ class TargetPreview extends ConsumerWidget {
     final preview = ref.watch(targetPreviewProvider(_key));
     final fieldDeg = _fieldDeg;
     final label = '${object.name} preview, ${fieldDeg.toStringAsFixed(1)}° field';
+    final canAim = onAim != null && frameFovArcmin != null;
     final Widget tile = preview.when(
       loading: () => const Center(
         child: SizedBox(
@@ -78,9 +81,9 @@ class TargetPreview extends ConsumerWidget {
           child: AdaptiveProgressIndicator(strokeWidth: 2),
         ),
       ),
-      error: (_, _) => const _NoPreview(),
+      error: (_, _) => _NoPreview(aims: canAim),
       data: (bytes) => bytes == null
-          ? const _NoPreview()
+          ? _NoPreview(aims: canAim)
           : Image.memory(
               bytes,
               fit: BoxFit.cover,
@@ -89,11 +92,10 @@ class TargetPreview extends ConsumerWidget {
             ),
     );
     final bytes = preview.hasValue ? preview.value : null;
-    final canAim = onAim != null && frameFovArcmin != null;
     return Semantics(
       label: label,
       button: bytes != null,
-      hint: canAim ? 'Drag to aim the frame' : null,
+      hint: canAim ? context.l10n.targetPreviewHoldToAim : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
         onTap: bytes != null ? () => _enlarge(context, bytes) : null,
@@ -101,20 +103,12 @@ class TargetPreview extends ConsumerWidget {
           final pxPerArcmin = constraints.maxWidth / (fieldDeg * 60);
           // Dragging moves the FRAME across the fixed field: screen right is
           // west (east-left survey), screen down is south, so both axes
-          // invert into the +east/+north tangent-plane offset. Axis-specific
-          // recognisers (not a pan): inside the dialog's scroll view a pan
-          // loses the arena to the scroll and the card just scrolls.
-          return GestureDetector(
-            onVerticalDragUpdate: canAim
+          // invert into the +east/+north tangent-plane offset.
+          return _AimDrag(
+            onDrag: canAim
                 ? (d) => onAim!((
-                      aimOffsetArcmin.$1,
-                      aimOffsetArcmin.$2 - d.delta.dy / pxPerArcmin,
-                    ))
-                : null,
-            onHorizontalDragUpdate: canAim
-                ? (d) => onAim!((
-                      aimOffsetArcmin.$1 - d.delta.dx / pxPerArcmin,
-                      aimOffsetArcmin.$2,
+                      aimOffsetArcmin.$1 - d.dx / pxPerArcmin,
+                      aimOffsetArcmin.$2 - d.dy / pxPerArcmin,
                     ))
                 : null,
             child: ClipRRect(
@@ -144,7 +138,7 @@ class TargetPreview extends ConsumerWidget {
                     bottom: 4,
                     child: Text(
                       '${fieldDeg.toStringAsFixed(1)}° across · DSS2'
-                      '${canAim ? ' · drag to aim' : ''}',
+                      '${canAim ? ' · ${context.l10n.targetPreviewHoldToAim}' : ''}',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             color: AraColors.onImageTextQuiet,
                             shadows: const [
@@ -218,6 +212,52 @@ class TargetPreview extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Tells [onDrag] how far each drag over [child] moved. A mouse drags at once;
+/// a finger after a long press, so that its swipe scrolls the page (#2465).
+class _AimDrag extends StatefulWidget {
+  const _AimDrag({required this.onDrag, required this.child});
+
+  /// Null: no drag, every touch is the page's.
+  final ValueChanged<Offset>? onDrag;
+  final Widget child;
+
+  @override
+  State<_AimDrag> createState() => _AimDragState();
+}
+
+class _AimDragState extends State<_AimDrag> {
+  static const _mouse = {PointerDeviceKind.mouse};
+  static final _touch = PointerDeviceKind.values.toSet().difference(_mouse);
+
+  /// How far the finger was from its long press.
+  Offset _from = Offset.zero;
+
+  @override
+  Widget build(BuildContext context) {
+    final onDrag = widget.onDrag;
+    if (onDrag == null) return widget.child;
+    return GestureDetector(
+      supportedDevices: _touch,
+      onLongPressStart: (_) {
+        _from = Offset.zero;
+        Feedback.forLongPress(context);
+      },
+      onLongPressMoveUpdate: (d) {
+        onDrag(d.localOffsetFromOrigin - _from);
+        _from = d.localOffsetFromOrigin;
+      },
+      // Axis-specific recognisers (not a pan): inside a scroll view that a
+      // mouse drags too, a pan loses the arena and the page just scrolls.
+      child: GestureDetector(
+        supportedDevices: _mouse,
+        onVerticalDragUpdate: (d) => onDrag(d.delta),
+        onHorizontalDragUpdate: (d) => onDrag(d.delta),
+        child: widget.child,
       ),
     );
   }
@@ -327,10 +367,14 @@ class SurveyThumb extends StatelessWidget {
 }
 
 class _NoPreview extends StatelessWidget {
-  const _NoPreview();
+  const _NoPreview({required this.aims});
+
+  /// A long press aims the frame, so a tap shows the reason.
+  final bool aims;
 
   @override
   Widget build(BuildContext context) => Tooltip(
+        triggerMode: aims ? TooltipTriggerMode.tap : null,
         message:
             'No preview cached — connect to the internet once to fetch it',
         child: Center(

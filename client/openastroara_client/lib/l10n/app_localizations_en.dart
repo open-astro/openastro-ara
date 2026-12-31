@@ -15030,4 +15030,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get refusalCameraTurnNotAsked =>
       'The plan no longer waits for the camera to be turned.';
+
+  @override
+  String get targetPreviewHoldToAim => 'hold, then drag to aim';
 }
