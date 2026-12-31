@@ -11,6 +11,7 @@ import 'app_locale_state.dart';
 import 'equipment/mount_state.dart';
 import 'equipment/rotator_state.dart';
 import 'guider/guider_state.dart';
+import 'guider/guiding_assistant_state.dart';
 import 'guider/guiding_tune_state.dart';
 import 'polar_align/polar_align_state.dart';
 import 'polar_align/polar_aligner_state.dart';
@@ -28,6 +29,7 @@ enum StopOf {
   polarAligner(SimpleStatusOrigin.polarAligner),
   guiding(SimpleStatusOrigin.guide),
   guidingStep(SimpleStatusOrigin.guide),
+  guidingAssistant(SimpleStatusOrigin.guide),
   rotator(SimpleStatusOrigin.rotator);
 
   const StopOf(this.origin);
@@ -42,6 +44,7 @@ enum StopOf {
     polarAligner => l.stopFailedPolarAligner,
     guiding => l.stopFailedGuiding,
     guidingStep => l.stopFailedGuidingStep,
+    guidingAssistant => l.stopFailedGuidingAssistant,
     rotator => l.stopFailedRotator,
   };
 }
@@ -128,6 +131,12 @@ class StopNotifier extends Notifier<void> {
   Future<bool> guidingStep() => send(
     StopOf.guidingStep,
     () => _through(guidingTuneApiProvider, (api) => api.stop()),
+  );
+
+  /// Ends the Guiding Assistant, whose backlash test moves the mount.
+  Future<bool> guidingAssistant() => send(
+    StopOf.guidingAssistant,
+    () => _through(guidingAssistantApiProvider, (api) => api.stop()),
   );
 
   Future<bool> rotator() =>

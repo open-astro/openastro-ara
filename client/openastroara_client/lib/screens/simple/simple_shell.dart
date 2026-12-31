@@ -157,6 +157,7 @@ import '../album/sky_album_screen.dart';
 import '../../state/sky_atlas/dso_catalog_state.dart'
     show bundledCatalogProvider;
 import '../../state/album/album_art.dart';
+import '../../state/simple_stop_key_state.dart';
 import 'simple_devices_empty.dart';
 import 'simple_plan_panel.dart';
 import 'simple_preview_panel.dart';
@@ -164,6 +165,7 @@ import 'simple_rig_card.dart';
 import 'simple_sky_goto.dart';
 import 'simple_wallpaper.dart';
 import '../../widgets/equipment/mount_home_question.dart';
+import 'simple_mount_moving.dart';
 
 /// Inset from the frame edge and between panels.
 const double kSimpleInset = 16;
@@ -395,6 +397,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       if (_rigAddress.text.isNotEmpty) _rigCardOpen = true;
     });
     _runAsks.askHome = mountHomeAsk(context, MountHomeAction.plan);
+    FocusManager.instance.addEarlyKeyEventHandler(_stopKey);
+    // Manual, so a page over the shell does not pause it: that key asks it.
+    ref.listenManual(sequenceRunStateProvider, (_, _) {});
     // Coming from the other look, or after a restart: the Sky Map over a frame
     // that is there already, and the Settings page or device window.
     final place = ref.read(lastPlaceProvider).takeArrival();
@@ -510,6 +515,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       (_) => nav.detach(_goFromPage),
     );
     _runAsks.askHome = null;
+    FocusManager.instance.removeEarlyKeyEventHandler(_stopKey);
     _skyWait?.cancel();
     _publishOnTop(false);
     WidgetsBinding.instance.addPostFrameCallback((_) => _messages.dismissQuestions());
@@ -746,9 +752,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// Set while a jump to the Settings tab is turned back (see build).
   bool _restoringTab = false;
 
-  /// ⌘. / Ctrl+.: the showing Screen decides (only Queue stops its run).
-  void _stopRun() =>
-      SimpleScreen.of(ref.read(simpleShowingProvider)).onStopShortcut(context, ref);
+  /// ⌘. / Ctrl+. twice stops a run from everywhere: over a page or a dialog the
+  /// keyboard is not in this shell, so it hears the keys before the focus does.
+  KeyEventResult _stopKey(KeyEvent event) =>
+      SimpleStopKey.pressed(event) &&
+          ref.read(simpleStopKeyProvider.notifier).press()
+      ? KeyEventResult.handled
+      : KeyEventResult.ignored;
 
   SimpleModeScreen? _lastShown;
 
@@ -2382,6 +2392,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
               onDevices: _showDevices,
             ),
             const SimpleMountHomePill(),
+            const SimpleMountMovingPill(),
             ShellListeners(
               quiet: true,
               child: CallbackShortcuts(
@@ -2404,13 +2415,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                     control: true,
                   ): () =>
                       _toggle(_Popover.search),
-                  // Hold-to-stop for keyboards: ⌘. / Ctrl+. twice stops a run.
-                  const SingleActivator(LogicalKeyboardKey.period, meta: true):
-                      _stopRun,
-                  const SingleActivator(
-                    LogicalKeyboardKey.period,
-                    control: true,
-                  ): _stopRun,
                 },
                 child: Focus(
                   canRequestFocus: false,

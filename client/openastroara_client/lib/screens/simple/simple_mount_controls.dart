@@ -29,6 +29,7 @@ import '../../util/apparent_place.dart';
 import '../../util/friendly_error.dart';
 import '../../util/slew_rates.dart';
 import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/stops_mount.dart';
 import '../../widgets/status_indicator.dart' show StatusBlink;
 import 'phone_sheet.dart';
 import 'sideways_rows.dart';
@@ -320,7 +321,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
             onDown: widget.onHome,
           )
         else
-          _PadCell(
+          StopsMount(child: _PadCell(
             key: const Key('simple-mount-pad-stop'),
             size: cellSize,
             plain: sideways,
@@ -332,7 +333,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
               child: const FittedBox(child: SimpleStopSquare()),
             ),
             onDown: _hold.stopAll,
-          ),
+          )),
         cell('e', e, l10n.padMoveEast),
       ],
       [

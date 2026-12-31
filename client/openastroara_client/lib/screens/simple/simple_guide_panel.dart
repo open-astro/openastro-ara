@@ -1149,10 +1149,10 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
             semantics: measuring
                 ? l10n.guideStopAssistant
                 : l10n.guideRunAssistant,
-            onPressed: assistant.busy
-                ? null
-                : measuring
+            onPressed: measuring
                 ? notifier.stop
+                : assistant.busy
+                ? null
                 : canRun && !guiding && !_preparing && calibrated
                 ? _runAssistant
                 : null,

@@ -29,6 +29,10 @@ enum SimpleMessageKind {
   /// Grey dot; stays until ×, and never opens or leads by itself: something to
   /// know at any time (a newer version of the app).
   news,
+
+  /// Blue ring; stays, always first, for as long as the gear moves, and has no
+  /// ×. Its button is that move's Stop, also on the folded line.
+  moving,
 }
 
 /// How long a result pill stays.
@@ -223,7 +227,8 @@ class SimpleMessage {
     SimpleMessageKind.question => true,
     SimpleMessageKind.result ||
     SimpleMessageKind.refused ||
-    SimpleMessageKind.news => false,
+    SimpleMessageKind.news ||
+    SimpleMessageKind.moving => false,
   };
 
   SimpleMessage _raisedAt(int raised) => SimpleMessage(
@@ -258,7 +263,7 @@ final simpleShellOnTopProvider =
       SimpleShellOnTopNotifier.new,
     );
 
-/// The pills showing, newest first.
+/// The pills showing, newest first, after a move that can be stopped.
 class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
   var _next = 0;
 
@@ -303,7 +308,7 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
         newest: () => isNewest(id),
       )..start();
     }
-    state = [
+    state = _movingFirst([
       SimpleMessage(
         id: id,
         kind: kind,
@@ -317,20 +322,26 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
         bothLooks: bothLooks,
       ),
       ...state,
-    ];
+    ]);
     return id;
   }
+
+  static List<SimpleMessage> _movingFirst(List<SimpleMessage> messages) => [
+    for (final first in [true, false])
+      for (final m in messages)
+        if ((m.kind == SimpleMessageKind.moving) == first) m,
+  ];
 
   /// Asked again by a tap while it still shows: first in the list, and on a
   /// phone it opens again if it was folded away.
   void raise(int id) {
     final asked = state.where((m) => m.id == id).firstOrNull;
     if (asked == null) return;
-    state = [
+    state = _movingFirst([
       asked._raisedAt(_next++),
       for (final m in state)
         if (m.id != id) m,
-    ];
+    ]);
   }
 
   /// Drops every question: their buttons belong to the shell that asked.
@@ -349,6 +360,7 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     // rig's notices goes when the module that raised it says so.
     if (message.kind != SimpleMessageKind.warning &&
         message.kind != SimpleMessageKind.news &&
+        message.kind != SimpleMessageKind.moving &&
         !message.fromRig) {
       dismiss(message.id);
     }

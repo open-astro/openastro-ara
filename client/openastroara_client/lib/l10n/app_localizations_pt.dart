@@ -10436,7 +10436,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get refusalPolarAlignMovingMount =>
-      'Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.';
+      'Polar alignment is using the mount. Stop polar alignment first. While the mount moves, you can also tap Stop Mount.';
 
   @override
   String polarAlignStoppedFromOutside(String by) {
@@ -15041,6 +15041,16 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get stopFailedRotator =>
       'The stop failed. The rotator may still turn.';
+
+  @override
+  String get stopFailedGuidingAssistant =>
+      'The stop failed. The Guiding Assistant may still move the mount.';
+
+  @override
+  String get mountMovingPill => 'The mount is moving';
+
+  @override
+  String get mountMovingStop => 'Stop mount';
 
   @override
   String get stopNotSent => 'It was not sent: Ara is not connected to a rig.';
@@ -25589,7 +25599,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalPolarAlignMovingMount =>
-      'O alinhamento polar está usando a montagem. Pare o alinhamento polar primeiro, ou toque em Parar montagem.';
+      'O alinhamento polar está usando a montagem. Pare o alinhamento polar primeiro. Enquanto a montagem se move, você também pode tocar em Parar montagem.';
 
   @override
   String polarAlignStoppedFromOutside(String by) {
@@ -30243,6 +30253,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get stopFailedRotator =>
       'A parada falhou. O rotador ainda pode girar.';
+
+  @override
+  String get stopFailedGuidingAssistant =>
+      'A parada falhou. O Assistente de Guiagem ainda pode mover a montagem.';
+
+  @override
+  String get mountMovingPill => 'A montagem está se movendo';
+
+  @override
+  String get mountMovingStop => 'Parar montagem';
 
   @override
   String get stopNotSent =>

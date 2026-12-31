@@ -23,6 +23,7 @@ import '../imaging/guiding_strip.dart'
 import '../../state/guider/live_guiding_state.dart';
 import '../../state/simple_messages_state.dart' show SimpleStatusOrigin;
 import '../../state/guider/guider_live_state.dart';
+import '../equipment/stops_mount.dart';
 import 'guide_darks_view.dart' show GuideScopeCapNote, guideDarksMissingNow, showGuideDarksDialog;
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
@@ -471,7 +472,7 @@ class _Running extends ConsumerWidget {
                 label: Text(l10n.gsGuideCamera),
               ),
             // It stops a mount that moves.
-            FilledButton(
+            StopsMount(child: FilledButton(
               key: const Key('guiding-step-stop'),
               style: FilledButton.styleFrom(
                 minimumSize: GuidingStepCard.minTap,
@@ -480,7 +481,7 @@ class _Running extends ConsumerWidget {
               ),
               onPressed: ref.read(guidingTuneProvider.notifier).stop,
               child: Text(l10n.gsStop),
-            ),
+            )),
           ],
         ),
     ];

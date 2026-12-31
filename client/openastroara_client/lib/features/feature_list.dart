@@ -112,6 +112,8 @@ const pageHolders = {
 /// here as old name: new name, and takes its gaps along.
 const renamedFeatures = <String, String>{
   'Switch between Simple and Full': 'Switch between Simple and Standard',
+  'STOP MOUNT banner, then resume, skip, end or verify position':
+      'After a stop of the mount: resume, skip, end or verify position',
 };
 
 /// One the app no longer has goes here as name: reason.
@@ -524,14 +526,27 @@ const features = <Feature>[
     ),
   ),
   Feature(
-    'STOP MOUNT banner, then resume, skip, end or verify position',
+    'Stop a mount that moves by itself with one tap, from every screen',
+    simple: ByItself(
+      'the mount moves',
+      provenBy: 'test/both_looks/stop_from_every_screen_test.dart',
+      test: r'Simple on $shape: over $screen, a mount that moves has a Stop mount that works with one tap',
+    ),
+    full: ByItself(
+      'the mount moves',
+      provenBy: 'test/both_looks/stop_from_every_screen_test.dart',
+      test: 'Standard: a mount that moves has its Stop Mount button, and no second one',
+    ),
+  ),
+  Feature(
+    'After a stop of the mount: resume, skip, end or verify position',
     simple: ByItself(
       'a stop pauses the plan',
       provenBy: 'test/screens/simple/simple_plan_panel_test.dart',
       test: 'after a mount stop, Verify position shows where the mount points and moves nothing',
     ),
     full: ByItself(
-      'the mount moves during a run',
+      'a stop pauses the plan',
       provenBy: 'test/widgets/stop_mount_overlay_test.dart',
       test: 'slew_aborted closes the overlay and opens the modal',
     ),

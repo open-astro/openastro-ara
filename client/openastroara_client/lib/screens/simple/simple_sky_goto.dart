@@ -10,6 +10,7 @@ import '../../state/sky_atlas/sky_goto_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/stops_mount.dart';
 import 'phone_sheet.dart';
 import 'simple_plan_panel.dart' show SimpleTargetPicture, simpleTargetStatus;
 
@@ -188,7 +189,7 @@ class _PhoneSkyPickState extends ConsumerState<PhoneSkyPick> {
           title: l10n.skyGoToGoing(selection.name),
           child: PhoneSheetBody(
             key: const Key('simple-sky-goto-going'),
-            foot: FilledButton(
+            foot: StopsMount(child: FilledButton(
               key: const Key('simple-sky-goto-stop'),
               style: low(PhoneFoot.quiet).copyWith(
                 foregroundColor: const WidgetStatePropertyAll(
@@ -200,7 +201,7 @@ class _PhoneSkyPickState extends ConsumerState<PhoneSkyPick> {
               ),
               onPressed: notifier.stop,
               child: Text(l10n.skyGoToStop),
-            ),
+            )),
             children: [
               if (sideways)
                 PhoneGroup(

@@ -12370,7 +12370,7 @@
   "@refusalPolarAlignMountParked": {"description": "Refusal (polar-align-mount-parked): polar alignment was started on a parked mount; it never unparks the mount itself"},
   "refusalPolarAlignNotHome": "The mount is not at Home. Send it Home first, then start polar alignment.",
   "@refusalPolarAlignNotHome": {"description": "Refusal (polar-align-not-home): polar alignment was started on a mount that can find Home by itself and does not report being at Home; every run starts from Home"},
-  "refusalPolarAlignMovingMount": "Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.",
+  "refusalPolarAlignMovingMount": "Polar alignment is using the mount. Stop polar alignment first. While the mount moves, you can also tap Stop Mount.",
   "@refusalPolarAlignMovingMount": {"description": "Refusal (polar-align-moving-mount, #2066): a GoTo, Center, Home or Park was refused because polar alignment holds the mount for its whole run (its turns, solves and adjust loop); a direction-pad move only while it turns the RA motor; Stop Mount ends polar alignment too"},
   "polarAlignStoppedFromOutside": "{by, select, user_request{The mount was stopped from outside polar alignment (Stop Mount). Polar alignment ended. Start again when ready.} emergency_stop{Emergency Stop stopped the mount. Polar alignment ended. Start again when ready.} watchdog{The meridian-flip watchdog stopped the mount. Polar alignment ended. Check the mount, then start again.} park{The mount was parked from outside polar alignment. Polar alignment ended. Unpark it and start again when ready.} findhome{The mount was sent Home from outside polar alignment. Polar alignment ended. Start again when ready.} pad_stop{The mount was stopped from the direction pad. Polar alignment ended. Start again when ready.} fault_reaction{The equipment-fault reaction stopped the mount (its park was refused because the mount's position is unverified). Polar alignment ended. Check the rig before you start again.} pose_unverified{The safety reaction stopped the mount (conditions turned unsafe, and the park was refused because the mount's position is unverified). Polar alignment ended. Check the rig before you start again.} other{The mount was stopped from outside polar alignment. Polar alignment ended. Start again when ready.}}",
   "@polarAlignStoppedFromOutside": {
@@ -15644,6 +15644,12 @@
   "@stopFailedGuidingStep": {"description": "As stopFailedMount, for the Stop of the Guiding step (the check that slews, calibrates and measures)"},
   "stopFailedRotator": "The stop failed. The rotator may still turn.",
   "@stopFailedRotator": {"description": "As stopFailedMount, for the Stop of the rotator"},
+  "stopFailedGuidingAssistant": "The stop failed. The Guiding Assistant may still move the mount.",
+  "@stopFailedGuidingAssistant": {"description": "As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount"},
+  "mountMovingPill": "The mount is moving",
+  "@mountMovingPill": {"description": "Simple Mode message while the mount slews by itself (a plan, a park), with the button mountMovingStop"},
+  "mountMovingStop": "Stop mount",
+  "@mountMovingStop": {"description": "Simple Mode, button of mountMovingPill: one press stops the mount. Other texts name it Stop Mount, as Standard Mode's stopMountButton"},
   "stopNotSent": "It was not sent: Ara is not connected to a rig.",
   "@stopNotSent": {"description": "Why a stop failed (under stopFailedMount and its like), when Ara knows no rig; with a known rig it is estopNotReached"}
 }

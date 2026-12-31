@@ -46,6 +46,7 @@ import 'simple_shell.dart'
 import '../../state/simple_messages_state.dart';
 import '../../state/stop_state.dart';
 import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/stops_mount.dart';
 
 Duration _exposure(PolarAlignSettings s) =>
     Duration(milliseconds: (s.exposureSeconds * 1000).round());
@@ -98,7 +99,7 @@ class SimplePolarShutter extends ConsumerWidget {
       if (failure != null) notify(failure!, error: true, snackBarRed: false);
     }
 
-    return SimpleShutterButton(
+    return StopsMount(now: active || goingHome, child: SimpleShutterButton(
       start: true,
       running: active || goingHome,
       label: active || goingHome ? l10n.polarStop : l10n.polarStart,
@@ -126,7 +127,7 @@ class SimplePolarShutter extends ConsumerWidget {
               }
             }
           : null,
-    );
+    ));
   }
 }
 
@@ -783,7 +784,11 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         return RoutineBody(
           key: ValueKey(step),
                     fromTop: motorsFirst,
-          quiet: [quiet(const Key('simple-polar-stop'), l10n.polarStop, stop)],
+          quiet: [
+            StopsMount(
+              child: quiet(const Key('simple-polar-stop'), l10n.polarStop, stop),
+            ),
+          ],
           children: (_) => stacked([
             ...steps,
             if (motorsFirst) ?motorsHere,
