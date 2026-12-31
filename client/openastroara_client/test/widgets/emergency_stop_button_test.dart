@@ -25,6 +25,7 @@ import 'package:openastroara/theme/ara_theme.dart';
 import 'package:openastroara/screens/simple/simple_preview_panel.dart'
     show SimpleShutterButton, SimpleStatusPill;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
+import 'package:openastroara/widgets/page_with_stop.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
@@ -140,7 +141,10 @@ void main() {
           // The app's own theme: its onError is black, not the default white.
           // araTheme is built once at load, so the platform is set per test.
           theme: araTheme.copyWith(platform: defaultTargetPlatform),
-          home: Scaffold(
+          // Standard Mode's message stands over the bar that has the button.
+          home: !simpleMode && !pills && !statusLines
+              ? PageOverBar(bar: button, child: const Scaffold())
+              : Scaffold(
             body: pills
                 // The pill the stop's message lands in, as Simple Mode shows it.
                 ? Column(children: [const SizedBox(width: 420, child: SimpleMessagePills(maxHeight: 600)), button])
@@ -490,49 +494,19 @@ void main() {
       });
     }
 
-    testWidgets('Standard: its button can be read, and the failure still goes by itself after 10 s', (tester) async {
+    testWidgets('Standard: its button can be read', (tester) async {
       await pumpButton(tester);
       fake.error = Exception('connection refused');
       await stop(tester, simple: false);
-      expect(find.text('Send again'), findsOneWidget);
-      final button = tester
-          .widget<TextButton>(find.descendant(of: find.byType(SnackBarAction), matching: find.byType(TextButton)))
-          .style!;
-      final bar = tester
-          .widgetList<Material>(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)))
-          .first
+      final again = find.widgetWithText(TextButton, 'Send again');
+      final words = tester
+          .widget<RichText>(find.descendant(of: again, matching: find.byType(RichText)))
+          .text
+          .style!
           .color!;
-      final fill = Color.alphaBlend(button.backgroundColor?.resolve({}) ?? Colors.transparent, bar);
-      final (a, b) = (fill.computeLuminance(), button.foregroundColor!.resolve({})!.computeLuminance());
+      final bar = tester.widget<Material>(find.ancestor(of: again, matching: find.byType(Material)).at(0)).color!;
+      final (a, b) = (bar.computeLuminance(), words.computeLuminance());
       expect((math.max(a, b) + 0.05) / (math.min(a, b) + 0.05), greaterThanOrEqualTo(4.5));
-      await tester.pump(const Duration(seconds: 10));
-      await tester.pumpAndSettle();
-      expect(find.text('Send again'), findsNothing);
-    });
-
-    testWidgets('Standard: a new stop also takes away an old failure that still waits behind another snack bar', (
-      tester,
-    ) async {
-      await pumpButton(tester);
-      ScaffoldMessenger.of(tester.element(find.byType(EmergencyStopButton))).showSnackBar(
-        const SnackBar(content: Text('Frame saved'), duration: Duration(seconds: 30)),
-      );
-      await tester.pumpAndSettle();
-      fake.error = Exception('connection refused');
-      await stop(tester, simple: false);
-      expect(find.text('Frame saved'), findsOneWidget);
-      expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing, reason: 'it waits its turn');
-      fake
-        ..error = null
-        ..result = worked;
-      await stop(tester, simple: false);
-      expect(fake.calls, 2);
-      // The first one's time is up: the failure's turn, which is over.
-      await tester.pump(const Duration(seconds: 30));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing);
-      expect(find.text('Send again'), findsNothing);
-      expect(find.textContaining('Emergency stop executed'), findsOneWidget);
     });
 
     for (final (what, answer) in const [

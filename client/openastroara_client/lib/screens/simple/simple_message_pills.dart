@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,11 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/simple_monitor_state.dart' show monitorShowingProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/reduce_motion.dart';
 import 'simple_preview_panel.dart' show SimpleTapTarget, kSimpleText;
-import 'simple_shell.dart' show kSimpleInset, simpleFrost;
+import 'simple_shell.dart' show kSimpleInset, simpleFrost, simpleTheme;
 import 'simple_status_card.dart' show SimpleCardHairline, NoIntrinsicWidth;
 
 /// A pill's height when its words take one line (two lines grow it).
@@ -130,13 +130,13 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
 
   // An error fades after a while on screen (user, 2026-11-04: not a sticky
   // pill); the timers live with the pills, so none outlives the screen.
-  final _fades = <int, Timer>{};
+  final _fades = <int, MessageTime>{};
 
   void _fadeErrors(List<SimpleMessage> messages) {
     final ids = {for (final m in messages) m.id};
     _fades.removeWhere((id, t) {
       if (ids.contains(id)) return false;
-      t.cancel();
+      t.stop();
       return true;
     });
     for (final m in messages) {
@@ -145,20 +145,24 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
           _fades.containsKey(m.id)) {
         continue;
       }
-      _fades[m.id] = Timer(
+      _fades[m.id] = MessageTime(
         kSimpleErrorLife,
-        () => ref.read(simpleMessagesProvider.notifier).dismiss(m.id),
-      );
+        over: () => ref.read(simpleMessagesProvider.notifier).dismiss(m.id),
+        newest: () => ref.read(simpleMessagesProvider.notifier).isNewest(m.id),
+      )..start();
     }
   }
 
   @override
   void dispose() {
     for (final t in _fades.values) {
-      t.cancel();
+      t.stop();
     }
     super.dispose();
   }
+
+  MessageTime? _timeOf(SimpleMessage m) =>
+      _fades[m.id] ?? ref.read(simpleMessagesProvider.notifier).timeOf(m.id);
 
   @override
   Widget build(BuildContext context) {
@@ -173,6 +177,7 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
                 child: _Pill(
                   key: ValueKey(messages.first.id),
                   message: messages.first,
+                  time: _timeOf(messages.first),
                   side: true,
                   onMore: () {},
                   onOpen: messages.first.origin == null || widget.onOpen == null
@@ -230,6 +235,7 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
             inCard: inCard,
             side: widget.side,
             message: m,
+            time: _timeOf(m),
             more: inline && m == shown.first ? more : null,
             onMore: toggle,
             onOpen: m.origin == null || widget.onOpen == null
@@ -274,6 +280,60 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Standard Mode's messages that wait until they are read (a stop that
+/// failed), newest first, over the bar that has Emergency Stop. They take room
+/// of their own, so they cover neither the button nor the page, and a snackbar
+/// comes up above them.
+class StandardWaitingMessages extends ConsumerWidget {
+  const StandardWaitingMessages({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final messages = [
+      for (final m in ref.watch(simpleMessagesProvider))
+        if (m.bothLooks) m,
+    ];
+    // Monitor's top line has the message.
+    if (messages.isEmpty || ref.watch(monitorShowingProvider)) {
+      return const SizedBox.shrink();
+    }
+    final height = MediaQuery.sizeOf(context).height;
+    return Theme(
+      data: simpleTheme(Theme.of(context)),
+      child: Material(
+        color: AraColors.bgPanel,
+        shape: Border(
+          top: BorderSide(
+            color: _colours(messages.first.kind).$2 ?? AraColors.border,
+          ),
+        ),
+        child: ConstrainedBox(
+          // The page keeps most of its room: more than this scrolls.
+          constraints: BoxConstraints(maxHeight: height * 0.3),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, m) in messages.indexed) ...[
+                  if (i > 0) const SimpleCardHairline(),
+                  _Pill(
+                    key: ValueKey(m.id),
+                    inCard: true,
+                    side: true,
+                    wordsHeight: height * 0.2,
+                    message: m,
+                    onMore: () {},
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -331,13 +391,17 @@ double simpleMessagesWholeWidth(
                   Theme.of(context).textTheme.labelLarge ?? kSimpleText,
                 ) +
                 36) +
-      (_closes(m) ? 48 : 16);
+      (_closes(context, m) ? 48 : 16);
 }
 
 const _detailStyle = TextStyle(fontSize: AraFontSize.simpleUnit);
 
-bool _closes(SimpleMessage m) =>
-    m.kind == SimpleMessageKind.error || _staysUntilClosed(m);
+bool _closes(BuildContext context, SimpleMessage m) =>
+    m.kind == SimpleMessageKind.error ||
+    _staysUntilClosed(m) ||
+    // With a screen reader on a result does not go by itself.
+    (m.kind != SimpleMessageKind.question &&
+        MediaQuery.accessibleNavigationOf(context));
 
 /// Its action is help, not an answer: only × closes it.
 bool _staysUntilClosed(SimpleMessage m) =>
@@ -446,14 +510,23 @@ class _Pill extends ConsumerWidget {
   const _Pill({
     super.key,
     required this.message,
+    this.time,
     this.more,
     required this.onMore,
     this.onOpen,
     this.inCard = false,
     this.side = false,
+    this.wordsHeight,
   });
 
   final SimpleMessage message;
+
+  /// Across the window ([StandardWaitingMessages]): always one row, with its
+  /// button in sight, for higher words than this scroll.
+  final double? wordsHeight;
+
+  /// The time it has left; null when it stays.
+  final MessageTime? time;
 
   /// On a phone held sideways ([SimpleMessagePills.side]).
   final bool side;
@@ -490,6 +563,7 @@ class _Pill extends ConsumerWidget {
         side &&
         _short(m) &&
         !(inCard &&
+            wordsHeight == null &&
             stopFailed &&
             MediaQuery.textScalerOf(context).scale(1) > 1.3);
     final stacked =
@@ -510,7 +584,9 @@ class _Pill extends ConsumerWidget {
     )..layout();
     final firstLineCentre = 14 + line.height / 2;
     line.dispose();
-    return Semantics(
+    return HoldsTime(
+      time: time,
+      child: Semantics(
       // Read out as it appears.
       liveRegion: true,
       container: true,
@@ -558,7 +634,9 @@ class _Pill extends ConsumerWidget {
                         ? const EdgeInsets.symmetric(vertical: 2)
                         : EdgeInsets.only(top: stacked ? 14 : 6, bottom: 6),
                     child: row
-                        ? Column(
+                        ? _Scrolls(
+                            height: wordsHeight,
+                            child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(m.title, style: kSimpleText),
@@ -573,6 +651,7 @@ class _Pill extends ConsumerWidget {
                                   ),
                                 ),
                             ],
+                          ),
                           )
                         : Text.rich(
                       TextSpan(
@@ -646,7 +725,7 @@ class _Pill extends ConsumerWidget {
                     onPressed: () => _answer(notifier, 0),
                     child: Text(m.actions.first.label),
                   ),
-                if (_closes(m))
+                if (_closes(context, m))
                   Padding(
                     padding: EdgeInsets.only(
                       top: stacked ? math.max(0, firstLineCentre - 24) : 0,
@@ -674,24 +753,16 @@ class _Pill extends ConsumerWidget {
             // A result's time left, as a line along its foot.
             if ((m.kind == SimpleMessageKind.result ||
                     m.kind == SimpleMessageKind.refused) &&
-                !reduced)
+                !reduced &&
+                time != null &&
+                !MediaQuery.accessibleNavigationOf(context))
               Positioned(
                 left: 0,
                 right: 14,
                 bottom: 4,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 1, end: 0),
-                  duration: kSimpleResultLife,
-                  builder: (_, v, _) => Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: v,
-                      child: Container(
-                        height: 2,
-                        color: dot.withValues(alpha: 0.6),
-                      ),
-                    ),
-                  ),
+                child: _TimeLeft(
+                  time: time!,
+                  color: dot.withValues(alpha: 0.6),
                 ),
               ),
           ],
@@ -699,16 +770,79 @@ class _Pill extends ConsumerWidget {
       ),
       ),
       ),
+      ),
     );
   }
 
-  void _answer(SimpleMessagesNotifier notifier, int i) {
-    // One of the rig's notices goes when the module that raised it says so.
-    if (!_staysUntilClosed(message) && !message.fromRig) {
-      notifier.dismiss(message.id);
-    }
-    message.actions[i].onPressed();
+  void _answer(SimpleMessagesNotifier notifier, int i) =>
+      notifier.answer(message, message.actions[i]);
+}
+
+/// [child], scrolling when it is higher than [height]; null: whole.
+class _Scrolls extends StatelessWidget {
+  const _Scrolls({required this.height, required this.child});
+
+  final double? height;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => switch (height) {
+    null => child,
+    final height => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: height),
+      child: SingleChildScrollView(child: child),
+    ),
+  };
+}
+
+/// The time a message has left, as a line that runs out. It stands still while
+/// the message is held.
+class _TimeLeft extends StatefulWidget {
+  const _TimeLeft({required this.time, required this.color});
+
+  final MessageTime time;
+  final Color color;
+
+  @override
+  State<_TimeLeft> createState() => _TimeLeftState();
+}
+
+class _TimeLeftState extends State<_TimeLeft>
+    with SingleTickerProviderStateMixin {
+  late final _left = AnimationController(
+    vsync: this,
+    duration: widget.time.life,
+    value: 1,
+  );
+
+  void _run() => widget.time.held.value ? _left.stop() : _left.reverse();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.time.held.addListener(_run);
+    _run();
   }
+
+  @override
+  void dispose() {
+    widget.time.held.removeListener(_run);
+    _left.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _left,
+    builder: (_, _) => Align(
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        key: const Key('simple-message-time-left'),
+        widthFactor: _left.value,
+        child: Container(height: 2, color: widget.color),
+      ),
+    ),
+  );
 }
 
 /// A question's answers under its words: one row across the pill's width

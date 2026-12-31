@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
 import '../screens/simple/phone_page.dart';
+import '../screens/simple/simple_message_pills.dart'
+    show StandardWaitingMessages;
 import '../state/simple_mode_state.dart';
 import '../state/simple_preflight_state.dart' show SimplePage;
 import '../theme/ara_colors.dart';
@@ -69,7 +71,8 @@ class PageWithStop extends ConsumerWidget {
 }
 
 /// [child] (a Scaffold) with [bar] under it, not in it: the page's snackbars
-/// come up above the bar, and an on-screen keyboard lifts it.
+/// come up above the bar, and an on-screen keyboard lifts it. The messages that
+/// wait to be read stand between them.
 class PageOverBar extends StatelessWidget {
   const PageOverBar({super.key, required this.child, required this.bar});
 
@@ -94,6 +97,11 @@ class PageOverBar extends StatelessWidget {
                   child: child,
                 ),
               ),
+            ),
+            const SafeArea(
+              top: false,
+              bottom: false,
+              child: StandardWaitingMessages(),
             ),
             SafeArea(top: false, child: bar),
           ],

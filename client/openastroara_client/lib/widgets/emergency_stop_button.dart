@@ -32,7 +32,7 @@ export '../state/alarm/local_emergency_stop_state.dart'
 /// the running sequence, stops the mount where it is with tracking off (never a park),
 /// halts the rotator, aborts the in-flight exposure, stops the guide-camera focus loop,
 /// the Bahtinov readout, autofocus and polar alignment, stops guiding, switches the
-/// flat panel light off and the camera's cooler off. The snackbar
+/// flat panel light off and the camera's cooler off. The message
 /// reports honestly what each rung did (a dead mount says so instead of
 /// pretending it stopped). Letting go early sends nothing. Keyboard and
 /// screen-reader activation can't hold, so they get the confirm dialog
@@ -441,12 +441,9 @@ Future<void> _send(
       unawaited(container.read(cameraStatusProvider.notifier).refresh());
     }
     final failed = result.failedRungs.isNotEmpty;
-    // A rung that failed keeps its pill up until it is read.
     final clear = notify(
       _summarize(l10n, result, failuresFirst: failuresFirst),
       error: failed,
-      snackBarRed: false,
-      snackBarDuration: const Duration(seconds: 10),
       // Red when a rung failed; else amber, done but the rig needs a look.
       // Either way it waits to be read (user, 2026-11-04).
       warning: true,
@@ -458,8 +455,6 @@ Future<void> _send(
     clearFailure = notify(
       l10n.estopFailed(friendlyError(l10n, e, action: l10n.estopActionReach)),
       error: true,
-      snackBarRed: false,
-      snackBarDuration: const Duration(seconds: 10),
       // The stop did NOT happen: it waits to be read (ALP-5016).
       sticky: true,
       action: sendAgain,
@@ -491,8 +486,6 @@ Future<void> _notReached(
     clearFailure = notify(
       l10n.estopFailed(l10n.estopNotReached(last.name)),
       error: true,
-      snackBarRed: false,
-      snackBarDuration: const Duration(seconds: 10),
       sticky: true,
       action: SimpleMessageAction(
         l10n.estopSendAgain,

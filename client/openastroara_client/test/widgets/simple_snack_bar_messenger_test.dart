@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -263,5 +264,112 @@ void main() {
     final label = tester.widget<RichText>(find.descendant(of: later, matching: find.byType(RichText)).first);
     expect(label.text.style!.color, AraColors.linkText);
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  group('in Standard Mode', () {
+    const plain = SnackBar(content: Text('Saved it'));
+    const error = SnackBar(content: Text("Couldn't save"));
+
+    Future<void> show(WidgetTester tester, BuildContext page, SnackBar bar) async {
+      ScaffoldMessenger.of(page).showSnackBar(bar);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> wait(WidgetTester tester, int seconds) async {
+      await tester.pump(Duration(seconds: seconds));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (what, bar, seconds) in [
+      ('a plain result', plain, 4),
+      ('an error', error, 20),
+      (
+        'a red one',
+        const SnackBar(content: Text('Busy'), backgroundColor: AraColors.accentError),
+        20,
+      ),
+      (
+        'one with a button',
+        SnackBar(
+          content: const Text('Deleted'),
+          action: SnackBarAction(label: 'Undo', onPressed: () {}),
+        ),
+        20,
+      ),
+    ]) {
+      testWidgets('$what stays $seconds s', (tester) async {
+        final (_, page) = await _pump(tester, simple: false);
+        await show(tester, page, bar);
+        await wait(tester, seconds - 1);
+        expect(find.byType(SnackBar), findsOneWidget);
+        await wait(tester, 2);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+    }
+
+    for (final words in ["Couldn't save", 'The mount is parked']) {
+      testWidgets('an error keeps a newer message waiting for 4 s, no longer: $words', (tester) async {
+        final (_, page) = await _pump(tester, simple: false);
+        userNotifier(page)(words, error: true, snackBarRed: false);
+        await tester.pumpAndSettle();
+        await show(tester, page, plain);
+        await wait(tester, 2);
+        expect(find.text(words), findsOneWidget);
+        await wait(tester, 2);
+        expect(find.text(words), findsNothing);
+        expect(find.text('Saved it'), findsOneWidget);
+      });
+    }
+
+    testWidgets('an error closes on its close button', (tester) async {
+      final (_, page) = await _pump(tester, simple: false);
+      await show(tester, page, error);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the time stands still under the pointer, and goes on after it', (tester) async {
+      final (_, page) = await _pump(tester, simple: false);
+      await show(tester, page, plain);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.text('Saved it')));
+      await wait(tester, 60);
+      expect(find.text('Saved it'), findsOneWidget);
+      await mouse.moveTo(const Offset(5, 5));
+      await wait(tester, 5);
+      expect(find.text('Saved it'), findsNothing);
+      await mouse.removePointer();
+    });
+
+    testWidgets('the time stands still while the focus is on its button', (tester) async {
+      final (_, page) = await _pump(tester, simple: false);
+      await show(tester, page, error);
+      Focus.of(tester.element(find.byIcon(Icons.close))).requestFocus();
+      await wait(tester, 60);
+      expect(find.text("Couldn't save"), findsOneWidget);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await wait(tester, 21);
+      expect(find.text("Couldn't save"), findsNothing);
+    });
+
+    testWidgets('with a screen reader on it stays until it is closed, or a newer one waits', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final (_, page) = await _pump(tester, simple: false);
+      await show(tester, page, plain);
+      await wait(tester, 60);
+      expect(find.text('Saved it'), findsOneWidget);
+      await show(tester, page, error);
+      await wait(tester, 1);
+      expect(find.text('Saved it'), findsNothing);
+      expect(find.text("Couldn't save"), findsOneWidget);
+      await wait(tester, 60);
+      expect(find.text("Couldn't save"), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 }

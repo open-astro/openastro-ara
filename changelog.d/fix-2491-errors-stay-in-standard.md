@@ -1,0 +1,5 @@
+### Fixed (messages)
+- **A failed Emergency Stop stays on screen in Standard Mode** (#2491): the message that a stop failed, did not reach the rig or left a step undone closed after 10 seconds, together with its Send again. It now stays in a strip above the bar with Emergency Stop until you close it or send a new stop. It shows at once, beside other messages, and covers neither the button nor the page.
+- **It also stays when you switch look** (#2491): a stop's message from Simple Mode is still there in Standard Mode, with Send again, and the other way round.
+- **Errors stay long enough to read in Standard Mode** (#2491): an error, or a message with a button, stays 20 seconds instead of 4 and has a close button. When a newer message waits behind it, it goes after 4 seconds, as before. Plain results stay as long as before.
+- **Messages wait while you read them** (#2491): in both looks the time stands still while the pointer or the keyboard focus is on a message. With a screen reader on, a message stays until you close it or a newer one comes.

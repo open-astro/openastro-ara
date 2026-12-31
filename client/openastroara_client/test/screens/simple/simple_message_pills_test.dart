@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,7 +124,7 @@ void main() {
     final c = await _pump(tester);
     c.read(simpleMessagesProvider.notifier).show(SimpleMessageKind.warning, 'Emergency stop: mount parked');
     await tester.pump();
-    expect(find.byType(TweenAnimationBuilder<double>), findsNothing, reason: 'no countdown for a pill that stays');
+    expect(find.byKey(const Key('simple-message-time-left')), findsNothing, reason: 'no countdown for a pill that stays');
     final box = tester.widget<Container>(find.byKey(const Key('simple-message-0'))).decoration! as BoxDecoration;
     expect((box.border! as Border).top.color, AraColors.accentWarning);
     await tester.pump(kSimpleResultLife * 3);
@@ -309,6 +310,76 @@ void main() {
     await tester.pump();
     expect(full.read(simpleMessagesProvider), isEmpty);
     expect(find.text("Couldn't move: Focuser is busy"), findsOneWidget);
+  });
+
+  testWidgets('userNotifier: an error whose words do not say so stays 20 s in the full UI too', (tester) async {
+    await _pump(tester, simple: false);
+    userNotifier(tester.element(find.byKey(const Key('notify'))))('The mount is parked', error: true, snackBarRed: false);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 19));
+    await tester.pumpAndSettle();
+    expect(find.text('The mount is parked'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('The mount is parked'), findsNothing);
+  });
+
+  for (final (what, kind, life) in const [
+    ('a result', SimpleMessageKind.result, kSimpleResultLife),
+    ('an error', SimpleMessageKind.error, kSimpleErrorLife),
+  ]) {
+    testWidgets('the time of $what stands still under the pointer, and goes on after it', (tester) async {
+      final c = await _pump(tester);
+      c.read(simpleMessagesProvider.notifier).show(kind, 'Saved');
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(find.text('Saved')));
+      await tester.pump(life * 3);
+      expect(find.text('Saved'), findsOneWidget);
+      if (kind == SimpleMessageKind.result) {
+        final line = tester.widget<FractionallySizedBox>(find.byKey(const Key('simple-message-time-left')));
+        expect(line.widthFactor, greaterThan(0.9), reason: 'the line stands still too');
+      }
+      await mouse.moveTo(const Offset(780, 580));
+      await tester.pump(life - const Duration(seconds: 2));
+      expect(find.text('Saved'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Saved'), findsNothing);
+      await mouse.removePointer();
+    });
+
+    testWidgets('with a screen reader on $what stays until × or a newer message', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final c = await _pump(tester);
+      final n = c.read(simpleMessagesProvider.notifier)..show(kind, 'one');
+      await tester.pump();
+      await tester.pump(life * 3);
+      expect(find.text('one'), findsOneWidget);
+      n.show(kind, 'two');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('one'), findsNothing);
+      await tester.pump(life * 3);
+      await tester.tap(find.byTooltip('Dismiss'));
+      await tester.pump();
+      expect(c.read(simpleMessagesProvider), isEmpty);
+    });
+  }
+
+  testWidgets('the time of an error stands still while the focus is on its ×', (tester) async {
+    final c = await _pump(tester);
+    c.read(simpleMessagesProvider.notifier).show(SimpleMessageKind.error, 'Failed');
+    await tester.pump();
+    Focus.of(tester.element(find.byIcon(Icons.close))).requestFocus();
+    await tester.pump();
+    await tester.pump(kSimpleErrorLife * 3);
+    expect(find.text('Failed'), findsOneWidget);
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    await tester.pump(kSimpleErrorLife);
+    expect(find.text('Failed'), findsNothing);
   });
 
   testWidgets('a pill is announced to screen readers as it appears', (tester) async {
