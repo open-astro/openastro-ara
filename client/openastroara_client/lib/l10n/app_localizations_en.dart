@@ -10436,7 +10436,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refusalPolarAlignMovingMount =>
-      'Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.';
+      'Polar alignment is using the mount. Stop polar alignment first. While the mount moves, you can also tap Stop Mount.';
 
   @override
   String polarAlignStoppedFromOutside(String by) {
@@ -15041,6 +15041,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get stopFailedRotator =>
       'The stop failed. The rotator may still turn.';
+
+  @override
+  String get stopFailedGuidingAssistant =>
+      'The stop failed. The Guiding Assistant may still move the mount.';
+
+  @override
+  String get mountMovingPill => 'The mount is moving';
+
+  @override
+  String get mountMovingStop => 'Stop mount';
 
   @override
   String get stopNotSent => 'It was not sent: Ara is not connected to a rig.';

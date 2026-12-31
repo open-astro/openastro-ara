@@ -29,6 +29,7 @@ import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/stop_state.dart';
+import '../../../widgets/equipment/stops_mount.dart';
 
 /// §37.5 Mount panel. Shows the connected mount's live RA/Dec + tracking/park
 /// state with tracking, park/unpark, and abort-slew controls (each gated on the
@@ -287,9 +288,11 @@ class _MountBody extends ConsumerWidget {
                       ),
                 child: Text(l10n.deviceHome),
               ),
-            OutlinedButton(
-              onPressed: () => unawaited(ref.read(stopProvider.notifier).mount()),
-              child: Text(l10n.deviceStop),
+            StopsMount(
+              child: OutlinedButton(
+                onPressed: () => unawaited(ref.read(stopProvider.notifier).mount()),
+                child: Text(l10n.deviceStop),
+              ),
             ),
           ],
         ),

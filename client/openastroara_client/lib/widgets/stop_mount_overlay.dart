@@ -57,7 +57,7 @@ class StopMountListener extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Simple Mode (no popups): no slewing banner and no "Mount stopped"
-  /// dialog. Its own shutter stops a Go to, and Stop is always out.
+  /// dialog. Its Stop mount pill does that.
   final bool quiet;
 
   const StopMountListener({super.key, required this.child, this.quiet = false});

@@ -129,10 +129,17 @@ Future<ProviderContainer> _ask(
   FakeRig rig,
   _Ask ask, {
   Size? size,
+  RigLink? link,
 }) async {
   rig.answers[_mount] = _wire();
   rig.refuseNext[ask.path] = [_refusal()];
-  final c = await showLook(tester, look, rig, size: size);
+  final c = await showLook(
+    tester,
+    look,
+    rig,
+    size: size,
+    socket: (link ?? RigLink()).call,
+  );
   final (open, last) = (ask.open, ask.open.last);
   final close = last == '#phone-sheet-close';
   final way = close ? open.sublist(0, open.length - 1) : open;
@@ -412,6 +419,37 @@ void main() {
         await _tap(tester, _title);
         expect(find.byKey(const Key('home-ask')), findsOneWidget);
         expect(c.read(simpleMessagesProvider).where(_isAsk), isEmpty);
+        await closeLook(tester, c);
+      },
+    );
+
+    testWidgets(
+      '${look.title}: while the question has the Stop of a mount that goes Home there is no second one, and one comes when it is closed',
+      (tester) async {
+        final rig = FakeRig();
+        final link = RigLink();
+        final c = await _ask(tester, look, rig, _asks[2], link: link);
+        final second = find.byKey(const Key('simple-stop-mount'));
+        await _sendHome(tester, c, rig);
+        link.send('telescope.slew_started');
+        await settle(tester);
+        expect(find.byKey(const Key('home-ask')), findsOneWidget);
+        expect(second, findsNothing);
+        // Settings takes the panel's place: the question is a message.
+        expect(
+          await follow(
+            tester,
+            look,
+            const Way(['tip:Settings'], shows: '#simple-menu'),
+          ),
+          isNull,
+        );
+        expect(c.read(simpleMessagesProvider).where(_isAsk), hasLength(1));
+        expect(_button('Stop the mount'), findsOneWidget);
+        expect(second, findsNothing);
+        await _tap(tester, _button('Cancel'));
+        expect(c.read(simpleMessagesProvider).where(_isAsk), isEmpty);
+        expect(second.hitTestable(), findsOneWidget);
         await closeLook(tester, c);
       },
     );

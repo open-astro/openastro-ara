@@ -96,6 +96,7 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
     final passing =
         newest != null &&
         (widget.wordsFirst ||
+            newest.kind == SimpleMessageKind.moving ||
             newest.kind == SimpleMessageKind.result ||
             newest.kind == SimpleMessageKind.refused ||
             (newest.kind == SimpleMessageKind.error && !newest.sticky));

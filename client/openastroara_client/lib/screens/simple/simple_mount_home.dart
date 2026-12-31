@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../../state/equipment/mount_home_ask_state.dart';
 import '../../state/equipment/mount_home_state.dart';
+import '../../state/equipment/mount_moving_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/equipment/pose_solve_check_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/stops_mount.dart';
 import '../../widgets/inline_choices.dart' show InlineAttention;
 import 'phone_sheet.dart';
 
@@ -62,7 +64,7 @@ class _Question extends ConsumerWidget {
       onSendHome: notifier.askSendHome,
     );
     void cancel() => asked.planAsked ? notifier.leavePlan() : notifier.cancel();
-    Widget button(MountHomeButton b, ButtonStyle style) => FilledButton(
+    Widget button(MountHomeButton b, ButtonStyle style) => StopsMount(now: b.stop, child: FilledButton(
       key: Key(b.id),
       style: b.stop
           ? style.copyWith(
@@ -76,7 +78,7 @@ class _Question extends ConsumerWidget {
           : style,
       onPressed: b.onPressed,
       child: Text(b.label, textAlign: TextAlign.center),
-    );
+    ));
     return SheetStep(
       onClose: cancel,
       child: InlineAttention(
@@ -157,6 +159,9 @@ class _SimpleMountHomePillState extends ConsumerState<SimpleMountHomePill> {
   late final SimpleMessagesNotifier _messages = ref.read(
     simpleMessagesProvider.notifier,
   );
+  late final MountStopsOnScreen _stops = ref.read(
+    mountStopsOnScreenProvider.notifier,
+  );
 
   /// The pill that shows, and what it says: it is put up anew when that
   /// changes, or a tap on one of its buttons took it away.
@@ -171,6 +176,7 @@ class _SimpleMountHomePillState extends ConsumerState<SimpleMountHomePill> {
   void initState() {
     super.initState();
     _messages;
+    _stops;
     // Manual, so a page pushed over the shell does not pause it.
     ref.listenManual(mountHomeAskProvider, (_, _) => _soon());
     ref.listenManual(mountHomePlacesProvider, (_, _) => _soon());
@@ -244,6 +250,7 @@ class _SimpleMountHomePillState extends ConsumerState<SimpleMountHomePill> {
     if (_pill != null && says == _says) return;
     _takeAway();
     _says = says;
+    if (buttons.any((b) => b.stop)) _stops.shows(this);
     _pill = _messages.show(
       SimpleMessageKind.question,
       face.title,
@@ -275,6 +282,7 @@ class _SimpleMountHomePillState extends ConsumerState<SimpleMountHomePill> {
     // Off the books first, or its going would read as an answer.
     _pill = _says = null;
     if (id != null) _messages.dismiss(id);
+    _stops.hides(this);
   }
 
   @override
@@ -282,7 +290,7 @@ class _SimpleMountHomePillState extends ConsumerState<SimpleMountHomePill> {
     final id = _pill;
     if (id != null) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _messages.dismiss(id),
+        (_) => _takeAway(),
       );
     }
     super.dispose();

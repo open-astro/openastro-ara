@@ -40,9 +40,6 @@ abstract class SimpleScreen {
       all.where((s) => s.origin == origin).firstOrNull?.id ??
       SimpleModeScreen.preview;
 
-  /// ⌘. / Ctrl+.: only the Screen that runs the plan acts on it.
-  void onStopShortcut(BuildContext context, WidgetRef ref) {}
-
   /// What the settings chip opens, in the [PhoneSheet] that names the Screen.
   Widget panel(SimpleScreenHost host);
 

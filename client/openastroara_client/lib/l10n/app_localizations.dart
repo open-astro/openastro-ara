@@ -16944,7 +16944,7 @@ abstract class AppLocalizations {
   /// Refusal (polar-align-moving-mount, #2066): a GoTo, Center, Home or Park was refused because polar alignment holds the mount for its whole run (its turns, solves and adjust loop); a direction-pad move only while it turns the RA motor; Stop Mount ends polar alignment too
   ///
   /// In en, this message translates to:
-  /// **'Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.'**
+  /// **'Polar alignment is using the mount. Stop polar alignment first. While the mount moves, you can also tap Stop Mount.'**
   String get refusalPolarAlignMovingMount;
 
   /// Polar Align card (both modes): why the run ended when a stop it did not send ended it (polar_align.error slew_aborted_externally, #2066, #2107); {by} is the stop's stopped_by token
@@ -24142,6 +24142,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The stop failed. The rotator may still turn.'**
   String get stopFailedRotator;
+
+  /// As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The Guiding Assistant may still move the mount.'**
+  String get stopFailedGuidingAssistant;
+
+  /// Simple Mode message while the mount slews by itself (a plan, a park), with the button mountMovingStop
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is moving'**
+  String get mountMovingPill;
+
+  /// Simple Mode, button of mountMovingPill: one press stops the mount. Other texts name it Stop Mount, as Standard Mode's stopMountButton
+  ///
+  /// In en, this message translates to:
+  /// **'Stop mount'**
+  String get mountMovingStop;
 
   /// Why a stop failed (under stopFailedMount and its like), when Ara knows no rig; with a known rig it is estopNotReached
   ///

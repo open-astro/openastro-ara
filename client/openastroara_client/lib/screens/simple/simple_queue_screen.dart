@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -112,61 +110,6 @@ class SimpleQueueScreen extends SimpleScreen {
       simplePlanTotal(target.steps),
     );
     return words.length > 9 ? words.replaceFirst(' ', '\n') : words;
-  }
-
-  /// The first ⌘. / Ctrl+. asks; a second within 3 s stops (the keyboard's
-  /// stand-in for Stop plan… in Plan's panel, #1911).
-  @override
-  void onStopShortcut(BuildContext context, WidgetRef ref) {
-    final phase = simpleRunPhase(
-      ref.read(simpleRunProvider),
-      ref.read(sequenceRunStateProvider).value,
-    );
-    if (phase != SimpleRunPhase.imaging &&
-        phase != SimpleRunPhase.pausing &&
-        phase != SimpleRunPhase.paused) {
-      return;
-    }
-    final mac = const {
-      TargetPlatform.macOS,
-      TargetPlatform.iOS,
-    }.contains(Theme.of(context).platform);
-    ref
-        .read(_stopAskProvider.notifier)
-        .press(context.l10n.shellStopAgain(mac ? '⌘.' : 'Ctrl+.'));
-  }
-}
-
-/// The ⌘. question while it waits for the second press.
-final _stopAskProvider = NotifierProvider<_StopAsk, int?>(_StopAsk.new);
-
-class _StopAsk extends Notifier<int?> {
-  Timer? _disarm;
-
-  @override
-  int? build() {
-    ref.onDispose(() => _disarm?.cancel());
-    return null;
-  }
-
-  void press(String question) {
-    final messages = ref.read(simpleMessagesProvider.notifier);
-    _disarm?.cancel();
-    if (state case final asked?) {
-      messages.dismiss(asked);
-      state = null;
-      ref.read(simpleRunProvider.notifier).stop();
-      return;
-    }
-    state = messages.show(
-      SimpleMessageKind.question,
-      question,
-      urgent: true,
-    );
-    _disarm = Timer(const Duration(seconds: 3), () {
-      if (state case final asked?) messages.dismiss(asked);
-      state = null;
-    });
   }
 }
 

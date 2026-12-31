@@ -7,6 +7,7 @@ import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/guider/guiding_assistant_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_calibration_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -362,6 +363,39 @@ final _stops = <_Stop>[
     ),
   ),
   _Stop(
+    'Stop of the Guiding Assistant',
+    Look.values,
+    '$_guider/live/assistant/stop',
+    'The Guiding Assistant may still move the mount',
+    (tester) => _press(
+      tester,
+      tester.any(_key('guiding-assistant-stop'))
+          ? _key('guiding-assistant-stop')
+          : _key('simple-guider-assistant'),
+    ),
+    rig: const {
+      ..._idleGuider,
+      '$_guider/live/assistant': {
+        'connected': true,
+        'state': 'measuring_backlash',
+      },
+    },
+    setUp: (tester, look, _, _) => _open(
+      tester,
+      look,
+      look == Look.full
+          ? const Way([
+              'Live',
+              '#guide-camera-button',
+              '#guide-camera-assistant',
+            ], shows: '#guiding-assistant-stop')
+          : const Way([
+              'section:guide',
+              '#simple-guider-tab-tools',
+            ], shows: '#simple-guider-assistant'),
+    ),
+  ),
+  _Stop(
     'Stop of polar alignment',
     const [Look.simple, Look.phone],
     '$_polar/stop',
@@ -426,11 +460,11 @@ void main() {
             expect(sent(rig), 1);
             await tester.pump(const Duration(minutes: 10));
             await settle(tester);
-            expect(find.textContaining(stop.words), findsOneWidget);
+            expect(find.textContaining(stop.words).hitTestable(), findsOneWidget);
             await _press(tester, _again);
             expect(sent(rig), 2);
             expect(
-              find.textContaining(stop.words),
+              find.textContaining(stop.words).hitTestable(),
               findsOneWidget,
               reason: 'it failed again, and says so once',
             );
@@ -438,13 +472,110 @@ void main() {
             rig.lost.clear();
             await _press(tester, _again);
             expect(sent(rig), 3);
-            expect(find.textContaining(stop.words), findsNothing);
+            expect(find.textContaining(stop.words).hitTestable(), findsNothing);
             await closeLook(tester, shell);
           },
         );
       }
     }
   }
+
+  for (final look in Look.values) {
+    testWidgets(
+      '${look.title}: the Stop of the Guiding Assistant goes out while its Start is on its way',
+      (tester) async {
+        final stop = _stops.firstWhere(
+          (s) => s.name == 'Stop of the Guiding Assistant',
+        );
+        final rig = FakeRig(stop.rig);
+        final shell = await showLook(tester, look, rig);
+        await stop.setUp!(tester, look, shell, RigLink());
+        final answer = Completer<void>();
+        const start = '$_guider/live/assistant/start';
+        rig.slow[start] = answer.future;
+        unawaited(
+          shell
+              .read(guidingAssistantProvider.notifier)
+              .start(measureBacklash: true),
+        );
+        await settle(tester);
+        expect(rig.told, contains(start));
+        await stop.press(tester);
+        expect(rig.told, contains(stop.path));
+        answer.complete();
+        await settle(tester);
+        await closeLook(tester, shell);
+      },
+    );
+  }
+
+  // The Stops that halt the mount with one tap, in Simple Mode.
+  for (final stop in _stops.where(
+    (s) =>
+        s.path == _abort ||
+        s.name == 'Stop of polar alignment' ||
+        s.name == 'Stop of the Guiding step',
+  )) {
+    for (final look in stop.looks.where((l) => l != Look.full)) {
+      testWidgets(
+        '${look.title}: beside ${stop.name} there is no second Stop for a mount that moves',
+        (tester) async {
+          final second = _key('simple-stop-mount');
+          final rig = FakeRig(stop.rig);
+          final link = RigLink();
+          final shell = await showLook(
+            tester,
+            look,
+            rig,
+            socket: link.call,
+            overrides: stop.overrides,
+          );
+          link.send('telescope.slew_started');
+          await settle(tester);
+          expect(second.hitTestable(), findsOneWidget);
+          await stop.setUp!(tester, look, shell, link);
+          expect(second, findsNothing);
+          rig.refuse[stop.path] = (409, 'The mount said no.');
+          await stop.press(tester);
+          expect(find.textContaining(stop.words), findsOneWidget);
+          expect(second, findsNothing, reason: 'its own Stop is still there');
+          await closeLook(tester, shell);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'Simple on a phone: a Stop of the mount that is scrolled out of sight gives way to Stop mount, and back',
+    (tester) async {
+      final link = RigLink();
+      final stop = _stops.firstWhere((s) => s.name == "the Mount window's Stop");
+      final shell = await showLook(
+        tester,
+        Look.phone,
+        FakeRig(stop.rig),
+        size: const Size(390, 640),
+        socket: link.call,
+      );
+      await stop.setUp!(tester, Look.phone, shell, link);
+      link.send('telescope.slew_started');
+      await settle(tester);
+      final pad = _key('simple-mount-pad-stop');
+      final second = _key('simple-stop-mount');
+      expect(pad.hitTestable(), findsOneWidget);
+      expect(second, findsNothing);
+      final page = Scrollable.of(tester.element(pad)).position;
+      final from = page.pixels;
+      page.jumpTo(page.maxScrollExtent);
+      await settle(tester);
+      expect(pad.hitTestable(), findsNothing);
+      expect(second.hitTestable(), findsOneWidget);
+      page.jumpTo(from);
+      await settle(tester);
+      expect(second, findsNothing);
+      await closeLook(tester, shell);
+    },
+  );
 
   for (final look in [Look.simple, Look.phone]) {
     testWidgets(

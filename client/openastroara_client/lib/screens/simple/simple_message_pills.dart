@@ -346,7 +346,78 @@ class StandardWaitingMessages extends ConsumerWidget {
   SimpleMessageKind.error => (AraColors.accentError, AraColors.accentError),
   SimpleMessageKind.question => (AraColors.accentBusy, AraColors.accentBusy),
   SimpleMessageKind.news => (AraColors.textSecondary, null),
+  SimpleMessageKind.moving => (AraColors.accentInfo, null),
 };
+
+/// A message's dot: a ring for what changes now (DESIGN.md, the status colours).
+Widget _dot(SimpleMessageKind kind) => Icon(
+  kind == SimpleMessageKind.moving ? Icons.circle_outlined : Icons.circle,
+  size: 10,
+  color: _colours(kind).$1,
+);
+
+/// A move with its Stop as a line of a page that draws no pills (Monitor).
+class SimpleMovingLine extends ConsumerWidget {
+  const SimpleMovingLine({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final moving = ref.watch(
+      simpleMessagesProvider.select(
+        (all) => all
+            .where((m) => m.kind == SimpleMessageKind.moving)
+            .firstOrNull,
+      ),
+    );
+    if (moving == null) return const SizedBox.shrink();
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 2,
+      child: Row(
+        spacing: 10,
+        children: [
+          _dot(moving.kind),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                moving.title,
+                style: kSimpleText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          _StopMove(moving),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Stop of a move: outlined in red, as the sky card's.
+class _StopMove extends StatelessWidget {
+  const _StopMove(this.message);
+
+  final SimpleMessage message;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    key: const Key('simple-stop-mount'),
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(44, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      tapTargetSize: MaterialTapTargetSize.padded,
+      foregroundColor: AraColors.errorText,
+      side: const BorderSide(color: AraColors.accentError, width: 2),
+    ),
+    onPressed: message.actions.first.onPressed,
+    // Shrinks on a narrow line rather than breaking the word.
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(message.actions.first.label, softWrap: false),
+    ),
+  );
+}
 
 /// Whether a message is a line or two with at most one button at its end.
 bool _short(SimpleMessage m) =>
@@ -401,6 +472,7 @@ bool _closes(BuildContext context, SimpleMessage m) =>
     _staysUntilClosed(m) ||
     // With a screen reader on a result does not go by itself.
     (m.kind != SimpleMessageKind.question &&
+        m.kind != SimpleMessageKind.moving &&
         MediaQuery.accessibleNavigationOf(context));
 
 /// Its action is help, not an answer: only × closes it.
@@ -428,74 +500,91 @@ class _FoldedLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = messages.first;
-    final (dot, outline) = _colours(m.kind);
+    final outline = _colours(m.kind).$2;
+    final moving = m.kind == SimpleMessageKind.moving;
+    // A narrow header at large text: the room is for the Stop.
+    final stopOnly =
+        moving && header && MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final more = messages.length - (countOnly ? 0 : 1);
     final words = [m.title, ?m.detail].join(' · ');
     // The panel under it starts at one line's height: past 2x the words stop
     // growing here, and opened they have their full size.
+    final line = Semantics(
+      button: true,
+      liveRegion: true,
+      // Whole for a screen reader, however short it is cut.
+      label: [
+        words,
+        if (messages.length > 1)
+          context.l10n.pillsMoreSemantics(messages.length - 1),
+      ].join(', '),
+      onTap: onTap,
+      excludeSemantics: true,
+      child: InkWell(
+        key: const Key('simple-messages-folded'),
+        borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+        onTap: onTap,
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: header ? 42 : kSimpleMessageHeight,
+          ),
+          padding: EdgeInsets.symmetric(horizontal: header ? 10 : 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: header ? 6 : 10,
+            children: [
+              _dot(m.kind),
+              if (!countOnly && !stopOnly)
+                Flexible(
+                  child: Text(
+                    words,
+                    style: kSimpleText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              if (more > 0 && !stopOnly)
+                Text(
+                  context.l10n.pillsMoreShort(more),
+                  style: kSimpleText.copyWith(color: AraColors.textSecondary),
+                ),
+              const Icon(
+                Icons.unfold_more,
+                size: 18,
+                color: AraColors.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 2,
-      child: Semantics(
-        button: true,
-        liveRegion: true,
-        // Whole for a screen reader, however short it is cut.
-        label: [
-          words,
-          if (messages.length > 1)
-            context.l10n.pillsMoreSemantics(messages.length - 1),
-        ].join(', '),
-        onTap: onTap,
-        excludeSemantics: true,
-        child: _framed(
-          inCard,
-          Material(
-            color: inCard ? Colors.transparent : AraColors.overlayScrim,
-            shape: RoundedRectangleBorder(
-              side: inCard
-                  ? BorderSide.none
-                  : BorderSide(color: outline ?? AraColors.border),
-              borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-            ),
-            child: InkWell(
-              key: const Key('simple-messages-folded'),
-              borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-              onTap: onTap,
-              child: Container(
-                constraints: BoxConstraints(
-                  minHeight: header ? 42 : kSimpleMessageHeight,
-                ),
-                padding: EdgeInsets.symmetric(horizontal: header ? 10 : 14),
-                child: Row(
+      child: _framed(
+        inCard,
+        Material(
+          color: inCard ? Colors.transparent : AraColors.overlayScrim,
+          shape: RoundedRectangleBorder(
+            side: inCard
+                ? BorderSide.none
+                : BorderSide(color: outline ?? AraColors.border),
+            borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+          ),
+          child: moving
+              ? Row(
                   mainAxisSize: MainAxisSize.min,
-                  spacing: header ? 6 : 10,
                   children: [
-                    Icon(Icons.circle, size: 10, color: dot),
-                    if (!countOnly)
-                      Flexible(
-                        child: Text(
-                          words,
-                          style: kSimpleText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    stopOnly ? line : Flexible(child: line),
+                    Flexible(
+                      flex: stopOnly ? 1 : 0,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: AraSpace.s8),
+                        child: _StopMove(m),
                       ),
-                    if (more > 0)
-                      Text(
-                        context.l10n.pillsMoreShort(more),
-                        style: kSimpleText.copyWith(
-                          color: AraColors.textSecondary,
-                        ),
-                      ),
-                    const Icon(
-                      Icons.unfold_more,
-                      size: 18,
-                      color: AraColors.textSecondary,
                     ),
                   ],
-                ),
-              ),
-            ),
-          ),
+                )
+              : line,
         ),
       ),
     );
@@ -546,7 +635,7 @@ class _Pill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final m = message;
     final notifier = ref.read(simpleMessagesProvider.notifier);
-    final (dot, outline) = _colours(m.kind);
+    final outline = _colours(m.kind).$2;
     final reduced = reduceMotionOf(context);
     // A warning stays and can run long: its × and dot keep to its first line,
     // and its action goes under the words so they keep the width.
@@ -621,7 +710,7 @@ class _Pill extends ConsumerWidget {
               children: [
                 Padding(
                   padding: EdgeInsets.only(top: stacked ? firstLineCentre - 5 : 0),
-                  child: Icon(Icons.circle, size: 10, color: dot),
+                  child: _dot(m.kind),
                 ),
                 Expanded(
                   child: Column(
@@ -716,7 +805,12 @@ class _Pill extends ConsumerWidget {
                       semanticsLabel: context.l10n.pillsMoreSemantics(more!),
                     ),
                   ),
-                if (row && m.actions.isNotEmpty)
+                if (m.kind == SimpleMessageKind.moving)
+                  Padding(
+                    padding: const EdgeInsets.only(right: AraSpace.s8),
+                    child: _StopMove(m),
+                  )
+                else if (row && m.actions.isNotEmpty)
                   TextButton(
                     style: TextButton.styleFrom(
                       minimumSize: const Size(44, 44),
@@ -739,7 +833,10 @@ class _Pill extends ConsumerWidget {
                       onPressed: () => notifier.dismiss(m.id),
                     ),
                   ),
-                if (m.actions.isNotEmpty && !actionBelow && !row)
+                if (m.kind != SimpleMessageKind.moving &&
+                    m.actions.isNotEmpty &&
+                    !actionBelow &&
+                    !row)
                   // A message's one action (Undo), there while the pill lasts.
                   TextButton(
                     onPressed: () => _answer(notifier, 0),
@@ -762,7 +859,7 @@ class _Pill extends ConsumerWidget {
                 bottom: 4,
                 child: _TimeLeft(
                   time: time!,
-                  color: dot.withValues(alpha: 0.6),
+                  color: _colours(m.kind).$1.withValues(alpha: 0.6),
                 ),
               ),
           ],

@@ -99,6 +99,7 @@ import '../../widgets/page_with_stop.dart' show AraPageRoute;
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/equipment/mount_home_question.dart';
 import '../../widgets/equipment/mount_pointing_readout.dart';
+import '../../widgets/equipment/stops_mount.dart';
 
 /// One window per device in Simple Mode (design/briefs/simple-mode-settings.md):
 /// the same widget opens from the device's dot in the top bar and as its page
@@ -503,10 +504,12 @@ class _StopBelow extends StatelessWidget {
         ? const SizedBox.shrink()
         : SizedBox(
             width: double.infinity,
-            child: SimpleWindowButton(
-              label: context.l10n.deviceStop,
-              fill: AraColors.emergencyStop,
-              onTap: onStop,
+            child: StopsMount(
+              child: SimpleWindowButton(
+                label: context.l10n.deviceStop,
+                fill: AraColors.emergencyStop,
+                onTap: onStop,
+              ),
             ),
           ),
   );
