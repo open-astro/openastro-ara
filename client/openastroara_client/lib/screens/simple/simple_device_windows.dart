@@ -515,6 +515,35 @@ class _StopBelow extends StatelessWidget {
   );
 }
 
+/// The Stop of a focuser or a cover that moves, in place of the control that
+/// moves it, or [cannot] once the driver has said that it has no stop.
+class _StopHere extends StatelessWidget {
+  const _StopHere({
+    required this.id,
+    required this.spoken,
+    required this.onStop,
+    required this.cannot,
+  });
+
+  final String id;
+  final String spoken;
+
+  /// Null: it cannot be stopped.
+  final VoidCallback? onStop;
+  final String cannot;
+
+  @override
+  Widget build(BuildContext context) => onStop == null
+      ? Text(cannot, style: kSimpleCaption)
+      : SimpleWindowButton(
+          key: Key(id),
+          label: context.l10n.deviceStop,
+          spoken: spoken,
+          fill: AraColors.emergencyStop,
+          onTap: onStop,
+        );
+}
+
 /// What a device's own page in Settings adds on a sideways phone, a group for
 /// what stood under each divider.
 List<Widget> _sideGroups(Iterable<Widget> lines) {
@@ -2251,12 +2280,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                       backgroundColor: AraColors.emergencyStop,
                       foregroundColor: AraColors.selectionFg,
                     ),
-                    onPressed: () => _run(
-                      () => ref
-                          .read(focuserProvider.notifier)
-                          .calibrate(abort: true),
-                      l10n.focuserCouldntCalibrate,
-                    ),
+                    onPressed: ref.read(stopProvider.notifier).focuser,
                     child: Text(l10n.deviceStop),
                   )
                 : OutlinedButton(
@@ -2296,6 +2320,48 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
       notify(failed, detail: failureReason(l10n, e), error: true);
     }
   }
+
+  /// Under the reading; it keeps its room while the focuser stands still, so
+  /// nothing moves under a finger. While the travel calibration runs too.
+  Widget _stop(FocuserStatus s) {
+    final l10n = context.l10n;
+    final calibrating = s.calibration == 'calibrating'; // has a stop of its own
+    return Visibility(
+      visible: _moves(s),
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: AraSpace.s4),
+        child: _StopHere(
+          id: 'simple-focuser-stop',
+          spoken: l10n.deviceStopFocuser,
+          onStop: s.canHalt || calibrating
+              ? ref.read(stopProvider.notifier).focuser
+              : null,
+          cannot: l10n.refusalFocuserCannotStop,
+        ),
+      ),
+    );
+  }
+
+  /// [_stop] upright: beside the knobs ([beside]), or under them where large
+  /// text leaves the reading's column too thin for the word. Only the first
+  /// keeps its room.
+  Widget _stopUpright(FocuserStatus s, {required bool beside}) => LayoutBuilder(
+    builder: (context, box) {
+      final column = beside
+          ? box.maxWidth
+          : box.maxWidth - 128 * simpleRailScale(context) - 20;
+      final fits = column >= MediaQuery.textScalerOf(context).scale(60) + 16;
+      return beside == fits && (beside || _moves(s))
+          ? _stop(s)
+          : const SizedBox(width: double.infinity);
+    },
+  );
+
+  static bool _moves(FocuserStatus s) =>
+      s.isMoving || s.calibration == 'calibrating';
 
   /// The knobs move nothing while autofocus runs (a touch would spoil its
   /// curve) or while the position is unknown (a roll would jump from 0).
@@ -2688,6 +2754,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                       ),
                     ),
                   ],
+                  _stop(s),
                 ],
               );
               final wheels = [
@@ -2833,6 +2900,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                     Text(l10n.deviceTemperature, style: AraText.caption),
                     Text(simpleCelsius(l10n, s.temperature!), style: kSimpleText),
                   ],
+                  _stopUpright(s, beside: true),
                 ],
               ),
             ),
@@ -2893,6 +2961,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
             ),
           ],
         ),
+        _stopUpright(s, beside: false),
         const SizedBox(height: AraSpace.s12),
         const _AutofocusButton(),
         ..._autofocusSettings(),
@@ -3479,10 +3548,15 @@ class _AutofocusButton extends ConsumerWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: const Key('simple-focuser-autofocus'),
-        onTap: live.busy ? null : (running ? af.cancel : af.start),
+        // Cancel is a stop: it waits for no other request.
+        onTap: running
+            ? af.cancel
+            : live.busy
+            ? null
+            : af.start,
         child: Semantics(
           button: true,
-          enabled: !live.busy,
+          enabled: running || !live.busy,
           label: label,
           excludeSemantics: true,
           child: Container(
@@ -5209,12 +5283,33 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           control,
         ],
       );
+      final coverPair = _OnOff(
+        id: 'simple-flat-cover',
+        ids: ('open', 'closed'),
+        labels: (l10n.deviceOpen, l10n.deviceClosed),
+        on: s.coverOpen,
+        // Part way, it is neither: both take a tap.
+        known: !s.coverStopped,
+        enabled: !asking && !coverMoving,
+        fill: true,
+        onChanged: (open) => ref
+            .read(flatCoverCommandProvider.notifier)
+            .request(open, by: this, onRefused: _refused()),
+      );
+      final coverStop = _StopHere(
+        id: 'simple-flat-cover-stop',
+        spoken: l10n.deviceStopCover,
+        onStop: s.coverCanStop
+            ? ref.read(stopProvider.notifier).flatCover
+            : null,
+        cannot: l10n.refusalFlatCoverCannotStop,
+      );
       final rows = <Widget>[
         if (s.hasCover)
           row(
             l10n.deviceCover,
             // Moving is working: blinking green (DESIGN.md status rule). The
-            // cover is one motor, so neither segment takes a tap meanwhile.
+            // cover is one motor, so Stop is all it takes meanwhile.
             coverMoving
                 ? StatusBlink(
                     on: true,
@@ -5226,18 +5321,28 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
                       ),
                     ),
                   )
+                : s.coverStopped
+                ? Text(l10n.deviceCoverStopped, style: kSimpleCaption)
                 : null,
-            _OnOff(
-              id: 'simple-flat-cover',
-              ids: ('open', 'closed'),
-              labels: (l10n.deviceOpen, l10n.deviceClosed),
-              on: s.coverOpen,
-              enabled: !asking && !coverMoving,
-              fill: true,
-              onChanged: (open) => ref
-                  .read(flatCoverCommandProvider.notifier)
-                  .request(open, by: this, onRefused: _refused()),
-            ),
+            !coverMoving
+                ? coverPair
+                : sideways
+                ? IntrinsicWidth(child: coverStop)
+                : !s.coverCanStop
+                ? coverStop
+                // Exactly over the segments, so the window keeps its size.
+                : Stack(
+                    children: [
+                      Visibility(
+                        visible: false,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
+                        child: coverPair,
+                      ),
+                      Positioned.fill(child: coverStop),
+                    ],
+                  ),
           ),
         if (s.hasCalibrator)
           row(
@@ -5265,7 +5370,11 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           key: const Key('simple-flat-face'),
           size: face,
           hasCover: s.hasCover,
-          cover: s.isMoving ? 0.5 : (s.coverOpen ? 1 : 0),
+          cover: s.isMoving || s.coverStopped
+              ? 0.5
+              : s.coverOpen
+              ? 1
+              : 0,
           glow: !s.hasCalibrator || !lightOn
               ? 0
               : s.lightWarming

@@ -24,11 +24,18 @@ public sealed partial class FilterFocusOffset {
     private readonly IProfileStore _profile;
     private readonly ILogger<FilterFocusOffset> _logger;
 
-    public FilterFocusOffset(Func<IFocuserRole?> focuser, IProfileStore profile, ILogger<FilterFocusOffset> logger) {
+    private readonly Func<long>? _emergencyStops;
+
+    public FilterFocusOffset(Func<IFocuserRole?> focuser, IProfileStore profile, ILogger<FilterFocusOffset> logger,
+            Func<long>? emergencyStops = null) {
+        _emergencyStops = emergencyStops;
         _focuser = focuser;
         _profile = profile;
         _logger = logger;
     }
+
+    /// <summary>How often Emergency Stop was pressed: a wheel that still turned then moves no focuser when it lands (#2500).</summary>
+    public long EmergencyStops => _emergencyStops?.Invoke() ?? 0;
 
     public bool Enabled => _profile.GetFilterWheelPolicy().UseFilterWheelOffsets;
 

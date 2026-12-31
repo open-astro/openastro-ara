@@ -367,6 +367,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get flatPanelCoverClosed => 'Cover closed';
 
   @override
+  String get flatPanelCoverStopped => 'Cover stopped part way';
+
+  @override
   String get flatPanelOpen => 'Open';
 
   @override
@@ -998,6 +1001,15 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get deviceStopRotator => 'Stop the rotator';
+
+  @override
+  String get deviceStopFocuser => 'Stop the focuser';
+
+  @override
+  String get deviceStopCover => 'Stop the cover';
+
+  @override
+  String get deviceCoverStopped => 'Stopped part way';
 
   @override
   String get devicePlanRunningRotate => 'A plan is running. Rotate anyway?';
@@ -2955,7 +2967,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get estopConfirmBody =>
-      'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.';
+      'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), stops the focuser and the flat panel cover where they are (one that has no stop finishes its move), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.';
 
   @override
   String get estopCancel => 'Cancel';
@@ -3021,6 +3033,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get estopDomeStopped => 'dome stopped';
 
   @override
+  String get estopFocuserStopped => 'focuser stopped';
+
+  @override
+  String get estopFlatCoverStopped => 'flat panel cover stopped';
+
+  @override
   String get estopDomeShutterCloses => 'dome shutter still closing';
 
   @override
@@ -3050,6 +3068,13 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get estopFailRotator =>
       'ROTATOR HALT FAILED — it may still be turning';
+
+  @override
+  String get estopFailFocuser => 'FOCUSER STOP FAILED — it may still be moving';
+
+  @override
+  String get estopFailFlatCover =>
+      'FLAT PANEL COVER STOP FAILED — it may still be moving';
 
   @override
   String get estopFailDome => 'DOME STOP FAILED — it may still be moving';
@@ -4536,9 +4561,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get focusMoveFailed => 'Couldn\'t move the focuser';
-
-  @override
-  String get focusStopFailed => 'Couldn\'t stop the focuser';
 
   @override
   String get focusCalibrationSection => 'Calibration';
@@ -14032,6 +14054,12 @@ class AppLocalizationsPt extends AppLocalizations {
       'No flat panel is connected. Connect it, then try again.';
 
   @override
+  String get refusalFocuserCannotStop => 'This focuser cannot be stopped.';
+
+  @override
+  String get refusalFlatCoverCannotStop => 'This cover cannot be stopped.';
+
+  @override
   String get refusalDomeNotConnected =>
       'No dome is connected. Connect it, then try again.';
 
@@ -15067,6 +15095,18 @@ class AppLocalizationsPt extends AppLocalizations {
       'The stop failed. The rotator may still turn.';
 
   @override
+  String get stopFailedFocuser =>
+      'The stop failed. The focuser may still move.';
+
+  @override
+  String get stopFailedAutofocus =>
+      'The stop failed. Autofocus may still move the focuser.';
+
+  @override
+  String get stopFailedFlatCover =>
+      'The stop failed. The cover may still move.';
+
+  @override
   String get stopFailedGuidingAssistant =>
       'The stop failed. The Guiding Assistant may still move the mount.';
 
@@ -15444,6 +15484,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get flatPanelCoverClosed => 'Tampa fechada';
+
+  @override
+  String get flatPanelCoverStopped => 'A tampa parou no meio do caminho';
 
   @override
   String get flatPanelOpen => 'Abrir';
@@ -16091,6 +16134,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceStopRotator => 'Parar o rotador';
+
+  @override
+  String get deviceStopFocuser => 'Parar o focalizador';
+
+  @override
+  String get deviceStopCover => 'Parar a tampa';
+
+  @override
+  String get deviceCoverStopped => 'Parou no meio do caminho';
 
   @override
   String get devicePlanRunningRotate =>
@@ -18064,7 +18116,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopConfirmBody =>
-      'Isto aborta a sequência em andamento, para a montagem onde ela está, com o rastreamento desligado, para o rotador onde ele está, para a cúpula se ela estiver girando e a janela dela se estiver abrindo (uma janela que está fechando termina de fechar, e um teto também, se a montagem estiver estacionada; se não, o teto para), aborta a exposição atual, para o foco da câmera de guiagem, a leitura de Bahtinov, o autofoco e o alinhamento polar, para a guiagem, e desliga a luz do painel de flat e a refrigeração da câmera. Não pode ser desfeito — a sequência não é retomada.';
+      'Isto aborta a sequência em andamento, para a montagem onde ela está, com o rastreamento desligado, para o rotador onde ele está, para a cúpula se ela estiver girando e a janela dela se estiver abrindo (uma janela que está fechando termina de fechar, e um teto também, se a montagem estiver estacionada; se não, o teto para), para o focalizador e a tampa do painel de flat onde eles estão (o que não tiver parada termina o movimento), aborta a exposição atual, para o foco da câmera de guiagem, a leitura de Bahtinov, o autofoco e o alinhamento polar, para a guiagem, e desliga a luz do painel de flat e a refrigeração da câmera. Não pode ser desfeito — a sequência não é retomada.';
 
   @override
   String get estopCancel => 'Cancelar';
@@ -18131,6 +18183,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get estopDomeStopped => 'cúpula parada';
 
   @override
+  String get estopFocuserStopped => 'focalizador parado';
+
+  @override
+  String get estopFlatCoverStopped => 'tampa do painel de flat parada';
+
+  @override
   String get estopDomeShutterCloses => 'janela da cúpula ainda fechando';
 
   @override
@@ -18161,6 +18219,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get estopFailRotator =>
       'FALHA AO PARAR O ROTADOR — ele pode ainda estar girando';
+
+  @override
+  String get estopFailFocuser =>
+      'FALHA AO PARAR O FOCALIZADOR — ele pode ainda estar se movendo';
+
+  @override
+  String get estopFailFlatCover =>
+      'FALHA AO PARAR A TAMPA DO PAINEL DE FLAT — ela pode ainda estar se movendo';
 
   @override
   String get estopFailDome =>
@@ -19660,9 +19726,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get focusMoveFailed => 'Não foi possível mover o focalizador';
-
-  @override
-  String get focusStopFailed => 'Não foi possível parar o focalizador';
 
   @override
   String get focusCalibrationSection => 'Calibração';
@@ -29260,6 +29323,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Nenhum painel de flat está conectado. Conecte-o e tente de novo.';
 
   @override
+  String get refusalFocuserCannotStop =>
+      'Este focalizador não pode ser parado.';
+
+  @override
+  String get refusalFlatCoverCannotStop => 'Esta tampa não pode ser parada.';
+
+  @override
   String get refusalDomeNotConnected =>
       'Nenhuma cúpula está conectada. Conecte-a e tente de novo.';
 
@@ -30302,6 +30372,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get stopFailedRotator =>
       'A parada falhou. O rotador ainda pode girar.';
+
+  @override
+  String get stopFailedFocuser =>
+      'A parada falhou. O focalizador ainda pode se mover.';
+
+  @override
+  String get stopFailedAutofocus =>
+      'A parada falhou. O foco automático ainda pode mover o focalizador.';
+
+  @override
+  String get stopFailedFlatCover =>
+      'A parada falhou. A tampa ainda pode se mover.';
 
   @override
   String get stopFailedGuidingAssistant =>

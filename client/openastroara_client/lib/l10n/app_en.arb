@@ -482,6 +482,10 @@
   "@flatPanelCoverClosed": {
     "description": "Standard, the flat panel page: where the cover is"
   },
+  "flatPanelCoverStopped": "Cover stopped part way",
+  "@flatPanelCoverStopped": {
+    "description": "A Stop left the flat panel cover between open and closed."
+  },
   "flatPanelOpen": "Open",
   "@flatPanelOpen": {
     "description": "Standard, the flat panel page: button that opens the cover"
@@ -1297,6 +1301,18 @@
   "deviceStopRotator": "Stop the rotator",
   "@deviceStopRotator": {
     "description": "Screen-reader label of the red stop square in the middle of the rotator dial"
+  },
+  "deviceStopFocuser": "Stop the focuser",
+  "@deviceStopFocuser": {
+    "description": "What a screen reader hears for the Stop of the focuser."
+  },
+  "deviceStopCover": "Stop the cover",
+  "@deviceStopCover": {
+    "description": "What a screen reader hears for the Stop of the flat panel cover."
+  },
+  "deviceCoverStopped": "Stopped part way",
+  "@deviceCoverStopped": {
+    "description": "Beside the word Cover: a Stop left the flat panel cover between open and closed."
   },
   "devicePlanRunningRotate": "A plan is running. Rotate anyway?",
   "@devicePlanRunningRotate": {
@@ -3617,7 +3633,7 @@
   "@estopConfirmTitle": {
     "description": "Emergency Stop confirm dialog (keyboard/screen reader, full UI): title"
   },
-  "estopConfirmBody": "This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.",
+  "estopConfirmBody": "This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), stops the focuser and the flat panel cover where they are (one that has no stop finishes its move), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.",
   "@estopConfirmBody": {
     "description": "Emergency Stop confirm dialog: what the stop does"
   },
@@ -3704,6 +3720,14 @@
   "@estopDomeStopped": {
     "description": "Emergency Stop result list item"
   },
+  "estopFocuserStopped": "focuser stopped",
+  "@estopFocuserStopped": {
+    "description": "Part of the summary of an Emergency Stop."
+  },
+  "estopFlatCoverStopped": "flat panel cover stopped",
+  "@estopFlatCoverStopped": {
+    "description": "Part of the summary of an Emergency Stop."
+  },
   "estopDomeShutterCloses": "dome shutter still closing",
   "@estopDomeShutterCloses": {
     "description": "Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes"
@@ -3745,6 +3769,14 @@
   "estopFailRotator": "ROTATOR HALT FAILED — it may still be turning",
   "@estopFailRotator": {
     "description": "Emergency Stop failed step"
+  },
+  "estopFailFocuser": "FOCUSER STOP FAILED — it may still be moving",
+  "@estopFailFocuser": {
+    "description": "A failed step of an Emergency Stop."
+  },
+  "estopFailFlatCover": "FLAT PANEL COVER STOP FAILED — it may still be moving",
+  "@estopFailFlatCover": {
+    "description": "A failed step of an Emergency Stop."
   },
   "estopFailDome": "DOME STOP FAILED — it may still be moving",
   "@estopFailDome": {
@@ -5566,7 +5598,6 @@
     }
   },
   "focusMoveFailed": "Couldn't move the focuser",
-  "focusStopFailed": "Couldn't stop the focuser",
   "focusCalibrationSection": "Calibration",
   "focusCalibrationReset": "Reset focus calibration",
   "focusCalibrationResetHint": "The next autofocus runs a full sweep and calibrates again.",
@@ -14901,6 +14932,14 @@
   "@refusalFlatPanelNotConnected": {
     "description": "Refusal (flat-panel-not-connected, #2366): the cover, the light or the brightness was to change, with no flat panel connected"
   },
+  "refusalFocuserCannotStop": "This focuser cannot be stopped.",
+  "@refusalFocuserCannotStop": {
+    "description": "The focuser driver has no stop: why a Stop failed, and in place of the Stop button from then on."
+  },
+  "refusalFlatCoverCannotStop": "This cover cannot be stopped.",
+  "@refusalFlatCoverCannotStop": {
+    "description": "The flat panel cover driver has no stop: why a Stop failed, and in place of the Stop button from then on."
+  },
   "refusalDomeNotConnected": "No dome is connected. Connect it, then try again.",
   "@refusalDomeNotConnected": {
     "description": "Refusal (dome-not-connected, #2366): the dome was to move, stop, sync, store its park position or start to follow the mount, with no dome connected"
@@ -15670,6 +15709,18 @@
   "@stopFailedGuidingStep": {"description": "As stopFailedMount, for the Stop of the Guiding step (the check that slews, calibrates and measures)"},
   "stopFailedRotator": "The stop failed. The rotator may still turn.",
   "@stopFailedRotator": {"description": "As stopFailedMount, for the Stop of the rotator"},
+  "stopFailedFocuser": "The stop failed. The focuser may still move.",
+  "@stopFailedFocuser": {
+    "description": "A Stop of the focuser that failed; the message stays until a later one works."
+  },
+  "stopFailedAutofocus": "The stop failed. Autofocus may still move the focuser.",
+  "@stopFailedAutofocus": {
+    "description": "A Cancel of autofocus that failed; the message stays until a later one works."
+  },
+  "stopFailedFlatCover": "The stop failed. The cover may still move.",
+  "@stopFailedFlatCover": {
+    "description": "A Stop of the flat panel cover that failed; the message stays until a later one works."
+  },
   "stopFailedGuidingAssistant": "The stop failed. The Guiding Assistant may still move the mount.",
   "@stopFailedGuidingAssistant": {"description": "As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount"},
   "mountMovingPill": "The mount is moving",

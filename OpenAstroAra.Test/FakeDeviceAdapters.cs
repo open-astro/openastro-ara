@@ -256,6 +256,7 @@ namespace OpenAstroAra.Test {
         public Action? OnCommand;
         public void OpenCover() => OnCommand?.Invoke();
         public void CloseCover() { }
+        public void HaltCover() { }
         public void CalibratorOn(int brightness) { }
         public void CalibratorOff() { }
     }

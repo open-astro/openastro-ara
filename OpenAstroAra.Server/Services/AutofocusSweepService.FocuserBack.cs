@@ -49,6 +49,7 @@ public sealed partial class AutofocusSweepService {
     public async Task<string?> BringFocuserBackAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
         await _sweepGate.WaitAsync(token).ConfigureAwait(false);
         try {
+            NoteEmergencyStops();
             var waited = Stopwatch.StartNew();
             var said = false;
             for (var moves = 0; ;) {
@@ -100,6 +101,13 @@ public sealed partial class AutofocusSweepService {
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Autofocus: the focuser came back at {Position}, far from where the run left it (start {Start}) — it is not moved (#2437)")]
     private partial void LogFocuserLostItsPlace(int position, int start);
 
+    // #2500 — an Emergency Stop leaves the focuser where it is: the run it ends makes no move after it, also not the one
+    // back to its start. Guarded by the sweep gate.
+    private readonly Func<long>? _emergencyStops;
+    private long _emergencyStopsAtStart;
+    private void NoteEmergencyStops() => _emergencyStopsAtStart = _emergencyStops?.Invoke() ?? 0;
+    private bool EmergencyStopped => (_emergencyStops?.Invoke() ?? 0) != _emergencyStopsAtStart;
+
     // Every move of a run goes through these two: the lowest and the highest position are where the focuser can stand if it is lost.
     private Task MoveFocuserAsync(int position, CancellationToken ct) {
         NoteMove(position);
@@ -111,5 +119,10 @@ public sealed partial class AutofocusSweepService {
         return _focuser.MoveAndReadAsync(position, ct);
     }
 
-    private void NoteMove(int position) => _used = (Math.Min(_used.Lowest, position), Math.Max(_used.Highest, position));
+    private void NoteMove(int position) {
+        if (EmergencyStopped) {
+            throw new OperationCanceledException("Emergency Stop was pressed.");
+        }
+        _used = (Math.Min(_used.Lowest, position), Math.Max(_used.Highest, position));
+    }
 }

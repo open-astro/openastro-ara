@@ -188,7 +188,7 @@ public sealed record EmergencyStopResultDto(
     bool MountStopped,
     bool FlatPanelLightOff,
     // Rungs that were ATTEMPTED and faulted (tokens: abort_runs,
-    // halt_rotator, abort_exposure, stop_guide_focus, stop_bahtinov, cancel_autofocus,
+    // halt_rotator, halt_focuser, halt_flat_cover, abort_exposure, stop_guide_focus, stop_bahtinov, cancel_autofocus,
     // stop_polar_align, stop_centering, stop_end_night, stop_guiding_step, stop_filter_offset_calibration, stop_rotation_assist,
     // stop_live_view, stop_storage_copy, stop_polar_aligner, stop_guiding, stop_mount, stop_dome, close_dome_shutter,
     // read_dome_shutter (it may be open: the dome does not say), roof_left_open (a closing roof was stopped, because the
@@ -201,4 +201,7 @@ public sealed record EmergencyStopResultDto(
     // #2500 — the dome took the stop: it turned, its shutter opened, or its roof closed over a mount that is not parked.
     bool DomeStopped = false,
     // The dome's shutter, or the roof, goes on closing (a closing one is not stopped, but for a roof over a mount that is not parked), or closes again after the stop.
-    bool DomeShutterCloses = false);
+    bool DomeShutterCloses = false,
+    // #2500 — the focuser moved, or the flat panel's cover did, and took the stop.
+    bool FocuserStopped = false,
+    bool FlatCoverStopped = false);

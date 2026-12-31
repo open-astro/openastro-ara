@@ -34,6 +34,13 @@ class FlatPanelStatus extends EquipmentDeviceStatus {
   /// command, so it counts as "still working", never as a failure.
   final bool lightWarming;
 
+  /// A stop left the cover part way, neither open nor closed ([coverOpen] is
+  /// false), until it is told to move again (#2500).
+  final bool coverStopped;
+
+  /// False once the driver has said that the cover cannot be stopped.
+  final bool coverCanStop;
+
   FlatPanelStatus({
     required this.deviceId,
     required this.name,
@@ -46,6 +53,8 @@ class FlatPanelStatus extends EquipmentDeviceStatus {
     this.hasCover = true,
     this.hasCalibrator = true,
     this.lightWarming = false,
+    this.coverStopped = false,
+    this.coverCanStop = true,
   });
 
   /// The cover is in motion (opening/closing) — drives the chip's amber dot.
@@ -71,6 +80,8 @@ class FlatPanelStatus extends EquipmentDeviceStatus {
       hasCover: r['has_cover'] as bool? ?? true,
       hasCalibrator: r['has_calibrator'] as bool? ?? true,
       lightWarming: r['light_warming'] as bool? ?? false,
+      coverStopped: r['cover_stopped'] as bool? ?? false,
+      coverCanStop: r['cover_can_stop'] as bool? ?? true,
     );
   }
 
@@ -88,10 +99,12 @@ class FlatPanelStatus extends EquipmentDeviceStatus {
           other.maxBrightness == maxBrightness &&
           other.hasCover == hasCover &&
           other.hasCalibrator == hasCalibrator &&
-          other.lightWarming == lightWarming);
+          other.lightWarming == lightWarming &&
+          other.coverStopped == coverStopped &&
+          other.coverCanStop == coverCanStop);
 
   @override
   int get hashCode => Object.hash(deviceId, name, connectionState, runtimeState,
       coverOpen, lightOn, brightness, maxBrightness, hasCover, hasCalibrator,
-      lightWarming);
+      lightWarming, coverStopped, coverCanStop);
 }

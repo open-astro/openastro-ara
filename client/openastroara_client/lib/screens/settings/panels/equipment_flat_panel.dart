@@ -8,6 +8,7 @@ import '../../../state/equipment/flat_panel_command_state.dart';
 import '../../../state/equipment/flat_panel_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/safety_policies_state.dart';
+import '../../../state/stop_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/help_icon.dart';
 import '../../../widgets/equipment/ask_before_gear_moves.dart';
@@ -144,6 +145,8 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
         s.isMoving || ref.watch(flatCoverCommandProvider).inFlight != null;
     final (coverIcon, coverText) = coverMoving
         ? (Icons.sync, l10n.deviceCoverMoving)
+        : s.coverStopped
+        ? (Icons.unfold_more, l10n.flatPanelCoverStopped)
         : s.coverOpen
         ? (Icons.unfold_more, l10n.flatPanelCoverOpen)
         : (Icons.unfold_less, l10n.flatPanelCoverClosed);
@@ -169,21 +172,45 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
                     : AraColors.textSecondary,
               ),
               const SizedBox(width: 8),
-              Expanded(child: Text(coverText)),
-              OutlinedButton(
-                // The cover is a single motor: block both buttons while it moves
-                // rather than queue a reversal mid-travel.
-                onPressed: coverMoving ? null : () => _cover(true),
-                child: Text(l10n.flatPanelOpen),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                onPressed: coverMoving ? null : () => _cover(false),
-                child: Text(l10n.rotateClose),
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Text(coverText),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          // The cover is a single motor: block both buttons
+                          // while it moves rather than queue a reversal
+                          // mid-travel.
+                          onPressed: coverMoving ? null : () => _cover(true),
+                          child: Text(l10n.flatPanelOpen),
+                        ),
+                        OutlinedButton(
+                          onPressed: coverMoving ? null : () => _cover(false),
+                          child: Text(l10n.rotateClose),
+                        ),
+                        // Never disabled and never asks, as the rotator's.
+                        if (s.coverCanStop)
+                          OutlinedButton(
+                            key: const Key('flat-cover-stop'),
+                            onPressed: ref.read(stopProvider.notifier).flatCover,
+                            child: Text(l10n.deviceStop),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
               HelpIcon(helpKey: 'eq.flat.cover', device: s.name),
             ],
           ),
+          if (!s.coverCanStop) Text(l10n.refusalFlatCoverCannotStop),
           const SizedBox(height: 6),
         ],
         if (s.hasCalibrator) ...[

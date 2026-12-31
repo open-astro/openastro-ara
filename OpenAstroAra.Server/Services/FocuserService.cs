@@ -64,6 +64,10 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
     // Goes up when a move was sent, when a move that the caller waits for has settled, and at a new zero. A runtime read
     // that began before the last of these holds an old position, and _backlashOffset may no longer fit it: it is dropped.
     private int _positionChanges;
+    // #2500 — counts the stops: a move that a stop came after is not sent any more, or is stopped once it is.
+    private int _halts;
+    // The driver has said that it has no Halt. Under _gate.
+    private bool _cannotHalt;
 
     public FocuserService(ILogger<FocuserService>? logger = null, EquipmentEventPublisher? events = null,
             IEquipmentFaultSink? faults = null, IProfileStore? profiles = null) {
@@ -111,7 +115,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             var state = _lifecycle.State;
             var connected = state == EquipmentConnectionState.Connected;
             var runtime = connected ? Shown : IdleRuntime;
-            var caps = connected ? _capabilities : null;
+            var caps = connected && _capabilities is { } known ? known with { CanHalt = !_cannotHalt } : null;
             return Task.FromResult<FocuserDto?>(new FocuserDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
     }
@@ -133,6 +137,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
         _lastDirection = 0;
         _backlashOffset = 0;
         _compensating = false;
+        _cannotHalt = false;
         _runtime = IdleRuntime; // don't serve a prior device's runtime
     }
 
@@ -145,9 +150,60 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
         if (client is null) {
             throw NoFocuserConnected();
         }
-        await Task.Run(() => client.Halt(), CancellationToken.None).ConfigureAwait(false);
+        await Task.Run(() => HaltNow(client), CancellationToken.None).ConfigureAwait(false);
         _lifecycle.RequestRefresh();
         return Accepted("focuser.halt", idempotencyKey);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Emergency stop: a driver that refuses the stop of a focuser that stands still has not failed; every other fault is thrown on.")]
+    public bool StopForEmergency() {
+        if (_lifecycle.ConnectedDevice() is not { } client) {
+            return false;
+        }
+        bool moved;
+        lock (_gate) {
+            moved = Shown.State is "moving" or "backlash_compensating" || Shown.Calibration == "calibrating";
+        }
+        try {
+            // Always sent, as the rotator's: what is shown can be older than a move that has just begun.
+            HaltNow(client);
+        } catch (RefusalException) {
+            return false; // no stop to send
+        } catch (Exception ex) {
+            if (ReadIsMoving(client) != false) {
+                throw;
+            }
+            LogStopRefusedAtRest(ex);
+            return false;
+        }
+        _lifecycle.RequestRefresh();
+        return moved;
+    }
+
+    // Blocking. A travel calibration has a stop of its own beside Halt.
+    private void HaltNow(IFocuserDevice client) {
+        Interlocked.Increment(ref _halts); // first: a move that is not sent yet stays unsent
+        bool calibrating;
+        lock (_gate) {
+            calibrating = _runtime.Calibration == "calibrating";
+        }
+        var hasHalt = true;
+        try {
+            client.Halt();
+        } catch (ASCOM.NotImplementedException) {
+            hasHalt = false;
+            lock (_gate) {
+                _cannotHalt = true;
+            }
+        } finally {
+            if (calibrating) {
+                client.Action(AbortCalibrationAction, string.Empty);
+            }
+        }
+        if (!hasHalt && !calibrating) {
+            throw new RefusalException(RefusalCatalog.FocuserCannotStop, "the focuser's driver has no stop");
+        }
     }
 
     public Task<OperationAcceptedDto> SetZeroAsync(string? idempotencyKey, CancellationToken ct) =>
@@ -214,20 +270,21 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
         // 202 contract: the move runs in the background; GetAsync reports State="moving" until the
         // device settles (the refresh cache picks up IsMoving / Position).
         var useTempComp = request.UseTempComp;
-        _ = Task.Run(() => MoveInBackground(client, request.TargetPosition, useTempComp), CancellationToken.None);
+        var halts = Volatile.Read(ref _halts);
+        _ = Task.Run(() => MoveInBackground(client, request.TargetPosition, useTempComp, halts), CancellationToken.None);
         return Task.FromResult(Accepted("focuser.move", idempotencyKey));
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Background move boundary: the blocking ASCOM Move / TempComp set can throw arbitrary driver/HTTP exceptions; any escape must be contained and logged, never fault the fire-and-forget task or the daemon. This also covers the dispose-ordering edge — a concurrent DisconnectAsync/Dispose can dispose the captured client before (or during) Move(), so the call throws ObjectDisposed/HTTP here; caught and logged. CA1031's log-and-recover boundary applies.")]
-    private void MoveInBackground(IFocuserDevice client, int target, bool? useTempComp) {
+    private void MoveInBackground(IFocuserDevice client, int target, bool? useTempComp, int halts) {
         try {
             if (useTempComp is bool tc) {
                 // Best-effort: temperature-compensation behaviour during a manual move is
                 // driver-dependent; honour an explicit request where the driver allows it.
                 try { client.TempComp = tc; } catch (Exception ex) { LogTempCompIgnored(ex); }
             }
-            MoveCompensated(client, target);
+            MoveCompensated(client, target, halts);
             _lifecycle.RequestRefresh(); // surface IsMoving/Position promptly
         } catch (Exception ex) {
             LogMoveFailed(ex, target);
@@ -356,6 +413,12 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
     // complete, not a daemon fault. GetAsync reflects the unchanged position.
     [LoggerMessage(Level = LogLevel.Warning, Message = "Focuser move to {Target} failed")]
     private partial void LogMoveFailed(Exception ex, int target);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The focuser was stopped before its move to {Target} was sent, so it is not sent (#2500)")]
+    private partial void LogMoveNotSent(int target);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Emergency stop: the focuser refused the stop, and it stands still (#2500)")]
+    private partial void LogStopRefusedAtRest(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Focuser TempComp set ignored")]
     private partial void LogTempCompIgnored(Exception ex);

@@ -929,7 +929,7 @@ paths:
     post:
       tags:
         - Equipment
-      description: The 409 problem carries the `reason` `focuser-not-connected` (ADR 0022).
+      description: 'The 409 problem carries the `reason` `focuser-not-connected`, or `focuser-cannot-stop` when the driver has no stop (ADR 0022).'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -2053,6 +2053,31 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/flatdevice/halt:
+    post:
+      tags:
+        - Equipment
+      summary: Stop the cover where it is.
+      description: 'The 409 problem carries the `reason` `flat-panel-not-connected`, or `flat-cover-cannot-stop` when the driver has no stop (ADR 0022).'
+      operationId: HaltFlatPanelCover
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
         '409':
           description: Conflict
           content:
@@ -11762,6 +11787,12 @@ components:
         dome_shutter_closes:
           type: boolean
           default: false
+        focuser_stopped:
+          type: boolean
+          default: false
+        flat_cover_stopped:
+          type: boolean
+          default: false
     EndNightStartRequestDto:
       type: object
       properties:
@@ -17364,6 +17395,8 @@ components:
         - rotator-not-connected
         - flat-panel-not-connected
         - dome-not-connected
+        - focuser-cannot-stop
+        - flat-cover-cannot-stop
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

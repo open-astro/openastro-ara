@@ -120,7 +120,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             Func<AnalysisFrame, CancellationToken, double>? coarseMetric = null,
             Func<CancellationToken, Task<(int Min, int Max)?>>? travelRange = null,
             AutofocusRunTracker? tracker = null,
-            Func<CancellationToken, Task<double?>>? focuserStepUm = null) {
+            Func<CancellationToken, Task<double?>>? focuserStepUm = null,
+            Func<long>? emergencyStops = null) {
         _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
         _focuser = focuser ?? throw new ArgumentNullException(nameof(focuser));
         _frames = frames ?? throw new ArgumentNullException(nameof(frames));
@@ -134,6 +135,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         _travelRange = travelRange;
         _tracker = tracker;
         _focuserStepUm = focuserStepUm;
+        _emergencyStops = emergencyStops;
     }
 
     // Production metric: the §59 StarDetector at the autofocus-canonical parameters. HFR probes
@@ -249,6 +251,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         _restoreLanding = null;
         _owedRestore = null;
         _used = NothingUsed;
+        NoteEmergencyStops();
         var startPosition = _focuser.GetPosition();
         var started = DateTimeOffset.UtcNow;
         var smartMode = _profiles.GetFocusCalibration() is not null;
@@ -274,11 +277,11 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             // already restored per policy; report it as a cancelled run and return false so a sequence
             // step fails per its own policy instead of tearing the whole sequence down. The focuser
             // endpoint's job reads the tracker and lands as `cancelled` (see RunAutofocus).
-            await RecordCancelledAsync(settings.RestorePositionOnFailure ? startPosition : null).ConfigureAwait(false);
+            await RecordCancelledAsync(settings.RestorePositionOnFailure && !EmergencyStopped ? startPosition : null).ConfigureAwait(false);
             _lastFailure = new AutofocusFailure("the autofocus run was cancelled", Cancelled: true);
             return false;
         } catch (OperationCanceledException) {
-            await RecordCancelledAsync(settings.RestorePositionOnFailure ? startPosition : null).ConfigureAwait(false);
+            await RecordCancelledAsync(settings.RestorePositionOnFailure && !EmergencyStopped ? startPosition : null).ConfigureAwait(false);
             throw;
         }
     }
@@ -603,6 +606,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         if (!alreadyLogged) {
             LogSweepFailed(reason);
         }
+        restore = restore && !EmergencyStopped;
         await RestoreAsync(restore, startPosition, CancellationToken.None).ConfigureAwait(false);
         _tracker?.Fail(reason, restore ? startPosition : null);
         await PublishFailedAsync(reason, restore ? startPosition : null).ConfigureAwait(false);
@@ -931,7 +935,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort restore boundary: a restore failure (device fault mid-recovery) must not mask the sweep's own failure/cancellation being reported. CA1031's log-and-recover boundary applies.")]
     private async Task<bool> RestoreAsync(bool restore, int startPosition, CancellationToken ct = default) {
-        if (!restore) return true;
+        if (!restore || EmergencyStopped) return true;
         try {
             // From above, like every probe: a sweep ends below the start, and moved straight back up a focuser with
             // play stops short of it while its counter reads the start.

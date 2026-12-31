@@ -11,6 +11,7 @@ import 'package:openastroara/state/equipment/device_command_state.dart';
 import 'package:openastroara/state/equipment/flat_panel_command_state.dart';
 import 'package:openastroara/state/equipment/flat_panel_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/stop_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
 FlatPanelStatus _panel({
@@ -19,6 +20,7 @@ FlatPanelStatus _panel({
   bool light = false,
   int brightness = 0,
   bool warming = false,
+  bool stopped = false,
   EquipmentConnectionState state = EquipmentConnectionState.connected,
 }) => FlatPanelStatus(
   deviceId: 'flat',
@@ -30,6 +32,7 @@ FlatPanelStatus _panel({
   brightness: brightness,
   maxBrightness: 255,
   lightWarming: warming,
+  coverStopped: stopped,
 );
 
 /// A flat panel the test moves by hand; [answer] is what every command returns.
@@ -56,6 +59,12 @@ class _Panel extends FlatPanelNotifier {
     );
     if (error case final e?) throw e;
     return answer;
+  }
+
+  @override
+  Future<bool> haltCover() async {
+    sent.add('halt');
+    return true;
   }
 
   @override
@@ -174,6 +183,52 @@ void main() {
       async.flushMicrotasks();
       rig.panel.report(_panel(runtime: 'cover_open', open: true));
       expect(rig.cover.phase, DeviceCommandPhase.landed);
+    });
+  });
+
+  // #2500 — a cover that was stopped part way does not read open either.
+  test('a cover that was stopped part way lands where it is sent next', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(_panel(stopped: true));
+      rig.askCover(false);
+      async.flushMicrotasks();
+      rig.panel.report(_panel());
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+    });
+  });
+
+  test('a close that another app stops part way has not landed', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(_panel(runtime: 'cover_open', open: true));
+      rig.askCover(false);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      rig.panel.report(_panel(stopped: true));
+      expect(rig.cover.phase, isNot(DeviceCommandPhase.landed));
+      async.elapse(const Duration(seconds: 41));
+      expect(rig.told, [_didntMove]);
+    });
+  });
+
+  test('after a Stop nobody waits for the cover, nor for the light behind it', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(true);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      rig.askLight(_on);
+      async.flushMicrotasks();
+      rig.c.read(stopProvider.notifier).flatCover();
+      async.flushMicrotasks();
+      rig.panel.report(_panel(stopped: true));
+      async.elapse(const Duration(minutes: 1));
+      expect(rig.panel.sent, ['cover=true', 'light=true', 'halt']);
+      expect(
+        (rig.cover.phase, rig.light.phase),
+        (DeviceCommandPhase.idle, DeviceCommandPhase.idle),
+      );
+      expect(rig.told, isEmpty);
     });
   });
 

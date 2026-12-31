@@ -80,6 +80,8 @@ namespace OpenAstroAra.Test {
             public readonly AutofocusRunTracker Tracker = new();
             public readonly ActiveRunSessionRegistry Runs = new();
             public bool PolarAligning;
+            /// <summary>How often Emergency Stop was pressed.</summary>
+            public long EmergencyStops;
             public readonly InMemoryProfileStore Store = new();
             public readonly OpenAstroAra.Profile.Profile Profile = new();
             public readonly Mock<IBahtinovFocusService> Bahtinov = new();
@@ -161,7 +163,7 @@ namespace OpenAstroAra.Test {
                     .RegisterGuideFocus(() => GuideFocus.Object));
                 builder.Services.AddSingleton(Bahtinov.Object);
                 builder.Services.AddSingleton(GuideFocus.Object);
-                builder.Services.AddSingleton<FilterOffsetCalibrationService>();
+                builder.Services.AddSingleton(sp => ActivatorUtilities.CreateInstance<FilterOffsetCalibrationService>(sp, (Func<long>)(() => Interlocked.Read(ref EmergencyStops))));
                 builder.Services.ConfigureHttpJsonOptions(opts => {
                     opts.SerializerOptions.TypeInfoResolverChain.Insert(0, AraJsonSerializerContext.Default);
                     opts.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower; // as Program.cs
@@ -407,6 +409,23 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.CurrentSlot, Is.EqualTo(0), "the reference filter is back in place");
             Assert.That(rig.FocuserPosition, Is.EqualTo(1000), "at the reference's best");
             Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(409), "nothing left to cancel");
+        }
+
+        // #2500 — Emergency Stop ends it like Cancel, but what stands still stays where it is.
+        [Test]
+        public async Task An_Emergency_Stop_leaves_the_wheel_and_the_focuser_where_they_are() {
+            await using var rig = new Rig { BlockOnSlot = 2 };
+            rig.Seed([1000, 1000], [1040], [990], [1100]);
+            await rig.StartAsync();
+
+            using var started = await rig.CalibrateAsync(0, 1, 2, 3);
+            await rig.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Interlocked.Increment(ref rig.EmergencyStops);
+            Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204));
+            var result = await rig.WaitForEndAsync();
+
+            Assert.That(result.GetProperty("state").GetString(), Is.EqualTo("cancelled"));
+            Assert.That((rig.CurrentSlot, rig.FocuserPosition), Is.EqualTo((2, 1040)));
         }
 
         // The wheel and the focuser still move while the reference filter goes back: the run is not over until they are done.
