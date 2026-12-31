@@ -295,9 +295,13 @@ namespace OpenAstroAra.Test {
             Assert.That(drift.ShouldTrigger(null, light), Is.False);
         }
 
+        private static SlewScopeToAltAz ToThePanel() =>
+            new(new HeadlessProfileService(), Mock.Of<ITelescopeMediator>(m => m.GetInfo() == new TelescopeInfo()), Mock.Of<IGuiderRole>());
+
         /// <summary>A Center After Drift on the plan itself, with the coordinates <paramref name="own"/>. The steps of
-        /// <paramref name="block"/> have run, and its first light solves one degree off M 31.</summary>
-        private static async Task<(bool Due, Coordinates? CenteredOn)> DriftOnThePlan(SequentialContainer block, InputCoordinates? own) {
+        /// <paramref name="block"/> have run, and its first light solves one degree off M 31. <paramref name="then"/> runs before
+        /// the next light.</summary>
+        private static async Task<(bool Due, Coordinates? CenteredOn)> DriftOnThePlan(SequentialContainer block, InputCoordinates? own, ISequenceItem? then = null) {
             var plan = new SequenceRootContainer { Name = "Night" };
             plan.Add(block);
             foreach (var step in block.Items) {
@@ -327,6 +331,10 @@ namespace OpenAstroAra.Test {
             for (var i = 0; i < 500 && drift.SolveInFlight; i++) {
                 await Task.Delay(5);
             }
+            if (then is not null) {
+                block.Add(then);
+                then.Status = SequenceEntityStatus.FINISHED;
+            }
             var due = drift.ShouldTrigger(null, light);
             if (due) {
                 await drift.Run(block, NoProgress, CancellationToken.None);
@@ -345,9 +353,14 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Center_after_drift_measures_nothing_after_a_move_to_no_target() {
-            var toThePanel = new SlewScopeToAltAz(new HeadlessProfileService(), Mock.Of<ITelescopeMediator>(m => m.GetInfo() == new TelescopeInfo()), Mock.Of<IGuiderRole>());
+            var (due, centeredOn) = await DriftOnThePlan(Set(ToThePanel()), At(HelixRa, HelixDec));
 
-            var (due, centeredOn) = await DriftOnThePlan(Set(toThePanel), At(HelixRa, HelixDec));
+            Assert.That((due, centeredOn), Is.EqualTo((false, (Coordinates?)null)));
+        }
+
+        [Test]
+        public async Task A_drift_measured_before_a_move_to_no_target_centers_nothing_after_it() {
+            var (due, centeredOn) = await DriftOnThePlan(Set(GoTo("slew", At(M31Ra, M31Dec), inherited: false)), null, then: ToThePanel());
 
             Assert.That((due, centeredOn), Is.EqualTo((false, (Coordinates?)null)));
         }
