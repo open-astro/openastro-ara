@@ -22,9 +22,10 @@ import '../state/simple_mode_state.dart' show simpleOnComputerProvider;
 import '../state/ws/client_session_state.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
+import 'window_observer.dart';
 
 export '../state/alarm/local_emergency_stop_state.dart'
-    show emergencyStopInFlightProvider;
+    show emergencyStopHeldProvider, emergencyStopInFlightProvider;
 
 /// §35.3 — the persistent big red button, always visible in the bottom
 /// status bar. Press and hold for 2 s ("Hold to confirm", a fill sweeping
@@ -91,6 +92,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   /// release) doesn't also open the dialog meant for keyboard and screen
   /// readers.
   final _touching = <int>{};
+  late final _held = ref.read(emergencyStopHeldProvider.notifier);
 
   /// The press is down and counting: the label reads "Hold to confirm".
   bool get _holding => _holds.isNotEmpty;
@@ -106,6 +108,8 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   @override
   void dispose() {
     _endHolds();
+    // Not while the tree changes.
+    if (_touching.isNotEmpty) scheduleMicrotask(() => _held.set(this, held: false));
     _hold.dispose();
     _disarm?.cancel();
     super.dispose();
@@ -118,6 +122,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
       return;
     }
     _touching.add(e.pointer);
+    _held.set(this, held: true);
     if (_inFlight) return;
     if (!_holding) _hold.forward(from: 0);
     setState(() => _holds[e.pointer] = Timer(kEmergencyStopHold, _confirmed));
@@ -155,7 +160,10 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
       }
     }
     // onPressed (if the release counts as a tap) runs in this same dispatch.
-    scheduleMicrotask(() => _touching.remove(e.pointer));
+    scheduleMicrotask(() {
+      _touching.remove(e.pointer);
+      if (mounted) _held.set(this, held: _touching.isNotEmpty);
+    });
   }
 
   void _onPressed() {
@@ -188,7 +196,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   Future<void> _confirmAndStop() async {
     final l10n = context.l10n;
     final confirmed = await showAdaptiveAlert<bool>(
-      context: context,
+      context: windowObserver.openFrom(context),
       builder: (dialogContext) => adaptiveAlertDialog(
         icon: Icon(
           Icons.warning_amber_rounded,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -45,3 +47,35 @@ class EmergencyStopInFlight extends Notifier<bool> {
 
 final emergencyStopInFlightProvider =
     NotifierProvider<EmergencyStopInFlight, bool>(EmergencyStopInFlight.new);
+
+/// Whether a finger is on an Emergency Stop. A window that opens ends every
+/// press on the page under it, the hold on Emergency Stop too, so one that Ara
+/// opens by itself waits for [released].
+class EmergencyStopHeld extends Notifier<bool> {
+  final _buttons = <Object>{};
+  var _released = Completer<void>();
+
+  @override
+  bool build() => false;
+
+  /// [button] has a finger on it, or has none any more.
+  void set(Object button, {required bool held}) {
+    held ? _buttons.add(button) : _buttons.remove(button);
+    if (!ref.mounted) return;
+    state = _buttons.isNotEmpty;
+    if (state) return;
+    _released.complete();
+    _released = Completer<void>();
+  }
+
+  /// Completes once no finger is on Emergency Stop, at once when none is.
+  Future<void> released() async {
+    while (ref.mounted && state) {
+      await _released.future;
+    }
+  }
+}
+
+final emergencyStopHeldProvider = NotifierProvider<EmergencyStopHeld, bool>(
+  EmergencyStopHeld.new,
+);

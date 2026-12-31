@@ -42,7 +42,8 @@ class SequenceLoadDialog extends ConsumerWidget {
             // §2 offline planning — local drafts, shown above the server list
             // (present with or without a connection; hidden when empty).
             const _DraftsSection(),
-            _serverList(context, ref, async),
+            // A short window has less room for it, over the bar with Emergency Stop.
+            Flexible(child: _serverList(context, ref, async)),
           ],
         ),
       ),

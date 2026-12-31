@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/verify_position_result.dart';
 import '../models/ws_event.dart';
 import '../models/ws_event_types.dart';
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/plate_solve/plate_solve_api_state.dart';
 import '../state/sequencer/sequence_editor_state.dart'
@@ -168,9 +169,11 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
           _awaitingPause = true;
           if (!widget.quiet) {
             final stop = event.payloadAs(TelescopeSlewAbortedPayload.fromJson);
-            _showStoppedModal(
-              haltedRa: stop?.haltedRaHours,
-              haltedDec: stop?.haltedDecDegrees,
+            unawaited(
+              _showStoppedModal(
+                haltedRa: stop?.haltedRaHours,
+                haltedDec: stop?.haltedDecDegrees,
+              ),
             );
           }
         case SequenceWsEvents.paused:
@@ -312,7 +315,9 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     // opens the post-stop modal — no optimistic hide, the event is truth.
   }
 
-  void _showStoppedModal({double? haltedRa, double? haltedDec}) {
+  Future<void> _showStoppedModal({double? haltedRa, double? haltedDec}) async {
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (!mounted) return;
     unawaited(
       showAdaptiveAlert<void>(
         context: context,

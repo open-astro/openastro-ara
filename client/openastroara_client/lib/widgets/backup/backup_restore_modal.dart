@@ -9,10 +9,12 @@ import '../../models/backup_snapshot.dart';
 import '../../state/backup/backup_state.dart';
 import '../../theme/ara_colors.dart';
 import '../adaptive_controls.dart';
+import '../page_with_stop.dart' show AraPageRoute;
 
 /// §43 Backup & Restore — lists the active server's profile-config snapshots
 /// (`/api/v1/backup/*`), creates a new backup, downloads a snapshot, and
 /// restores selected areas (a confirmed, destructive overwrite of live config).
+/// A page with Emergency Stop under it: open it with [openBackupRestore].
 class BackupRestoreModal extends ConsumerStatefulWidget {
   const BackupRestoreModal({
     super.key,
@@ -35,6 +37,12 @@ class BackupRestoreModal extends ConsumerStatefulWidget {
   @override
   ConsumerState<BackupRestoreModal> createState() => _BackupRestoreModalState();
 }
+
+/// Opens Backup & Restore over the main screen.
+Future<void> openBackupRestore(BuildContext context) =>
+    Navigator.of(context).push(
+      AraPageRoute<void>(builder: (_) => const BackupRestoreModal()),
+    );
 
 class _BackupRestoreModalState extends ConsumerState<BackupRestoreModal> {
   bool _creating = false;
@@ -82,29 +90,23 @@ class _BackupRestoreModalState extends ConsumerState<BackupRestoreModal> {
     final asyncValue = ref.watch(backupSnapshotsProvider);
     final snapshots = asyncValue.asData?.value;
 
-    return Dialog.fullscreen(
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Backup & Restore'),
-          leading: IconButton(
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: TextButton.icon(
-                onPressed: (_creating || snapshots == null) ? null : () => unawaited(_createBackup()),
-                icon: _creating
-                    ? const SizedBox(width: 16, height: 16, child: AdaptiveProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.add),
-                label: const Text('Create backup'),
-              ),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Backup & Restore'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: TextButton.icon(
+              onPressed: (_creating || snapshots == null) ? null : () => unawaited(_createBackup()),
+              icon: _creating
+                  ? const SizedBox(width: 16, height: 16, child: AdaptiveProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.add),
+              label: const Text('Create backup'),
             ),
-          ],
-        ),
-        body: _body(context, asyncValue, snapshots),
+          ),
+        ],
       ),
+      body: _body(context, asyncValue, snapshots),
     );
   }
 
@@ -333,6 +335,8 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      // A small window with large text, more so with a message over the bar.
+      scrollable: true,
       title: const Text('Restore backup'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -369,6 +373,11 @@ class _RestoreDialogState extends State<_RestoreDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
+          // It overwrites: red, but no lit red while there is nothing to press.
+          style: FilledButton.styleFrom(
+            backgroundColor: AraColors.emergencyStop,
+            foregroundColor: AraColors.onEmergencyStop,
+          ),
           // Disabled until at least one area is selected — an empty restore is a 422.
           onPressed: (_profiles || _sequences || _frameMetadata)
               ? () => Navigator.of(context).pop(_RestoreChoice(

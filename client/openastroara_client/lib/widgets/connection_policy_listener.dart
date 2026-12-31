@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
 import '../services/ws_event_stream.dart';
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/simple_messages_state.dart';
 import '../state/simple_mode_state.dart';
 import '../state/ws/ws_providers.dart';
@@ -49,32 +50,36 @@ class _ConnectionPolicyListenerState
   Widget build(BuildContext context) {
     ref.listen(wsTakeoverRequestsProvider, (previous, next) {
       final request = next.asData?.value;
-      if (request != null) _showTakeoverRequestDialog(request);
+      if (request != null) unawaited(_showTakeoverRequestDialog(request));
     });
     ref.listen(wsConnectionStateProvider, (previous, next) {
       final became = next.asData?.value;
       final was = previous?.asData?.value;
       if (became == WsConnectionState.takenOver &&
           was != WsConnectionState.takenOver) {
-        _showSessionTransferredDialog();
+        unawaited(_showSessionTransferredDialog());
       }
     });
     return widget.child;
   }
 
-  void _showTakeoverRequestDialog(WsConnectionRequest request) {
+  Future<void> _showTakeoverRequestDialog(WsConnectionRequest request) async {
     _dismissTakeoverDialog?.call();
     if (ref.read(simpleModeActiveProvider)) {
       _askTakeoverInPill(request);
       return;
     }
     var dismissed = false;
+    var open = false;
     _dismissTakeoverDialog = () {
       if (!dismissed && mounted) {
         dismissed = true;
-        Navigator.of(context, rootNavigator: true).pop();
+        if (open) Navigator.of(context, rootNavigator: true).pop();
       }
     };
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (!mounted || dismissed) return;
+    open = true;
     unawaited(
       showDialog<void>(
         context: context,
@@ -124,7 +129,7 @@ class _ConnectionPolicyListenerState
     _takeoverPillTimeout = Timer(_TakeoverRequestDialog.timeout, withdraw);
   }
 
-  void _showSessionTransferredDialog() {
+  Future<void> _showSessionTransferredDialog() async {
     // The takeover-request dialog (if the user never answered it) is moot now.
     _dismissTakeoverDialog?.call();
     final l10n = context.l10n;
@@ -143,6 +148,8 @@ class _ConnectionPolicyListenerState
       );
       return;
     }
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (!mounted) return;
     unawaited(
       showDialog<void>(
         context: context,

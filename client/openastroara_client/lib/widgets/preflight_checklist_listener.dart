@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/app_shell_state.dart';
 import '../l10n/l10n.dart';
 import '../models/preflight_checklist.dart';
@@ -67,6 +68,8 @@ class _PreflightChecklistListenerState
         _pill(checklist);
         return; // answered from the pill
       }
+      await ref.read(emergencyStopHeldProvider.notifier).released();
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,

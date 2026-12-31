@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/sequence/draft_sequence.dart';
 import '../../models/sequence/sequence_summary.dart';
+import '../../state/alarm/local_emergency_stop_state.dart';
 import '../../state/sequencer/draft_sequences_state.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
@@ -55,6 +56,11 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
 
   // A question about the open sequence's unsaved edits is on screen.
   bool _asking = false;
+
+  Future<void> _showCompletion(SequenceRunStateInfo run) async {
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (mounted) await RunCompletionSheet.show(context, run);
+  }
 
   /// Show [id]: at once, or after the question when the open sequence has
   /// unsaved edits. Edits to [id] itself (the tab was rebuilt) stay as they
@@ -178,7 +184,7 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
       final terminal = now == SequenceRunState.completed ||
           now == SequenceRunState.failed;
       if (wasActive && terminal && mounted) {
-        RunCompletionSheet.show(context, next.value!);
+        unawaited(_showCompletion(next.value!));
       }
     });
     // §38.9 — a refused/failed live edit surfaces its reason here (the editor

@@ -324,10 +324,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
           AraPageRoute<void>(builder: (_) => const StatsDashboardScreen()),
         );
       case 'action.backup':
-        showDialog<void>(
-          context: rootContext,
-          builder: (_) => const BackupRestoreModal(),
-        );
+        openBackupRestore(rootContext);
       case 'action.notifications':
         showNotificationCenter(rootContext);
       case 'action.wizard':

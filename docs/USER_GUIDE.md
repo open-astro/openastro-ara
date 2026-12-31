@@ -654,8 +654,9 @@ Ara assumes you're asleep while it works:
   until you press it at twilight.
 - **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
   status bar at the bottom of Standard, in the bar of Simple Mode and of its pages, and at the bottom of Standard's
-  pages that cover the status bar (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
-  has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
+  pages that cover the status bar (the Image Library, Stats, Calibration, Backup & Restore, the set-up wizard). In Standard
+  it also stays in reach while a window is open. A window that Ara opens by itself waits until your finger is off the
+  button. The safety alarm has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
   With a keyboard or screen reader, activating it opens a "Stop everything now?" confirmation
   instead (in Simple Mode, press it again within 3 s). Before anything else it latches the stop, so a
   polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), abort
