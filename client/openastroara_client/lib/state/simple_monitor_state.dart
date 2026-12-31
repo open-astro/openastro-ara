@@ -269,8 +269,17 @@ class MonitorSafety {
 enum MonitorWeatherCell { cloud, skyQuality, air, dewMargin, humidity, rain, wind }
 
 class MonitorWeather {
-  const MonitorWeather({required this.status, required this.cells, this.windDeg, this.gustKmh});
+  const MonitorWeather({
+    required this.status,
+    required this.cells,
+    this.windDeg,
+    this.gustKmh,
+    this.lastKnown = false,
+  });
   final MonitorStatus status;
+
+  /// The station does not answer: [cells] are no figures of now.
+  final bool lastKnown;
 
   /// Only what the station reports, each with its limit when past it.
   final List<({MonitorWeatherCell cell, double value, double? overLimit})> cells;
@@ -288,7 +297,11 @@ class MonitorRigTemps {
     this.focuserC,
     this.autofocusAt,
     this.tempSinceAutofocus,
+    this.lastKnown = false,
   });
+
+  /// The camera or the focuser does not answer.
+  final bool lastKnown;
 
   final double? sensorC;
   final double? sensorTargetC;
@@ -304,10 +317,7 @@ class MonitorRigTemps {
 /// Monitor's Conditions tile (#2014): the weather figures and the rig's
 /// temperatures. Each group exists only when its gear is in the profile.
 class MonitorConditions {
-  const MonitorConditions({this.weather, this.rig, this.lastKnown = false});
-
-  /// A device behind these figures does not answer.
-  final bool lastKnown;
+  const MonitorConditions({this.weather, this.rig});
   final MonitorWeather? weather;
   final MonitorRigTemps? rig;
 }
@@ -835,10 +845,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : dropped(MonitorDevice.weather, weatherRead.current)
         ? MonitorDevice.weather
         : null;
+    // What says whether the rig is safe leads; the rest waits behind the
+    // warnings that are known to be true.
+    final silentSafety = [
+      if (safetyRead.lastKnown) MonitorDevice.safetyMonitor,
+      if (weatherRead.lastKnown) MonitorDevice.weather,
+    ].firstOrNull;
     final silentDevice = [
       for (final (device, read) in [
-        (MonitorDevice.safetyMonitor, safetyRead),
-        (MonitorDevice.weather, weatherRead),
         (MonitorDevice.mount, mountRead),
         (MonitorDevice.camera, camRead),
         (MonitorDevice.guider, guiderRead),
@@ -887,7 +901,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final lowDisk = free != null &&
         lastDims.width != null &&
         free < framesLeft * lastDims.width! * lastDims.height! * 2;
-    final cooler = coolerOff != null && now.difference(coolerOff) >= kMonitorCoolerHold;
+    final cooler = camRead.old == null && coolerOff != null && now.difference(coolerOff) >= kMonitorCoolerHold;
 
     final verdict = ref.watch(emergencyStopInFlightProvider)
         ? _stopping
@@ -903,8 +917,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? monitorMessageVerdict(error)
         : question != null
         ? MonitorVerdict(MonitorVerdictKind.question, MonitorStatus.warning, question: question)
-        : silentDevice != null
-        ? MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: silentDevice)
+        : silentSafety != null
+        ? MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: silentSafety)
         : starLost
         ? const MonitorVerdict(MonitorVerdictKind.starLost, MonitorStatus.warning)
         : lowDisk
@@ -912,6 +926,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : cooler
         ? MonitorVerdict(MonitorVerdictKind.cooler, MonitorStatus.warning,
             coolerTargetC: cam?.coolerSetpointC, coolerSensorC: cam?.ccdTemperature)
+        : silentDevice != null
+        ? MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: silentDevice)
         : flipping
         ? MonitorVerdict(MonitorVerdictKind.flipping, MonitorStatus.normal, text: info?.currentInstructionDescription)
         : waitLeft != null
@@ -1112,6 +1128,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           if (ok(w.rainRate)) (cell: MonitorWeatherCell.rain, value: w.rainRate!, overLimit: null),
           if (ok(windKmh)) (cell: MonitorWeatherCell.wind, value: windKmh!, overLimit: over(WeatherBreach.wind)),
         ],
+        lastKnown: weatherRead.lastKnown,
         windDeg: w.windDirectionDeg,
         gustKmh: w.windGustMs == null ? null : w.windGustMs! * 3.6,
       );
@@ -1165,6 +1182,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       tempSinceAutofocus: focuser == null || afTemp == null || liveTemp == null
           ? null
           : liveTemp - afTemp,
+      lastKnown: camRead.lastKnown || focuserRead.lastKnown,
     );
     final hasRig =
         rig.sensorC != null ||
@@ -1173,11 +1191,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         rig.autofocusAt != null;
     final conditions = weather == null && !hasRig
         ? null
-        : MonitorConditions(
-            weather: weather,
-            rig: hasRig ? rig : null,
-            lastKnown: weatherRead.lastKnown || camRead.lastKnown || focuserRead.lastKnown,
-          );
+        : MonitorConditions(weather: weather, rig: hasRig ? rig : null);
 
     // Tonight.
     final blocks = <({String name, DateTime start, DateTime end, double? progress})>[];

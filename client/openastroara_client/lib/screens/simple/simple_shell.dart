@@ -5629,13 +5629,12 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
       _ => ('connect', l10n.shellConnect, notifier.reconnect),
     };
     return _gearTile(
-      failed: reading.old != null,
       id: id,
       title: status.name.isEmpty
           ? type
           : l10n.shellGearTitle(type, status.name),
-      dot: dot,
-      word: word,
+      dot: readingLevel(reading.old, dot),
+      word: reading.old == null ? word : l10n.shellFailed,
       verb: verb,
       label: label,
       action: action,
@@ -5674,7 +5673,7 @@ class _SwitchGearRows extends ConsumerWidget {
       spacing: AraSpace.s8,
       children: [
         for (final d in reading.last ?? const <SwitchDevice>[])
-          _row(context, ref, d, failed: reading.old != null),
+          _row(context, ref, d, reading.old),
       ],
     );
   }
@@ -5688,9 +5687,9 @@ class _SwitchGearRows extends ConsumerWidget {
   Widget _row(
     BuildContext context,
     WidgetRef ref,
-    SwitchDevice d, {
-    required bool failed,
-  }) {
+    SwitchDevice d,
+    OldReading? old,
+  ) {
     final notifier = ref.read(switchListProvider.notifier);
     final l10n = context.l10n;
     Future<void> connect() => notifier.reconnectDevice(d.deviceId);
@@ -5733,13 +5732,12 @@ class _SwitchGearRows extends ConsumerWidget {
       ),
     };
     return _gearTile(
-      failed: failed,
       id: 'switch-${d.deviceId}',
       title: d.name.isEmpty
           ? l10n.shellSwitches
           : l10n.shellGearTitle(l10n.shellSwitches, d.name),
-      dot: dot,
-      word: word,
+      dot: readingLevel(old, dot),
+      word: old == null ? word : l10n.shellFailed,
       verb: verb,
       label: label,
       action: action,
@@ -5781,6 +5779,7 @@ class _GuiderGearRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(guiderStatusProvider);
+    final old = ref.watchReading(guiderStatusProvider).old;
     if (async.isLoading && !async.hasValue) return const SizedBox.shrink();
     // The rig forgets a disconnected guider (no status at all), so it stays
     // here as Not connected: Connect is the way back.
@@ -5824,13 +5823,12 @@ class _GuiderGearRow extends ConsumerWidget {
       ),
     };
     return _gearTile(
-      failed: ref.watchReading(guiderStatusProvider).old != null,
       id: 'guider',
       title: camera == null
           ? l10n.shellSectionGuider
           : l10n.shellGearTitle(l10n.shellSectionGuider, camera),
-      dot: dot,
-      word: word,
+      dot: readingLevel(old, dot),
+      word: old == null ? word : l10n.shellFailed,
       verb: verb,
       label: label,
       action: action,
@@ -6104,8 +6102,6 @@ Widget _gearTile({
   required String title,
   required StatusLevel dot,
   required String word,
-  // The device does not answer: [dot] and [word] are old, and the row says so.
-  bool failed = false,
   // The button's English verb, for its key; [label] is what it shows.
   required String? verb,
   required String? label,
@@ -6121,7 +6117,6 @@ Widget _gearTile({
   row: (toggle, toggleMore) => _gearRow(
     id: id,
     title: title,
-    failed: failed,
     dot: dot,
     word: word,
     verb: verb,
@@ -6138,7 +6133,6 @@ Widget _gearRow({
   required String title,
   required StatusLevel dot,
   required String word,
-  bool failed = false,
   required String? verb,
   required String? label,
   required Future<Object?> Function()? action,
@@ -6215,16 +6209,13 @@ Widget _gearRow({
         final head = Row(
           spacing: AraSpace.s12,
           children: [
-            StatusDot.of(failed ? StatusLevel.error : dot),
+            StatusDot.of(dot),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: kSimpleText),
-                  Text(
-                    failed ? context.l10n.shellFailed : word,
-                    style: AraText.caption,
-                  ),
+                  Text(word, style: AraText.caption),
                 ],
               ),
             ),

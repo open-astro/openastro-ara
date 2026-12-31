@@ -11,28 +11,16 @@ import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
 
+import '../support/fake_section_rig.dart' show rigDefaults;
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'old_readings_rig.dart';
 import 'way_in.dart';
 
 /// #2502 — a reading the rig no longer backs never looks current, in both looks,
 /// and it takes no Stop away.
 
 const _sideways = Size(844, 390);
-
-const _paths = {
-  'camera': 'camera',
-  'mount': 'telescope',
-  'focuser': 'focuser',
-  'filterwheel': 'filterwheel',
-  'rotator': 'rotator',
-  'flat': 'flatdevice',
-  'weather': 'observingconditions',
-  'safety': 'safetymonitor',
-  'dome': 'dome',
-  'guider': 'guider',
-  'switch': 'switch',
-};
 
 /// What each window says while its reading is fresh, on [_busy].
 const _states = {
@@ -48,28 +36,8 @@ const _states = {
   'switch': 'Dew A',
 };
 
-/// How a reading gets old, and whether it is the link.
-const _ages = [('with the link down', true), ('after four failed reads', false)];
-
-String _path(String device) => '/api/v1/equipment/${_paths[device]}';
-
-/// The fake rig's answers with other `runtime` values, by device.
-Map<String, Object?> _with(Map<String, Map<String, Object?>> runtimes) {
-  final all = rigAnswers();
-  return {
-    for (final MapEntry(key: device, value: runtime) in runtimes.entries)
-      _path(device): {
-        ...all[_path(device)]! as Map<String, Object?>,
-        'runtime': {
-          ...(all[_path(device)]! as Map)['runtime'] as Map<String, Object?>,
-          ...runtime,
-        },
-      },
-  };
-}
-
 /// Everything that can move does.
-final _busy = _with({
+final _busy = answersWith({
   'focuser': {'state': 'moving'},
   'filterwheel': {'state': 'moving'},
   'rotator': {'state': 'moving'},
@@ -95,23 +63,6 @@ Future<void> _open(
   await settle(tester);
 }
 
-/// [time] passes, with the link's heartbeat.
-Future<void> _wait(WidgetTester tester, RigLink link, Duration time) async {
-  for (var s = 0; s < time.inSeconds; s += 5) {
-    if (s % 20 == 0) link.send('heartbeat');
-    await tester.pump(const Duration(seconds: 5));
-  }
-  await settle(tester);
-}
-
-/// The link drops, for longer than a line stays up at least.
-Future<void> _drop(WidgetTester tester, RigLink link) async {
-  link.drop();
-  await settle(tester);
-  await tester.pump(const Duration(seconds: 3));
-  await settle(tester);
-}
-
 Iterable<StatusBlink> _blinking(WidgetTester tester, Finder within) => tester
     .widgetList<StatusBlink>(
       find.descendant(of: within, matching: find.byType(StatusBlink)),
@@ -127,8 +78,8 @@ void main() {
           'does not say $state, after three it does', (tester) async {
         final link = RigLink();
         final rig = FakeRig({
-          _path('safety'): {
-            ...rigAnswers()[_path('safety')]! as Map<String, Object?>,
+          devicePath('safety'): {
+            ...rigAnswers()[devicePath('safety')]! as Map<String, Object?>,
             'safe': state == 'Safe',
           },
         });
@@ -138,22 +89,22 @@ void main() {
         final monitor = look == Look.full ? word : find.descendant(of: _window('safety'), matching: word);
         expect(monitor, findsWidgets);
 
-        rig.silent.add(_path('safety'));
-        int reads() => rig.asked.where((p) => p == _path('safety')).length;
+        rig.silent.add(devicePath('safety'));
+        int reads() => rig.asked.where((p) => p == devicePath('safety')).length;
         final before = reads();
         while (reads() < before + 3) {
-          await _wait(tester, link, const Duration(seconds: 5));
+          await passTime(tester, link, const Duration(seconds: 5));
         }
         expect(monitor, findsWidgets, reason: 'a blip changes nothing');
         while (reads() < before + 4) {
-          await _wait(tester, link, const Duration(seconds: 5));
+          await passTime(tester, link, const Duration(seconds: 5));
         }
         expect(monitor, findsNothing);
         expect(find.textContaining('says unsafe'), findsNothing);
         expect(find.textContaining(look == Look.full ? "Couldn't read" : 'read failed'), findsWidgets);
 
         rig.silent.clear();
-        await _wait(tester, link, const Duration(seconds: 20));
+        await passTime(tester, link, const Duration(seconds: 20));
         expect(monitor, findsWidgets);
         await closeLook(tester, shell);
       });
@@ -168,7 +119,7 @@ void main() {
         await _open(tester, shell, device);
         final said = find.descendant(of: _window(device), matching: find.text(state));
         expect(said, findsWidgets, reason: device);
-        await _drop(tester, link);
+        await dropLink(tester, link);
         expect(said, findsNothing, reason: device);
         expect(_blinking(tester, _window(device)), isEmpty, reason: device);
         expect(
@@ -192,7 +143,7 @@ void main() {
       final rig = FakeRig(_busy);
       final shell = await showLook(tester, Look.phone, rig, socket: link.call);
       await _open(tester, shell, device);
-      rig.silent.add(_path(device));
+      rig.silent.add(devicePath(device));
       // The switches are read when something asks for them only.
       if (device == 'switch') {
         link.send('equipment.state_changed', {
@@ -200,7 +151,7 @@ void main() {
           'state': 'connected',
         });
       }
-      await _wait(tester, link, const Duration(seconds: 70));
+      await passTime(tester, link, const Duration(seconds: 70));
       final window = _window(device);
       expect(find.descendant(of: window, matching: find.text(state)), findsNothing, reason: device);
       expect(find.descendant(of: window, matching: find.textContaining('read failed')), findsOneWidget, reason: device);
@@ -220,7 +171,7 @@ void main() {
       for (final line in lines) {
         expect(line.hitTestable(), findsWidgets);
       }
-      await _drop(tester, link);
+      await dropLink(tester, link);
       for (final line in lines) {
         expect(line, findsNothing);
       }
@@ -246,8 +197,8 @@ void main() {
       Finder said(String word) => find.descendant(of: _key('simple-monitor'), matching: find.text(word));
       expect(said('Safe'), findsOneWidget);
       expect(said('Last known'), findsNothing);
-      rig.silent.addAll([_path('safety'), _path('guider'), _path('mount')]);
-      await _wait(tester, link, const Duration(seconds: 70));
+      rig.silent.addAll([devicePath('safety'), devicePath('guider'), devicePath('mount')]);
+      await passTime(tester, link, const Duration(seconds: 70));
       for (final word in ['Safe', 'Guiding', 'Tracking', 'RA solid · Dec dashed']) {
         expect(said(word), findsNothing, reason: word);
       }
@@ -264,8 +215,8 @@ void main() {
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
     final line = find.textContaining('Guiding').hitTestable();
     expect(line, findsWidgets);
-    rig.silent.add(_path('guider'));
-    int reads() => rig.asked.where((p) => p == _path('guider')).length;
+    rig.silent.add(devicePath('guider'));
+    int reads() => rig.asked.where((p) => p == devicePath('guider')).length;
     final before = reads();
     while (reads() == before) {
       await tester.pump(const Duration(milliseconds: 500));
@@ -273,7 +224,7 @@ void main() {
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 1300));
     expect(line, findsWidgets);
-    await _wait(tester, link, const Duration(seconds: 15));
+    await passTime(tester, link, const Duration(seconds: 15));
     expect(line, findsNothing);
     await closeLook(tester, shell);
   });
@@ -283,7 +234,7 @@ void main() {
     final shell = await showLook(tester, Look.phone, FakeRig(), size: _sideways, socket: link.call);
     await _open(tester, shell, 'mount');
     expect(_key('simple-no-devices'), findsNothing);
-    await _drop(tester, link);
+    await dropLink(tester, link);
     final note = _key('simple-no-devices');
     expect(find.descendant(of: note, matching: find.text('Rig not connected')).hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -296,11 +247,11 @@ void main() {
   });
 
   final stops = <String, (Map<String, Object?>, String)>{
-    'mount': (_with({'mount': {'state': 'slewing'}}), 'abort'),
+    'mount': (answersWith({'mount': {'state': 'slewing'}}), 'abort'),
     'rotator': (_busy, 'halt'),
     'dome': (_busy, 'abort'),
   };
-  for (final (how, down) in _ages) {
+  for (final (how, down) in howOld) {
     testWidgets('Simple: $how a moving device keeps its Stop, and it stops', (tester) async {
       for (final MapEntry(key: device, value: (answers, command)) in stops.entries) {
         final link = RigLink();
@@ -308,10 +259,10 @@ void main() {
         final shell = await showLook(tester, Look.phone, rig, socket: link.call);
         await _open(tester, shell, device);
         if (down) {
-          await _drop(tester, link);
+          await dropLink(tester, link);
         } else {
-          rig.silent.add(_path(device));
-          await _wait(tester, link, const Duration(seconds: 70));
+          rig.silent.add(devicePath(device));
+          await passTime(tester, link, const Duration(seconds: 70));
         }
         final stop = _key('simple-old-reading-stop');
         await tester.ensureVisible(stop);
@@ -319,7 +270,7 @@ void main() {
         rig.told.clear();
         await tester.tap(stop);
         await settle(tester);
-        expect(rig.told.where((p) => p.startsWith(_path(device)) && p.contains(command)), hasLength(1), reason: device);
+        expect(rig.told.where((p) => p.startsWith(devicePath(device)) && p.contains(command)), hasLength(1), reason: device);
         await closeLook(tester, shell);
       }
     });
@@ -327,12 +278,12 @@ void main() {
 
   testWidgets("Simple: the mount window's Stop on an old reading is the only one", (tester) async {
     final link = RigLink();
-    final rig = FakeRig(_with({'mount': {'state': 'slewing'}}));
+    final rig = FakeRig(answersWith({'mount': {'state': 'slewing'}}));
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
     await _open(tester, shell, 'mount');
-    rig.silent.add(_path('mount'));
+    rig.silent.add(devicePath('mount'));
     link.send('telescope.slew_started');
-    await _wait(tester, link, const Duration(seconds: 70));
+    await passTime(tester, link, const Duration(seconds: 70));
     expect(shell.read(mountMovingProvider), isTrue);
     expect(_key('simple-old-reading-stop').hitTestable(), findsOneWidget);
     expect(find.text('Stop mount').hitTestable(), findsNothing);
@@ -343,7 +294,7 @@ void main() {
     final link = RigLink();
     final shell = await showLook(tester, Look.phone, FakeRig(), socket: link.call);
     await _open(tester, shell, 'rotator');
-    await _drop(tester, link);
+    await dropLink(tester, link);
     expect(_key('simple-old-reading-stop'), findsNothing);
     await closeLook(tester, shell);
   });
@@ -354,13 +305,13 @@ void main() {
       final rig = FakeRig(answers);
       final shell = await showLook(tester, Look.full, rig, socket: link.call);
       await _open(tester, shell, device);
-      rig.silent.add(_path(device));
-      await _wait(tester, link, const Duration(seconds: 70));
+      rig.silent.add(devicePath(device));
+      await passTime(tester, link, const Duration(seconds: 70));
       expect(find.textContaining("Couldn't read"), findsOneWidget, reason: device);
       rig.told.clear();
       await tester.tap(find.widgetWithText(OutlinedButton, 'Stop'));
       await settle(tester);
-      expect(rig.told.where((p) => p.startsWith(_path(device)) && p.contains(command)), hasLength(1), reason: device);
+      expect(rig.told.where((p) => p.startsWith(devicePath(device)) && p.contains(command)), hasLength(1), reason: device);
       await closeLook(tester, shell);
     }
   });
@@ -368,18 +319,18 @@ void main() {
   testWidgets('after failed reads a focuser that calibrates keeps its Stop, in Simple and in Full', (tester) async {
     for (final look in [Look.phone, Look.full]) {
       final link = RigLink();
-      final rig = FakeRig(_with({'focuser': {'calibration': 'calibrating'}}));
+      final rig = FakeRig(answersWith({'focuser': {'calibration': 'calibrating'}}));
       final shell = await showLook(tester, look, rig, socket: link.call);
       await _open(tester, shell, 'focuser');
-      rig.silent.add(_path('focuser'));
-      await _wait(tester, link, const Duration(seconds: 70));
+      rig.silent.add(devicePath('focuser'));
+      await passTime(tester, link, const Duration(seconds: 70));
       final stop = _key(look == Look.full ? 'focuser-calibrate-stop' : 'simple-old-reading-stop');
       await tester.ensureVisible(stop);
       await tester.pump();
       rig.told.clear();
       await tester.tap(stop);
       await settle(tester);
-      expect(rig.told, contains('${_path('focuser')}/calibrate/abort'), reason: look.title);
+      expect(rig.told, contains('${devicePath('focuser')}/calibrate/abort'), reason: look.title);
       await closeLook(tester, shell);
     }
   });
@@ -392,7 +343,7 @@ void main() {
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
     await _open(tester, shell, 'focuser');
     expect(find.text('Cancel autofocus'), findsOneWidget);
-    await _drop(tester, link);
+    await dropLink(tester, link);
     expect(find.text('Cancel autofocus'), findsOneWidget);
     await closeLook(tester, shell);
   });
@@ -403,14 +354,14 @@ void main() {
     await _open(tester, shell, 'guider');
     final page = find.byType(Card).first;
     expect(find.descendant(of: page, matching: find.text('Guiding')), findsOneWidget);
-    await _drop(tester, link);
+    await dropLink(tester, link);
     expect(find.descendant(of: page, matching: find.text('Guiding')), findsNothing);
     expect(find.descendant(of: page, matching: find.text('Connected')), findsNothing);
     await closeLook(tester, shell);
   });
 
   testWidgets('a held arrow keeps its pad and its move while the mount reads fail', (tester) async {
-    final rig = FakeRig(_with({'guider': {'state': 'stopped'}}));
+    final rig = FakeRig(answersWith({'guider': {'state': 'stopped'}}));
     final shell = await showLook(tester, Look.phone, rig);
     await _open(tester, shell, 'mount');
     final north = _key('simple-mount-pad-n');
@@ -418,9 +369,9 @@ void main() {
     await tester.pump();
     final hold = await tester.startGesture(tester.getCenter(north));
     await tester.pump(const Duration(milliseconds: 400));
-    final axis = '${_path('mount')}/moveaxis';
+    final axis = '${devicePath('mount')}/moveaxis';
     expect((rig.sent[axis]! as Map)['rate'], isNot(0));
-    rig.silent.add(_path('mount'));
+    rig.silent.add(devicePath('mount'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 300));
     }
@@ -441,7 +392,7 @@ void main() {
       .widget<StatusDot>(find.descendant(of: within, matching: find.byType(StatusDot)))
       .color;
 
-  for (final (how, down) in _ages) {
+  for (final (how, down) in howOld) {
     testWidgets("$how the header of a device's window is not green", (tester) async {
       final link = RigLink();
       final rig = FakeRig();
@@ -450,10 +401,10 @@ void main() {
       final header = find.byType(PhoneSheetHeader);
       expect(dot(tester, header), AraColors.accentConnected);
       if (down) {
-        await _drop(tester, link);
+        await dropLink(tester, link);
       } else {
-        rig.silent.add(_path('safety'));
-        await _wait(tester, link, const Duration(seconds: 70));
+        rig.silent.add(devicePath('safety'));
+        await passTime(tester, link, const Duration(seconds: 70));
       }
       expect(dot(tester, header), down ? AraColors.textDisabled : AraColors.accentError);
       await closeLook(tester, shell);
@@ -468,12 +419,43 @@ void main() {
     expect(await follow(tester, Look.phone, way), isNull);
     final row = _key('simple-gear-safety');
     expect(find.descendant(of: row, matching: find.text('Connected')), findsOneWidget);
-    rig.silent.add(_path('safety'));
-    await _wait(tester, link, const Duration(seconds: 70));
+    rig.silent.add(devicePath('safety'));
+    await passTime(tester, link, const Duration(seconds: 70));
     expect(dot(tester, row), AraColors.accentError);
     expect(find.descendant(of: row, matching: find.text('Connected')), findsNothing);
     expect(find.descendant(of: row, matching: find.text('Failed')), findsOneWidget);
     expect(_key('simple-gear-safety-disconnect'), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Monitor: a silent focuser marks its own group, and Past limit stays', (tester) async {
+    final link = RigLink();
+    final rig = FakeRig({
+      devicePath('weather'): {
+        ...rigAnswers()[devicePath('weather')]! as Map<String, Object?>,
+        'humidity_pct': 99.0,
+      },
+      '/api/v1/profile/safety': {
+        ...rigDefaults['safety']!,
+        'weather_triggers_enabled': true,
+        'max_humidity_pct': 85,
+      },
+    });
+    final shell = await showLook(tester, Look.phone, rig, socket: link.call);
+    await tapInPhoneMenu(tester, 'companion-section-monitor');
+    await settle(tester);
+    Finder said(String word) => find.descendant(
+      of: _key('simple-monitor-conditions'),
+      matching: find.text(word),
+    );
+    await tester.ensureVisible(find.byKey(const Key('simple-monitor-conditions'), skipOffstage: false));
+    await settle(tester);
+    expect(said('Past limit'), findsOneWidget);
+    rig.silent.add(devicePath('focuser'));
+    await passTime(tester, link, const Duration(seconds: 70));
+    expect(said('Past limit'), findsOneWidget);
+    expect(said('Last known'), findsNothing);
+    expect(said('Camera and focuser · Last known'), findsOneWidget);
     await closeLook(tester, shell);
   });
 
@@ -484,7 +466,7 @@ void main() {
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
     await _open(tester, shell, 'focuser');
     Future<void> reads(String state, int position) async {
-      rig.answers.addAll(_with({'focuser': {'state': state, 'position': position}}));
+      rig.answers.addAll(answersWith({'focuser': {'state': state, 'position': position}}));
       link.send('equipment.state_changed', {'device_type': 'focuser', 'state': 'connected'});
       await settle(tester);
     }
@@ -493,7 +475,7 @@ void main() {
     final knob = find.byKey(const Key('simple-focuser-fine'));
     await tester.ensureVisible(knob);
     await tester.pump();
-    rig.answers.addAll(_with({'focuser': {'state': 'moving', 'position': 5000}}));
+    rig.answers.addAll(answersWith({'focuser': {'state': 'moving', 'position': 5000}}));
     await tester.drag(knob, const Offset(0, 60));
     await settle(tester);
     expect(find.textContaining('Moving to'), findsOneWidget);

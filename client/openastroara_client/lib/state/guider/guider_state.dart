@@ -8,7 +8,7 @@ import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/guider_api.dart';
-import '../equipment/equipment_device_state.dart';
+import '../equipment/missed_reads.dart';
 import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
 import '../saved_server_state.dart';
@@ -53,8 +53,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   // new server's result.
   int _generation = 0;
 
-  /// Reads in a row that failed while the guider was connected.
-  int _missedReads = 0;
+  /// In the full UI nothing polls the guider, so a failed read asks for the
+  /// next one itself.
+  late final _missed = MissedReads(refresh);
 
   /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
   /// the full UI reads the guider only when asked.
@@ -76,8 +77,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   @override
   Future<GuiderStatus?> build() async {
     _refreshing = false;
-    _missedReads = 0;
     _generation++;
+    ref.onDispose(_missed.clear);
     ref.onDispose(() => _followBootConnect(null));
     listenSelf((_, next) => _followBootConnect(next.value));
     // #1871 — the guide camera went, came back or did not reconnect: read it now,
@@ -296,9 +297,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// by connect/disconnect so a mid-action server switch can't redirect the
   /// follow-up read); when omitted it reads the current active client.
   ///
-  /// A connected guider keeps its status through a failed read, until
-  /// [EquipmentDeviceNotifier.staleAfterFailures] in a row failed, as every
-  /// other device does.
+  /// A connected guider keeps its status through a blip ([MissedReads]).
   Future<void> refresh([GuiderClient? client]) async {
     if (!ref.mounted) return;
     // A manual refresh (no pinned client) serializes so rapid taps don't stack
@@ -326,13 +325,16 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       // mid-flight (gen changed) — otherwise this stale read could clobber the
       // new server's status.
       if (ref.mounted && gen == _generation) {
-        _missedReads = next.hasError ? _missedReads + 1 : 0;
-        final blip =
-            next.hasError &&
-            _missedReads < EquipmentDeviceNotifier.staleAfterFailures &&
-            state is AsyncData<GuiderStatus?> &&
-            (state.value?.isConnected ?? false);
-        if (!blip) state = next;
+        if (!next.hasError) {
+          _missed.clear();
+          state = next;
+        } else if (_missed.missed(
+          known:
+              state is AsyncData<GuiderStatus?> &&
+              (state.value?.isConnected ?? false),
+        )) {
+          state = next;
+        }
       }
     } finally {
       // Only clear the flag if this was the manual path and no rebuild happened —

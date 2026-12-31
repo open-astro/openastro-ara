@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/guider/guide_graph_settings.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/live_guiding_state.dart';
 import '../../theme/ara_colors.dart';
@@ -57,7 +58,6 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
     // Keeps the guider's 2 s status poll alive while the graph shows, as the
     // Live tab's strip does while it is open.
     ref.watch(liveGuidingRmsProvider);
-    final status = ref.watch(guiderStatusProvider).asData?.value;
     final settings = ref.watch(guideGraphSettingsProvider);
     final n = ref.read(guideGraphSettingsProvider.notifier);
     final model = watchGuideGraphModel(ref);
@@ -116,7 +116,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
     final graph = SizedBox(
       key: const Key('simple-guide-graph'),
       height: 140,
-      child: GuideGraphArea(model: model, status: status),
+      child: GuideGraphArea(model: model),
     );
     final inArcsec = model.inArcsec;
     final controls = <(String, Widget)>[
@@ -242,7 +242,10 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
                       right:
                           '±${l10n.decimal(half, half == half.roundToDouble() ? 0 : 1)}$u',
                       empty: model.visible.isEmpty
-                          ? GuidingStrip.stateLabel(l10n, status)
+                          ? GuidingStrip.readingLabel(
+                              l10n,
+                              ref.watchReading(guiderStatusProvider),
+                            )
                           : null,
                       painter: GuideGraphPainter(
                         model,

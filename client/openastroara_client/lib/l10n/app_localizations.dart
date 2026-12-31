@@ -9033,7 +9033,7 @@ abstract class AppLocalizations {
   /// Standard, a device page: the rig could not read the connected device; device is the type
   ///
   /// In en, this message translates to:
-  /// **'{device, select, camera{Camera read failed} mount{Mount read failed} focuser{Focuser read failed} filterWheel{Filter wheel read failed} rotator{Rotator read failed} flatPanel{Flat panel read failed} other{Device read failed}} — check the device.'**
+  /// **'{device, select, camera{Camera read failed} guider{Guider read failed} mount{Mount read failed} focuser{Focuser read failed} filterWheel{Filter wheel read failed} rotator{Rotator read failed} flatPanel{Flat panel read failed} other{Device read failed}} — check the device.'**
   String equipmentReadFailed(String device);
 
   /// Standard, a device page: switch, the rig connects the device when it starts

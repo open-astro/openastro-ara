@@ -1931,6 +1931,10 @@ class _ConditionsTile extends StatelessWidget {
         ),
       ],
     );
+    final rigOld = rig?.lastKnown ?? false;
+    final group = rigOld
+        ? '${l10n.monitorCameraAndFocuser} · ${l10n.monitorLastKnown}'
+        : l10n.monitorCameraAndFocuser;
     return _Tile(
       tileKey: 'conditions',
       icon: Icons.cloud_outlined,
@@ -1939,9 +1943,11 @@ class _ConditionsTile extends StatelessWidget {
       word: w?.status == MonitorStatus.warning ? l10n.monitorPastLimit : null,
       value: [
         for (final c in cells) '${cell(c).$3} ${cell(c).$1} ${cell(c).$2}',
+        if (w != null && rigOld) group,
         for (final g in gear) '${g.$3} ${g.$1} ${g.$2}',
       ].join(', '),
-      frozen: s.frozen || s.conditions!.lastKnown,
+      // The weather decides the tile's word; the group under it has its own.
+      frozen: s.frozen || (w?.lastKnown ?? rig!.lastKnown),
       ctl: ctl,
       children: [
         const SizedBox(height: AraSpace.s4),
@@ -1988,7 +1994,7 @@ class _ConditionsTile extends StatelessWidget {
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: AraColors.border)),
             ),
-            child: Text(l10n.monitorCameraAndFocuser, style: kSimpleCaption),
+            child: Text(group, style: kSimpleCaption),
           ),
           // At their own height, under the weather.
           for (final row in _pairs(gear))

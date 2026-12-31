@@ -468,7 +468,7 @@ class MonitorSideways extends ConsumerWidget {
               'camera',
               'cond',
               n(rig!.sensorC, 1, ' °C'),
-              l10n.monitorFactCamera,
+              rig.lastKnown ? l10n.monitorLastKnown : l10n.monitorFactCamera,
               MonitorDestination.camera,
             ),
           stat('flip', 'flip', flips, flipWord, MonitorDestination.mount),
@@ -567,7 +567,7 @@ class MonitorSideways extends ConsumerWidget {
     final air = cell(MonitorWeatherCell.air);
     final damp = cell(MonitorWeatherCell.humidity);
     final conditions = [
-      if (s.conditions?.lastKnown ?? false) l10n.monitorLastKnown,
+      if (weather?.lastKnown ?? false) l10n.monitorLastKnown,
       if (over != null) l10n.monitorPastLimit,
       if (air != null) '${air.toStringAsFixed(0)} °C',
       if (damp != null) '${damp.toStringAsFixed(0)} %',

@@ -5432,6 +5432,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String equipmentReadFailed(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Camera read failed',
+      'guider': 'Guider read failed',
       'mount': 'Mount read failed',
       'focuser': 'Focuser read failed',
       'filterWheel': 'Filter wheel read failed',
@@ -20707,6 +20708,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String equipmentReadFailed(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Falha ao ler a câmera',
+      'guider': 'Falha ao ler o guia',
       'mount': 'Falha ao ler a montagem',
       'focuser': 'Falha ao ler o focalizador',
       'filterWheel': 'Falha ao ler a roda de filtros',

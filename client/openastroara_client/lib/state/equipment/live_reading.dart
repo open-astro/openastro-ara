@@ -10,7 +10,7 @@ enum OldReading {
   linkDown,
 
   /// The rig is there, and the device's own reads fail: more in a row than a
-  /// device notifier lets pass (`EquipmentDeviceNotifier.staleAfterFailures`).
+  /// device notifier lets pass (`MissedReads.limit`).
   readFailed,
 }
 

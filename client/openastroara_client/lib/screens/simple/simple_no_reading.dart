@@ -7,6 +7,7 @@ import '../../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/equipment/old_reading_text.dart';
 import 'simple_device_windows.dart' show SimpleWindowButton;
 
 /// In a device window that has no state to show, why: the app has no link to
@@ -38,15 +39,8 @@ class SimpleNoReading extends StatelessWidget {
         old == OldReading.readFailed ||
         old == null && state == EquipmentConnectionState.error;
     final words = Text(
-      failed
-          ? switch (device) {
-              EquipmentDeviceType.weather ||
-              EquipmentDeviceType.safetyMonitor => l10n.deviceSensorReadFailed,
-              EquipmentDeviceType.dome => l10n.deviceDomeReadFailed,
-              _ => l10n.equipmentReadFailed(device.name),
-            }
-          : old == OldReading.linkDown
-          ? l10n.shellRigNotConnected
+      failed || old != null
+          ? oldReadingText(l10n, old ?? OldReading.readFailed, device)
           : switch (state) {
               EquipmentConnectionState.connecting => l10n.deviceConnecting,
               EquipmentConnectionState.waiting =>

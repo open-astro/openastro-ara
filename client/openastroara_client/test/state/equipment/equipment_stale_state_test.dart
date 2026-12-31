@@ -9,6 +9,7 @@ import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/state/equipment/equipment_device_state.dart';
+import 'package:openastroara/state/equipment/missed_reads.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
@@ -87,7 +88,7 @@ void main() {
 
     test('a blip short of the threshold keeps the live status', () async {
       await prime();
-      await failReads(EquipmentDeviceNotifier.staleAfterFailures - 1);
+      await failReads(MissedReads.limit - 1);
 
       final state = container.read(mountProvider);
       expect(state.hasError, isFalse,
@@ -97,14 +98,14 @@ void main() {
 
     test('the threshold flips it to an error instead of stale green', () async {
       await prime();
-      await failReads(EquipmentDeviceNotifier.staleAfterFailures);
+      await failReads(MissedReads.limit);
 
       expect(container.read(mountProvider).hasError, isTrue);
     });
 
     test('one good read restores the live status', () async {
       await prime();
-      await failReads(EquipmentDeviceNotifier.staleAfterFailures);
+      await failReads(MissedReads.limit);
       expect(container.read(mountProvider).hasError, isTrue);
 
       api.failing = false;
@@ -120,7 +121,7 @@ void main() {
         () async {
       await prime();
       for (var round = 0; round < 3; round++) {
-        await failReads(EquipmentDeviceNotifier.staleAfterFailures - 1);
+        await failReads(MissedReads.limit - 1);
         api.failing = false;
         await container.read(mountProvider.notifier).refresh();
         await pumpEventQueue();

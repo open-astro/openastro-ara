@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +7,7 @@ import '../../models/switch_device.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/switch_api.dart';
 import '../saved_server_state.dart';
-import 'equipment_device_state.dart';
+import 'missed_reads.dart';
 import 'equipment_discovery_provider.dart';
 import '../settings/equipment_connection_state.dart';
 import '../ws/ws_providers.dart';
@@ -99,34 +97,12 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
   // EquipmentDeviceNotifier._readIssue for the §60.9 race this closes.
   int _readIssue = 0;
 
-  /// Reads in a row that failed. Nothing polls the list, so a failed read asks
-  /// for the next one itself: soon while the list may still be right, slowly once
-  /// it is old.
-  int _missedReads = 0;
-  Timer? _readAgain;
-
-  /// A failed read of a list with switches in it changes nothing until
-  /// [EquipmentDeviceNotifier.staleAfterFailures] of them did, as for every
-  /// other device.
-  void _missed(AsyncError<List<SwitchDevice>> error) {
-    _missedReads++;
-    final blip =
-        _missedReads < EquipmentDeviceNotifier.staleAfterFailures &&
-        state is AsyncData<List<SwitchDevice>> &&
-        (state.value?.isNotEmpty ?? false);
-    if (!blip) state = error;
-    _readAgain = Timer(
-      blip
-          ? EquipmentDeviceNotifier.settleInterval
-          : EquipmentDeviceNotifier.livePollInterval,
-      refresh,
-    );
-  }
+  /// Nothing polls the list, so a failed read asks for the next one itself.
+  late final _missed = MissedReads(refresh);
 
   @override
   Future<List<SwitchDevice>> build() async {
-    _missedReads = 0;
-    ref.onDispose(() => _readAgain?.cancel());
+    ref.onDispose(_missed.clear);
     // Reset BOTH in-flight guards on a server change: a stale _acting from an
     // action against the old server would otherwise lock out actions on the new
     // one until the abandoned (force-closed) Dio call unwinds.
@@ -318,11 +294,14 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
         return api.getAll();
       });
       if (ref.mounted && gen == _generation && issue == _readIssue) {
-        _readAgain?.cancel();
-        if (next is AsyncError<List<SwitchDevice>>) {
-          _missed(next);
-        } else {
-          _missedReads = 0;
+        if (!next.hasError) {
+          _missed.clear();
+          state = next;
+        } else if (_missed.missed(
+          known:
+              state is AsyncData<List<SwitchDevice>> &&
+              (state.value?.isNotEmpty ?? false),
+        )) {
           state = next;
         }
       }

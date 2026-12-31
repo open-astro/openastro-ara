@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guider_status.dart';
 import '../../models/pa_residual.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/guider/guide_graph_settings.dart';
 import '../../state/guider/guide_replay_state.dart';
 import '../../state/guider/guide_step_state.dart';
@@ -16,11 +17,14 @@ import '../../state/guider/guider_state.dart';
 import '../../state/guider/pa_residual_state.dart';
 import '../../state/guider/live_guiding_state.dart';
 import '../../state/imaging/main_camera_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/phd2_settings_state.dart';
 import '../../l10n/l10n.dart';
 import '../../screens/stats/guide_stats_screen.dart' show openGuideStats;
 import '../../services/guider_api.dart' show GuideStartFailed;
 import '../../state/stop_state.dart';
+import '../equipment/old_reading_text.dart';
 import '../../util/friendly_error.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/guide_graph_stats.dart';
@@ -77,7 +81,9 @@ class GuidingStrip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(guiderStatusProvider).asData?.value;
+    final reading = ref.watchReading(guiderStatusProvider);
+    final status = reading.current;
+    final last = reading.last;
     final expanded = ref.watch(guidingStripExpandedProvider);
     // Keeps the guider-status poller alive (autoDispose) only while the graph
     // is open — collapsing the strip stops the 2 s polling.
@@ -119,11 +125,14 @@ class GuidingStrip extends ConsumerWidget {
                   // 11.9 of 25 px") is long and gives way before the buttons.
                   Flexible(
                     child: Text(
-                      stateLabel(context.l10n, status),
+                      readingLabel(context.l10n, reading),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: _stateColor(status)),
+                          ?.copyWith(
+                              color: reading.old == OldReading.readFailed
+                                  ? AraColors.accentError
+                                  : _stateColor(status)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -148,9 +157,12 @@ class GuidingStrip extends ConsumerWidget {
                     const _LegendDot(color: AraColors.accentError, label: 'Dec'),
                     const SizedBox(width: 8),
                   ],
-                  if (status?.isConnected ?? false) ...[
-                    _GuideButton(status: status!),
-                  ],
+                  // An old reading takes the Stop away from nobody, and offers
+                  // no start.
+                  if (last != null &&
+                      last.isConnected &&
+                      (reading.old == null || last.stopEndsPhase))
+                    _GuideButton(status: last),
                   IconButton(
                     key: const Key('guide-camera-button'),
                     tooltip: 'Guide camera…',
@@ -187,7 +199,7 @@ class GuidingStrip extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(
-                            child: GuideGraphArea(model: model, status: status),
+                            child: GuideGraphArea(model: model),
                           ),
                           const SizedBox(height: 4),
                           _ControlsRow(settings: settings, model: model),
@@ -207,6 +219,15 @@ class GuidingStrip extends ConsumerWidget {
       ),
     );
   }
+
+  /// [stateLabel], or why there is no state to say.
+  static String readingLabel(
+    AppLocalizations l,
+    LiveReading<GuiderStatus> reading,
+  ) => switch (reading.old) {
+    final old? => oldReadingText(l, old, EquipmentDeviceType.guider),
+    null => stateLabel(l, reading.current),
+  };
 
   /// The phase in the one shared wording (`guiderRuntimeText`), lower case,
   /// with the calibration leg while calibrating (#1364 item 6). Only an
@@ -252,15 +273,23 @@ class GuidingStrip extends ConsumerWidget {
       v == null ? _emDash : '${v.toStringAsFixed(2)}$unitSuffix';
 }
 
+/// Why the guide graph and its figures have nothing of now to show. A replayed
+/// log is no reading.
+OldReading? _oldGuiding(WidgetRef ref) =>
+    ref.watch(guideReplayProvider) != null
+    ? null
+    : ref.watchReading(guiderStatusProvider).old;
+
 /// The guide graph as both looks draw it: the steps and markers in view with
 /// the graph's settings, in arc-seconds from the guider's own pixel scale, or
 /// from the guide train's (§63.5) until the daemon reports one (none while
 /// the guider settings are not loaded). Watched, so a new step redraws it.
 GuideGraphModel watchGuideGraphModel(WidgetRef ref) {
   final phd2 = ref.watch(phd2SettingsProvider).value;
+  final old = _oldGuiding(ref) != null;
   return GuideGraphModel(
-    steps: ref.watch(guideStepsProvider),
-    markers: ref.watch(guideMarkersProvider),
+    steps: old ? const [] : ref.watch(guideStepsProvider),
+    markers: old ? const [] : ref.watch(guideMarkersProvider),
     settings: ref.watch(guideGraphSettingsProvider),
     fallbackScale: phd2 == null
         ? null
@@ -726,18 +755,20 @@ class _StatsColumn extends StatelessWidget {
 }
 
 /// The graph itself, or why it is empty.
-class GuideGraphArea extends StatelessWidget {
-  const GuideGraphArea({super.key, required this.model, required this.status});
+class GuideGraphArea extends ConsumerWidget {
+  const GuideGraphArea({super.key, required this.model});
   final GuideGraphModel model;
-  final GuiderStatus? status;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(guiderStatusProvider).value;
     final String? empty;
-    if (status == null || !status!.isConnected) {
+    if (_oldGuiding(ref) case final old?) {
+      empty = oldReadingText(context.l10n, old, EquipmentDeviceType.guider);
+    } else if (status == null || !status.isConnected) {
       empty = 'Guider not connected';
     } else if (model.visible.isEmpty) {
-      empty = status!.isCorrecting
+      empty = status.isCorrecting
           ? 'Waiting for guide frames…'
           : 'Not guiding';
     } else {

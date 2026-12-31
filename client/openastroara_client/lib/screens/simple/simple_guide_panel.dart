@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/sequencer/sequence_list_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/guider/guiding_assistant_state.dart';
 import '../../state/guider/guiding_tune_state.dart';
 import '../../state/guider/guider_live_state.dart';
@@ -15,6 +16,8 @@ import '../../models/guider_status.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/imaging/main_camera_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
@@ -22,6 +25,8 @@ import '../../widgets/guiding_assistant_tip_listener.dart' show guidingAssistant
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/equipment/guider_chip.dart' show guiderStatusLevel;
+import '../../widgets/equipment/old_reading_text.dart';
+import 'simple_no_reading.dart';
 import '../../state/simple_run_state.dart';
 import '../../state/stop_state.dart';
 import '../../widgets/guider/paused_run_notice.dart';
@@ -83,9 +88,12 @@ Color simpleGuiderColour(GuiderStatus? g) => g == null || !g.isConnected
     ? AraColors.textDisabled
     : guiderStatusLevel(g).color;
 
-/// The caption by the shutter in Guide mode: the RMS while it guides, else Off.
+/// The caption by the shutter in Guide mode: the RMS while it guides, else Off;
+/// a dash when nobody knows.
 String simpleGuideSummary(WidgetRef ref) {
-  final g = ref.watch(guiderStatusProvider).value;
+  final reading = ref.watchReading(guiderStatusProvider);
+  if (reading.old != null) return '—';
+  final g = reading.current;
   final rms = g?.rmsTotalArcsec;
   return (g?.isCorrecting ?? false) && rms != null
       ? _arcsec(ref.context.l10n, rms)
@@ -264,9 +272,11 @@ class SimpleGuidePanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final g = ref.watch(guiderStatusProvider).value;
+    final reading = ref.watchReading(guiderStatusProvider);
+    final g = reading.current;
     final connected = g != null && g.isConnected;
-    final active = g?.isBusy ?? false;
+    // An old reading ends nothing, so Done does not come up under it.
+    final active = reading.last?.isBusy ?? false;
     final guiding = g?.isCorrecting ?? false;
     final calibrating = connected && g.runtimeState == GuiderRuntimeState.calibrating;
     final pending = ref.watch(simpleGuiderPendingProvider);
@@ -344,7 +354,9 @@ class SimpleGuidePanel extends ConsumerWidget {
               onResume: () => _resume(ref),
             ),
             if (line != null) Text(line, style: AraText.caption),
-            if (!connected)
+            if (reading.old != null)
+              SimpleNoReading(EquipmentDeviceType.guider, old: reading.old)
+            else if (!connected)
               Text(l10n.guideConnectFirst, style: AraText.caption),
             if (preflightDone)
               FilledButton(
@@ -468,6 +480,7 @@ class _Sideways extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final view = ref.watch(simpleGuiderViewProvider);
+    final old = ref.watchReading(guiderStatusProvider).old;
     final paused = PausedRunNotice(
       busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
       onResume: onResume,
@@ -549,7 +562,15 @@ class _Sideways extends ConsumerWidget {
           main: preflightDone,
           children: (_) => [
             paused,
-            PhoneGroup(rows: [PhoneNote(l10n.guideConnectFirst)]),
+            PhoneGroup(
+              rows: [
+                PhoneNote(
+                  old == null
+                      ? l10n.guideConnectFirst
+                      : oldReadingText(l10n, old, EquipmentDeviceType.guider),
+                ),
+              ],
+            ),
             PhoneGroup(rows: [dither, tools, expert]),
           ],
         );
@@ -638,7 +659,8 @@ class _Sideways extends ConsumerWidget {
   /// The numbers and the live graph; while it calibrates, its steps.
   Widget _watch(BuildContext context, WidgetRef ref, double height) {
     final l10n = context.l10n;
-    final g = ref.watch(guiderStatusProvider).value;
+    final reading = ref.watchReading(guiderStatusProvider);
+    final g = reading.current;
     if (g?.runtimeState == GuiderRuntimeState.calibrating) {
       return PhoneGroup(
         rows: [
@@ -672,6 +694,8 @@ class _Sideways extends ConsumerWidget {
               ? null
               : guiding
               ? l10n.focusChartFirstProbe
+              : reading.old != null
+              ? oldReadingText(l10n, reading.old!, EquipmentDeviceType.guider)
               : g?.phaseText(l10n) ?? guiderRuntimeText(l10n, GuiderRuntimeState.unknown),
           // Its lines alone: the bigger graph has the corrections.
           painter: GuideGraphPainter(
@@ -833,10 +857,15 @@ class SimpleGuiderState extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final g = ref.watch(guiderStatusProvider).value;
+    final reading = ref.watchReading(guiderStatusProvider);
+    final g = reading.current;
     return Text(
       ref.watch(simpleGuiderViewProvider) == SimpleGuiderView.ready
           ? l10n.gsOnceANight
+          : reading.old == OldReading.linkDown
+          ? l10n.shellRigNotConnected
+          : reading.old != null
+          ? l10n.shellFailed
           : g == null || !g.isConnected
           ? l10n.guiderStateNotConnected
           : g.phaseText(l10n),

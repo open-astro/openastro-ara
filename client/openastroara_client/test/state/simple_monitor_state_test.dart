@@ -1018,9 +1018,17 @@ void main() {
         await _rig(run: _running(), weatherReadings: const {'temperature_c': 5.0, 'dew_point_c': 4.9}),
         [weatherProvider.notifier],
       );
-      expect((s.conditions!.lastKnown, s.conditions!.weather!.status), (true, MonitorStatus.off));
+      expect((s.conditions!.weather!.lastKnown, s.conditions!.weather!.status), (true, MonitorStatus.off));
       expect(s.conditions!.weather!.cells.where((c) => c.overLimit != null), isEmpty);
       expect(s.verdict.kind, MonitorVerdictKind.deviceSilent);
+    });
+
+    test('a silent mount waits behind a lost guide star, a silent safety monitor does not', () async {
+      Future<_Rig> rig() => _rig(run: _running(), guiderStatus: _guider(runtime: 'star_lost'));
+      final mount = await silent(await rig(), [mountProvider.notifier]);
+      expect(mount.verdict.kind, MonitorVerdictKind.starLost);
+      final safety = await silent(await rig(), [safetyMonitorProvider.notifier]);
+      expect((safety.verdict.kind, safety.verdict.device), (MonitorVerdictKind.deviceSilent, MonitorDevice.safetyMonitor));
     });
   });
 

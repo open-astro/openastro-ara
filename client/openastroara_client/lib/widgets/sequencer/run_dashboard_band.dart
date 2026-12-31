@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/guider_status.dart';
 import '../../models/sequence/run_eta.dart';
 import '../../state/equipment/filter_wheel_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/library/live_library_state.dart';
 import '../../state/rig_prompts_state.dart';
@@ -440,7 +441,7 @@ class _RunGuiderLineState extends ConsumerState<RunGuiderLine> {
 
   @override
   Widget build(BuildContext context) {
-    final status = ref.watch(guiderStatusProvider).asData?.value;
+    final status = ref.watchReading(guiderStatusProvider).current;
     if (status == null || !status.isConnected) return const SizedBox.shrink();
     final color = switch (status.runtimeState) {
       _ when status.cameraGone => AraColors.accentError,
