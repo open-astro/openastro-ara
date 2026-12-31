@@ -151,6 +151,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         _domeCaps = null;                        // re-read capabilities for the new device
         _shutter = DomeShutter.Unknown;          // not a false Closed
         _slewing = null;
+        (_lastShutter, _turnOrder, _shutterOrder) = (DomeShutter.Unknown, null, null);
     }
 
     public Task<OperationAcceptedDto> SlewAsync(DomeSlewRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -167,26 +168,26 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         }
         var target = request.TargetAzimuthDeg;
         StopFollowing("the dome was turned by hand");
-        RunControl("dome.slew", client, c => c.SlewToAzimuth(target));
+        RunControl("dome.slew", client, Turn(c => c.SlewToAzimuth(target)));
         return Task.FromResult(Accepted("dome.slew", idempotencyKey));
     }
 
     public Task<OperationAcceptedDto> ParkAsync(string? idempotencyKey, CancellationToken ct) {
         var client = RequireConnectedClient();
         StopFollowing("the dome was parked");
-        RunControl("dome.park", client, c => c.Park());
+        RunControl("dome.park", client, Turn(c => c.Park()));
         return Task.FromResult(Accepted("dome.park", idempotencyKey));
     }
 
     public Task<OperationAcceptedDto> OpenShutterAsync(string? idempotencyKey, CancellationToken ct) {
         var client = RequireConnectedClient();
-        RunControl("dome.shutter.open", client, c => c.OpenShutter());
+        RunControl("dome.shutter.open", client, MoveShutter(DomeShutter.Opening, c => c.OpenShutter()));
         return Task.FromResult(Accepted("dome.shutter.open", idempotencyKey));
     }
 
     public Task<OperationAcceptedDto> CloseShutterAsync(string? idempotencyKey, CancellationToken ct) {
         var client = RequireConnectedClient();
-        RunControl("dome.shutter.close", client, c => c.CloseShutter());
+        RunControl("dome.shutter.close", client, MoveShutter(DomeShutter.Closing, c => c.CloseShutter()));
         return Task.FromResult(Accepted("dome.shutter.close", idempotencyKey));
     }
 
@@ -195,7 +196,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     public Task<OperationAcceptedDto> FindHomeAsync(string? idempotencyKey, CancellationToken ct) {
         var client = RequireConnectedClient();
         StopFollowing("the dome was sent home");
-        RunControl("dome.findhome", client, c => c.FindHome());
+        RunControl("dome.findhome", client, Turn(c => c.FindHome()));
         return Task.FromResult(Accepted("dome.findhome", idempotencyKey));
     }
 
@@ -208,6 +209,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         var client = RequireConnectedClient();
         StopFollowing("the dome was stopped");
         await Task.Run(() => Send(client, c => c.AbortSlew()), CancellationToken.None).ConfigureAwait(false);
+        ForgetOrders();
         _lifecycle.RequestRefresh();
         return Accepted("dome.abort", idempotencyKey);
     }
@@ -291,7 +293,12 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         });
     }
 
-    private void CommitLocked(DomeRead read) => (_runtime, _shutter, _slewing) = read;
+    private void CommitLocked(DomeRead read) {
+        (_runtime, _shutter, _slewing) = read;
+        if (_shutter != DomeShutter.Unknown) {
+            _lastShutter = _shutter;
+        }
+    }
 
     private readonly record struct DomeRead(DomeStateDto Runtime, DomeShutter Shutter, bool? Slewing);
 
@@ -323,9 +330,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         catch (Exception ex) { slewing = null; readError = ex.Message; }
         double? azimuth;
         try { azimuth = c.Azimuth is var a && double.IsFinite(a) ? a : null; } catch (Exception) { azimuth = null; }
-        DomeShutter shutter;
-        try { shutter = MapShutter(c.ShutterStatus); }
-        catch (Exception) { shutter = SaysItHasNoShutter(c) ? DomeShutter.None : unreadableShutter; }
+        var shutter = ReadShutterState(c, unreadableShutter);
         bool atHome;
         try { atHome = c.AtHome; } catch (Exception) { atHome = false; }
         bool parked;
@@ -343,6 +348,13 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
             : shutterOpen ? "shutter_open"
             : "idle";
         return new DomeRead(new DomeStateDto(state, azimuth, shutterOpen, atHome, parked), shutter, slewing);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Per-field read boundary: a shutter that cannot be read is what the caller says that it counts as. CA1031's log-and-recover boundary applies.")]
+    private static DomeShutter ReadShutterState(IDomeDevice c, DomeShutter unreadable) {
+        try { return MapShutter(c.ShutterStatus); }
+        catch (Exception) { return SaysItHasNoShutter(c) ? DomeShutter.None : unreadable; }
     }
 
     // Asked again at each failed shutter read, and only a clear "no" counts: a read of CanSetShutter that failed too must

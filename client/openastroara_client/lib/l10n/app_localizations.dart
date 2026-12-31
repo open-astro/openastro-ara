@@ -5043,7 +5043,7 @@ abstract class AppLocalizations {
   /// Emergency Stop confirm dialog: what the stop does
   ///
   /// In en, this message translates to:
-  /// **'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.'**
+  /// **'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.'**
   String get estopConfirmBody;
 
   /// Emergency Stop confirm dialog: cancel button
@@ -5142,6 +5142,18 @@ abstract class AppLocalizations {
   /// **'camera cooler off'**
   String get estopCoolerOff;
 
+  /// Emergency Stop result list item
+  ///
+  /// In en, this message translates to:
+  /// **'dome stopped'**
+  String get estopDomeStopped;
+
+  /// Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes
+  ///
+  /// In en, this message translates to:
+  /// **'dome shutter still closing'**
+  String get estopDomeShutterCloses;
+
   /// Emergency Stop result; parts is the comma-separated list of what each step did
   ///
   /// In en, this message translates to:
@@ -5183,6 +5195,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ROTATOR HALT FAILED — it may still be turning'**
   String get estopFailRotator;
+
+  /// Emergency Stop failed step: the dome was turning or its shutter was opening
+  ///
+  /// In en, this message translates to:
+  /// **'DOME STOP FAILED — it may still be moving'**
+  String get estopFailDome;
+
+  /// Emergency Stop failed step: the dome turned while its shutter closed, both were stopped, and the close that was sent again did not work
+  ///
+  /// In en, this message translates to:
+  /// **'DOME SHUTTER DID NOT START TO CLOSE AGAIN — it may be open'**
+  String get estopFailDomeShutterClose;
+
+  /// Emergency Stop failed step: the dome's shutter could not be read
+  ///
+  /// In en, this message translates to:
+  /// **'DOME SHUTTER MAY BE OPEN (the dome does not say)'**
+  String get estopFailDomeShutterUnknown;
+
+  /// Emergency Stop: a roof that was closing was stopped, because it could hit a mount that is not known to be parked. It stays open until a person closes it.
+  ///
+  /// In en, this message translates to:
+  /// **'ROOF STOPPED PART WAY: the mount may not be parked. Close the roof when the telescope is clear'**
+  String get estopFailRoofLeftOpen;
 
   /// Emergency Stop failed step
   ///

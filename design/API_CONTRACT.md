@@ -4008,3 +4008,23 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/GuideScopeCap.cs`, `Services/GuideDarksService.Build.cs` (`LookBehindCapAsync`, `SeesOnlyBlackAsync`), `Services/GuiderService.Sequencer.cs` (`StartGuidingCore`), `Services/GuideFocusService.cs`, `Services/PolarAlignService.cs`; client `lib/models/guider_status.dart`, `lib/widgets/guider/guide_darks_view.dart` (`GuideScopeCapNote`), `lib/state/rig_prompts_state.dart`.
 
 **Related:** #2438, #2321, ADR 0016, ADR 0021, ADR 0027; tests `GuideScopeCapTest`, `GuiderPanelStartTest`, `GuideFocusServiceTest`, `GuideCaptureSeamTest`, `guide_scope_cap_test`.
+
+---
+
+## 2026-12-31 — Emergency Stop and the dome: `dome_stopped`, `dome_shutter_closes` and four failed rungs (#2500)
+
+**Endpoint(s) or area:** `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new route, event or refusal.
+
+**Decision:**
+- `dome_stopped` (bool, default false): the dome took the stop, because it turned or its shutter opened.
+- `dome_shutter_closes` (bool, default false): the shutter or roof goes on closing. A closing one is not stopped, but for a roof (a dome that cannot turn) while the mount is not known to be parked. When the dome turned while the shutter closed, both were stopped and it closes again; then both fields are true.
+- New tokens in `failed_rungs`: `stop_dome` (the stop failed or had no answer, or nobody can say whether the dome turns), `close_dome_shutter` (the close that was sent again did not begin), `read_dome_shutter` (the shutter may be open: the dome does not say) and `roof_left_open` (a closing roof was stopped, because it could hit the mount: it stays part way open until a person closes it).
+- A shutter that began to close again and does not read closed within 5 minutes raises a critical notification with the condition `fault.dome`.
+
+**Reasoning:** Emergency Stop sent nothing to a dome. ASCOM has one stop for the turn and the shutter, and a shutter that a stop leaves open lets the rain in, so a closing one finishes. A roof comes down over the mount, so it finishes only over a parked one (PORT_PLAYBOOK §35.3 step 4a). The answer comes long before a shutter is closed, so the alert comes later.
+
+**Compatibility:** additive. An older app ignores the two fields and shows an unknown token as `{step} FAILED`. A newer app on an older rig says nothing of the dome.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/components/schemas/EmergencyStopResultDto`; `Services/DomeService.EmergencyStop.cs`, `Services/EmergencyStopService.cs` (`StopDomeAsync`), `Services/SafetyReactionService.Dome.cs` (`CloseTheShutterAsync`).
+
+**Related:** #2500, #1671, #1901; tests `DomeEmergencyStopTest`, `SafetyReactionDomeTest`.

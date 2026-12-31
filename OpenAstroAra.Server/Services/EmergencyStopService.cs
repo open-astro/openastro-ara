@@ -28,7 +28,9 @@ namespace OpenAstroAra.Server.Services;
 /// #1671), abort the in-flight exposure, stop every routine in <see cref="RigOccupancy"/> (#2142, #2143: the mount's
 /// holders first — polar alignment, told to leave the mount to this ladder, Center, End Night and the Guiding step — then
 /// filter-offset calibration, autofocus, the camera loops, Live View and a storage copy; a guide dark build has no stop and goes on), stop guiding,
-/// stop the mount and the Polar Aligner again if a routine that holds the mount was running, switch the flat panel's light off, and switch the camera's cooler off. Every rung is best-effort — a
+/// stop the mount and the Polar Aligner again if a routine that holds the mount was running, switch the flat panel's light off, and switch the camera's cooler off.
+/// Beside those rungs, from the mount's stop on, the dome stops (#2500, <see cref="IDomePort.StopForEmergencyAsync"/>): a dome
+/// that turns and a shutter that opens; one that closes finishes, a roof only over a parked mount. No rung waits for it, only the result does. Every rung is best-effort — a
 /// dead device must never block the remaining rungs — and the result reports honestly what each rung did.
 /// The <c>safety.emergency_stop</c> WS event fires up-front so WILMA can
 /// show the stop banner while the daemon works.
@@ -48,6 +50,9 @@ public sealed partial class EmergencyStopService {
     // #1689 — Func<>: the follower is registered after this service.
     private readonly Func<DomeFollower?>? _domeFollower;
     private readonly IPolarAlignerService? _polarAligner;
+    private readonly IDomePort? _dome;
+    internal bool KnowsDome => _dome is not null;
+    internal const string ShutterNotClosedTitle = "Emergency stop — the dome shutter did not close";
     private readonly ILogger<EmergencyStopService> _logger;
 
     // Single-flight: a panicked double-press must not queue a second full
@@ -66,7 +71,7 @@ public sealed partial class EmergencyStopService {
     // on the real Alpaca HTTP call, unlike the 202-style rungs. 10 s per rung
     // puts the worst-case ladder at 13 rungs plus one per Rig Occupancy routine
     // (abort runs, 8 single rungs, two mount passes of two; 12 routines with a
-    // stop today, #2143), 250 s on a healthy pool.
+    // stop today, #2143), 250 s on a healthy pool. The dome's one or two rungs run beside them (#2500).
     // #1985 — the window covers the connected probe and the action's synchronous prefix too.
     // Both run on a dedicated thread, so a probe that never completes or a prefix that blocks
     // holds neither the caller nor the ladder, and a rung whose work completes synchronously
@@ -94,7 +99,9 @@ public sealed partial class EmergencyStopService {
             IRotatorService? rotator = null,
             RigOccupancy? occupancy = null,
             Func<DomeFollower?>? domeFollower = null,
-            IPolarAlignerService? polarAligner = null) {
+            IPolarAlignerService? polarAligner = null,
+            IDomePort? dome = null) {
+        _dome = dome;
         _domeFollower = domeFollower;
         _polarAligner = polarAligner;
         _camera = camera;
@@ -169,6 +176,8 @@ public sealed partial class EmergencyStopService {
             return abortSlew is RungOutcome.Done && trackingOff is RungOutcome.Done;
         }
         var mountStoppedFirst = await StopMountAsync("first").ConfigureAwait(false);
+        // #2500 — after the mount's stop, and not awaited here: a dome that hangs must not hold a rung back.
+        var domeStop = StopDomeAsync(Task.FromResult(default(DomeEmergencyStop)), "first");
         // #1973 — the Polar Aligner moves the mount's polar axis: stopped right after the mount.
         var alignerOutcome = await RungAsync("stop polar aligner",
             _polarAligner is null ? null : () => Task.FromResult(_polarAligner.IsPresent),
@@ -198,6 +207,8 @@ public sealed partial class EmergencyStopService {
         // polar alignment drives the Polar Aligner: both are stopped again (#2066 — the routine leaves the mount's stop to
         // this ladder).
         if (routineStops.Any(s => (s.Holds & RigHolding.Mount) != 0)) {
+            // Center turns the dome with the mount, so a turn can have come after the first stop.
+            domeStop = StopDomeAsync(domeStop, "again");
             await StopMountAsync("again").ConfigureAwait(false);
             var alignerAgain = await RungAsync("stop polar aligner (again)",
                 _polarAligner is null ? null : () => Task.FromResult(_polarAligner.IsPresent),
@@ -216,6 +227,8 @@ public sealed partial class EmergencyStopService {
             _camera is null ? null : ct => _camera.SetCoolerAsync(false, null, ct)).ConfigureAwait(false);
         if (coolerOutcome is RungOutcome.Failed) { failedRungs.Add("cooler_off"); }
         var coolerOff = coolerOutcome is RungOutcome.Done;
+        var dome = await domeStop.ConfigureAwait(false);
+        failedRungs.AddRange(dome.Failed ?? []);
 
         var exposureAborted = exposureOutcome is RungOutcome.Done;
         var guidingStopped = guidingOutcome is RungOutcome.Done;
@@ -234,6 +247,8 @@ public sealed partial class EmergencyStopService {
             ["mount_stopped"] = mountStopped,
             ["flat_panel_light_off"] = flatLightOff,
             ["cooler_off"] = coolerOff,
+            ["dome_stopped"] = dome.Stopped,
+            ["dome_shutter_closes"] = dome.ShutterCloses,
             ["failed_rungs"] = failedRungsJson,
         }).ConfigureAwait(false);
 
@@ -243,6 +258,9 @@ public sealed partial class EmergencyStopService {
             + (exposureAborted ? "the in-flight exposure was aborted, " : string.Empty)
             + (guidingStopped ? "guiding was stopped, " : string.Empty)
             + (mountStopped ? "the mount was stopped" : "the mount was not stopped")
+            + (dome.Stopped ? ", the dome was stopped" : string.Empty)
+            + (dome.ShutterCloses ? ", the dome shutter goes on closing" : string.Empty)
+            + (failedRungs.Contains(DomeEmergencyStop.RoofLeftOpen) ? ", the closing roof stays part way open because the mount is not known to be parked" : string.Empty)
             + (flatLightOff ? ", and the flat panel light was switched off" : string.Empty)
             + (coolerOff ? "; the camera's cooler was switched off" : string.Empty) + "."
             + (failedRungs.Count > 0
@@ -257,7 +275,46 @@ public sealed partial class EmergencyStopService {
             MountStopped: mountStopped,
             FlatPanelLightOff: flatLightOff,
             FailedRungs: failedRungs,
-            CoolerOff: coolerOff);
+            CoolerOff: coolerOff,
+            DomeStopped: dome.Stopped,
+            DomeShutterCloses: dome.ShutterCloses);
+    }
+
+    /// <summary>The dome's rung, after <paramref name="before"/>, with what both did together.</summary>
+    private async Task<DomeEmergencyStop> StopDomeAsync(Task<DomeEmergencyStop> before, string pass) {
+        var first = await before.ConfigureAwait(false);
+        DomeEmergencyStop answer = default;
+        var outcome = await RungAsync($"stop dome ({pass})",
+            _dome is null ? null : () => Task.FromResult(_dome.GetStatus().Connected),
+            _dome is null ? null : async ct => {
+                var done = await _dome.StopForEmergencyAsync(MountParkedAsync).ConfigureAwait(false);
+                if (done.Closed is { } closed) {
+                    _ = TellIfNotClosedAsync(closed); // also when this rung ran out of time meanwhile
+                }
+                answer = done;
+            }).ConfigureAwait(false);
+        // A rung that ran out of time can still write its answer: not awaited, so not used.
+        var stop = outcome is RungOutcome.Failed ? new DomeEmergencyStop(Failed: [DomeEmergencyStop.StopFailed]) : answer;
+        var failed = (first.Failed ?? []).Union(stop.Failed ?? []).ToList();
+        if (failed.Contains(DomeEmergencyStop.RoofLeftOpen)) {
+            failed.Remove(DomeEmergencyStop.ShutterNotKnown); // the second look finds it part way
+        }
+        return new DomeEmergencyStop(first.Stopped || stop.Stopped,
+            // The later look at the shutter counts, unless there was none.
+            outcome is RungOutcome.Done ? stop.ShutterCloses : first.ShutterCloses,
+            failed);
+    }
+
+    private Task<bool?> MountParkedAsync() => _telescope?.ReadParkedNowAsync(CancellationToken.None) ?? Task.FromResult<bool?>(null);
+
+    private async Task TellIfNotClosedAsync(Task<bool> closed) {
+        if (await closed.ConfigureAwait(false)) {
+            return;
+        }
+        // The dome's own condition: the app that pressed the stop hides a second notice about the stop itself.
+        await NotifyQuietlyAsync(ShutterNotClosedTitle,
+            "The dome was turning while its shutter closed. Ara stopped both and sent the close again, but the shutter did not report that it is closed. It may be open. Go to the rig and close it by hand.",
+            NotificationConditions.Fault(DeviceType.Dome)).ConfigureAwait(false);
     }
 
     /// <summary>#2066 — step 0: counts the stop in the mount's stop count, in memory, with no device call (nothing here can hang).</summary>
@@ -389,7 +446,7 @@ public sealed partial class EmergencyStopService {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The notification is advisory; a store fault must not fail the stop itself. Logged, never rethrown.")]
-    private async Task NotifyQuietlyAsync(string title, string message) {
+    private async Task NotifyQuietlyAsync(string title, string message, string condition = NotificationConditions.EmergencyStop) {
         if (_notifications is null) {
             return;
         }
@@ -406,7 +463,7 @@ public sealed partial class EmergencyStopService {
                 DismissedUtc: null,
                 Payload: null,
                 RelatedEntityType: NotificationConditions.RelatedEntityType,
-                RelatedEntityId: NotificationConditions.EmergencyStop), CancellationToken.None).ConfigureAwait(false);
+                RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("notify", ex);
         }

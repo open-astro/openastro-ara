@@ -11756,6 +11756,12 @@ components:
         cooler_off:
           type: boolean
           default: false
+        dome_stopped:
+          type: boolean
+          default: false
+        dome_shutter_closes:
+          type: boolean
+          default: false
     EndNightStartRequestDto:
       type: object
       properties:

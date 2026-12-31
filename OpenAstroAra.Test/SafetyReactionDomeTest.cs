@@ -45,7 +45,6 @@ namespace OpenAstroAra.Test {
         ];
         private static readonly string[] CloseOnly = ["close"];
         private static readonly string[] CloseTwice = ["close", "close"];
-        private static readonly string[] CloseThenStop = ["close", "dome stop"];
         private static readonly string[] ParkOnly = ["park"];
         private static readonly string[] ParkUnparkResume = ["park", "unpark", "resume"];
         private static readonly string[] ParkParkClose = ["park", "park", "close"];
@@ -306,18 +305,39 @@ namespace OpenAstroAra.Test {
             Assert.That(Told(SafetyReactionService.DomeStillOpenTitle).Message, Does.Contain("the rig is shutting down"));
         }
 
+        // #2500 — the gear must not stay open to the rain. Until then an Emergency Stop stopped this shutter too.
         [Test]
-        public async Task An_emergency_stop_while_the_shutter_closes_stops_it_and_nothing_moves_it_again() {
-            rig.Moving = () => Task.Delay(Timeout.Infinite);
+        public async Task An_emergency_stop_while_the_shutter_closes_lets_it_finish_and_nothing_moves_it_again() {
+            var arrives = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Moving = () => arrives.Task;
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => rig.Shutter == DomeShutter.Closing, "the shutter to move");
 
             rig.EmergencyStop();
-            await rig.ToldAsync(SafetyReactionService.DomeNotClosedTitle);
+            await AWhileAsync();
+            Assert.That(rig.Shutter, Is.EqualTo(DomeShutter.Closing));
+            arrives.SetResult();
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
             await rig.WeatherAsync(safe: false);
             await AWhileAsync();
 
-            Assert.That(rig.DomeCommands, Is.EqualTo(CloseThenStop));
+            Assert.That(rig.DomeCommands, Is.EqualTo(CloseOnly));
+        }
+
+        // The mount is asked once more before the close, and that can take a while.
+        [Test]
+        public async Task An_emergency_stop_during_the_last_look_at_the_mount_keeps_the_closing_from_beginning() {
+            var reads = 0;
+            rig.Telescope.Setup(t => t.ReadParkedNowAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (++reads == 3) {
+                    rig.EmergencyStop();
+                }
+                return true;
+            });
+            await rig.WeatherAsync(safe: false);
+            await rig.ToldAsync(SafetyReactionService.DomeNotClosedTitle);
+
+            Assert.That(rig.DomeCommands, Is.Empty);
             Assert.That(Told(SafetyReactionService.DomeNotClosedTitle).Message, Does.Contain("Emergency Stop was pressed"));
         }
 

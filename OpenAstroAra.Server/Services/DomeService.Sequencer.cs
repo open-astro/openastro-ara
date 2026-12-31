@@ -88,23 +88,23 @@ public sealed partial class DomeService : IDomePort, IPlateSolveDome {
     };
 
     public Task OpenShutterAsync(CancellationToken ct) =>
-        RunCommandAsync("dome.shutter.open", "The dome shutter was not opened", c => c.OpenShutter(), c => ReadShutter(c) == AscomShutter.Open, ct,
+        RunCommandAsync("dome.shutter.open", "The dome shutter was not opened", MoveShutter(DomeShutter.Opening, c => c.OpenShutter()), c => ReadShutter(c) == AscomShutter.Open, ct,
             caps => caps.CanSetShutter, "it says that it cannot move a shutter", DomeShutter.Open);
 
     // No look at CanSetShutter: see the role.
     public Task CloseShutterAsync(CancellationToken ct) =>
-        RunCommandAsync("dome.shutter.close", "The dome shutter was not closed", c => c.CloseShutter(), c => ReadShutter(c) == AscomShutter.Closed, ct,
+        RunCommandAsync("dome.shutter.close", "The dome shutter was not closed", MoveShutter(DomeShutter.Closing, c => c.CloseShutter()), c => ReadShutter(c) == AscomShutter.Closed, ct,
             shutterWhenDone: DomeShutter.Closed);
 
     public Task ParkAsync(CancellationToken ct) {
         StopFollowing("the dome was parked");
-        return RunCommandAsync("dome.park", "The dome was not parked", c => c.Park(), c => ReadAtPark(c) && !ReadSlewing(c), ct,
+        return RunCommandAsync("dome.park", "The dome was not parked", Turn(c => c.Park()), c => ReadAtPark(c) && !ReadSlewing(c), ct,
             caps => caps.CanPark, "it says that it cannot park");
     }
 
     public Task FindHomeAsync(CancellationToken ct) {
         StopFollowing("the dome was sent home");
-        return RunCommandAsync("dome.findhome", "The dome did not go to its home position", c => c.FindHome(), c => ReadAtHome(c) && !ReadSlewing(c), ct,
+        return RunCommandAsync("dome.findhome", "The dome did not go to its home position", Turn(c => c.FindHome()), c => ReadAtHome(c) && !ReadSlewing(c), ct,
             caps => caps.CanFindHome, "it says that it cannot find it");
     }
 
@@ -117,7 +117,7 @@ public sealed partial class DomeService : IDomePort, IPlateSolveDome {
     internal Task FollowSlewAsync(double degrees, CancellationToken ct) {
         var target = NormalizeAzimuth(degrees);
         return RunCommandAsync("dome.slew", FormattableString.Invariant($"The dome did not turn to {degrees:0.#}°"),
-            c => c.SlewToAzimuth(target), c => !ReadSlewing(c) && AzimuthReached(c, target), ct, caps => caps.CanSetAzimuth, "it says that it cannot turn to an azimuth");
+            Turn(c => c.SlewToAzimuth(target)), c => !ReadSlewing(c) && AzimuthReached(c, target), ct, caps => caps.CanSetAzimuth, "it says that it cannot turn to an azimuth");
     }
 
     private const string NotFollowing = "The dome could not start to follow the mount";

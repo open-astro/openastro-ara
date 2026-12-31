@@ -146,10 +146,10 @@ namespace OpenAstroAra.Test {
                 : new DomeStatus(DomeLost ? EquipmentConnectionState.Error : EquipmentConnectionState.Disconnected));
             _dome.Setup(d => d.CloseShutterAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => MoveAsync("close", DomeShutter.Closing, DomeShutter.Closed, ct));
             _dome.Setup(d => d.OpenShutterAsync(It.IsAny<CancellationToken>())).Returns((CancellationToken ct) => MoveAsync("open", DomeShutter.Opening, DomeShutter.Open, ct));
-            _dome.Setup(d => d.AbortSlewAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            _dome.Setup(d => d.StopForEmergencyAsync(It.IsAny<Func<Task<bool?>>>()))
                 .Returns(() => {
                     Note("dome stop");
-                    return Task.FromResult(Accepted);
+                    return Task.FromResult(new DomeEmergencyStop(Stopped: true));
                 });
 
             Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => RunIsActive ? [Run] : []);
@@ -202,7 +202,6 @@ namespace OpenAstroAra.Test {
                 UnparkTimeout = TimeSpan.FromMilliseconds(500),
                 ParkedLimit = TimeSpan.FromSeconds(10),
                 DomePollInterval = TimeSpan.FromMilliseconds(10),
-                EmergencyStopPollInterval = TimeSpan.FromMilliseconds(5),
             };
         }
 

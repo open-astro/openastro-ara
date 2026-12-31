@@ -186,13 +186,21 @@ class EmergencyStopResult {
 
   /// Rungs that were ATTEMPTED and faulted (wire tokens: abort_runs,
   /// halt_rotator, abort_exposure, stop_guide_focus, stop_bahtinov,
-  /// cancel_autofocus, stop_polar_align, stop_polar_aligner, stop_guiding, stop_mount, flat_panel_light_off,
+  /// cancel_autofocus, stop_polar_align, stop_polar_aligner, stop_guiding, stop_mount, stop_dome,
+  /// close_dome_shutter, read_dome_shutter, roof_left_open, flat_panel_light_off,
   /// cooler_off). A device
   /// that isn't connected reads false above but is NOT listed here.
   final List<String> failedRungs;
 
   /// The camera's cooler was on and was switched off.
   final bool coolerOff;
+
+  /// The dome was turning, or its shutter was opening, and took the stop.
+  final bool domeStopped;
+
+  /// The dome's shutter, or the roof over a parked mount, was closing and
+  /// finishes (#2500).
+  final bool domeShutterCloses;
 
   const EmergencyStopResult({
     required this.alreadyInProgress,
@@ -203,6 +211,8 @@ class EmergencyStopResult {
     required this.flatPanelLightOff,
     this.failedRungs = const [],
     this.coolerOff = false,
+    this.domeStopped = false,
+    this.domeShutterCloses = false,
   });
 
   factory EmergencyStopResult.fromJson(Map<String, dynamic> json) =>
@@ -217,6 +227,8 @@ class EmergencyStopResult {
             ? (json['failed_rungs'] as List).whereType<String>().toList(growable: false)
             : const [],
         coolerOff: json['cooler_off'] == true,
+        domeStopped: json['dome_stopped'] == true,
+        domeShutterCloses: json['dome_shutter_closes'] == true,
       );
 }
 
