@@ -56,8 +56,12 @@ class _FakeSwitchApi implements SwitchClient {
   /// Thrown by the NEXT [getAll] only, to exercise a transient poll failure.
   Object? getAllErrorOnce;
 
+  /// Thrown by every [getAll] while it is set.
+  Object? getAllError;
+
   @override
   Future<List<SwitchDevice>> getAll() async {
+    if (getAllError case final lasting?) throw lasting;
     final err = getAllErrorOnce;
     if (err != null) {
       getAllErrorOnce = null;
@@ -294,7 +298,7 @@ void main() {
     expect(find.text('Connecting'), findsNothing);
   });
 
-  testWidgets('a failed telemetry poll keeps the cards and warns inline', (
+  testWidgets('a failed telemetry poll keeps the cards, four in a row take them away', (
     tester,
   ) async {
     // The panel re-reads every ~3 s to keep telemetry live. A single 500 or
@@ -332,8 +336,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1600));
     await tester.pump(const Duration(milliseconds: 1600));
     await tester.pump();
+    expect(api.getAllErrorOnce, isNull, reason: 'a read did fail');
     expect(find.text('DC2'), findsOneWidget, reason: 'cards must survive');
-    expect(find.textContaining('may be stale'), findsOneWidget);
+
+    // The device is gone for good.
+    api.getAllError = Exception('boom');
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 1600));
+    }
+    expect(find.text('DC2'), findsNothing);
+    expect(find.textContaining("Couldn't read"), findsOneWidget);
+    api.getAllError = null;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(find.text('DC2'), findsOneWidget);
   });
 
   testWidgets('a connected switch with no ports yet polls until they arrive', (

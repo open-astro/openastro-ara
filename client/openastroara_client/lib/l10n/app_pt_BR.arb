@@ -1466,7 +1466,6 @@
   "equipmentActionRemove": "remover",
   "switchesTitle": "Switches conectados",
   "switchesOffline": "Servidor desconectado — o estado dos switches fica indisponível até a conexão voltar.",
-  "switchesStale": "O estado dos switches pode estar desatualizado: {reason}",
   "switchesUnread": "Não foi possível ler a lista de switches: {reason}",
   "switchesNonePrevious": "Nenhum switch anterior para reconectar — use “Adicionar switch” primeiro.",
   "switchesActionReconnect": "reconectar os switches",

@@ -8,6 +8,7 @@ import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/guider_api.dart';
+import '../equipment/equipment_device_state.dart';
 import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
 import '../saved_server_state.dart';
@@ -52,6 +53,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   // new server's result.
   int _generation = 0;
 
+  /// Reads in a row that failed while the guider was connected.
+  int _missedReads = 0;
+
   /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
   /// the full UI reads the guider only when asked.
   Timer? _bootConnect;
@@ -72,6 +76,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   @override
   Future<GuiderStatus?> build() async {
     _refreshing = false;
+    _missedReads = 0;
     _generation++;
     ref.onDispose(() => _followBootConnect(null));
     listenSelf((_, next) => _followBootConnect(next.value));
@@ -290,6 +295,10 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// Re-read status. [client] pins the read to a specific [GuiderClient] (used
   /// by connect/disconnect so a mid-action server switch can't redirect the
   /// follow-up read); when omitted it reads the current active client.
+  ///
+  /// A connected guider keeps its status through a failed read, until
+  /// [EquipmentDeviceNotifier.staleAfterFailures] in a row failed, as every
+  /// other device does.
   Future<void> refresh([GuiderClient? client]) async {
     if (!ref.mounted) return;
     // A manual refresh (no pinned client) serializes so rapid taps don't stack
@@ -316,7 +325,15 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       // Skip the write if the notifier was disposed or rebuilt for a new server
       // mid-flight (gen changed) — otherwise this stale read could clobber the
       // new server's status.
-      if (ref.mounted && gen == _generation) state = next;
+      if (ref.mounted && gen == _generation) {
+        _missedReads = next.hasError ? _missedReads + 1 : 0;
+        final blip =
+            next.hasError &&
+            _missedReads < EquipmentDeviceNotifier.staleAfterFailures &&
+            state is AsyncData<GuiderStatus?> &&
+            (state.value?.isConnected ?? false);
+        if (!blip) state = next;
+      }
     } finally {
       // Only clear the flag if this was the manual path and no rebuild happened —
       // build() already reset it for the new generation, and a fresh manual

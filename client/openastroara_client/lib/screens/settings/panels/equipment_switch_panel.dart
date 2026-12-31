@@ -170,25 +170,8 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
           )
         else
           ...switch (switches) {
-            // Match on "has a value" BEFORE the error arm: the panel re-reads
-            // every ~3 s to keep telemetry live, and a failed poll leaves an
-            // AsyncError that still carries the last good list. Matching the
-            // error first would blank every card on a single hiccup — mid
-            // interaction — and restore them a tick later. Keep the cards and
-            // say so inline instead.
-            AsyncValue(:final value?, hasValue: true) => [
-              if (switches case AsyncError(:final error))
-                _MessageRow(
-                  icon: Icons.sync_problem,
-                  color: AraColors.accentWarning,
-                  text: l10n.switchesStale(_msg(l10n, error)),
-                  onRetry: () => ref.read(switchListProvider.notifier).refresh(),
-                ),
-              if (value.isEmpty)
-                const _EmptyState()
-              else
-                for (final d in value) _SwitchCard(device: d),
-            ],
+            // The list keeps up through a missed poll; an error means that it
+            // is old, and an old card would show a state (#2502).
             AsyncError(:final error) => [
               _MessageRow(
                 icon: Icons.error_outline,
@@ -196,6 +179,12 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
                 text: l10n.switchesUnread(_msg(l10n, error)),
                 onRetry: () => ref.read(switchListProvider.notifier).refresh(),
               ),
+            ],
+            AsyncValue(:final value?, hasValue: true) => [
+              if (value.isEmpty)
+                const _EmptyState()
+              else
+                for (final d in value) _SwitchCard(device: d),
             ],
             _ => const [
               Padding(

@@ -6404,8 +6404,6 @@
   "@switchesTitle": {"description": "Standard, Switch page: title of the list"},
   "switchesOffline": "Server disconnected — switch status is unavailable until the connection is restored.",
   "@switchesOffline": {"description": "Standard, Switch page"},
-  "switchesStale": "Switch status may be stale: {reason}",
-  "@switchesStale": {"description": "Standard, Switch page: the last read failed", "placeholders": {"reason": {"type": "String"}}},
   "switchesUnread": "Couldn't read the switch list: {reason}",
   "@switchesUnread": {"description": "Standard, Switch page", "placeholders": {"reason": {"type": "String"}}},
   "switchesNonePrevious": "No previous switches to reconnect — use “Add switch” first.",

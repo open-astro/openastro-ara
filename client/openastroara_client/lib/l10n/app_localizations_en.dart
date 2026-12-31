@@ -5302,11 +5302,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Server disconnected — switch status is unavailable until the connection is restored.';
 
   @override
-  String switchesStale(String reason) {
-    return 'Switch status may be stale: $reason';
-  }
-
-  @override
   String switchesUnread(String reason) {
     return 'Couldn\'t read the switch list: $reason';
   }

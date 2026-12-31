@@ -8892,12 +8892,6 @@ abstract class AppLocalizations {
   /// **'Server disconnected — switch status is unavailable until the connection is restored.'**
   String get switchesOffline;
 
-  /// Standard, Switch page: the last read failed
-  ///
-  /// In en, this message translates to:
-  /// **'Switch status may be stale: {reason}'**
-  String switchesStale(String reason);
-
   /// Standard, Switch page
   ///
   /// In en, this message translates to:
