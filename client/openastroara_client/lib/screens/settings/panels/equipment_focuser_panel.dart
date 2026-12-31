@@ -51,6 +51,8 @@ class EquipmentFocuserPanel extends ConsumerWidget {
           connectedBody: (context, s) => _FocuserBody(status: s),
           stop: (last) => last.calibration == 'calibrating'
               ? const _CalibrationStop()
+              : last.canHalt
+              ? const _FocuserStop()
               : null,
         ),
         AutoConnectRow(EquipmentDeviceType.focuser),
@@ -115,6 +117,19 @@ Future<void> _run(
       ),
     );
   }
+}
+
+/// Stops the focuser, whatever its reading says: never disabled and never asks,
+/// as the rotator's.
+class _FocuserStop extends ConsumerWidget {
+  const _FocuserStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
+    key: const Key('focuser-stop'),
+    onPressed: ref.read(stopProvider.notifier).focuser,
+    child: Text(context.l10n.deviceStop),
+  );
 }
 
 /// Ends the calibration, which drives the focuser from end to end.
@@ -237,13 +252,7 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
               onPressed: s.isMoving ? null : () => _move(caps, absolute),
               child: Text(l10n.equipmentMove),
             ),
-            // Never disabled and never asks, as the rotator's.
-            if (s.canHalt)
-              OutlinedButton(
-                key: const Key('focuser-stop'),
-                onPressed: ref.read(stopProvider.notifier).focuser,
-                child: Text(l10n.deviceStop),
-              ),
+            if (s.canHalt) const _FocuserStop(),
             HelpIcon(helpKey: 'eq.focuser.move', device: s.name),
           ],
         ),

@@ -2309,7 +2309,6 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
   /// nothing moves under a finger. While the travel calibration runs too.
   Widget _stop(FocuserStatus s) {
     final l10n = context.l10n;
-    final calibrating = s.calibration == 'calibrating'; // has a stop of its own
     return Visibility(
       visible: _moves(s),
       maintainSize: true,
@@ -2320,9 +2319,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         child: _StopHere(
           id: 'simple-focuser-stop',
           spoken: l10n.deviceStopFocuser,
-          onStop: s.canHalt || calibrating
-              ? ref.read(stopProvider.notifier).focuser
-              : null,
+          onStop: _stopFor(s),
           cannot: l10n.refusalFocuserCannotStop,
         ),
       ),
@@ -2346,6 +2343,12 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
 
   static bool _moves(FocuserStatus s) =>
       s.isMoving || s.calibration == 'calibrating';
+
+  /// Null: it cannot be stopped. The travel calibration has a stop of its own.
+  VoidCallback? _stopFor(FocuserStatus s) =>
+      s.canHalt || s.calibration == 'calibrating'
+      ? ref.read(stopProvider.notifier).focuser
+      : null;
 
   /// The knobs move nothing while autofocus runs (a touch would spoil its
   /// curve) or while the position is unknown (a roll would jump from 0).
@@ -2826,9 +2829,10 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
           EquipmentDeviceType.focuser,
           old: reading.old,
           state: s?.connectionState,
-          onStop: reading.last?.calibration == 'calibrating'
-              ? ref.read(stopProvider.notifier).focuser
-              : null,
+          onStop: switch (reading.last) {
+            final last? when _moves(last) => _stopFor(last),
+            _ => null,
+          },
         ),
       );
       // Its button is Cancel then.
@@ -5285,6 +5289,13 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           EquipmentDeviceType.flatPanel,
           old: reading.old,
           state: s?.connectionState,
+          onStop:
+              reading.last != null &&
+                  reading.last!.coverCanStop &&
+                  (reading.last!.isMoving ||
+                      ref.watch(flatCoverCommandProvider).inFlight != null)
+              ? ref.read(stopProvider.notifier).flatCover
+              : null,
         ),
       );
       _level = null; // its slider went

@@ -243,6 +243,8 @@ void main() {
     'mount': (answersWith({'mount': {'state': 'slewing'}}), 'abort'),
     'rotator': (_busy, 'halt'),
     'dome': (_busy, 'abort'),
+    'focuser': (answersWith({'focuser': {'state': 'moving'}}), 'halt'),
+    'flat': (answersWith({'flat': {'state': 'cover_moving'}}), 'halt'),
   };
   for (final (how, down) in howOld) {
     testWidgets('Simple: $how a moving device keeps its Stop, and it stops', (tester) async {
@@ -284,12 +286,32 @@ void main() {
   });
 
   testWidgets('Simple: a device that stood still has no Stop on an old reading', (tester) async {
-    final link = RigLink();
-    final shell = await showLook(tester, Look.phone, FakeRig(), socket: link.call);
-    await _open(tester, shell, 'rotator');
-    await dropLink(tester, link);
-    expect(_key('simple-old-reading-stop'), findsNothing);
-    await closeLook(tester, shell);
+    for (final device in ['rotator', 'focuser', 'flat']) {
+      final link = RigLink();
+      final shell = await showLook(tester, Look.phone, FakeRig(), socket: link.call);
+      await _open(tester, shell, device);
+      await dropLink(tester, link);
+      expect(_key('simple-old-reading-stop'), findsNothing, reason: device);
+      await closeLook(tester, shell);
+    }
+  });
+
+  testWidgets('an old reading of a device that cannot be stopped offers no Stop, in Simple and in Full', (tester) async {
+    final focuser = answersWith({'focuser': {'state': 'moving'}});
+    (focuser[devicePath('focuser')]! as Map<String, Object?>)['capabilities'] = {'can_halt': false};
+    final flat = answersWith({'flat': {'state': 'cover_moving', 'cover_can_stop': false}});
+    for (final look in [Look.phone, Look.full]) {
+      for (final (device, answers) in [('focuser', focuser), ('flat', flat)]) {
+        final link = RigLink();
+        final shell = await showLook(tester, look, FakeRig(answers), socket: link.call);
+        await _open(tester, shell, device);
+        await dropLink(tester, link);
+        for (final key in ['simple-old-reading-stop', 'focuser-stop', 'flat-cover-stop']) {
+          expect(_key(key), findsNothing, reason: '${look.title}, $device, $key');
+        }
+        await closeLook(tester, shell);
+      }
+    }
   });
 
   testWidgets('Full: after failed reads a device page keeps its Stop, and it stops', (tester) async {
@@ -323,7 +345,7 @@ void main() {
       rig.told.clear();
       await tester.tap(stop);
       await settle(tester);
-      expect(rig.told, contains('${devicePath('focuser')}/calibrate/abort'), reason: look.title);
+      expect(rig.told, contains('${devicePath('focuser')}/halt'), reason: look.title);
       await closeLook(tester, shell);
     }
   });

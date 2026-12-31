@@ -51,6 +51,8 @@ class EquipmentFlatPanel extends ConsumerWidget {
           onForget: notifier.forget,
           onRetry: notifier.refresh,
           connectedBody: (context, s) => _FlatBody(status: s),
+          stop: (last) =>
+              last.hasCover && last.coverCanStop ? const _CoverStop() : null,
         ),
         AutoConnectRow(EquipmentDeviceType.flatPanel),
         SettingsSectionHeader(context.l10n.flatPanelCapture),
@@ -83,6 +85,19 @@ class EquipmentFlatPanel extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Stops the cover, whatever its reading says: never disabled and never asks,
+/// as the rotator's.
+class _CoverStop extends ConsumerWidget {
+  const _CoverStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
+    key: const Key('flat-cover-stop'),
+    onPressed: ref.read(stopProvider.notifier).flatCover,
+    child: Text(context.l10n.deviceStop),
+  );
 }
 
 /// The connected flat panel's live body: cover position + calibrator light state,
@@ -195,13 +210,7 @@ class _FlatControlsState extends ConsumerState<_FlatControls> {
                           onPressed: coverMoving ? null : () => _cover(false),
                           child: Text(l10n.rotateClose),
                         ),
-                        // Never disabled and never asks, as the rotator's.
-                        if (s.coverCanStop)
-                          OutlinedButton(
-                            key: const Key('flat-cover-stop'),
-                            onPressed: ref.read(stopProvider.notifier).flatCover,
-                            child: Text(l10n.deviceStop),
-                          ),
+                        if (s.coverCanStop) const _CoverStop(),
                       ],
                     ),
                   ],
