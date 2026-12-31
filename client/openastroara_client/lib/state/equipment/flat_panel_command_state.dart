@@ -76,13 +76,18 @@ class FlatCoverCommandNotifier extends _FlatPanelCommandNotifier<bool> {
     final before = _atSend;
     return before != null &&
         !_jammed(s) &&
+        !s.coverStopped &&
         s.coverOpen == target &&
-        (before.coverOpen != target || _jammed(before));
+        (before.coverOpen != target || before.coverStopped || _jammed(before));
   }
 
   @override
   bool landed(FlatPanelStatus s, bool target, {required bool motionSeen}) =>
-      motionSeen && !s.isMoving && s.coverOpen == target && !_jammed(s);
+      motionSeen &&
+      !s.isMoving &&
+      !s.coverStopped &&
+      s.coverOpen == target &&
+      !_jammed(s);
 }
 
 /// The light on or off, or on at a brightness (0 is off).

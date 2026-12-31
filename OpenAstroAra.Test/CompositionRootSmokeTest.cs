@@ -390,6 +390,7 @@ namespace OpenAstroAra.Test {
             // drop that step from the stop.
             Assert.Multiple(() => {
                 Assert.That(app.Services.GetRequiredService<EmergencyStopService>().KnowsDome, Is.True, "#2500");
+                Assert.That(app.Services.GetRequiredService<EmergencyStopService>().KnowsFocuser, Is.True, "#2500");
                 Assert.That(app.Services.GetService<IGuideFocusService>(), Is.Not.Null);
                 Assert.That(app.Services.GetService<IBahtinovFocusService>(), Is.Not.Null);
                 Assert.That(app.Services.GetService<AutofocusRunTracker>(), Is.Not.Null);

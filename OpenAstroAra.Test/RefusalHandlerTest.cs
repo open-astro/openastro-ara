@@ -89,6 +89,8 @@ namespace OpenAstroAra.Test {
             new object[] { "rotator-not-connected", 409, Array.Empty<string>() },
             new object[] { "flat-panel-not-connected", 409, Array.Empty<string>() },
             new object[] { "dome-not-connected", 409, Array.Empty<string>() },
+            new object[] { "focuser-cannot-stop", 409, Array.Empty<string>() },
+            new object[] { "flat-cover-cannot-stop", 409, Array.Empty<string>() },
         };
 
         private static readonly string[] BothOptics = { "focal_length", "pixel_size" };

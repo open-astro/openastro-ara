@@ -238,10 +238,12 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         Justification = "Background change boundary: setting the blocking ASCOM Position can throw arbitrary driver/HTTP exceptions, and a concurrent Disconnect/Dispose can dispose the captured client before/during the change; any escape must be contained and logged, never fault the fire-and-forget task or the daemon. CA1031's log-and-recover boundary applies.")]
     private async Task ChangeInBackgroundAsync(IFilterWheelDevice client, int position) {
         try {
+            var emergencyStops = _focusOffset?.EmergencyStops;
             SendPosition(client, (short)position);
             _lifecycle.RequestRefresh();
             if (_focusOffset is { Enabled: true }) {
-                if (await WaitForPositionAsync(client, (short)position, CancellationToken.None).ConfigureAwait(false)) {
+                if (await WaitForPositionAsync(client, (short)position, CancellationToken.None).ConfigureAwait(false)
+                        && _focusOffset.EmergencyStops == emergencyStops) { // else the next change makes up for it
                     await ApplyFocusOffsetAsync(position, CancellationToken.None).ConfigureAwait(false);
                 }
             } else {

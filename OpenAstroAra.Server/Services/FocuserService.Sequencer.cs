@@ -84,8 +84,9 @@ public sealed partial class FocuserService : IFocuserPort {
     // #1541 — drive the focuser to the logical `target`; a reversal of the last move adds the new direction's
     // backlash to the same move (no return leg). The extra steps accumulate in _backlashOffset, so the hardware
     // sits at logical + offset and every reported position subtracts it. Blocking (runs on the pool); the sweep
-    // suppresses compensation. Returns _positionChanges as this move left it.
-    private int MoveCompensated(IFocuserDevice client, int target) {
+    // suppresses compensation. Returns _positionChanges as this move left it. `halts` is _halts as it was when the move
+    // was asked for: a stop since then keeps it from being sent.
+    private int MoveCompensated(IFocuserDevice client, int target, int halts) {
         int lastDirection, offset;
         FocuserCapabilitiesDto? caps;
         lock (_gate) {
@@ -99,6 +100,13 @@ public sealed partial class FocuserService : IFocuserPort {
         var move = FocuserBacklash.Plan(absolute, from, target, lastDirection,
             d => inputs is var (settings, calibration) ? FocuserBacklash.StepsFor(d, settings, calibration) : 0,
             offset, caps?.MinPosition ?? 0, caps?.MaxPosition ?? 0);
+        if (halts != Volatile.Read(ref _halts)) {
+            LogMoveNotSent(target);
+            lock (_gate) {
+                return _positionChanges;
+            }
+        }
+        int changes;
         if (move.Extra != 0) {
             lock (_gate) {
                 _compensating = true;
@@ -127,8 +135,13 @@ public sealed partial class FocuserService : IFocuserPort {
             if (move.Direction != 0) {
                 _lastDirection = move.Direction;
             }
-            return ++_positionChanges;
+            changes = ++_positionChanges;
         }
+        if (halts != Volatile.Read(ref _halts)) {
+            // The stop came while the call was out, and can have reached the driver before the move.
+            try { client.Halt(); } catch (ASCOM.NotImplementedException) { }
+        }
+        return changes;
     }
 
     // The hardware position as the user's scale sees it: minus the backlash steps added so far.
@@ -172,11 +185,13 @@ public sealed partial class FocuserService : IFocuserPort {
     // Where the focuser came to rest; null when it does not say.
     private async Task<int?> MoveBlockingAsync(int target, CancellationToken ct) {
         var client = _lifecycle.Live ?? throw NotConnected();
+        ct.ThrowIfCancellationRequested(); // a run that was aborted sends no move more
+        var halts = Volatile.Read(ref _halts);
         // Backlash compensation stays in MoveCompensated, inside the call; the module owns the race,
         // the settle poll (direct IsMoving reads, refreshing the §32.4 cache each tick) and the faults.
         var sent = 0;
         await Command.RunAsync(new DeviceCommandRequest($"focuser Move to {target}",
-            Call: () => sent = MoveCompensated(client, target),
+            Call: () => sent = MoveCompensated(client, target, halts),
             IsLive: () => _lifecycle.IsLive(client),
             CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
             Terminal: () => ReadIsMoving(client) is bool moving ? !moving : null,

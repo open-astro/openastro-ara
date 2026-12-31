@@ -185,7 +185,7 @@ class EmergencyStopResult {
   final bool flatPanelLightOff;
 
   /// Rungs that were ATTEMPTED and faulted (wire tokens: abort_runs,
-  /// halt_rotator, abort_exposure, stop_guide_focus, stop_bahtinov,
+  /// halt_rotator, halt_focuser, halt_flat_cover, abort_exposure, stop_guide_focus, stop_bahtinov,
   /// cancel_autofocus, stop_polar_align, stop_polar_aligner, stop_guiding, stop_mount, stop_dome,
   /// close_dome_shutter, read_dome_shutter, roof_left_open, flat_panel_light_off,
   /// cooler_off). A device
@@ -202,6 +202,10 @@ class EmergencyStopResult {
   /// finishes (#2500).
   final bool domeShutterCloses;
 
+  /// The focuser, or the flat panel's cover, moved and took the stop (#2500).
+  final bool focuserStopped;
+  final bool flatCoverStopped;
+
   const EmergencyStopResult({
     required this.alreadyInProgress,
     required this.runsAborted,
@@ -213,6 +217,8 @@ class EmergencyStopResult {
     this.coolerOff = false,
     this.domeStopped = false,
     this.domeShutterCloses = false,
+    this.focuserStopped = false,
+    this.flatCoverStopped = false,
   });
 
   factory EmergencyStopResult.fromJson(Map<String, dynamic> json) =>
@@ -229,6 +235,8 @@ class EmergencyStopResult {
         coolerOff: json['cooler_off'] == true,
         domeStopped: json['dome_stopped'] == true,
         domeShutterCloses: json['dome_shutter_closes'] == true,
+        focuserStopped: json['focuser_stopped'] == true,
+        flatCoverStopped: json['flat_cover_stopped'] == true,
       );
 }
 

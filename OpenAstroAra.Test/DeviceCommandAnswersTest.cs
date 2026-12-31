@@ -61,6 +61,7 @@ namespace OpenAstroAra.Test {
         [TestCase("rotator/sync", """{"sky_angle_deg":90}""", "rotator-not-connected", "No rotator is connected")]
         [TestCase("rotator/halt", null, "rotator-not-connected", "No rotator is connected")]
         [TestCase("flatdevice/apply", """{"light_on":true}""", "flat-panel-not-connected", "No flat panel is connected")]
+        [TestCase("flatdevice/halt", null, "flat-panel-not-connected", "No flat panel is connected")]
         [TestCase("dome/slew", """{"target_azimuth_deg":90}""", "dome-not-connected", "No dome is connected")]
         [TestCase("dome/sync", """{"target_azimuth_deg":90}""", "dome-not-connected", "No dome is connected")]
         [TestCase("dome/follow", """{"enabled":true}""", "dome-not-connected", "No dome is connected")]
@@ -168,6 +169,7 @@ namespace OpenAstroAra.Test {
                 ("rotator/sync", """{"sky_angle_deg":360}"""),
                 ("rotator/halt", null),
                 ("flatdevice/apply", """{"brightness":-1}"""),
+                ("flatdevice/halt", null),
                 ("dome/slew", """{"target_azimuth_deg":360}"""),
                 ("dome/sync", """{"target_azimuth_deg":360}"""),
                 ("dome/park", null),

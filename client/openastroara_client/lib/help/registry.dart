@@ -1614,7 +1614,8 @@ const Map<String, Help> helpRegistry = {
         'taken; closed with the light off is your dark/bias position and how the scope is parked between sessions. '
         'Open it before imaging — a closed cover means every frame is blank. '
         'Both buttons disable while the cover is travelling, since it is a single motor and reversing mid-travel is '
-        'how covers get jammed. Panels with no motorised cover (a bare light panel) do not show this row.',
+        'how covers get jammed; Stop halts it where it is, and from there it can open or close. Some covers have no '
+        'stop, and the page says so once you have tried it. Panels with no motorised cover (a bare light panel) do not show this row.',
   ),
   'eq.flat.light': Help(
     key: 'eq.flat.light',

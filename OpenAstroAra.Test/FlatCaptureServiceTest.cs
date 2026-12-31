@@ -83,12 +83,13 @@ namespace OpenAstroAra.Test {
             public int MaxBrightness { get; set; }
             public bool CoverOpen { get; set; }
             public bool HasCover { get; set; } = true;
+            public bool CoverStopped { get; set; }
 
             public Task<FlatDeviceDto?> GetAsync(CancellationToken ct) =>
                 Task.FromResult<FlatDeviceDto?>(new FlatDeviceDto(
                     "panel-1", "Fake Panel", EquipmentConnectionState.Connected,
                     new FlatDeviceStateDto(LightOn ? "light_on" : "cover_closed", CoverOpen, LightOn, LightOn ? (RequestedBrightness ?? 0) : 0,
-                        MaxBrightness: MaxBrightness, HasCover: HasCover)));
+                        MaxBrightness: MaxBrightness, HasCover: HasCover, CoverStopped: CoverStopped)));
 
             public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) =>
                 throw new NotSupportedException();
@@ -99,12 +100,18 @@ namespace OpenAstroAra.Test {
             public Task<bool> ForgetAsync(CancellationToken ct) =>
                 throw new NotSupportedException();
 
+            public Task<OperationAcceptedDto> HaltCoverAsync(string? idempotencyKey, CancellationToken ct) =>
+                throw new NotSupportedException();
+
+            public bool StopCoverForEmergency() => throw new NotSupportedException();
+
             public Task<OperationAcceptedDto> ApplyFlatPanelAsync(FlatPanelRequestDto request, string? idempotencyKey, CancellationToken ct) {
                 if (ThrowOnApply) {
                     throw new InvalidOperationException("flat device is not connected");
                 }
                 if (request.OpenCover is bool open) {
                     CoverOpen = open;
+                    CoverStopped = false;
                     CoverRequests.Add(open);
                 }
                 if (request.LightOn is bool on) {
@@ -400,6 +407,20 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly bool[] OneClose = [false];
+
+        // #2500
+        [Test]
+        public async Task A_cover_that_a_stop_left_part_way_is_closed_for_darks_and_for_flats([Values] bool flats) {
+            panel.CoverStopped = true;
+            panel.MaxBrightness = 255;
+
+            var ok = flats
+                ? await CreateSUT().CaptureFlatSetAsync(Request(), new Progress<ApplicationStatus>(), CancellationToken.None)
+                : await CreateSUT().CloseCoverAsync(CancellationToken.None);
+
+            Assert.That(ok, Is.True);
+            Assert.That(panel.CoverRequests, Is.EqualTo(OneClose));
+        }
 
         [Test]
         public async Task Closing_the_cover_for_darks_turns_the_panel_off_and_closes_it() {

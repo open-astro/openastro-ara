@@ -491,7 +491,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 deviceName + " reports conditions are UNSAFE. " + (abortedRuns > 0 ? "The running sequence was aborted, " : "No sequence was running, ")
                 + "guiding was stopped, and the mount was told to park."),
             _ => (NotificationSeverity.Critical, "Unsafe — sequence paused, mount parking",
-                deviceName + " reports conditions are UNSAFE. " + (pausedRuns > 0 ? "The running sequence pauses at the current instruction, " : "No sequence was running, ")
+                deviceName + " reports conditions are UNSAFE. " + (pausedRuns > 0 ? "The running sequence pauses at the current instruction, "
+                    : await APlanWaitsForThePersonAsync().ConfigureAwait(false) ? "The plan stays paused until you press Resume, " : "No sequence was running, ")
                 + "guiding was stopped, and the mount was told to park." + domeSentence
                 + (!behindDome && policy is { AutoResumeWhenSafe: true } && pausedRuns > 0
                     ? " It will auto-resume after conditions stay safe for " + policy.ResumeDelayMin + " min."
@@ -595,12 +596,16 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             var stoppedByPerson = ids.RemoveAll(WaitsAfterMountStop) > 0;
             ids = [.. await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)];
             var withoutADevice = ids.RemoveAll(WaitsWithoutADevice) > 0;
+            if (ids.FindAll(OnlyAPersonEndsThePause) is { Count: > 0 } theirs) {
+                await MarkBehindTheDomeAsync(theirs).ConfigureAwait(false); // their Resume brings the mount out of its park
+                ids.RemoveAll(theirs.Contains);
+            }
             if (ids.Count == 0) {
                 if (stoppedByPerson) {
                     await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
                 } else if (withoutADevice) {
                     await TellThatThePlanWaitsWithoutADeviceAsync().ConfigureAwait(false);
-                } else {
+                } else if (!await TellThatAPlanWaitsForThePersonAsync().ConfigureAwait(false)) {
                     LogResumeNothingLeft();
                 }
                 return;

@@ -6,11 +6,13 @@ import '../../../models/equipment_device_status.dart';
 import '../../../models/focuser_status.dart';
 import '../../../services/autofocus_api.dart';
 import '../../../state/equipment/focuser_state.dart';
+import '../../../state/focus/autofocus_live_state.dart';
 import '../../../state/focus/autofocus_step_size_state.dart';
 import '../../../state/settings/advanced_settings_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/settings_nav.dart';
 import '../../../state/simple_mode_state.dart';
+import '../../../state/stop_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/help_icon.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
@@ -161,7 +163,10 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
             ),
           ),
         const SizedBox(height: 8),
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SizedBox(
               width: 140,
@@ -187,14 +192,21 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
                 ),
               ),
             ),
-            const SizedBox(width: 12),
             FilledButton(
               onPressed: s.isMoving ? null : () => _move(caps, absolute),
               child: Text(l10n.equipmentMove),
             ),
+            // Never disabled and never asks, as the rotator's.
+            if (s.canHalt)
+              OutlinedButton(
+                key: const Key('focuser-stop'),
+                onPressed: ref.read(stopProvider.notifier).focuser,
+                child: Text(l10n.deviceStop),
+              ),
             HelpIcon(helpKey: 'eq.focuser.move', device: s.name),
           ],
         ),
+        if (!s.canHalt) Text(l10n.refusalFocuserCannotStop),
         if (caps?.canTempComp ?? false)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -283,10 +295,7 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
                       backgroundColor: AraColors.emergencyStop,
                       foregroundColor: AraColors.selectionFg,
                     ),
-                    onPressed: () => _runAction(
-                      () => n.calibrate(abort: true),
-                      l10n.focuserCouldntCalibrate,
-                    ),
+                    onPressed: ref.read(stopProvider.notifier).focuser,
                     child: Text(l10n.deviceStop),
                   )
                 : OutlinedButton(
@@ -484,34 +493,47 @@ class _RunAutofocusRowState extends ConsumerState<_RunAutofocusRow> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    // Also one that a plan, or the other look, started.
+    final runs =
+        _running ||
+        ref.watch(autofocusLiveProvider.select((live) => live.run.isRunning));
     final canRun =
         widget.focuserConnected &&
-        !_running &&
+        !runs &&
         ref.watch(autofocusApiProvider) != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.tonalIcon(
-            onPressed: canRun ? _run : null,
-            icon: _running
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: AdaptiveProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.center_focus_strong, size: 16),
-            label: Text(
-              !_running
-                  ? l10n.focusRunAutofocus
-                  : switch (_at) {
-                      (:final done, :final total) =>
-                        l10n.focuserAutofocusingAt(done, total),
-                      null => l10n.focuserAutofocusing,
-                    },
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: canRun ? _run : null,
+              icon: runs
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: AdaptiveProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.center_focus_strong, size: 16),
+              label: Text(
+                !runs
+                    ? l10n.focusRunAutofocus
+                    : switch (_at) {
+                        (:final done, :final total) =>
+                          l10n.focuserAutofocusingAt(done, total),
+                        null => l10n.focuserAutofocusing,
+                      },
+              ),
             ),
-          ),
+            if (runs)
+              OutlinedButton(
+                key: const Key('focuser-autofocus-cancel'),
+                onPressed: ref.read(autofocusLiveProvider.notifier).cancel,
+                child: Text(l10n.deviceCancelAutofocus),
+              ),
+          ],
         ),
         if (!widget.focuserConnected)
           Padding(

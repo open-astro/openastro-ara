@@ -195,6 +195,7 @@ The Checklist tab has a **Smart Focus** step between Connect equipment and Polar
   stops a run — including one a sequence started — and the focuser goes back to where it began if
   your profile says so. The same run record is what a sequence's autofocus leaves behind, so you can
   check last night's refocus here in the morning.
+  The Focuser page in Settings has **Cancel autofocus** too, beside the button that starts it.
   When a frame near focus shows fewer than 30 stars, Ara takes it again at twice the exposure, up to
   10 s, and keeps the exposure that found more stars for the rest of that run. Your setting does not
   change, and a frame with enough stars costs no extra time. A start that shows no stars at all gets
@@ -683,7 +684,7 @@ Ara assumes you're asleep while it works:
   and the window stays. In Standard a window that Ara opens by itself waits until your finger is off the button. The safety alarm has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
   With a keyboard or screen reader, activating it opens a "Stop everything now?" confirmation
   instead (in Simple Mode, press it again within 3 s). Before anything else it latches the stop, so a
-  polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), stop the dome, abort
+  polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), stop the dome, the focuser and the flat panel cover, abort
   the in-flight exposure, stop the guide-camera focus loop, the Bahtinov readout, a running autofocus and polar alignment, stop guiding, stop the mount and the Polar Aligner again if a polar alignment was running, switch the flat panel light off, and switch the camera's cooler off — then reports honestly what each step did (an unreachable mount is called out loudly so you go check,
   never papered over). Of the dome it stops one that turns and a shutter that opens. A shutter that
   is closing finishes closing, so that the rain does not get in, whether you, a plan or bad weather closed it. A roll-off roof
@@ -692,6 +693,7 @@ Ara assumes you're asleep while it works:
   turns while its shutter closes, both stop and the shutter closes again. If the shutter does not
   start to close again, or Ara cannot tell how it stands, the message says that it may be open. If it does not report
   within 5 minutes that it is closed, you get a critical alert. The
+  focuser and the flat panel cover stop where they are, and Ara does not move them back. One that has no stop finishes its move. The
   dome's own **Stop** button stops a closing shutter too. A panicked double-press is ignored while the first stop is running.
   If the stop did not reach the rig, or a step failed, the message has a **Send again** button: one press sends one
   more stop.
@@ -720,8 +722,13 @@ Ara assumes you're asleep while it works:
   **auto-resume when safe** is on, the daemon waits your configured delay after conditions clear,
   unparks, restores tracking, and resumes the paused run — verify pointing afterwards unless your
   sequence re-centers its target. If you resume the run and pause it again during that delay, it is
-  yours: Ara leaves the mount as it is. With auto-resume off, a notice tells you when it is safe again
-  that the plan stays paused. A run that is paused *awaiting you* (e.g. after a failed flip)
+  yours: Ara leaves the mount as it is. A plan that you paused before the sky turned unsafe also
+  waits for your **Resume**. If its last frame was still running when the sky turned unsafe, that
+  **Resume** brings the mount out of its park once it is safe, and waits for an open dome, as below.
+  If the plan already stood still by then, unpark the mount yourself first. The same holds for a plan
+  that Ara paused because the disk is full or because guiding ran away. (Guiding that works again ends
+  its own pause, if the sky was safe the whole time.) With auto-resume off, a
+  notice tells you when it is safe again that the plan stays paused. A run that is paused *awaiting you* (e.g. after a failed flip)
   is never auto-resumed. The same goes for a run that Ara paused for a lost device before the sky
   turned unsafe: the mount is parked, so Ara tells you when it is safe again and waits. Get the
   rig ready (dome open, mount unparked), then press **Resume**. When the camera, the mount or the

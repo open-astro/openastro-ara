@@ -73,7 +73,8 @@ class FocuserNotifier extends EquipmentDeviceNotifier<FocuserStatus> {
         }),
       );
 
-  /// #1542 — stop a move now, even with another command still in flight.
+  /// #1542 — stop a move, or the travel calibration, now, even with another
+  /// command still in flight.
   /// True if dispatched (false only when no active server); a transport
   /// failure throws so the caller can say so.
   Future<bool> halt() async {
@@ -86,10 +87,8 @@ class FocuserNotifier extends EquipmentDeviceNotifier<FocuserStatus> {
   /// Make where the focuser is now 0 (the driver's SetZero); it doesn't move.
   Future<bool> setZero() => performAction((api) => api.command('setzero'));
 
-  /// Start the driver's travel calibration, or stop one ([abort]).
-  Future<bool> calibrate({bool abort = false}) => performAction(
-    (api) => api.command(abort ? 'calibrate/abort' : 'calibrate'),
-  );
+  /// Start the driver's travel calibration; [halt] stops it.
+  Future<bool> calibrate() => performAction((api) => api.command('calibrate'));
 }
 
 final focuserProvider = AsyncNotifierProvider<FocuserNotifier, FocuserStatus?>(
