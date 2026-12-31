@@ -3868,15 +3868,18 @@ class _StatusStrip extends ConsumerWidget {
     final leaving = away != null;
     // A rig that a person shut down is no fault: its note is not amber.
     final linkUp = up || leaving;
-    // Sideways the icons are hollow under the card of a lost link; with a
-    // window over that card, the note says it in their place.
-    final anyDevice = _anyDeviceShown(ref) && (!side || up || rigCard);
+    final anyDevice = _anyDeviceShown(ref);
     final twoRows =
         !side &&
         (!_iconsFitStrip(context, ref) || !anyDevice);
     // Only gear that's connected; a fault still shows. With none of it
     // showing, a note says so and opens Devices.
-    final devices = side && anyDevice && _bannerDevices(ref).isNotEmpty && !leaving
+    // Sideways a dropped link keeps the icons, hollow, while its card says the
+    // rest; with a window in the card's place, the note says it.
+    final devices = side &&
+            (up || rigCard) &&
+            _bannerDevices(ref).isNotEmpty &&
+            !leaving
         ? _BannerDevices(
             device: device,
             moreOpen: gearOpen,

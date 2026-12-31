@@ -47,6 +47,9 @@ const _states = {
   'switch': 'Dew A',
 };
 
+/// How a reading gets old, and whether it is the link.
+const _ages = [('with the link down', true), ('after four failed reads', false)];
+
 String _path(String device) => '/api/v1/equipment/${_paths[device]}';
 
 /// The fake rig's answers with other `runtime` values, by device.
@@ -118,19 +121,19 @@ void main() {
   setUpAll(prepareLooks);
 
   for (final look in Look.values) {
-    for (final safe in [true, false]) {
-      testWidgets('${look.title}: after four failed reads the safety monitor shows no '
-          '${safe ? 'Safe' : 'Unsafe'}, after three it does', (tester) async {
+    for (final state in ['Safe', 'Unsafe']) {
+      testWidgets('${look.title}: after four failed reads the safety monitor '
+          'does not say $state, after three it does', (tester) async {
         final link = RigLink();
         final rig = FakeRig({
           _path('safety'): {
             ...rigAnswers()[_path('safety')]! as Map<String, Object?>,
-            'safe': safe,
+            'safe': state == 'Safe',
           },
         });
         final shell = await showLook(tester, look, rig, socket: link.call);
         await _open(tester, shell, 'safety');
-        final word = find.text(safe ? 'Safe' : 'Unsafe');
+        final word = find.text(state);
         final monitor = look == Look.full ? word : find.descendant(of: _window('safety'), matching: word);
         expect(monitor, findsWidgets);
 
@@ -253,6 +256,11 @@ void main() {
     final note = _key('simple-no-devices');
     expect(find.descendant(of: note, matching: find.text('Rig not connected')).hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // The card of the lost rig says it itself, over the icons.
+    await tester.tap(find.byTooltip('Close').hitTestable().first);
+    await settle(tester);
+    expect(_key('simple-rig-card'), findsOneWidget);
+    expect(note, findsNothing);
     await closeLook(tester, shell);
   });
 
@@ -261,8 +269,8 @@ void main() {
     'rotator': (_busy, 'halt'),
     'dome': (_busy, 'abort'),
   };
-  for (final down in [true, false]) {
-    testWidgets('Simple: ${down ? 'with the link down' : 'after failed reads'} a moving device keeps its Stop, and it stops', (tester) async {
+  for (final (how, down) in _ages) {
+    testWidgets('Simple: $how a moving device keeps its Stop, and it stops', (tester) async {
       for (final MapEntry(key: device, value: (answers, command)) in stops.entries) {
         final link = RigLink();
         final rig = FakeRig(answers);
@@ -388,8 +396,8 @@ void main() {
       .widget<StatusDot>(find.descendant(of: within, matching: find.byType(StatusDot)))
       .color;
 
-  for (final down in [true, false]) {
-    testWidgets("${down ? 'with the link down' : 'after four failed reads'} the header of a device's window is not green", (tester) async {
+  for (final (how, down) in _ages) {
+    testWidgets("$how the header of a device's window is not green", (tester) async {
       final link = RigLink();
       final rig = FakeRig();
       final shell = await showLook(tester, Look.phone, rig, socket: link.call);
