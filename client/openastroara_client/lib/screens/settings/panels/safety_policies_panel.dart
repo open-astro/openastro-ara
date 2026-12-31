@@ -442,7 +442,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           helpKey: 'safety.policies.on_guider_lost',
           value: s.onGuiderLost,
           items: const {
-            GuiderLostAction.pauseAndRetry: 'Pause + retry until timeout',
+            GuiderLostAction.pauseAndRetry: 'Pause + retry',
             GuiderLostAction.skipTarget: 'Skip target',
             GuiderLostAction.abortSequence: 'Abort sequence',
           },

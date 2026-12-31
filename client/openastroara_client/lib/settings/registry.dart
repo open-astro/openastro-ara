@@ -2066,7 +2066,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.notifications.on_sequence_paused',
     tier: SettingTier.advanced,
     label: 'Trigger on sequence paused',
-    description: 'Notify when a sequence pauses (user request, safety policy, or meridian flip wait).',
+    description: 'Notify when a plan has a problem: a step fails, a frame is not saved, a go-to is refused, the maximum runtime is reached or the plan ended unexpectedly. A pause of your own sends nothing; a pause for weather comes under Safety event.',
     keywords: ['sequence', 'paused', 'pause', 'wait', 'trigger'],
     path: ['Settings', 'Your night', 'Notifications'],
     type: SettingType.bool(),
@@ -2136,7 +2136,7 @@ const List<Setting> settingsRegistry = [
     tier: SettingTier.advanced,
     label: 'Trigger on disk space low',
     description:
-        'Notify when free space on the save directory drops below ~10 GB.',
+        'Notify when free space on the save directory drops below your limit (10 GB by default).',
     keywords: ['disk', 'space', 'low', 'storage', 'full', 'free', 'trigger'],
     path: ['Settings', 'Your night', 'Notifications'],
     type: SettingType.bool(),

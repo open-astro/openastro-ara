@@ -168,6 +168,7 @@ class _SessionNotificationsPanelState
         ),
         SettingsSwitchRow(
           label: 'Sequence paused',
+          hint: context.l10n.settingSequencePausedHint,
           value: s.onSequencePaused,
           onChanged: n.setOnSequencePaused,
         ),

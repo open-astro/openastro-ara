@@ -251,6 +251,33 @@ void main() {
     }
   });
 
+  for (final (locale, line) in const [
+    (_en, 'A pause of your own sends nothing.'),
+    (_pt, 'Uma pausa sua não envia nada.'),
+  ]) {
+    testWidgets('"Sequence paused" says in $locale what it sends (#2466)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _rig(),
+        const SessionNotificationsPanel(),
+        size: const Size(390, 7000),
+        locale: locale,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining(line), findsOneWidget);
+    });
+  }
+
+  testWidgets('"On guider lost" promises no time limit for a lost star (#2466)', (
+    tester,
+  ) async {
+    await _pump(tester, _rig(), const SafetyPoliciesPanel());
+    expect(find.text('Pause + retry'), findsOneWidget);
+    expect(find.textContaining('until timeout'), findsNothing);
+  });
+
   group('When something breaks (#2466)', () {
     const modes = {
       'pause_on_critical': 'Pause on critical',

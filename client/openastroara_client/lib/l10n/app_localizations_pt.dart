@@ -10595,6 +10595,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingInsteadNoMessage => 'This switch sends no message.';
 
   @override
+  String get settingSequencePausedHint =>
+      'Sends problems of a plan, for example a step that fails or a frame that is not saved. A pause of your own sends nothing.';
+
+  @override
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
 
   @override
@@ -25911,6 +25915,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get settingInsteadNoMessage =>
       'Esta opção não envia nenhuma mensagem.';
+
+  @override
+  String get settingSequencePausedHint =>
+      'Envia problemas de um plano, por exemplo uma etapa que falha ou um quadro que não foi salvo. Uma pausa sua não envia nada.';
 
   @override
   String get settingInsteadFocusMethod => 'O Ara escolhe a curva sozinho.';

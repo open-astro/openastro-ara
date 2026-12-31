@@ -852,9 +852,9 @@ const Map<String, Help> helpRegistry = {
     title: 'Safety event',
     body:
         'Sends a message when Ara acts to keep the rig safe, or cannot:\n\n'
-        '* **Unsafe weather**: the safety monitor or a weather limit says that the sky is not safe\n'
+        '* **Unsafe weather**: the safety monitor or a weather limit says that the sky is not safe, or the dome does not close\n'
         '* **The mount**: it reaches its clearance limit or the meridian, or a meridian flip needs you\n'
-        '* **A stop**: an emergency stop, the end of the night, or a shutdown while nobody is there\n\n'
+        '* **A stop**: an emergency stop, an End Night that has problems or stops early, or a shutdown while nobody is there\n\n'
         'This switch controls only the message. What Ara does is set by the safety policies and does not change.',
     relatedSettings: [
       'session.notifications.on_critical_diagnostic',

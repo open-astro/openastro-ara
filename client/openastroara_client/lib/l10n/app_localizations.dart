@@ -17175,6 +17175,12 @@ abstract class AppLocalizations {
   /// **'This switch sends no message.'**
   String get settingInsteadNoMessage;
 
+  /// Settings > Your night > Notifications, under Sequence paused: what the switch sends
+  ///
+  /// In en, this message translates to:
+  /// **'Sends problems of a plan, for example a step that fails or a frame that is not saved. A pause of your own sends nothing.'**
+  String get settingSequencePausedHint;
+
   /// Settings > Imaging > Autofocus, Method: after settingNotActedOn
   ///
   /// In en, this message translates to:

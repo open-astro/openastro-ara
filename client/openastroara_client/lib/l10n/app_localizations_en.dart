@@ -10595,6 +10595,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingInsteadNoMessage => 'This switch sends no message.';
 
   @override
+  String get settingSequencePausedHint =>
+      'Sends problems of a plan, for example a step that fails or a frame that is not saved. A pause of your own sends nothing.';
+
+  @override
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
 
   @override

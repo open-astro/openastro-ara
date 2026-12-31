@@ -97,6 +97,26 @@ void main() {
     }
   });
 
+  test('help lists an End Night under Safety event only when it goes wrong', () {
+    final body = helpRegistry['session.notifications.on_safety_event']!.body;
+    expect(body, contains('an End Night that has problems or stops early'));
+    expect(body, isNot(contains('the end of the night')));
+  });
+
+  test('search says which problems of a plan Sequence paused sends', () {
+    final text = _description('session.notifications.on_sequence_paused');
+    expect(text, contains('a step fails'));
+    expect(text, contains('A pause of your own sends nothing'));
+    expect(text, contains('a pause for weather comes under Safety event'));
+    expect(text, isNot(contains('user request')));
+  });
+
+  test('search ties the low disk alert to your own limit', () {
+    final text = _description('session.notifications.on_disk_space_low');
+    expect(text, contains('your limit'));
+    expect(text, isNot(contains('below ~10 GB')));
+  });
+
   test('help and search say that every device connects by itself by default', () {
     const key = 'eq.auto_connect_on_boot';
     expect(helpRegistry[key]!.body, contains('On by default for every device'));
