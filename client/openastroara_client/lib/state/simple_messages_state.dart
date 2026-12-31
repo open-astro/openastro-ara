@@ -100,6 +100,10 @@ class MessageTime {
   var _shown = Duration.zero;
   Timer? _tick;
 
+  /// The part of [life] that is left, from 1 to 0.
+  double get left =>
+      (1 - _shown.inMicroseconds / life.inMicroseconds).clamp(0, 1);
+
   void start() => _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
     if (held.value) return;
     _shown += const Duration(seconds: 1);
@@ -217,7 +221,8 @@ class SimpleMessage {
   final bool fromRig;
 
   /// Standard Mode shows it too, over Emergency Stop's bar, so it stays when
-  /// the look changes.
+  /// the look changes. For a question: its answers must not need the shell that
+  /// asked.
   final bool bothLooks;
 
   /// Something is wrong or waits for an answer.
@@ -344,13 +349,15 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     ]);
   }
 
-  /// Drops every question: their buttons belong to the shell that asked.
+  /// The shell closed: drops its questions, but for those that the other look
+  /// takes over.
   void dismissQuestions() {
     // Called a frame late: the container may be gone (a closing test).
     if (!ref.mounted) return;
+    final otherLook = !ref.read(simpleModeActiveProvider);
     state = [
       for (final m in state)
-        if (m.kind != SimpleMessageKind.question) m,
+        if (m.kind != SimpleMessageKind.question || otherLook && m.bothLooks) m,
     ];
   }
 

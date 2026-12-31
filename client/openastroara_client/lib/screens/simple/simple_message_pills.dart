@@ -285,7 +285,8 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
 }
 
 /// Standard Mode's messages that wait until they are read (a stop that
-/// failed), newest first, over the bar that has Emergency Stop. They take room
+/// failed) or answered (a question from before a change of look), newest first,
+/// over the bar that has Emergency Stop. They take room
 /// of their own, so they cover neither the button nor the page, and a snackbar
 /// comes up above them.
 class StandardWaitingMessages extends ConsumerWidget {
@@ -909,7 +910,8 @@ class _TimeLeftState extends State<_TimeLeft>
   late final _left = AnimationController(
     vsync: this,
     duration: widget.time.life,
-    value: 1,
+    // Folded and opened again, or on another page: it goes on.
+    value: widget.time.left,
   );
 
   void _run() => widget.time.held.value ? _left.stop() : _left.reverse();

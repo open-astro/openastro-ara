@@ -1,0 +1,5 @@
+### Fixed
+- **An open question stays when you switch between Simple and Standard Mode** (#2491): another device that wants to take over, a transferred session with its Reconnect, Before you sleep and the morning summary were gone after the switch. Now they show in the other look and can be answered there. So do Simple Mode's questions before a plan starts, about the Bahtinov mask, covering the guide scope and the camera's cooling fan: in Standard Mode they stand above Emergency Stop.
+- **A takeover request keeps to its own time and window** (#2491): after 25 seconds it could close another window that had opened over it. Now it closes only itself, also after a switch of look, and only your own answer is ever sent.
+- **Closing the summary of a failed night no longer hides the next ones** (#2491): after × in Simple Mode no later summary showed until the app was restarted, and then the same one came back.
+- **The line that shows how long a message stays goes on where it was** (#2491): it started again at full when the messages were folded and opened again.

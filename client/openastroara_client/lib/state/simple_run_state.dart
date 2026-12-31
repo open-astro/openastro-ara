@@ -2058,6 +2058,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             l.calibrationStartQueue,
             origin: SimpleStatusOrigin.plan,
             urgent: true,
+            bothLooks: true,
             actions: [
               SimpleMessageAction(l.calibrationNotNow, () {}),
               SimpleMessageAction(l.calibrationStartQueueNow, () => startQueue()),
@@ -2203,6 +2204,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       clockWrongText(l, clockErr),
       origin: SimpleStatusOrigin.plan,
       urgent: true,
+      bothLooks: true,
       actions: [
         SimpleMessageAction(l.calibrationNotNow, () {
           messages.dismiss(qid!);

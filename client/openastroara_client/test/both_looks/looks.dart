@@ -185,12 +185,19 @@ class RigLink {
   /// The code the link closes with: 4004 when another device took over.
   int? closeCode;
 
+  /// What the app said over it.
+  final said = <String>[];
+
+  /// How often it connected or tried to.
+  var dials = 0;
+
   WsSocket call(Uri url, Map<String, String> headers) {
+    dials++;
     final stream = _down ? const Stream<dynamic>.empty() : _frames.stream;
     if (!_down) send('hello');
     return WsSocket(
       stream: stream,
-      send: (_) {},
+      send: said.add,
       close: () async {},
       closeCode: () => closeCode,
     );
@@ -205,6 +212,15 @@ class RigLink {
           'payload': payload,
         }),
       );
+
+  /// Another device, [from], asks to take over.
+  void askTakeover(String from) => _frames.add(
+    jsonEncode({
+      'type': 'connection.request',
+      'from': from,
+      'request_id': 'req-$from',
+    }),
+  );
 
   void drop() {
     _down = true;
