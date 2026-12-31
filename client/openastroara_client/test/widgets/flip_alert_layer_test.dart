@@ -12,6 +12,7 @@ import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/state/settings/notifications_settings_state.dart';
+import 'package:openastroara/state/shutdown_state.dart';
 import 'package:openastroara/widgets/flip_alert_layer.dart';
 
 import '../support/flip_alert_rig.dart';
@@ -30,6 +31,15 @@ class _Silent extends SafetyAlarmController {
   }
 }
 
+class _Shutdown extends ShutdownNotifier {
+  @override
+  ShutdownState build() => const ShutdownState();
+  @override
+  void show() => state = const ShutdownState(open: true);
+  @override
+  void hide() => state = const ShutdownState();
+}
+
 /// The real app root with a page in place of the launch router.
 Future<ProviderContainer> _app(
   WidgetTester tester,
@@ -41,6 +51,7 @@ Future<ProviderContainer> _app(
     ...rig.overrides,
     nightModePrefsProvider.overrideWithValue(_NightPrefs()),
     safetyAlarmProvider.overrideWith(_Silent.new),
+    shutdownProvider.overrideWith(_Shutdown.new),
   ];
   final c = ProviderContainer(overrides: overrides);
   addTearDown(c.dispose);
@@ -67,6 +78,29 @@ Future<void> _end(WidgetTester tester, ProviderContainer c) async {
 
 final _popup = find.byKey(const Key('flip-alert'));
 const _home = Scaffold(body: Text('the sky'));
+
+/// Every way the keyboard has to a button, each followed by every key that
+/// presses one.
+Future<void> _tryKeys(WidgetTester tester) async {
+  for (final move in [
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.tab,
+  ]) {
+    for (final press in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.space,
+    ]) {
+      await tester.sendKeyEvent(move);
+      await tester.pump();
+      await tester.sendKeyEvent(press);
+      await _settle(tester);
+    }
+  }
+}
 
 class _NoOutput extends RecordingPlayer {
   @override
@@ -168,7 +202,84 @@ void main() {
       await _settle(tester);
       expect(_popup, findsNothing);
     });
+
+    testWidgets('arrows, Tab, Enter and Space press nothing on the flip alert, in $look mode', (tester) async {
+      final rig = FlipRig(simple: simple);
+      final c = await _app(tester, rig, _home);
+      rig.frame();
+      await _settle(tester);
+      await _tryKeys(tester);
+      expect(rig.sequences.stops, isEmpty);
+      expect(find.byKey(const Key('flip-alert-keep')), findsOneWidget, reason: 'the question is still open');
+
+      // The same for what it offers after a stop: Stop tracking, Park, Close.
+      await tester.tap(find.byKey(const Key('flip-alert-stop')));
+      rig.frame(type: 'sequence.stopped', state: 'stopped', flag: false, left: null);
+      await _settle(tester);
+      expect(find.byKey(const Key('flip-alert-park')), findsOneWidget);
+      await _tryKeys(tester);
+      expect(rig.mount.commands, isEmpty);
+      expect(find.byKey(const Key('flip-alert-close')), findsOneWidget);
+      await _end(tester, c);
+    });
+
+    testWidgets('a window that opens under the flip alert gets the keyboard only after it, in $look mode', (tester) async {
+      final rig = FlipRig(simple: simple);
+      await _app(tester, rig, _home);
+      rig.frame();
+      await _settle(tester);
+      var pressed = 0;
+      showDialog<void>(
+        context: tester.element(find.text('the sky')),
+        builder: (_) => AlertDialog(
+          actions: [TextButton(autofocus: true, onPressed: () => pressed++, child: const Text('Park now'))],
+        ),
+      ).ignore();
+      await tester.pumpAndSettle();
+      expect(find.text('Park now'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _tryKeys(tester);
+      expect(pressed, 0);
+      expect(_popup, findsOneWidget);
+      expect(rig.sequences.stops, isEmpty);
+
+      await tester.tap(find.byKey(const Key('flip-alert-keep')));
+      await _settle(tester);
+      expect(_popup, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(pressed, 1, reason: 'the window has the keyboard now');
+    });
+
+    testWidgets('a screen reader presses the buttons of the flip alert, in $look mode', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final rig = FlipRig(simple: simple);
+      final c = await _app(tester, rig, _home);
+      rig.frame();
+      await _settle(tester);
+      tester.semantics.tap(find.semantics.byLabel('Stop run'));
+      await _settle(tester);
+      expect(rig.sequences.stops, ['seq-1']);
+      await _end(tester, c);
+      semantics.dispose();
+    });
   }
+
+  testWidgets('the shut down window over the flip alert has the keyboard, and the alert after it', (tester) async {
+    final rig = FlipRig();
+    final c = await _app(tester, rig, _home);
+    bool alertHasKeys() => FocusManager.instance.primaryFocus!.debugLabel == 'Flip alert';
+    rig.frame();
+    await _settle(tester);
+    expect(alertHasKeys(), isTrue);
+    c.read(shutdownProvider.notifier).show();
+    await _settle(tester);
+    expect(FocusManager.instance.primaryFocus!.debugLabel, 'Shut down');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(c.read(shutdownProvider).open, isFalse);
+    expect(alertHasKeys(), isTrue);
+    await _end(tester, c);
+  });
 
   testWidgets('the safety alarm shows first, and silencing it leaves the flip alert and the page', (tester) async {
     final rig = FlipRig();

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/state/launch_gate_state.dart';
+import 'package:openastroara/state/settings/settings_nav.dart' show kOptionsTabIndex, selectedSettingsPanelProvider;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import 'fake_rig.dart';
@@ -42,6 +44,70 @@ void main() {
         expect(button, findsNothing);
         expect(await stops(), 0, reason: 'nothing moves any more');
       }
+      await closeLook(tester, shell);
+    });
+
+    testWidgets('${look.title}: a space typed in a field leaves a moving mount alone, and Space stops it once the field is left', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      final shell = await showLook(tester, look, rig, socket: link.call, tab: kOptionsTabIndex);
+      Future<int> stops() async {
+        rig.told.clear();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await settle(tester);
+        return rig.told.where((p) => p == _abort).length;
+      }
+
+      if (look == Look.full) {
+        shell.read(selectedSettingsPanelProvider.notifier).select('safety.site');
+      } else {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await settle(tester);
+      await tester.tap(find.byType(EditableText).hitTestable().first);
+      link.send('telescope.slew_started');
+      await settle(tester);
+      expect(await stops(), 0, reason: 'typed');
+      // As a click beside the field does.
+      FocusManager.instance.primaryFocus!.unfocus();
+      await settle(tester);
+      expect(await stops(), 1);
+      await closeLook(tester, shell);
+    });
+
+    testWidgets('${look.title}: no key under the flip alert sends the rig anything, also while the mount slews', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      final shell = await showLook(tester, look, rig, socket: link.call);
+      shell.read(profileGatePassedProvider.notifier).pass();
+      await settle(tester);
+      link.send('telescope.slew_started');
+      link.send('sequence.progress', const {
+        'sequence_id': 'seq-1',
+        'run_id': 'run-1',
+        'state': 'running',
+        'reason_code': 'meridian',
+        'meridian_wait_seconds_left': 636,
+        'meridian_flip_unconfirmed': true,
+      });
+      await settle(tester);
+      expect(find.byKey(const Key('flip-alert-stop')).hitTestable(), findsOneWidget);
+      rig.told.clear();
+      for (final key in [
+        LogicalKeyboardKey.space,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.tab,
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.space,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await settle(tester);
+      }
+      expect(rig.told, isEmpty);
+      expect(find.byKey(const Key('flip-alert-stop')).hitTestable(), findsOneWidget);
       await closeLook(tester, shell);
     });
   }

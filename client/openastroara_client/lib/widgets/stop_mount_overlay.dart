@@ -29,6 +29,22 @@ bool slewStopPausesPlan(WsEvent? event) =>
     event?.payloadAs(TelescopeSlewAbortedPayload.fromJson)?.reason !=
         'sky_flats';
 
+/// Space, unless it is typed into a text field: there it goes on to the field.
+/// One that takes no text has no use for it, so the mount stops.
+class _StopKey extends SingleActivator {
+  const _StopKey() : super(LogicalKeyboardKey.space);
+
+  @override
+  bool accepts(KeyEvent event, HardwareKeyboard state) =>
+      super.accepts(event, state) && !_typing;
+
+  static bool get _typing {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>();
+    return field != null && !field.readOnly;
+  }
+}
+
 /// §57.2/57.3/57.4 — the Stop Mount panic button. Wraps the app shell's body:
 /// while the daemon reports an autonomous slew in progress (any source —
 /// sequencer, meridian flip, recovery, park/home, REST), a prominent red
@@ -66,11 +82,35 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addLateKeyEventHandler(_spaceNowhere);
     // Cold start during a server-initiated slew (flip/recovery/park) — the
     // started transition predates this session, so seed from the live status.
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => unawaited(_reconcileFromStatus()),
     );
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeLateKeyEventHandler(_spaceNowhere);
+    super.dispose();
+  }
+
+  /// Whoever leaves a text field (a click beside it, Save) leaves the focus on
+  /// the page around this widget, where its own key never comes. Not under a
+  /// dialog or an alert: their keys are theirs.
+  KeyEventResult _spaceNowhere(KeyEvent event) {
+    if (!_slewing) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus;
+    final around = Focus.maybeOf(context, scopeOk: true, createDependency: false);
+    if (around == null ||
+        (focus != around && !around.ancestors.contains(focus)) ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        !const _StopKey().accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(_stopMount());
+    return KeyEventResult.handled;
   }
 
   /// One-shot best-effort read of the mount's live state, arm-only: the
@@ -166,10 +206,9 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     // with the same parent and keeps its State.
     return CallbackShortcuts(
       // §57.3 — Space is the desktop panic key while (and only while) a slew
-      // is in progress; a focused text field consumes Space first, which is
-      // the right precedence.
+      // is in progress, also on a focused button.
       bindings: <ShortcutActivator, VoidCallback>{
-        if (_slewing) const SingleActivator(LogicalKeyboardKey.space): _stopMount,
+        if (_slewing) const _StopKey(): _stopMount,
       },
       child: Stack(
         // Fill the parent regardless of the child's own size, so the banner's
