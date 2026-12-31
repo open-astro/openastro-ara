@@ -87,7 +87,7 @@ class _GuidingAssistantTipListenerState
     if (!mounted || !status.isDone) return;
     final tips = status.recommendations?.tips ?? const <GuidingAssistantTip>[];
     if (tips.isEmpty) return;
-    final align = tips.contains(GuidingAssistantTip.polarAlign) ? await ref.read(lastPolarCheckProvider.future) : null;
+    final align = tips.contains(GuidingAssistantTip.polarAlign) ? await _lastPolarCheck() : null;
     if (!mounted) return;
     // One notice for the run, however many tips: a queue of snackbars would
     // take a minute to get through.
@@ -103,6 +103,16 @@ class _GuidingAssistantTipListenerState
       ].join(' '),
       snackBarDuration: kGuidingAssistantTipLife,
     );
+  }
+
+  /// Held open until it is known: nothing else may be reading it.
+  Future<double?> _lastPolarCheck() async {
+    final held = ref.listenManual(lastPolarCheckProvider.future, (_, _) {});
+    try {
+      return await held.read();
+    } finally {
+      held.close();
+    }
   }
 
   @override

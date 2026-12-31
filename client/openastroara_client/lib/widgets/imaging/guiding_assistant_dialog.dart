@@ -89,6 +89,10 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
           recs.suggestions.map((s) => s.key).where((k) => !applied.contains(k)),
         );
     }
+    // Asked for only when its advice is on show.
+    final polarCheck = status.isDone && (recs?.tips.contains(GuidingAssistantTip.polarAlign) ?? false)
+        ? ref.watch(lastPolarCheckProvider).value
+        : null;
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -176,12 +180,12 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
                     _Backlash(status: status),
                   if (status.isDone && recs != null)
                     _Suggestions(
-                    tipText: (tip) => guidingAssistantTipText(
-                      context.l10n,
-                      tip,
-                      status: status,
-                      alignArcmin: tip == GuidingAssistantTip.polarAlign ? ref.watch(lastPolarCheckProvider).value : null,
-                    ),
+                      tipText: (tip) => guidingAssistantTipText(
+                        context.l10n,
+                        tip,
+                        status: status,
+                        alignArcmin: polarCheck,
+                      ),
                       recs: recs,
                       accepted: _accept,
                       applied: applied,

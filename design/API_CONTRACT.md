@@ -4036,8 +4036,8 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked`.
 
 **Decision:**
-- `check_result` gains `camera_moves` (bool) and its `verdict` gains `not_rated`. Both come together: the axis from where the photos point and the axis from how the photos turned are more than 2′ and three times their noise apart. The error values are then the photo turn's, and `total_sigma_arcmin` is at least the gap.
-- The status and `polar_align.progress` gain `measurement_camera_moves` (bool): the same of the `align` measurement behind the live numbers.
+- `check_result` gains `camera_moves` (bool) and its `verdict` gains `not_rated`. Both come together: the axis from where the photos point and the axis from how the photos turned are more than 2′ and three times their noise apart, or the axes of the single turns are that far from the one of the whole sweep. The error values are then the photo turn's, and `total_sigma_arcmin` is at least a quarter of the gap and at least the scatter of the single turns.
+- The status and `polar_align.progress` gain `measurement_camera_moves` (bool): the same of the run's latest measurement. While the run adjusts that is the `align` measurement behind the live numbers; the check and each repeat set it too.
 - `precision` gains `camera_moves` (bool): true when any of the repeats had it.
 - `last_result` and the drift comparison also take a repeat test as the latest measured alignment.
 
