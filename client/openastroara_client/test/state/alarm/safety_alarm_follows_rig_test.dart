@@ -359,6 +359,22 @@ void main() {
     });
   });
 
+  test('an event that is sent again after the answer has the rig asked again', () {
+    run((r) {
+      // The link counts as up before the socket has asked for what was missed.
+      r.gap();
+      expect(r.alarm.showing, isFalse);
+      r.verdict.answer = _unsafe();
+      r.send('safety.unsafe', payload: _rain(2), replayed: true);
+      r.async.elapse(const Duration(seconds: 5));
+      expect(r.alarm.ringing, isTrue);
+
+      r.verdict.answer = _safe;
+      r.send('safety.safe', replayed: true);
+      expect(r.alarm.showing, isFalse);
+    });
+  });
+
   test('silenced weather stays silent when its event is sent again, and a new event rings', () {
     run((r) {
       r.readsOnReturn(_unsafe(2));

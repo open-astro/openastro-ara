@@ -324,11 +324,16 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// Whether a `safety.*` event of the rig's time [at] tells more than is known.
   /// One that is sent again after a reconnect does until the rig's answer is in,
   /// unless it is older than the newest spell; a live one always does, also more
-  /// than a read on its way.
+  /// than a read on its way. The link can count as up before the socket has asked
+  /// for the missed events, so one after the answer has the rig asked again.
   bool _isNews(WsEvent event, DateTime at) {
     if (event.replayed) {
+      if (_answered) {
+        unawaited(readFromRig());
+        return false;
+      }
       final spell = _spell;
-      return !_answered && (spell == null || !at.isBefore(spell));
+      return spell == null || !at.isBefore(spell);
     }
     _forgetRead();
     _spellSilenced = false; // the rig sends one for a change only
@@ -391,7 +396,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     }
   }
 
-  void _readAgainLater() => _readAgain = Timer(kSafetyVerdictRetry, readFromRig);
+  void _readAgainLater() {
+    _readAgain?.cancel();
+    _readAgain = Timer(kSafetyVerdictRetry, readFromRig);
+  }
 
   void _forgetRead() {
     _read++;
