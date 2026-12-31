@@ -54,12 +54,13 @@ public sealed partial class SafetyReactionService {
         }
     }
 
-    // Over = null: no number now.
-    private static IEnumerable<(string Sensor, bool? Over)> ReadLimits(ObservingConditionsDto? weather, SafetyPoliciesDto policy) => [
-        ("wind sensor", weather?.WindSpeedMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindSpeedMs is null ? null : false),
-        ("wind gust sensor", weather?.WindGustMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindGustMs is null ? null : false),
-        ("humidity sensor", weather?.HumidityPct is { } humidity ? humidity > policy.MaxHumidityPct : null),
-        ("dew point or temperature sensor", weather?.TemperatureC - weather?.DewPointC is { } delta ? delta < policy.MinDewDeltaC : null),
+    // Over = null: no number now. Needs: the Alpaca sensors the number comes from.
+    private static IEnumerable<(string Sensor, bool? Over, string[] Needs)> ReadLimits(ObservingConditionsDto? weather, SafetyPoliciesDto policy) => [
+        ("wind sensor", weather?.WindSpeedMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindSpeedMs is null ? null : false, [nameof(IObservingConditionsDevice.WindSpeed)]),
+        ("wind gust sensor", weather?.WindGustMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindGustMs is null ? null : false, [nameof(IObservingConditionsDevice.WindGust)]),
+        ("humidity sensor", weather?.HumidityPct is { } humidity ? humidity > policy.MaxHumidityPct : null, [nameof(IObservingConditionsDevice.Humidity)]),
+        ("dew point or temperature sensor", weather?.TemperatureC - weather?.DewPointC is { } delta ? delta < policy.MinDewDeltaC : null,
+            [nameof(IObservingConditionsDevice.Temperature), nameof(IObservingConditionsDevice.DewPoint)]),
     ];
 
     /// <summary>The sensors that last read over their limit and give no number now.</summary>
@@ -72,7 +73,7 @@ public sealed partial class SafetyReactionService {
             return [.. _overLimit];
         }
         var silent = new List<string>();
-        foreach (var (sensor, over) in ReadLimits(station is { State: EquipmentConnectionState.Connected } ? station : null, limits)) {
+        foreach (var (sensor, over, _) in ReadLimits(station is { State: EquipmentConnectionState.Connected } ? station : null, limits)) {
             if (over == true) {
                 _overLimit.Add(sensor);
             } else if (over == false) {

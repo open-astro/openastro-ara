@@ -15,8 +15,11 @@ using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Alpaca;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,13 +34,16 @@ namespace OpenAstroAra.Test {
         private static readonly string[] MonitorLost = ["safety monitor reported unsafe and gives no reading now"];
         private static readonly string[] Wind = ["wind 54 km/h over the 36 km/h limit"];
         private static readonly string[] WindLost = ["wind sensor was over its limit and gives no reading now"];
+        private static readonly string[] WindNotRead = ["wind sensor gives no reading"];
 
         private SafetyMonitorDto? monitor;
         private ObservingConditionsDto? station;
         private bool limitsOn;
         private Mock<IEquipmentSelectionStore> remembered = null!;
         private Mock<ITelescopeService> telescope = null!;
-        private bool stationReadCleanly;
+        private Mock<IProfileStore> profiles = null!;
+        // What the station says it does not have. By default it measures the wind speed alone.
+        private string[] lacking = null!;
         private List<JsonElement> unsafeEvents = null!;
         private SafetyReactionService service = null!;
 
@@ -46,13 +52,13 @@ namespace OpenAstroAra.Test {
             monitor = null;
             station = null;
             limitsOn = true;
-            stationReadCleanly = true;
+            lacking = ["WindGust", "Humidity", "DewPoint"];
             var monitorService = new Mock<ISafetyMonitorService>();
             monitorService.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => monitor);
             var weather = new Mock<IObservingConditionsService>();
             weather.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => station);
-            weather.As<IRecoverableDevice>().SetupGet(w => w.IsCleanlyConnected).Returns(() => stationReadCleanly);
-            var profiles = new Mock<IProfileStore>();
+            weather.Setup(w => w.Lacks(It.IsAny<string>())).Returns((string sensor) => lacking.Contains(sensor));
+            profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetSafetyPolicies()).Returns(() => new SafetyPoliciesDto(
                 OnUnsafe: "pause_and_park", AutoResumeWhenSafe: false, ResumeDelayMin: 1,
                 MeridianFlipAuto: true, MeridianPauseMin: 2, MeridianRecenter: true, MeridianRecalGuider: false,
@@ -139,19 +145,16 @@ namespace OpenAstroAra.Test {
             await ExpectAsync(SafetyVerdictState.Safe, "no station, and none is remembered");
             station = Station(windMs: null, EquipmentConnectionState.Error);
             await ExpectAsync(SafetyVerdictState.Unknown, "the station does not answer");
-            station = Station(windMs: null);
-            stationReadCleanly = false;
-            await ExpectAsync(SafetyVerdictState.Unknown, "the station has not been read since its connect");
             station = Station(windMs: 1);
-            stationReadCleanly = true;
             await ExpectAsync(SafetyVerdictState.Safe, "both read safe");
             monitor = Monitor(safe: false, EquipmentConnectionState.Error);
             await ExpectAsync(SafetyVerdictState.Unknown, "the monitor does not answer");
         }
 
         [Test]
-        public async Task A_station_without_the_numbers_of_the_limits_does_not_watch() {
+        public async Task A_station_that_lacks_the_sensors_of_the_limits_does_not_watch() {
             monitor = Monitor(safe: true);
+            lacking = ["WindSpeed", .. lacking];
             station = Station(windMs: null) with { SkyQualityMagArcsec2 = 21 };
             await ExpectAsync(SafetyVerdictState.Safe, "the monitor alone watches");
             monitor = null;
@@ -159,12 +162,44 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_station_that_stops_giving_its_numbers_still_watches() {
+        public async Task A_sensor_of_a_limit_that_fails_or_was_not_read_yet_is_not_known_and_is_named() {
             monitor = Monitor(safe: true);
-            station = Station(windMs: 1);
-            await ExpectAsync(SafetyVerdictState.Safe, "both read safe");
             station = Station(windMs: null);
-            await ExpectAsync(SafetyVerdictState.Unknown, "it gave the wind before");
+            Assert.That((await PollAndRead()).Reasons, Is.EqualTo(WindNotRead));
+            await ExpectAsync(SafetyVerdictState.Unknown, "the wind sensor gives nothing, and the station does not lack it");
+            station = Station(windMs: 1);
+            await ExpectAsync(SafetyVerdictState.Safe, "the limits of the sensors it lacks do not count");
+            lacking = ["WindGust", "DewPoint"];
+            await ExpectAsync(SafetyVerdictState.Unknown, "the wind is fine and the humidity sensor fails");
+            station = Station(windMs: 15);
+            var unsafeWind = await PollAndRead();
+            Assert.That(unsafeWind.State, Is.EqualTo(SafetyVerdictState.Unsafe), "a number over its limit counts, whatever the others do");
+            Assert.That(unsafeWind.Reasons, Is.EqualTo(Wind));
+        }
+
+        [TestCase(false, TestName = "{m}(the humidity sensor is lacking)")]
+        [TestCase(true, TestName = "{m}(the humidity sensor answers)")]
+        public async Task A_restart_with_a_failing_wind_sensor_does_not_read_safe(bool humidityAnswers) {
+            await using var device = ScriptedAlpacaDevice.Start(path => path.Split('/')[^1] switch {
+                "temperature" => "12.5",
+                "pressure" => "1010",
+                "humidity" when humidityAnswers => "40",
+                "windspeed" => ScriptedAlpacaDevice.Error(0x402, "Value not set"),
+                "humidity" or "dewpoint" or "windgust" => ScriptedAlpacaDevice.NotImplemented("no such sensor"),
+                _ => null,
+            });
+            using var weather = new ObservingConditionsService { RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            await weather.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto(
+                "w1", "Weather", DeviceType.ObservingConditions, "127.0.0.1", "127.0.0.1", device.BaseUri.Port, 0, false)), null, CancellationToken.None);
+            await Poll.UntilAsync(() => weather.IsCleanlyConnected, TimeSpan.FromSeconds(10), "the first read of the station");
+            var monitorService = new Mock<ISafetyMonitorService>();
+            monitorService.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Monitor(safe: true));
+            using var restarted = new SafetyReactionService(monitorService.Object, weather, profiles.Object);
+
+            await restarted.TickAsync();
+            var verdict = await restarted.GetVerdictAsync(CancellationToken.None);
+            Assert.That(verdict.State, Is.EqualTo(SafetyVerdictState.Unknown));
+            Assert.That(verdict.Reasons, Is.EqualTo(WindNotRead));
         }
 
         [Test]

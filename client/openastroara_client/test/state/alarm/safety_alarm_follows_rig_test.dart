@@ -469,4 +469,39 @@ void main() {
       expect(r.alarm.ringing, isTrue);
     });
   });
+
+  test('an answer that is not known tells why the alarm stands, once', () {
+    run((r) {
+      r.ringsLive();
+      r.verdict.answer = const SafetyVerdict(
+        SafetyVerdictState.unknown,
+        reasons: ['wind sensor gives no reading'],
+      );
+      r.gap();
+      r.async.elapse(const Duration(minutes: 1));
+      expect(r.alarm.ringing, isTrue);
+      expect(r.alarm.reason, 'rain; wind sensor gives no reading');
+      r.verdict.answer = _unsafe();
+      r.async.elapse(kSafetyVerdictRetry);
+      r.settle();
+      expect(r.alarm.reason, 'wind 54 km/h over the 36 km/h limit');
+    });
+  });
+
+  test('a safe event sent again ends an emergency stop before and after the answer', () {
+    for (final answersFirst in [true, false]) {
+      run((r) {
+        r.send('safety.emergency_stop');
+        r.drop();
+        final gate = r.verdict.gate = Completer<void>();
+        if (answersFirst) gate.complete();
+        r.comeBack();
+        expect(r.alarm.showing, isTrue);
+        r.send('safety.safe', replayed: true);
+        expect(r.alarm.showing, isFalse, reason: 'answers first: $answersFirst');
+        if (!answersFirst) gate.complete();
+        r.settle();
+      });
+    }
+  });
 }

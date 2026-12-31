@@ -25,9 +25,9 @@ public enum SafetyVerdictState {
     NotWatched,
 }
 
-/// <summary>#2467 — the verdict of the last safety poll. <paramref name="Reasons"/> and <paramref name="Since"/> belong to
-/// "unsafe"; <paramref name="Since"/> is the same in the <c>safety.unsafe</c> event and names this spell of unsafe
-/// conditions.</summary>
+/// <summary>#2467 — the verdict of the last safety poll. <paramref name="Reasons"/> belong to "unsafe", and to an
+/// "unknown" that a sensor of the weather station causes. <paramref name="Since"/> belongs to "unsafe": it is the
+/// same in the <c>safety.unsafe</c> event and names this spell of unsafe conditions.</summary>
 public sealed record SafetyVerdictDto(
     SafetyVerdictState State,
     IReadOnlyList<string> Reasons,

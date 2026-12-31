@@ -245,7 +245,6 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             var tickPolicy = ReadPolicies();
             ObservingConditionsDto? weather = null;
             var stationFailed = false;
-            var stationWasRead = _weather is IRecoverableDevice { IsCleanlyConnected: true }; // before the reading below
             if (tickPolicy is { WeatherTriggersEnabled: true } && _weather is not null) {
                 try {
                     weather = await _weather.GetAsync(CancellationToken.None).ConfigureAwait(false);
@@ -270,6 +269,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             }
             _monitorSaid = monitorGone ? null : monitorSafe ?? _monitorSaid;
             _stationSaid = stationGone ? null : weatherSafe ?? _stationSaid;
+
+            var stationSays = StationSays(weather, stationGone, tickPolicy, weatherSafe, out var unread);
+            var poll = new Poll(MonitorSays(dto, monitorGone, monitorSafe), stationSays, unread);
 
             // Combined verdict: unknown only when NO source has a reading;
             // otherwise any unsafe source wins (auto-resume therefore requires
@@ -302,8 +304,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     _badSkies++; // before the reaction looks at the runs: one that is let go on meanwhile is paused again
                 }
                 _lastSafe = nowSafe;
-                _lastPoll = new Poll(MonitorSays(dto, monitorGone, monitorSafe),
-                    StationSays(weather, stationGone, stationWasRead, tickPolicy, weatherSafe));
+                _lastPoll = poll;
                 if (nowSafe == false) {
                     _unsafeReasons = [.. UnsafeReasons(monitorSafe == false, breaches), .. LostReasons(monitorSafe, silent)];
                 }

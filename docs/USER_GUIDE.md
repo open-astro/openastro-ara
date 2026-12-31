@@ -703,8 +703,9 @@ Ara assumes you're asleep while it works:
   the rig returns, the app asks the rig whether conditions are unsafe. If they are, the alarm shows
   with the reason and the time since when. It rings if a plan is on the rig or if the link was lost;
   if you open the app with no plan on the rig, it shows without the tone until a plan starts. If it is
-  safe again, the alarm ends. If the rig cannot tell, an alarm that rings goes on. An alarm you
-  silenced stays silent until conditions turn unsafe anew. Pick the tone and
+  safe again, the alarm ends. If the rig cannot tell, an alarm that rings goes on; it cannot tell
+  while a wind, humidity or dew point sensor of your station fails, and the alarm then names the
+  sensor. An alarm you silenced stays silent until conditions turn unsafe anew. Pick the tone and
   delay under **Settings → Notifications**; the master switch is the "Sound alert"
   toggle there.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every

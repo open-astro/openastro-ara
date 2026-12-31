@@ -222,6 +222,8 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   // The newest spell of unsafe weather known, by its start on the rig's clock:
   // reads and events name the same spell with it.
   DateTime? _spell;
+  // Why the rig can't tell whether the weather that stands is over.
+  List<String> _unread = const [];
   // The user silenced [_spell]: neither a read nor an event sent again raises it.
   bool _spellSilenced = false;
 
@@ -262,9 +264,13 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           if (ref.read(localEmergencyStopProvider.notifier).recent) return;
           trigger(SafetyAlarmCause.emergency, kEmergencyStopReason);
         case 'safety.safe':
-          if (!_isNews(event, event.ts)) return;
+          // The rig's answer is about the weather: it says nothing of a stop.
           _standing.remove(SafetyAlarmCause.emergency);
-          _onWeatherOver();
+          if (_isNews(event, event.ts)) {
+            _onWeatherOver();
+          } else {
+            _endIfSettled();
+          }
         case 'sequence.paused':
           if (event.payload['reason_code'] != 'tracking_lost') {
             // The held run paused again for another reason: the user's
@@ -334,6 +340,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     if (_spellSilenced && (since == null || since == _spell)) return;
     _spellSilenced = false;
     _spell = since;
+    _unread = const [];
     trigger(
       SafetyAlarmCause.weather,
       reasons.isEmpty ? 'Conditions are UNSAFE' : reasons.join('; '),
@@ -369,7 +376,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     switch (verdict.state) {
       case SafetyVerdictState.unknown:
         // No event says that a source is back and safe, so an alarm asks on.
-        if (_standing.containsKey(SafetyAlarmCause.weather)) _readAgainLater();
+        if (!_standing.containsKey(SafetyAlarmCause.weather)) return;
+        _unread = verdict.reasons;
+        _showReasons();
+        _readAgainLater();
       case SafetyVerdictState.safe || SafetyVerdictState.notWatched:
         _answered = true;
         _onWeatherOver();
@@ -455,12 +465,16 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     if (silent && sound) _startSound();
   }
 
-  void _showReasons() => state = state.copyWith(
-    reason: [
+  void _showReasons() {
+    final weather = _standing.containsKey(SafetyAlarmCause.weather);
+    final reasons = [
       for (final cause in SafetyAlarmCause.values) ?_standing[cause],
-    ].join(' — plus: '),
-    since: () => _standing.containsKey(SafetyAlarmCause.weather) ? _spell : null,
-  );
+    ].join(' — plus: ');
+    state = state.copyWith(
+      reason: [reasons, if (weather) ..._unread].join('; '),
+      since: () => weather ? _spell : null,
+    );
+  }
 
   /// The silent delay, then the tone.
   void _startSound() {

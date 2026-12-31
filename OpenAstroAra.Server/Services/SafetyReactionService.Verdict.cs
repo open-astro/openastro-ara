@@ -30,13 +30,14 @@ public sealed partial class SafetyReactionService {
         Unknown,
         Safe,
         Unsafe,
-        /// <summary>The person took it away, or it is a station that gives none of the numbers the limits need.</summary>
+        /// <summary>The person took it away, or it is a station that lacks every sensor the limits need.</summary>
         NotWatching,
         /// <summary>None was selected since the daemon started. One that is remembered may still be on its way.</summary>
         NotSelected,
     }
 
-    private sealed record Poll(SourceSays Monitor, SourceSays Station);
+    /// <summary>One poll. <paramref name="Unread"/>: the sensors of the limits that make the station unknown.</summary>
+    private sealed record Poll(SourceSays Monitor, SourceSays Station, IReadOnlyList<string> Unread);
 
     private readonly IEquipmentSelectionStore? _remembered;
     // Guarded by _lock. The reasons are those of the last unsafe poll.
@@ -45,8 +46,9 @@ public sealed partial class SafetyReactionService {
 
     /// <summary>The verdict of the last poll. It is unsafe for as long as the engine holds conditions unsafe, a reaction that
     /// still runs included: no event says "safe" before that, and none would say "unsafe" again. "Safe" needs every source
-    /// that watches to read safe, which is stricter than the engine: a station that is not back yet after a restart must not
-    /// end an alarm that it started.</summary>
+    /// that watches to read safe, and every sensor of a limit that the station does not lack. That is stricter than the
+    /// engine: a station that is not back yet after a restart, or came back with its wind sensor broken, must not end an
+    /// alarm that it started.</summary>
     public async Task<SafetyVerdictDto> GetVerdictAsync(CancellationToken ct) {
         Poll? poll;
         lock (_lock) {
@@ -65,7 +67,7 @@ public sealed partial class SafetyReactionService {
         var state = sources.All(s => s is SourceSays.NotWatching) ? SafetyVerdictState.NotWatched
             : sources.All(s => s is SourceSays.NotWatching or SourceSays.Safe) ? SafetyVerdictState.Safe
             : SafetyVerdictState.Unknown;
-        return new SafetyVerdictDto(state, [], null);
+        return new SafetyVerdictDto(state, [.. poll.Unread.Select(sensor => sensor + " gives no reading")], null);
     }
 
     private async Task<SourceSays> StillToComeAsync(SourceSays source, DeviceType type, CancellationToken ct) {
@@ -83,13 +85,22 @@ public sealed partial class SafetyReactionService {
     private static SourceSays MonitorSays(SafetyMonitorDto? monitor, bool gone, bool? safe) =>
         gone ? monitor is null ? SourceSays.NotSelected : SourceSays.NotWatching : Says(safe);
 
-    // Connected and safe = null: none of the numbers of the limits, which is the engine's own rule for a station that does not
-    // watch. It is no answer yet before the first clean read, and no answer now from a station that gave a number before.
-    private SourceSays StationSays(ObservingConditionsDto? station, bool gone, bool wasRead, SafetyPoliciesDto? limits, bool? safe) =>
-        !gone ? safe is null && wasRead && _stationSaid is null && station is { State: EquipmentConnectionState.Connected }
-            ? SourceSays.NotWatching : Says(safe)
-        : limits is { WeatherTriggersEnabled: true } && station is null ? SourceSays.NotSelected
-        : SourceSays.NotWatching;
+    /// <summary>A sensor that fails, or was not read yet, makes the station unknown, also when its others read fine. One that
+    /// the station lacks does not count: no wait brings it.</summary>
+    private SourceSays StationSays(ObservingConditionsDto? station, bool gone, SafetyPoliciesDto? limits, bool? safe, out List<string> unread) {
+        unread = [];
+        if (gone) {
+            return limits is { WeatherTriggersEnabled: true } && station is null ? SourceSays.NotSelected : SourceSays.NotWatching;
+        }
+        if (safe == false) {
+            return SourceSays.Unsafe;
+        }
+        if (station is not { State: EquipmentConnectionState.Connected } || limits is null) {
+            return SourceSays.Unknown;
+        }
+        unread = [.. ReadLimits(station, limits).Where(l => l.Over is null && !l.Needs.Any(_weather!.Lacks)).Select(l => l.Sensor)];
+        return unread.Count > 0 ? SourceSays.Unknown : safe is null ? SourceSays.NotWatching : SourceSays.Safe;
+    }
 
     private static SourceSays Says(bool? safe) => safe switch { true => SourceSays.Safe, false => SourceSays.Unsafe, null => SourceSays.Unknown };
 
