@@ -7,6 +7,7 @@ import '../../models/guiding_assistant.dart';
 import '../../state/guider/guider_live_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/guiding_assistant_state.dart';
+import '../../state/polar_align/polar_align_state.dart';
 import '../../theme/ara_colors.dart';
 import 'guide_camera_panel.dart' show GuideCameraView;
 import '../../util/friendly_error.dart';
@@ -175,6 +176,12 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
                     _Backlash(status: status),
                   if (status.isDone && recs != null)
                     _Suggestions(
+                    tipText: (tip) => guidingAssistantTipText(
+                      context.l10n,
+                      tip,
+                      status: status,
+                      alignArcmin: tip == GuidingAssistantTip.polarAlign ? ref.watch(lastPolarCheckProvider).value : null,
+                    ),
                       recs: recs,
                       accepted: _accept,
                       applied: applied,
@@ -510,7 +517,11 @@ class _Suggestions extends StatelessWidget {
   final List<String> applied;
   final bool enabled;
   final void Function(String key, bool on) onToggle;
+
+  /// A tip in words, with the numbers of this run.
+  final String Function(GuidingAssistantTip tip) tipText;
   const _Suggestions({
+    required this.tipText,
     required this.recs,
     required this.accepted,
     required this.applied,
@@ -563,7 +574,7 @@ class _Suggestions extends StatelessWidget {
           for (final tip in recs.tips)
             _Note(
               key: Key('ga-tip-${tip.name}'),
-              text: guidingAssistantTipText(context.l10n, tip),
+              text: tipText(tip),
             ),
           for (final m in recs.messages)
             if (GuidingAssistantTip.fromMessageId(m.id) == null)

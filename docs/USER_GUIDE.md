@@ -424,7 +424,7 @@ framing/focus loop when you need to point or focus by eye.
   guiding, or let a run do it), then choose how long to sample (two minutes is plenty) and whether to
   measure Dec backlash, and press **Start**. Guiding is held off while the star drifts; the dialog shows
   the RA and Dec drift, the RMS, the high-frequency RMS (your seeing), the polar-alignment error it
-  implies and, after the backlash test, how much Dec backlash the mount has. When it is done, the
+  implies (over 5′ its advice gives the number, and Polar Align's own when guiding measured more than twice as much) and, after the backlash test, how much Dec backlash the mount has. When it is done, the
   suggested guide exposure, RA and Dec minimum move and Dec backlash compensation (and, for a mount
   whose backlash is too large to compensate, a Dec guide mode or Dec algorithm instead) are listed, ticked,
   with PHD2's own notes; untick anything you want to keep and press **Accept ticked** to write the rest to
@@ -520,7 +520,12 @@ framing/focus loop when you need to point or focus by eye.
   between points (flexure, a slipping clutch) is not in it. The check after Done has a fourth point
   and counts it: when the points do not fit one clean turn, the uncertainty grows, and when the misfit
   is large the result says that the mount did not turn cleanly. Check that nothing is loose, then tap
-  **Adjust again**. With a Polar Aligner, the motors stop once the error is
+  **Adjust again**. A guide scope or camera that bends as the mount turns can fit one clean turn and still
+  give a wrong axis, so Ara also works the axis out from how the photos themselves turned. When the two
+  do not agree, the result is **Not rated**, its uncertainty is wide, and the screen says that the guide
+  scope or the camera moves. Tighten the guide scope, the camera and their cables, then measure again. A
+  repeat test then does not call its results right because they agree with each other. A bend that
+  grows evenly with the turn shows in neither way, so check Polar Align against guiding too. With a Polar Aligner, the motors stop once the error is
   inside the tolerance (more moves cannot shrink the uncertainty), and the line says when the
   alignment is not confirmed.
 - **Polar Align's Stop stops the mount.** Stop, a failure and the end of a run all stop the

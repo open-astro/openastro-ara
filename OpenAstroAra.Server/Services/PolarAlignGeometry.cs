@@ -774,18 +774,44 @@ public static class PolarAlignGeometry {
     public static (double EastDeg, double AxisOffPoleDeg, double AxisOffTubeDeg) CameraTurn(
             PolarAlignCameraPose from, PolarAlignCameraPose to, double latitudeDeg, double longitudeDeg) {
         var a = GroundAttitude(from, latitudeDeg, longitudeDeg);
-        var b = GroundAttitude(to, latitudeDeg, longitudeDeg);
+        var (turnDeg, about) = TurnBetween(a, GroundAttitude(to, latitudeDeg, longitudeDeg));
+        if (about is not { } axis) {
+            return (turnDeg, 0.0, 0.0); // no turn at all, or half a circle: either is told by its size
+        }
+        var alongPole = Dot(axis, GroundVector(latitudeDeg, 0.0)); // the north celestial pole, under the ground in the south
+        static double OffDeg(double along) => Math.Acos(Math.Clamp(Math.Abs(along), 0.0, 1.0)) * 180.0 / Math.PI;
+        return (Math.CopySign(turnDeg, alongPole), OffDeg(alongPole), OffDeg(Dot(axis, a.Sight)));
+    }
+
+    /// <summary>
+    /// Where the axis of <see cref="CameraTurn"/> points (alt/az, degrees), the end near the pole over the ground, for
+    /// <see cref="AxisErrorAt"/>; with the size of the turn and how far the camera looked from that axis (degrees). Null when
+    /// the camera did not turn. The circle through the pointings magnifies a camera that gives way by up to nine times when the
+    /// camera looks nearly along the axis; the turn of the whole photo does not.
+    /// </summary>
+    public static (double AltDeg, double AzDeg, double TurnDeg, double CameraOffAxisDeg)? CameraTurnAxis(
+            PolarAlignCameraPose from, PolarAlignCameraPose to, double latitudeDeg, double longitudeDeg) {
+        var a = GroundAttitude(from, latitudeDeg, longitudeDeg);
+        var (turnDeg, about) = TurnBetween(a, GroundAttitude(to, latitudeDeg, longitudeDeg));
+        if (about is not { } axis) {
+            return null;
+        }
+        if (Dot(axis, GroundVector(Math.Abs(latitudeDeg), PoleAzimuthDeg(latitudeDeg))) < 0.0) {
+            axis = Scale(axis, -1.0);
+        }
+        return (Math.Asin(Math.Clamp(axis.Z, -1.0, 1.0)) * 180.0 / Math.PI, Wrap360(Math.Atan2(axis.X, axis.Y) * 180.0 / Math.PI),
+            turnDeg, Math.Acos(Math.Clamp(Dot(axis, a.Sight), -1.0, 1.0)) * 180.0 / Math.PI);
+    }
+
+    // The turn that carries one camera into the other: its size, and the axis it is counterclockwise about.
+    private static (double TurnDeg, (double X, double Y, double Z)? Axis) TurnBetween(
+            ((double X, double Y, double Z) Sight, (double X, double Y, double Z) Up, (double X, double Y, double Z) Side) a,
+            ((double X, double Y, double Z) Sight, (double X, double Y, double Z) Up, (double X, double Y, double Z) Side) b) {
         // Each of the camera's three directions crossed with where it went: twice the axis times the turn's sine.
         var sum = Add(Add(Cross(a.Sight, b.Sight), Cross(a.Up, b.Up)), Cross(a.Side, b.Side));
         var cos = (Dot(a.Sight, b.Sight) + Dot(a.Up, b.Up) + Dot(a.Side, b.Side) - 1.0) / 2.0;
         var turnDeg = Math.Atan2(Norm(sum) / 2.0, cos) * 180.0 / Math.PI;
-        if (Norm(sum) < 1e-12) {
-            return (turnDeg, 0.0, 0.0); // no turn at all, or half a circle: either is told by its size
-        }
-        var axis = Normalize(sum);
-        var alongPole = Dot(axis, GroundVector(latitudeDeg, 0.0)); // the north celestial pole, under the ground in the south
-        static double OffDeg(double along) => Math.Acos(Math.Clamp(Math.Abs(along), 0.0, 1.0)) * 180.0 / Math.PI;
-        return (Math.CopySign(turnDeg, alongPole), OffDeg(alongPole), OffDeg(Dot(axis, a.Sight)));
+        return (turnDeg, Norm(sum) < 1e-12 ? null : Normalize(sum));
     }
 
     // A direction on the ground: x east, y north, z up.

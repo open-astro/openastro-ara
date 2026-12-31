@@ -157,6 +157,28 @@ void main() {
       expect(step(PolarAlignStates.failed), SetupStepState.problem);
     });
 
+    test('polar: a small number of a camera that moved in its mounting is never done (#2519)', () {
+      const rough = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        stage: PolarAlignStages.align,
+        totalErrorArcmin: 2.3,
+        zone: 'green',
+        measurementCameraMoves: true,
+      );
+      SetupStepState step(PolarAlignLive live) => polarAlignStepState(live, last: last(4, tonight), now: now);
+      expect(step(rough), SetupStepState.inProgress);
+      expect(step(rough.copyWith(phase: PolarAlignStates.stopped)), SetupStepState.pending);
+      expect(
+        step(const PolarAlignLive(
+          phase: PolarAlignStates.checked,
+          totalErrorArcmin: 2.3,
+          zone: 'green',
+          checkResult: PolarAlignCheckResult(altErrorArcmin: 1, azErrorArcmin: 2, totalErrorArcmin: 2.3, cameraMoves: true),
+        )),
+        SetupStepState.problem,
+      );
+    });
+
     test('the status carries last_result; an older daemon has none', () {
       final s = PolarAlignStatus.fromJson({
         'state': 'idle',

@@ -68,11 +68,17 @@ double _hundredths(double arcmin) => (arcmin * 100).round() / 100;
 /// error plus twice its σ (the daemon's own rule, `RatedErrorArcmin`); without
 /// one, the daemon's token, or the bands on the total for a token this build
 /// does not know. Pure — unit-tested.
+///
+/// #2519 [polarNotRated] when the camera moved while the mount turned.
 String polarCheckVerdict(PolarAlignCheckResult r) {
+  if (r.cameraMoves) return polarNotRated;
   final sigma = r.totalSigmaArcmin;
   if (sigma != null) return polarVerdictFor(polarRatedArcmin(r.totalErrorArcmin, sigma));
   return _verdicts.contains(r.verdict) ? r.verdict : polarVerdictFor(r.totalErrorArcmin);
 }
+
+/// The verdict token of a result that is too rough to rate (#2519).
+const polarNotRated = 'not_rated';
 
 const _verdicts = {'excellent', 'very_good', 'good', 'rough', 'far_off'};
 

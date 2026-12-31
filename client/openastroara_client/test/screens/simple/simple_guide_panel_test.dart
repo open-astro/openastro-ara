@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart' show AppLocalizations;
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/mount_status.dart';
+import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -802,6 +803,26 @@ void main() {
           findsOneWidget);
       expect(find.text('Done. Nothing to apply.'), findsOneWidget);
       expect(find.byType(FilledButton), findsNothing, reason: 'a tip has nothing to apply');
+    });
+
+    testWidgets("the row's polar alignment advice gives guiding's number and Polar Align's (#2519)", (tester) async {
+      final a = _Assistant(GuidingAssistantStatus.fromJson({
+        'connected': true,
+        'state': 'done',
+        'polar_align_error_arcmin': 18.6,
+        'polar_align_error_is_lower_bound': true,
+        'recommendations': {
+          'messages': [
+            {'id': 'PA', 'text': 'Polar alignment error > 5 arc-min'},
+          ],
+        },
+      }));
+      await _pump(tester, _wire(runtime: 'stopped'), rig: [
+        ...rig(_GuiderEquipment(), assistant: a),
+        lastPolarCheckProvider.overrideWith((ref) => 4.5),
+      ]);
+      await _tab(tester, 'tools');
+      expect(find.textContaining('at least 18.6′, but Polar Align said 4.5′'), findsOneWidget);
     });
 
     testWidgets('a loop stops Recalibrate only, and says so on its row', (tester) async {

@@ -4483,6 +4483,26 @@ class AppLocalizationsPt extends AppLocalizations {
       'Polar alignment could be better: run Polar Align for steadier guiding.';
 
   @override
+  String guideTipPolarAlignMeasured(String measured) {
+    return 'Guiding measured a polar error of $measured: run Polar Align for steadier guiding.';
+  }
+
+  @override
+  String guideTipPolarAlignMuchMore(String measured, String align) {
+    return 'Guiding measured a polar error of $measured, but Polar Align said $align. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.';
+  }
+
+  @override
+  String guideTipPolarAtLeast(String value) {
+    return 'at least $value';
+  }
+
+  @override
+  String guideTipPolarAbout(String value) {
+    return 'about $value';
+  }
+
+  @override
   String get guideTipRecalibrate =>
       'The last guider calibration had a problem: recalibrate the guider.';
 
@@ -9536,6 +9556,17 @@ class AppLocalizationsPt extends AppLocalizations {
       'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.';
 
   @override
+  String get polarCameraMovesReadout =>
+      'The guide scope or the camera moves while the mount turns, so these numbers are only rough. Tighten both, and their cables, then start again.';
+
+  @override
+  String get polarVerdictNotRated => 'Not rated';
+
+  @override
+  String get polarVerdictNotRatedMeaning =>
+      'The guide scope or the camera moves while the mount turns, so this error is only rough. Tighten both, and their cables, then tap Adjust again.';
+
+  @override
   String get polarAlignerStopMountShifted =>
       'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.';
 
@@ -12936,6 +12967,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The results scatter more than each measurement said: trust the spread, not the single ±.';
 
   @override
+  String get paPrecisionCameraMoves =>
+      'The guide scope or the camera moved the same way each time, so results that agree do not prove that they are right.';
+
+  @override
   String paPrecisionPrevious(String date, String spread, String mean) {
     return 'Earlier test ($date): spread ± $spread, average $mean.';
   }
@@ -12964,8 +12999,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get paDriftAgrees => 'It agrees with Polar Align.';
 
   @override
-  String get paDriftHigher =>
-      'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.';
+  String paDriftHigher(String align) {
+    return 'That is much more than the $align of Polar Align, so the mount may be further off the pole than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.';
+  }
+
+  @override
+  String get paDriftHigherNoAlign =>
+      'That is much more than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.';
 
   @override
   String get paDriftLower =>
@@ -19607,6 +19647,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O alinhamento polar pode melhorar: rode o Alinhamento Polar para uma guiagem mais estável.';
 
   @override
+  String guideTipPolarAlignMeasured(String measured) {
+    return 'A guiagem mediu um erro polar de $measured: rode o Alinhamento Polar para uma guiagem mais estável.';
+  }
+
+  @override
+  String guideTipPolarAlignMuchMore(String measured, String align) {
+    return 'A guiagem mediu um erro polar de $measured, mas o Alinhamento Polar disse $align. Verifique se a luneta guia, a câmera e os cabos delas estão firmes e rode o Alinhamento Polar de novo.';
+  }
+
+  @override
+  String guideTipPolarAtLeast(String value) {
+    return 'pelo menos $value';
+  }
+
+  @override
+  String guideTipPolarAbout(String value) {
+    return 'cerca de $value';
+  }
+
+  @override
   String get guideTipRecalibrate =>
       'A última calibração do guia teve um problema: recalibre o guia.';
 
@@ -24713,6 +24773,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A montagem não girou de forma limpa nesta verificação, então o resultado é menos seguro. Verifique se nada está solto e toque em Ajustar de novo para medir outra vez.';
 
   @override
+  String get polarCameraMovesReadout =>
+      'A luneta guia ou a câmera se move enquanto a montagem gira, então estes números são só aproximados. Aperte as duas e os cabos delas e comece de novo.';
+
+  @override
+  String get polarVerdictNotRated => 'Sem avaliação';
+
+  @override
+  String get polarVerdictNotRatedMeaning =>
+      'A luneta guia ou a câmera se move enquanto a montagem gira, então este erro é só aproximado. Aperte as duas e os cabos delas e toque em Ajustar de novo.';
+
+  @override
   String get polarAlignerStopMountShifted =>
       'A montagem ou a câmera se deslocou, então o Ara parou os motores. Eles voltam depois de Medir de novo.';
 
@@ -28155,6 +28226,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Os resultados variam mais do que cada medição dizia: confie na variação, não no ± isolado.';
 
   @override
+  String get paPrecisionCameraMoves =>
+      'A luneta guia ou a câmera se moveu do mesmo jeito todas as vezes, então resultados iguais não provam que estão certos.';
+
+  @override
   String paPrecisionPrevious(String date, String spread, String mean) {
     return 'Teste anterior ($date): variação ± $spread, média $mean.';
   }
@@ -28183,8 +28258,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get paDriftAgrees => 'Concorda com o Alinhamento polar.';
 
   @override
-  String get paDriftHigher =>
-      'A deriva indica mais que o Alinhamento polar. A deriva também inclui folga, flexão e refração, então costuma indicar mais; a verificação do Alinhamento polar mede o eixo diretamente.';
+  String paDriftHigher(String align) {
+    return 'É bem mais que os $align do Alinhamento polar, então a montagem pode estar mais longe do polo do que ele diz. Verifique se a luneta guia, a câmera e os cabos delas estão firmes e rode o Alinhamento polar de novo.';
+  }
+
+  @override
+  String get paDriftHigherNoAlign =>
+      'É bem mais do que o Alinhamento polar diz. Verifique se a luneta guia, a câmera e os cabos delas estão firmes e rode o Alinhamento polar de novo.';
 
   @override
   String get paDriftLower =>

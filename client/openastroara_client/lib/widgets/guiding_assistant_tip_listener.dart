@@ -6,20 +6,37 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/l10n.dart';
 import '../models/guiding_assistant.dart';
 import '../state/guider/guiding_assistant_state.dart';
+import '../state/polar_align/polar_align_state.dart';
 import '../state/simple_messages_state.dart';
 import '../state/ws/ws_providers.dart';
 
-/// A Guiding Assistant tip in the user's language.
+/// A Guiding Assistant tip in the user's language. The polar alignment tip gives
+/// the error of [status], and with [alignArcmin] (Polar Align's own last check)
+/// says so when guiding measured over twice as much (#2519). Pure — unit-tested.
 String guidingAssistantTipText(
   AppLocalizations l10n,
-  GuidingAssistantTip tip,
-) => switch (tip) {
+  GuidingAssistantTip tip, {
+  GuidingAssistantStatus? status,
+  double? alignArcmin,
+}) => switch (tip) {
   GuidingAssistantTip.focusGuideCamera => l10n.guideTipFocusGuideCamera,
   GuidingAssistantTip.brighterStar => l10n.guideTipBrighterStar,
-  GuidingAssistantTip.polarAlign => l10n.guideTipPolarAlign,
+  GuidingAssistantTip.polarAlign => _polarTip(l10n, status, alignArcmin),
   GuidingAssistantTip.recalibrate => l10n.guideTipRecalibrate,
   GuidingAssistantTip.binGuideCamera => l10n.guideTipBinGuideCamera,
 };
+
+String _polarTip(AppLocalizations l10n, GuidingAssistantStatus? status, double? alignArcmin) {
+  final error = status?.polarAlignErrorArcmin?.abs();
+  if (error == null) return l10n.guideTipPolarAlign;
+  String arcmin(double v) => '${l10n.decimal(v, 1)}′';
+  final measured = status!.polarAlignErrorIsLowerBound == true
+      ? l10n.guideTipPolarAtLeast(arcmin(error))
+      : l10n.guideTipPolarAbout(arcmin(error));
+  return alignArcmin != null && error > 2 * alignArcmin.abs()
+      ? l10n.guideTipPolarAlignMuchMore(measured, arcmin(alignArcmin.abs()))
+      : l10n.guideTipPolarAlignMeasured(measured);
+}
 
 /// How long the full UI's tip stays: as long as a Simple Mode result pill.
 const kGuidingAssistantTipLife = kSimpleResultLife;
@@ -70,10 +87,20 @@ class _GuidingAssistantTipListenerState
     if (!mounted || !status.isDone) return;
     final tips = status.recommendations?.tips ?? const <GuidingAssistantTip>[];
     if (tips.isEmpty) return;
+    final align = tips.contains(GuidingAssistantTip.polarAlign) ? await ref.read(lastPolarCheckProvider.future) : null;
+    if (!mounted) return;
     // One notice for the run, however many tips: a queue of snackbars would
     // take a minute to get through.
     notify(
-      [for (final tip in tips) guidingAssistantTipText(l10n, tip)].join(' '),
+      [
+        for (final tip in tips)
+          guidingAssistantTipText(
+            l10n,
+            tip,
+            status: status,
+            alignArcmin: align,
+          ),
+      ].join(' '),
       snackBarDuration: kGuidingAssistantTipLife,
     );
   }

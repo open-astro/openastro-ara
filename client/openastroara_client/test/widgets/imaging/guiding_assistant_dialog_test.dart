@@ -14,6 +14,7 @@ import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/guider_live_api.dart';
 import 'package:openastroara/services/guiding_assistant_api.dart';
 import 'package:openastroara/services/profile_api.dart';
+import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -217,6 +218,7 @@ Future<_Fake> _pump(
   bool shared = false,
   _Profile? profile,
   _Live? live,
+  double? polarCheck,
 }) async {
   fake ??= _Fake(status);
   live ??= _Live(_selected, _calibrated);
@@ -234,6 +236,7 @@ Future<_Fake> _pump(
         guiderLiveApiFactoryProvider.overrideWithValue((_) => live!),
         guiderStatusProvider.overrideWith(() => _GuiderAt(guider, guiderConnection)),
         profileApiProvider.overrideWithValue(profile ?? _Profile()),
+        if (polarCheck != null) lastPolarCheckProvider.overrideWith((ref) => polarCheck),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -702,6 +705,26 @@ void main() {
     );
     expect(find.text('Consider trying to improve focus on the guide camera'), findsNothing);
     expect(find.text('Backlash is small, no compensation needed'), findsOneWidget);
+  });
+
+  testWidgets("the window's polar alignment advice gives guiding's number and Polar Align's (#2519)", (t) async {
+    await _pump(
+      t,
+      GuidingAssistantStatus.fromJson({
+        'connected': true,
+        'state': 'done',
+        'samples': 60,
+        'polar_align_error_arcmin': 18.6,
+        'polar_align_error_is_lower_bound': true,
+        'recommendations': {
+          'messages': [
+            {'id': 'PA', 'text': 'Polar alignment error > 5 arc-min'},
+          ],
+        },
+      }),
+      polarCheck: 4.5,
+    );
+    expect(find.textContaining('at least 18.6′, but Polar Align said 4.5′'), findsOneWidget);
   });
 
   testWidgets('a missing drift reads a bare dash', (t) async {

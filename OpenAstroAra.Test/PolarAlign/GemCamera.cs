@@ -30,6 +30,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         public (double Alt, double Az) AxisOffArcmin { get; set; }
         /// <summary>How far the camera looks from the tube, toward the equator (degrees).</summary>
         public double ConeDeg { get; set; }
+        /// <summary>What a mounting that bends as the RA axis turns adds to <see cref="ConeDeg"/> (arcminutes), by how far the
+        /// tube stands from Home (degrees, either way). Null: it is bolted tight.</summary>
+        public Func<double, double>? BendArcmin { get; set; }
         /// <summary>Whether the solver tells the camera's roll.</summary>
         public bool TellsRoll { get; set; } = true;
         /// <summary>Called with each photo's file, before it is solved. False: it does not solve.</summary>
@@ -50,7 +53,9 @@ namespace OpenAstroAra.Test.PolarAlign {
             if (OnPhoto?.Invoke(fitsPath) == false) {
                 return Task.FromResult(new PolarAlignSolveOutcome(false, 0.0, 0.0));
             }
-            var photo = Photo(mount.TruePose, mount.LatitudeDeg, mount.LongitudeDeg, DateTimeOffset.UtcNow, AxisOffArcmin, ConeDeg);
+            var pose = mount.TruePose;
+            var fromHomeDeg = Math.Abs(GemGeometry.Wrap180(pose.MechHaDeg - GemGeometry.Home(mount.LatitudeDeg < 0).MechHaDeg));
+            var photo = Photo(pose, mount.LatitudeDeg, mount.LongitudeDeg, DateTimeOffset.UtcNow, AxisOffArcmin, ConeDeg + ((BendArcmin?.Invoke(fromHomeDeg) ?? 0.0) / 60.0));
             return Task.FromResult(TellsRoll ? photo : photo with { PositionAngleJnowDeg = null });
         }
     }

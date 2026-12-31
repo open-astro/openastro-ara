@@ -13,6 +13,7 @@ import '../../state/guider/guider_live_state.dart';
 import '../../models/guiding_assistant.dart';
 import '../../models/guider_status.dart';
 import '../../state/guider/guider_state.dart';
+import '../../state/polar_align/polar_align_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/simple_messages_state.dart';
@@ -1182,7 +1183,12 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
                         child: SimpleToolStatus(
                           key: Key('simple-guider-assistant-tip-${tip.name}'),
                           color: AraColors.accentInfo,
-                          text: guidingAssistantTipText(l10n, tip),
+                          text: guidingAssistantTipText(
+                            l10n,
+                            tip,
+                            status: status,
+                            alignArcmin: tip == GuidingAssistantTip.polarAlign ? ref.watch(lastPolarCheckProvider).value : null,
+                          ),
                         ),
                       ),
                     for (final s in suggestions)

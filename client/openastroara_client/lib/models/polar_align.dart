@@ -81,7 +81,8 @@ class PolarAlignCheckResult {
   final double azErrorArcmin;
   final double totalErrorArcmin;
 
-  /// `excellent` | `very_good` | `good` | `rough` | `far_off`.
+  /// `excellent` | `very_good` | `good` | `rough` | `far_off`, or `not_rated`
+  /// with [cameraMoves].
   final String verdict;
 
   /// #2082 a point of the measurement stayed scattered over 3″ after its retake.
@@ -98,6 +99,10 @@ class PolarAlignCheckResult {
   /// while the mount turned, and the σ holds it.
   final bool turnNotClean;
 
+  /// #2519 the guide scope or the camera moves while the mount turns: the error
+  /// is rough and gets no rating.
+  final bool cameraMoves;
+
   const PolarAlignCheckResult({
     required this.altErrorArcmin,
     required this.azErrorArcmin,
@@ -108,6 +113,7 @@ class PolarAlignCheckResult {
     this.altSigmaArcmin,
     this.azSigmaArcmin,
     this.turnNotClean = false,
+    this.cameraMoves = false,
   });
 
   factory PolarAlignCheckResult.fromJson(Map<String, dynamic> json) =>
@@ -121,6 +127,7 @@ class PolarAlignCheckResult {
         altSigmaArcmin: (json['altitude_sigma_arcmin'] as num?)?.toDouble(),
         azSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
         turnNotClean: json['turn_not_clean'] == true,
+        cameraMoves: json['camera_moves'] == true,
       );
 }
 
@@ -219,6 +226,10 @@ class PolarAlignPrecision {
   /// The stored test before this one, for before/after.
   final PolarAlignPrecisionSummary? previous;
 
+  /// #2519 the guide scope or the camera moved in one of the measurements at
+  /// least: that they agree says nothing of how right they are.
+  final bool cameraMoves;
+
   const PolarAlignPrecision({
     required this.count,
     this.done = 0,
@@ -232,6 +243,7 @@ class PolarAlignPrecision {
     this.statedSigmaArcmin,
     this.finishedUtc,
     this.previous,
+    this.cameraMoves = false,
   });
 
   bool get finished => finishedUtc != null;
@@ -256,6 +268,7 @@ class PolarAlignPrecision {
       statedSigmaArcmin: _d(json, 'stated_sigma_arcmin'),
       finishedUtc: _t(json['finished_utc']),
       previous: PolarAlignPrecisionSummary.tryParse(json['previous']),
+      cameraMoves: json['camera_moves'] == true,
     );
   }
 }
@@ -574,6 +587,10 @@ class PolarAlignStatus {
   /// retake: the readout rests on noisy solves.
   final bool measurementNoisy;
 
+  /// #2519 the guide scope or the camera moved while the measurement turned the
+  /// mount: the readout is rough.
+  final bool measurementCameraMoves;
+
   /// #2072 the 1σ of [currentErrorArcmin] (arcmin), from the fit the readout
   /// rests on; null with no error and from an older daemon.
   final double? currentSigmaArcmin;
@@ -627,6 +644,7 @@ class PolarAlignStatus {
     this.readoutCaution,
     this.camera,
     this.measurementNoisy = false,
+    this.measurementCameraMoves = false,
     this.currentSigmaArcmin,
     this.altitudeSigmaArcmin,
     this.azimuthSigmaArcmin,
@@ -664,6 +682,7 @@ class PolarAlignStatus {
         readoutCaution: json['readout_caution'] is String ? json['readout_caution'] as String : null,
         camera: json['camera'] is String ? json['camera'] as String : null,
         measurementNoisy: json['measurement_noisy'] == true,
+        measurementCameraMoves: json['measurement_camera_moves'] == true,
         currentSigmaArcmin: (json['current_sigma_arcmin'] as num?)?.toDouble(),
         altitudeSigmaArcmin: (json['altitude_sigma_arcmin'] as num?)?.toDouble(),
         azimuthSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),

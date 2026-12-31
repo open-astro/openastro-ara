@@ -81,6 +81,7 @@ String polarVerdictLabel(AppLocalizations l, String token) => switch (token) {
   'very_good' => l.polarVerdictVeryGood,
   'good' => l.polarVerdictGood,
   'rough' => l.polarVerdictRough,
+  polarNotRated => l.polarVerdictNotRated,
   _ => l.polarVerdictFarOff,
 };
 
@@ -90,6 +91,7 @@ String polarVerdictMeaning(AppLocalizations l, String token) => switch (token) {
   'very_good' => l.polarVerdictVeryGoodMeaning,
   'good' => l.polarVerdictGoodMeaning,
   'rough' => l.polarVerdictRoughMeaning,
+  polarNotRated => l.polarVerdictNotRatedMeaning,
   _ => l.polarVerdictFarOffMeaning,
 };
 
@@ -496,6 +498,8 @@ class PolarVerdictView extends ConsumerWidget {
     };
     final color = night
         ? AraColors.textPrimary
+        : result.cameraMoves
+        ? AraColors.accentBusy
         : zoneColor(result.totalErrorArcmin);
     final token = polarCheckVerdict(result);
     final rated = polarRatedArcmin(
@@ -518,7 +522,7 @@ class PolarVerdictView extends ConsumerWidget {
               spacing: AraSpace.s12,
               children: [
                 Icon(
-                  polarErrorRatingIcon(rated),
+                  result.cameraMoves ? Icons.warning_amber_rounded : polarErrorRatingIcon(rated),
                   size: ratingSize,
                   color: color,
                 ),

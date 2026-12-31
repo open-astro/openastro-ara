@@ -7584,6 +7584,30 @@ abstract class AppLocalizations {
   /// **'Polar alignment could be better: run Polar Align for steadier guiding.'**
   String get guideTipPolarAlign;
 
+  /// Guiding Assistant tip; measured is guideTipPolarAtLeast or guideTipPolarAbout
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding measured a polar error of {measured}: run Polar Align for steadier guiding.'**
+  String guideTipPolarAlignMeasured(String measured);
+
+  /// Guiding Assistant tip (#2519) when guiding measured over twice what Polar Align did; measured is guideTipPolarAtLeast or guideTipPolarAbout
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding measured a polar error of {measured}, but Polar Align said {align}. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.'**
+  String guideTipPolarAlignMuchMore(String measured, String align);
+
+  /// Goes into the two tips above, for an error the guider gives as a lower bound
+  ///
+  /// In en, this message translates to:
+  /// **'at least {value}'**
+  String guideTipPolarAtLeast(String value);
+
+  /// Goes into the two tips above
+  ///
+  /// In en, this message translates to:
+  /// **'about {value}'**
+  String guideTipPolarAbout(String value);
+
   /// No description provided for @guideTipRecalibrate.
   ///
   /// In en, this message translates to:
@@ -15636,6 +15660,24 @@ abstract class AppLocalizations {
   /// **'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.'**
   String get polarTurnNotClean;
 
+  /// Polar align (#2519): caution under the live numbers while the bolts are turned, when the photos show that the camera bends in its mounting as the mount turns
+  ///
+  /// In en, this message translates to:
+  /// **'The guide scope or the camera moves while the mount turns, so these numbers are only rough. Tighten both, and their cables, then start again.'**
+  String get polarCameraMovesReadout;
+
+  /// Polar align result (#2519): in place of Excellent, Good and so on, when the guide scope or the camera moved while the mount turned
+  ///
+  /// In en, this message translates to:
+  /// **'Not rated'**
+  String get polarVerdictNotRated;
+
+  /// Polar align result: what Not rated means and what to do. Names the button polarAdjustAgain
+  ///
+  /// In en, this message translates to:
+  /// **'The guide scope or the camera moves while the mount turns, so this error is only rough. Tighten both, and their cables, then tap Adjust again.'**
+  String get polarVerdictNotRatedMeaning;
+
   /// Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain
   ///
   /// In en, this message translates to:
@@ -20777,6 +20819,12 @@ abstract class AppLocalizations {
   /// **'The results scatter more than each measurement said: trust the spread, not the single ±.'**
   String get paPrecisionOverclaimed;
 
+  /// Polar align repeat test (#2519): the camera moved in its mounting while the mount turned; replaces the line on whether each measurement's uncertainty was honest
+  ///
+  /// In en, this message translates to:
+  /// **'The guide scope or the camera moved the same way each time, so results that agree do not prove that they are right.'**
+  String get paPrecisionCameraMoves;
+
   /// Polar align: the previous repeat test, for before/after comparison
   ///
   /// In en, this message translates to:
@@ -20813,11 +20861,17 @@ abstract class AppLocalizations {
   /// **'It agrees with Polar Align.'**
   String get paDriftAgrees;
 
-  /// Polar align: the drift result is higher than Polar Align's
+  /// Polar align: the drift result is higher than Polar Align's. Stands under the line with the drift's own number
   ///
   /// In en, this message translates to:
-  /// **'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.'**
-  String get paDriftHigher;
+  /// **'That is much more than the {align} of Polar Align, so the mount may be further off the pole than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.'**
+  String paDriftHigher(String align);
+
+  /// Polar align: paDriftHigher when Polar Align's own number is not known
+  ///
+  /// In en, this message translates to:
+  /// **'That is much more than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.'**
+  String get paDriftHigherNoAlign;
 
   /// Polar align: the drift result is lower than Polar Align's
   ///

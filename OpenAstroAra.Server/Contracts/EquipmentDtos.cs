@@ -1005,7 +1005,8 @@ public static class PolarAlignStages {
 /// disagreed with the turns the RA motor was told, the run's adjust readout at Done for comparison
 /// (<c>FineErrorArcmin</c>; <c>FineDeltaArcmin</c> is the distance between the two measured axes — alt
 /// and az both — so a readout of the same size on the other side of the pole still reads as a disagreement), the verdict band
-/// (<c>excellent</c> ≤1′, <c>very_good</c> ≤3′, <c>good</c> ≤10′, <c>rough</c> ≤30′, else <c>far_off</c>), and whether a
+/// (<c>excellent</c> ≤1′, <c>very_good</c> ≤3′, <c>good</c> ≤10′, <c>rough</c> ≤30′, else <c>far_off</c>; <c>not_rated</c> with
+/// <c>CameraMoves</c>), and whether a
 /// point stayed noisy after its retake (#2082, <c>Noisy</c>). The <c>*SigmaArcmin</c> fields (#2072) are the fit's 1σ on
 /// each error, from the scatter of each point's frames (a single-frame point counts a floor of 0.15 px at the solving
 /// camera's pixel scale, 1″ when that is unknown); the total's is the rms length of the error vector, √(alt² + az²) of
@@ -1033,7 +1034,10 @@ public sealed record PolarAlignCheckResultDto(
     double? MisfitArcsec = null,
     // That misfit is far over the noise and is worth 1′ of the result or more: the mount shifted once or did not turn cleanly
     // during the check. The app says so and offers to measure again.
-    bool TurnNotClean = false);
+    bool TurnNotClean = false,
+    // #2519 — the guide scope or the camera moves while the mount turns: where the photos point and how they turned give two
+    // different axes. The errors are then those of the photos' own turn, with a wide 1σ, and Verdict is not_rated.
+    bool CameraMoves = false);
 
 public sealed record PolarAlignStateDto(
     // §45 engine states: seeding (3-point axis measurement: two RA-motor turns), adjusting (live loop, error
@@ -1103,7 +1107,11 @@ public sealed record PolarAlignStateDto(
     int CheckSolvesTotal = 3,
     // #2067 — the run waits before it moves the mount: the mount connected less than 35 s ago, and its driver may still answer with an
     // old position. Also on each polar_align.stage event.
-    bool WaitingForMount = false);
+    bool WaitingForMount = false,
+    // #2519 — the guide scope or the camera moved while this run's current measurement turned the mount
+    // (PolarAlignCheckResultDto.CameraMoves): the readout rests on the photos' own turn, with a wide 1σ. Also on each
+    // polar_align.progress event as measurement_camera_moves.
+    bool MeasurementCameraMoves = false);
 
 /// <summary>One measurement of a repeat test: the verify measurement's errors and its stated 1σ (arcmin).</summary>
 public sealed record PolarAlignPrecisionMeasurementDto(
@@ -1129,7 +1137,10 @@ public sealed record PolarAlignPrecisionDto(
     double? SpreadTotalArcmin,
     double? StatedSigmaArcmin,
     DateTimeOffset? FinishedUtc,
-    PolarAlignPrecisionSummaryDto? Previous);
+    PolarAlignPrecisionSummaryDto? Previous,
+    // #2519 — in one of its measurements at least the guide scope or the camera moved (PolarAlignCheckResultDto.CameraMoves):
+    // measurements that agree with each other then say nothing about how right they are.
+    bool CameraMoves = false);
 
 /// <summary>A stored repeat test, in short.</summary>
 public sealed record PolarAlignPrecisionSummaryDto(

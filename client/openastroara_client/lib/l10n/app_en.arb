@@ -5538,6 +5538,14 @@
   },
   "guideTipBrighterStar": "Guide star was faint: pick a brighter star or use a longer guide exposure.",
   "guideTipPolarAlign": "Polar alignment could be better: run Polar Align for steadier guiding.",
+  "guideTipPolarAlignMeasured": "Guiding measured a polar error of {measured}: run Polar Align for steadier guiding.",
+  "@guideTipPolarAlignMeasured": {"description": "Guiding Assistant tip; measured is guideTipPolarAtLeast or guideTipPolarAbout", "placeholders": {"measured": {"type": "String"}}},
+  "guideTipPolarAlignMuchMore": "Guiding measured a polar error of {measured}, but Polar Align said {align}. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.",
+  "@guideTipPolarAlignMuchMore": {"description": "Guiding Assistant tip (#2519) when guiding measured over twice what Polar Align did; measured is guideTipPolarAtLeast or guideTipPolarAbout", "placeholders": {"measured": {"type": "String"}, "align": {"type": "String"}}},
+  "guideTipPolarAtLeast": "at least {value}",
+  "@guideTipPolarAtLeast": {"description": "Goes into the two tips above, for an error the guider gives as a lower bound", "placeholders": {"value": {"type": "String"}}},
+  "guideTipPolarAbout": "about {value}",
+  "@guideTipPolarAbout": {"description": "Goes into the two tips above", "placeholders": {"value": {"type": "String"}}},
   "guideTipRecalibrate": "The last guider calibration had a problem: recalibrate the guider.",
   "guideTipBinGuideCamera": "Guide camera pixels are very small for this guide scope: try binning the guide camera.",
   "guideToolFailed": "Last run failed: {reason}",
@@ -11446,6 +11454,18 @@
   "@polarTurnNotClean": {
     "description": "Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain"
   },
+  "polarCameraMovesReadout": "The guide scope or the camera moves while the mount turns, so these numbers are only rough. Tighten both, and their cables, then start again.",
+  "@polarCameraMovesReadout": {
+    "description": "Polar align (#2519): caution under the live numbers while the bolts are turned, when the photos show that the camera bends in its mounting as the mount turns"
+  },
+  "polarVerdictNotRated": "Not rated",
+  "@polarVerdictNotRated": {
+    "description": "Polar align result (#2519): in place of Excellent, Good and so on, when the guide scope or the camera moved while the mount turned"
+  },
+  "polarVerdictNotRatedMeaning": "The guide scope or the camera moves while the mount turns, so this error is only rough. Tighten both, and their cables, then tap Adjust again.",
+  "@polarVerdictNotRatedMeaning": {
+    "description": "Polar align result: what Not rated means and what to do. Names the button polarAdjustAgain"
+  },
   "polarAlignerStopMountShifted": "The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.",
   "@polarAlignerStopMountShifted": {
     "description": "Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain"
@@ -14139,6 +14159,8 @@
   "@paPrecisionHonest": {"description": "Polar align repeat test: the spread is within what each measurement claimed"},
   "paPrecisionOverclaimed": "The results scatter more than each measurement said: trust the spread, not the single ±.",
   "@paPrecisionOverclaimed": {"description": "Polar align repeat test: the real spread is larger than the stated uncertainty"},
+  "paPrecisionCameraMoves": "The guide scope or the camera moved the same way each time, so results that agree do not prove that they are right.",
+  "@paPrecisionCameraMoves": {"description": "Polar align repeat test (#2519): the camera moved in its mounting while the mount turned; replaces the line on whether each measurement's uncertainty was honest"},
   "paPrecisionPrevious": "Earlier test ({date}): spread ± {spread}, average {mean}.",
   "@paPrecisionPrevious": {"description": "Polar align: the previous repeat test, for before/after comparison", "placeholders": {"date": {"type": "String"}, "spread": {"type": "String"}, "mean": {"type": "String"}}},
   "paPrecisionPreviousNoSpread": "Earlier test ({date}): average {mean}.",
@@ -14151,8 +14173,10 @@
   "@paDriftAtLeast": {"description": "Polar align: the drift polar error when the guider can only give a lower bound", "placeholders": {"value": {"type": "String"}}},
   "paDriftAgrees": "It agrees with Polar Align.",
   "@paDriftAgrees": {"description": "Polar align: drift and Polar Align agree"},
-  "paDriftHigher": "Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align's check measures the axis directly.",
-  "@paDriftHigher": {"description": "Polar align: the drift result is higher than Polar Align's"},
+  "paDriftHigher": "That is much more than the {align} of Polar Align, so the mount may be further off the pole than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.",
+  "@paDriftHigher": {"description": "Polar align: the drift result is higher than Polar Align's. Stands under the line with the drift's own number", "placeholders": {"align": {"type": "String"}}},
+  "paDriftHigherNoAlign": "That is much more than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.",
+  "@paDriftHigherNoAlign": {"description": "Polar align: paDriftHigher when Polar Align's own number is not known"},
   "paDriftLower": "Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align's check measures the whole axis.",
   "@paDriftLower": {"description": "Polar align: the drift result is lower than Polar Align's"},
   "paDriftOlder": "Measured before this alignment: run the Guiding step's assistant again to check it.",
