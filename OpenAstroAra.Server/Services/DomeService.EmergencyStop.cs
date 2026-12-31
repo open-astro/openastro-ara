@@ -46,7 +46,8 @@ public readonly record struct DomeEmergencyStop(bool Stopped = false, bool Shutt
 /// </summary>
 public sealed partial class DomeService {
 
-    // A read that takes longer counts as no answer. With the two waits below it all ends within Emergency Stop's 10 s.
+    // A read that takes longer counts as no answer. With the two waits below it all ends within Emergency Stop's 10 s, but for
+    // a driver that is slow at every read: then the stop is named as failed, although it may have worked.
     internal TimeSpan StopReadLimit { get; init; } = TimeSpan.FromSeconds(1.5);
     // How long the azimuth is watched, to tell a dome that turns from one whose shutter alone moves.
     internal TimeSpan AzimuthWatch { get; init; } = TimeSpan.FromSeconds(2.5);
@@ -120,10 +121,10 @@ public sealed partial class DomeService {
         Justification = "Emergency stop: the stop may have reached the dome although its call failed, so a shutter that was closing still has to get its close; the failure is logged and named in the result.")]
     private async Task<DomeEmergencyStop> StopNowAsync(Func<Task<bool?>> mountParked) {
         IDomeDevice? client;
-        bool isRoof;
+        bool? canTurn;
         lock (_gate) {
             client = _lifecycle.Live;
-            isRoof = _domeCaps?.CanSetAzimuth == false;
+            canTurn = _domeCaps?.CanSetAzimuth;
         }
         if (client is null) {
             return default;
@@ -135,7 +136,8 @@ public sealed partial class DomeService {
         }
         bool? turns = turnOrdered ? true : slewing;
         var shutter = await ReadShutterForStopAsync(client).ConfigureAwait(false);
-        var roofCloses = isRoof && shutter == DomeShutter.Closing;
+        var roofCloses = shutter == DomeShutter.Closing
+            && (canTurn == false || (canTurn is null && await WithinAsync(() => IsRoofNow(client), false).ConfigureAwait(false)));
         if (roofCloses) {
             if (await ParkedAsync(mountParked).ConfigureAwait(false)) {
                 LogShutterFinishes(false);
@@ -181,6 +183,9 @@ public sealed partial class DomeService {
         _lifecycle.RequestRefresh();
         return new DomeEmergencyStop(stopped, ShutterCloses: closed is not null, failed, closed);
     }
+
+    // For a dome that has not said yet whether it can turn, as right after the connect.
+    private static bool IsRoofNow(IDomeDevice client) => ReadCap(() => client.CanSetAzimuth) == false || !ReadAzimuthNow(client).HasOne;
 
     // Only a clear yes in time: a mount that nobody can ask may stand in the way of the roof.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

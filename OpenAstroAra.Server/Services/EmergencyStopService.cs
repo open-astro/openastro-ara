@@ -283,7 +283,7 @@ public sealed partial class EmergencyStopService {
     /// <summary>The dome's rung, after <paramref name="before"/>, with what both did together.</summary>
     private async Task<DomeEmergencyStop> StopDomeAsync(Task<DomeEmergencyStop> before, string pass) {
         var first = await before.ConfigureAwait(false);
-        DomeEmergencyStop stop = default;
+        DomeEmergencyStop answer = default;
         var outcome = await RungAsync($"stop dome ({pass})",
             _dome is null ? null : () => Task.FromResult(_dome.GetStatus().Connected),
             _dome is null ? null : async ct => {
@@ -291,11 +291,10 @@ public sealed partial class EmergencyStopService {
                 if (done.Closed is { } closed) {
                     _ = TellIfNotClosedAsync(closed); // also when this rung ran out of time meanwhile
                 }
-                stop = done;
+                answer = done;
             }).ConfigureAwait(false);
-        if (outcome is RungOutcome.Failed) {
-            stop = new DomeEmergencyStop(Failed: [DomeEmergencyStop.StopFailed]); // it may have ended since: not awaited, so not used
-        }
+        // A rung that ran out of time can still write its answer: not awaited, so not used.
+        var stop = outcome is RungOutcome.Failed ? new DomeEmergencyStop(Failed: [DomeEmergencyStop.StopFailed]) : answer;
         var failed = (first.Failed ?? []).Union(stop.Failed ?? []).ToList();
         if (failed.Contains(DomeEmergencyStop.RoofLeftOpen)) {
             failed.Remove(DomeEmergencyStop.ShutterNotKnown); // the second look finds it part way

@@ -112,7 +112,9 @@ namespace OpenAstroAra.Test {
             public bool AtHome => false;
             public bool AtPark => false;
             public bool CanSetShutter => HasShutter;
-            public bool CanSetAzimuth => CanTurn;
+            /// <summary>It fails when it is asked what it can do.</summary>
+            public volatile bool KeepsAbilitiesSecret;
+            public bool CanSetAzimuth => KeepsAbilitiesSecret ? throw new InvalidOperationException("no answer") : CanTurn;
             public bool CanSyncAzimuth => false;
             public bool CanPark => true;
             public bool CanFindHome => true;
@@ -441,6 +443,22 @@ namespace OpenAstroAra.Test {
             Assert.That((result.DomeStopped, result.DomeShutterCloses), Is.EqualTo((true, false)));
             Assert.That(result.FailedRungs, Is.EqualTo(RoofLeftOpen), "the person has to close it");
             Assert.That(told[^1].Message, Does.Contain("the closing roof stays part way open"));
+        }
+
+        // As right after the connect. A roof has no azimuth.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_closing_roof_that_has_not_said_yet_that_it_cannot_turn_stops_too(bool turnsOutADome) {
+            driver.KeepsAbilitiesSecret = true;
+            if (!turnsOutADome) {
+                driver.AzimuthSays = () => throw new ASCOM.NotImplementedException("Azimuth");
+            }
+            await ConnectClosingRoofAsync();
+
+            var result = await StopAsync();
+
+            Assert.That(driver.Commands, Is.EqualTo(turnsOutADome ? [] : Stop));
+            Assert.That(result.FailedRungs, Is.EqualTo(turnsOutADome ? [] : RoofLeftOpen));
         }
 
         [Test]
