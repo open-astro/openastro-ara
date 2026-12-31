@@ -89,19 +89,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             }
         }
 
-        /// <summary>The profile's own filter for <see cref="Filter"/> (<see cref="AskedFilter"/>). Null: it has none now, also
-        /// while the wheel has not told its filters yet. Thus a change does not use it: the wheel finds the filter itself.</summary>
-        public FilterInfo? ProfileFilter {
-            get {
-                if (Filter is null) {
-                    return null;
-                }
-                return AskedFilter.Find([.. profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters], Filter);
-            }
-        }
+        /// <summary>The profile has the filter that the plan asks for (<see cref="AskedFilter"/>). False also while the wheel has not
+        /// told its filters yet, so a change does not depend on it: the wheel finds the filter itself.</summary>
+        public bool IsInProfile => Filter is not null
+            && AskedFilter.Find([.. profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters], Filter) is not null;
 
         // With no wheel, a filter that the profile does not have either is nothing to change to.
-        private bool HasChange => Filter is not null && (RigHasWheel || ProfileFilter is not null);
+        private bool HasChange => Filter is not null && (RigHasWheel || IsInProfile);
 
         private bool RigHasWheel => connections.IsKnown(EquipmentRole.FilterWheel);
 

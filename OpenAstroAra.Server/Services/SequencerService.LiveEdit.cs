@@ -228,7 +228,7 @@ public sealed partial class SequencerService {
                 }
                 undo.Add((target!, prop, prop.GetValue(target)));
                 prop.SetValue(target, value);
-                if (value is OpenAstroAra.Core.Model.Equipment.FilterInfo wanted && MatchToWheel(target!, prop) is null) {
+                if (value is OpenAstroAra.Core.Model.Equipment.FilterInfo wanted && target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter { IsInProfile: false }) {
                     return Refuse(SequenceLiveEditOutcome.InvalidItem, $"{wanted.Name} isn't one of the filter wheel's filters.");
                 }
             }
@@ -299,15 +299,6 @@ public sealed partial class SequencerService {
             || t == typeof(DateTime) || t == typeof(DateTimeOffset) || t == typeof(TimeSpan)
             || t == typeof(OpenAstroAra.Core.Model.Equipment.BinningMode)
             || t == typeof(OpenAstroAra.Core.Model.Equipment.FilterInfo);
-    }
-
-    /// <summary>A filter sent by the client is a copy; the item holds the profile's own filter
-    /// (offsets, autofocus settings, wheel position), which the profile has from the wheel. Null when it has no such filter.</summary>
-    private static object? MatchToWheel(object target, PropertyInfo prop) {
-        if (target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter switchFilter) {
-            switchFilter.Filter = switchFilter.ProfileFilter;
-        }
-        return prop.GetValue(target);
     }
 
     private static bool TryReadFieldValue(JsonElement raw, Type type, out object? value) {

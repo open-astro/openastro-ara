@@ -654,9 +654,9 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Filter_change_uses_the_wheel_filter_of_that_name() {
-            // NINA lets a pending Switch Filter change mid-run. The client sends a copy of the filter;
-            // the run must use the profile's own Ha (its wheel position), not the copy.
+        public async Task Filter_change_asks_for_the_filter_that_was_sent_also_after_the_profile_names_its_own_anew() {
+            // NINA lets a pending Switch Filter change mid-run. The client sends a copy of the filter, and the wheel finds
+            // it. The profile's own Ha gets another name when the person renames the slot in Settings (#2450).
             var profile = new HeadlessProfileService();
             var filters = profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
             filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
@@ -687,11 +687,11 @@ namespace OpenAstroAra.Test {
             var result = await svc.SetRunFieldsAsync(id, Fields(new SequenceRunFieldChangeDto(
                 Path: [1], Target: "item", Index: null, Key: "Filter", Value: sent)), null, CancellationToken.None);
             Assert.That(result.Outcome, Is.EqualTo(SequenceLiveEditOutcome.Applied), result.Reason);
+            filters[1].Name = "OIII";
 
             await svc.ResumeAsync(id, null, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
-            Assert.That(changedTo, Has.Count.EqualTo(1));
-            Assert.That(changedTo.Single(), Is.SameAs(filters[1]), "the profile's own Ha, not the client's copy");
+            Assert.That(changedTo.Select(f => (f.Name, f.Position)), Is.EqualTo(new[] { ("Ha", (short)4) }));
         }
 
         [Test]

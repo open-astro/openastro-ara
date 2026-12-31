@@ -103,10 +103,10 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     public async Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(filter);
         IFilterWheelDevice? client;
-        IReadOnlyList<FilterSlotDto>? slots;
+        List<FilterSlotDto>? slots;
         lock (_gate) {
             client = _lifecycle.Live;
-            slots = Slots;
+            slots = _wheelSlots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
         if (client is not null) {
@@ -131,7 +131,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         if (slots is null) {
             throw NoFilterChange(filter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
         }
-        if (AskedFilter.Find(FiltersOf(slots), filter) is not { } found) {
+        if (FindSlot(slots, _savedLabels, filter) is not { } found) {
             throw NoSuchFilter(filter, slots.Count);
         }
         var target = found.Position;
@@ -191,15 +191,15 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     // #1265 — instance knob (6 s in production): bench fixtures shrink it with the refresh cadence.
     internal TimeSpan SlotsWaitBudget { get; set; } = TimeSpan.FromSeconds(6);
 
-    private async Task<IReadOnlyList<FilterSlotDto>?> WaitForSlotsAsync(IFilterWheelDevice client, CancellationToken ct) {
+    private async Task<List<FilterSlotDto>?> WaitForSlotsAsync(IFilterWheelDevice client, CancellationToken ct) {
         var deadline = DateTimeOffset.UtcNow + SlotsWaitBudget;
         while (DateTimeOffset.UtcNow < deadline) {
-            IReadOnlyList<FilterSlotDto>? slots;
+            List<FilterSlotDto>? slots;
             lock (_gate) {
                 if (!_lifecycle.IsLive(client)) {
                     return null;
                 }
-                slots = Slots;
+                slots = _wheelSlots;
             }
             if (slots is not null) {
                 return slots;
@@ -210,7 +210,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             // Same liveness guard as inside the loop: a different wheel adopted in the final
             // 200 ms must not have its slot list validated against and then written to the
             // captured (now disposed) client.
-            return _lifecycle.IsLive(client) ? Slots : null;
+            return _lifecycle.IsLive(client) ? _wheelSlots : null;
         }
     }
 
@@ -331,6 +331,13 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     private OpenAstroAra.Core.Utility.ObserveAllCollection<FilterInfo>? ProfileFilters() =>
         _profileService?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;
+
+    /// <summary>#2450 — the slot for a plan, with the name that it has: by a name that the wheel gives, else by the plan's position, else
+    /// by a name from Settings. Nobody need have typed those, so they do not overrule a position. Null: no such filter.</summary>
+    internal static FilterInfo? FindSlot(List<FilterSlotDto> own, IReadOnlyList<string>? labels, FilterInfo asked) {
+        var named = FiltersOf(WithNames(own, labels));
+        return (AskedFilter.Find(FiltersOf(own), asked) ?? AskedFilter.Find(named, asked)) is { } found ? named[found.Position] : null;
+    }
 
     private static FilterInfo FilterOf(FilterSlotDto slot) => new(slot.Name, slot.FocusOffset, (short)slot.Position);
 

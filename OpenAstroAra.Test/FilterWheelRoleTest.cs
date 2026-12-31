@@ -141,7 +141,9 @@ namespace OpenAstroAra.Test {
         [TestCase("R", (short)3, 3)]
         [TestCase("L", (short)2, 0)]
         [TestCase("Ha", (short)-1, 2)]
-        [TestCase("Ha ", (short)0, 2)]
+        [TestCase("Ha ", (short)0, 0)]
+        [TestCase("Ha ", (short)2, 2)]
+        [TestCase("Ha ", (short)9, 2)]
         [TestCase("OIII", (short)1, 1)]
         [TestCase("", (short)3, 3)]
         [TestCase("OIII", (short)-1, null)]
@@ -209,21 +211,48 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join("|", store.GetFilterWheelLabels().Labels), Is.EqualTo("|L|R||B"), "nor in the app when the wheel is away");
         }
 
-        /// <summary>#2450 — each wheel of three slots, with each set of names from Settings, for each plan: a filter that the wheel itself
-        /// names is found where it was before there were names from Settings. That was the first slot with the name; now, of two,
-        /// it is the one in the plan's position.</summary>
+        /// <summary>#2450 — a wheel that names only L, with the names that a new profile has. Only a plan with no position gets the slot
+        /// by such a name: with a position it is the slot from before, and the person hears of the other name.</summary>
+        [TestCase("OIII", (short)4, 4, "Hα")]
+        [TestCase("SII", (short)5, 5, "OIII")]
+        [TestCase("R", (short)3, 3, "B")]
+        [TestCase("SII", (short)7, 7, "")]
+        [TestCase("R", (short)1, 1, null)]
+        [TestCase("OIII", (short)-1, 5, null)]
+        [TestCase("OIII", (short)8, 5, null)]
+        public async Task A_name_from_Settings_does_not_overrule_the_position_that_the_plan_gives(string name, short position, int expected, string? other) {
+            using var device = new FakeFilterWheelDevice { Names = ["L", "", "", "", "", "", "", ""], FocusOffsets = new int[8] };
+            var (wheel, _) = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
+            using var _wheel = wheel;
+
+            var told = await wheel.ChangeFilter(new FilterInfo(name, 0, position));
+
+            Assert.That(((int)device.Position, told?.Name), Is.EqualTo((expected, other)));
+        }
+
+        /// <summary>#2450 — each wheel of three slots, with each set of names from Settings, for each plan. A plan gets the slot that it
+        /// got before there were names from Settings, and those only help a plan that had none. Two differences: of two slots that
+        /// the wheel names alike, the plan's position wins, and a plan that gives no name means its position, not the first slot
+        /// with no name. The wheel says so when it goes by the position to a filter with another name, or with none.</summary>
         [Test]
-        public void No_name_from_Settings_changes_the_slot_of_a_filter_that_the_wheel_names() {
+        public void Each_plan_gets_the_slot_that_it_got_before_and_names_from_Settings_only_help_the_others() {
             string[] names = ["", "L", "R"];
             var threes = (from a in names from b in names from c in names select new[] { a, b, c }).ToList();
-            var plans = (from name in names from position in Enumerable.Range(-1, 5) where name.Length > 0 select new FilterInfo(name, 0, (short)position)).ToList();
+            var plans = (from name in names from position in Enumerable.Range(-1, 5) select new FilterInfo(name, 0, (short)position)).ToList();
             Assert.Multiple(() => {
                 foreach (var own in threes) {
                     foreach (var labels in threes) {
-                        var slots = FilterWheelService.FiltersOf(FilterWheelService.WithNames([.. own.Select((n, i) => new FilterSlotDto(i, n, 0))], labels));
-                        foreach (var plan in plans.Where(p => own.Contains(p.Name))) {
-                            var before = own.ElementAtOrDefault(plan.Position) == plan.Name ? plan.Position : Array.IndexOf(own, plan.Name);
-                            Assert.That(AskedFilter.Find(slots, plan)?.Position, Is.EqualTo(before),
+                        string[] shown = [.. own.Select((n, i) => n.Length > 0 ? n : own.Contains(labels[i]) ? "" : labels[i])];
+                        foreach (var plan in plans) {
+                            var at = plan.Position is >= 0 and < 3 ? plan.Position : -1;
+                            var before = Array.IndexOf(own, plan.Name) is >= 0 and var named ? named : at;
+                            var expected = plan.Name.Length == 0 || (at >= 0 && own[at] == plan.Name) ? at
+                                : before >= 0 ? before : Array.IndexOf(shown, plan.Name);
+                            var told = expected >= 0 && plan.Name.Length > 0 && shown[expected] != plan.Name ? shown[expected] : null;
+
+                            var found = FilterWheelService.FindSlot([.. own.Select((n, i) => new FilterSlotDto(i, n, 0))], labels, plan);
+
+                            Assert.That((found?.Position ?? -1, found is null ? null : AskedFilter.Other(found, plan)?.Name), Is.EqualTo((expected, told)),
                                 $"wheel {string.Join("|", own)}, Settings {string.Join("|", labels)}, plan {plan.Name} at {plan.Position}");
                         }
                     }
