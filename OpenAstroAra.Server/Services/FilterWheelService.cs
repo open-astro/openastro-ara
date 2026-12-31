@@ -55,9 +55,11 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     // its writes hold across the disk write, so the status poll must not read it.
     private volatile IReadOnlyList<FilterFocusOffsetDto>? _savedOffsets;
     // Session state below is guarded by the lifecycle's gate, like the connection state.
-    // #1667 — the slot the focuser is compensated for; kept across an unconfirmed change, and across a loss of the same
-    // wheel (#2450), so its retry still moves.
+    // #1667 — the slot the focuser is compensated for; kept across an unconfirmed change so its retry still moves.
     private int? _focusBaseline;
+    // #2450 — a plan's change was sent and not confirmed. Only then the baseline outlives a loss of the same wheel: after a
+    // confirmed one the wheel can come back on another filter, and an autofocus there makes the old baseline wrong.
+    private bool _focusOwed;
     private string? _focusBaselineWheel;
     private IReadOnlyList<FilterSlotDto>? _slots; // configured names/offsets, read once on connect
     private FilterWheelStateDto _runtime = IdleRuntime;
@@ -105,7 +107,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         }
         _lifecycle = new DeviceLifecycle<IFilterWheelDevice>(this, DeviceType.FilterWheel, "filter wheel",
             d => _createDevice(d), ReadRuntime, ResetSessionLocked,
-            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession, clock: clock, letGoLocked: () => _focusBaseline = null);
+            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession, clock: clock, letGoLocked: () => _focusOwed = false);
     }
 
     private object _gate => _lifecycle.Gate;
@@ -174,6 +176,9 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         _homeGeneration++;
         _slots = null;          // re-read for the new device
         _runtime = IdleRuntime; // don't serve a prior device's runtime
+        if (!_focusOwed) {
+            _focusBaseline = null;
+        }
         if (neverDecided is not null) {
             _ = Task.Run(() => LogHomeNeverDecided(neverDecided), CancellationToken.None);
         }
@@ -192,7 +197,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
                 return;
             }
             if (_focusBaselineWheel != device.UniqueId) {
-                (_focusBaselineWheel, _focusBaseline) = (device.UniqueId, null);
+                (_focusBaselineWheel, _focusBaseline, _focusOwed) = (device.UniqueId, null, false);
             }
             var claimed = ClaimFirstConnectHome(device.UniqueId);
             _pendingHome = claimed && homeEnabled;

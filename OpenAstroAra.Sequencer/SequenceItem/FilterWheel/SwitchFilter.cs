@@ -88,8 +88,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             }
         }
 
-        /// <summary>The profile's own filter for <see cref="Filter"/>, by its name or else by its position. Null: it has none now. The
-        /// wheel can still tell its filters after the plan was opened, so this is looked up at each use.</summary>
+        /// <summary>The profile's own filter for <see cref="Filter"/>, by its name or else by its position. Null: it has none now, also
+        /// while the wheel has not told its filters yet. Thus a change does not use it: the wheel finds the filter itself.</summary>
         public FilterInfo? ProfileFilter {
             get {
                 if (Filter is null) {
@@ -152,11 +152,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
         }
 
         private Task ChangeAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (ProfileFilter is not { } wanted) {
-                throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, NotChanged("the filter wheel has no such filter"));
-            }
             progress?.Report(new ApplicationStatus { Status = $"Switching to the {AskedName} filter" }); // no longer that it waits
-            return filterWheel.ChangeFilter(wanted, progress, token);
+            return filterWheel.ChangeFilter(Filter!, progress, token);
         }
 
         private Task<bool> LookAgainAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {

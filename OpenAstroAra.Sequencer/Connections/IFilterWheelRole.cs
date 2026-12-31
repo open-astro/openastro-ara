@@ -36,8 +36,9 @@ public interface IFilterWheelRole {
     /// stops, and then the wheel is not connected.</summary>
     FilterWheelReading GetReading();
 
-    /// <summary>Changes to a filter and returns when it is in place. A wheel changed by hand waits for the person, without a
-    /// time limit.</summary>
+    /// <summary>Changes to the filter that the plan asks for and returns when it is in place. The wheel finds it among its own, by
+    /// its name or else by its position, and says in <paramref name="progress"/> when that one has another name. A
+    /// wheel changed by hand waits for the person, without a time limit.</summary>
     /// <exception cref="EquipmentRefusedException">The wheel is not connected, has no such filter, or does not say which filters
     /// it has: nothing was sent. Also not connected: the connection that the change went to is over, whether or not there is a new one.</exception>
     /// <exception cref="SequenceEntityFailedException">The wheel failed the change or did not confirm it.</exception>

@@ -26,6 +26,7 @@ using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -107,7 +108,6 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             slots = _slots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
-        var target = filter.Position;
         if (client is not null) {
             // #1066/#1079 — a sequence's SwitchFilter is a deliberate position: retire the
             // first-connect home (and any in-flight one) FIRST, before the slot-list wait below
@@ -130,8 +130,15 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         if (slots is null) {
             throw NoFilterChange(filter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
         }
-        if (target < 0 || target >= slots.Count) {
+        var names = NamesOf(slots, SnapshotProfileFilters());
+        if (PositionOf(filter, names) is not { } target) {
             throw NoSuchFilter(filter, slots.Count);
+        }
+        if (names[target] is { Length: > 0 } name && name != filter.Name && !string.IsNullOrWhiteSpace(filter.Name)) {
+            progress?.Report(new ApplicationStatus { Status = $"Switching to the {name} filter: it is in the position that the plan gives for {filter.Name}" });
+        }
+        lock (_gate) {
+            _focusOwed = true;
         }
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
@@ -166,6 +173,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         lock (_gate) {
             from = _focusBaseline;
             _focusBaseline = target;
+            _focusOwed = false;
             slots = _slots;
         }
         var profile = SnapshotProfileFilters();
@@ -319,6 +327,20 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     private OpenAstroAra.Core.Utility.ObserveAllCollection<FilterInfo>? ProfileFilters() =>
         _profileService?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;
+
+    /// <summary>#2450 — the name of each slot: the wheel's own, or the profile's for a slot that the wheel leaves unnamed. The
+    /// profile gets the wheel's names only a moment after the slots are known (the import), so it is not asked for the others.</summary>
+    internal static List<string> NamesOf(IReadOnlyList<FilterSlotDto> slots, IReadOnlyList<FilterInfo>? profileFilters) =>
+        slots.Select(s => !string.IsNullOrWhiteSpace(s.Name) ? s.Name : profileFilters?.FirstOrDefault(f => f.Position == s.Position)?.Name ?? string.Empty).ToList();
+
+    /// <summary>#2450 — the position of the filter that a plan asks for: by its name, else the position that the plan gives. Null:
+    /// the wheel has no such filter. Of two filters with the name, the one in the plan's position.</summary>
+    internal static short? PositionOf(FilterInfo asked, List<string> names) {
+        var inRange = asked.Position >= 0 && asked.Position < names.Count;
+        var named = string.IsNullOrWhiteSpace(asked.Name) ? -1 : names.IndexOf(asked.Name);
+        return named >= 0 && !(inRange && names[asked.Position] == asked.Name) ? (short)named
+            : inRange ? asked.Position : null;
+    }
 
     // Resolves a wheel position to its FilterInfo: the active profile's entry wins (it carries the
     // user-edited autofocus settings SwitchFilter round-trips), then the device slot name, then null

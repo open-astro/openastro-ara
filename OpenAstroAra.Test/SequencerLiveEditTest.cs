@@ -728,6 +728,9 @@ namespace OpenAstroAra.Test {
             profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
             var wheel = new Moq.Mock<IFilterWheelRole>();
             wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
+            wheel.Setup(w => w.ChangeFilter(Moq.It.Is<OpenAstroAra.Core.Model.Equipment.FilterInfo>(f => f.Name == "Ha"),
+                    Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<CancellationToken>()))
+                .Returns(Task.FromException(new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "The wheel has no Ha.")));
             var id = Guid.NewGuid();
             var rig = new ExposureRig(profile, wheel.Object);
             var (svc, store) = rig.Service(id, iterations: 1, after: root => {

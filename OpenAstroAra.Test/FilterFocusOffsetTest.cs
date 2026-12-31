@@ -244,6 +244,33 @@ namespace OpenAstroAra.Test {
             Assert.That(_moves, Is.EqualTo(lost ? [-60] : Array.Empty<int>()));
         }
 
+        /// <summary>#2450 — the wheel had confirmed R. It lost its power, came back on L, and an autofocus ran through L.</summary>
+        [Test]
+        public async Task A_wheel_that_came_back_on_another_filter_after_a_confirmed_change_starts_from_that_filter() {
+            var names = new[] { "L", "R" };
+            short slot = 0;
+            FakeFilterWheelDevice Plugged() => new() { PositionScript = () => slot, OnSetPosition = p => slot = p, FocusOffsets = [100, 40] };
+            using var first = Plugged();
+            using var second = Plugged();
+            var next = first;
+            using var wheel = new FilterWheelService(focusOffset: Offsets()) { DeviceFactory = _ => next, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            var device = new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false);
+            await wheel.ConnectAsync(new ConnectRequestDto(device), null, CancellationToken.None);
+            await WaitForAsync(() => wheel.GetInstalledFilter() == names[0], "no filter");
+            await wheel.ChangeFilter(new FilterInfo(names[1], 0, 1));
+            first.Answers = false;
+            await WaitForAsync(() => !wheel.GetReading().Connected, "not lost");
+            slot = 0;
+            next = second;
+            wheel.TryRecover(device);
+            await WaitForAsync(() => wheel.GetInstalledFilter() == names[0], "not back");
+            _moves.Clear();
+
+            await wheel.ChangeFilter(new FilterInfo(names[0], 0, 0));
+
+            Assert.That(_moves, Is.Empty);
+        }
+
         [Test]
         public async Task A_wheel_whose_previous_position_is_unknown_makes_no_move() {
             await using var wheel = new Wheel("-1", "[100,40,-20]", Offsets());

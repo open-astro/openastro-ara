@@ -56,6 +56,7 @@ namespace OpenAstroAra.Test {
 
             public string In { get; private set; } = "none";
             public int Changes { get; private set; }
+            public List<string> Names { get; } = ["L", "Ha"];
             public bool MayComeBack { get; set; } = true;
             /// <summary>Runs at the start of each change; it can throw, or lose the wheel.</summary>
             public Action? AtChange { get; set; }
@@ -97,6 +98,9 @@ namespace OpenAstroAra.Test {
                         throw new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, $"The filter did not change to {filter.Name}: the filter wheel is not connected.");
                     }
                 }
+                if (!Names.Contains(filter.Name)) {
+                    throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, $"The filter did not change to {filter.Name}: no such filter.");
+                }
                 In = filter.Name;
                 return Task.CompletedTask;
             }
@@ -133,7 +137,7 @@ namespace OpenAstroAra.Test {
             public PauseGate Gate { get; } = new();
             public SequenceRootContainer Root { get; }
             public Asked Trigger { get; } = new();
-            public HeadlessProfileService Profile { get; } = new();
+            public HeadlessProfileService Profile { get; }
             /// <summary>Runs after the last L frame: what happens to the wheel before the change to Ha.</summary>
             public Action? AfterL { get; init; }
             /// <summary>Runs at the end of each frame and each flat set.</summary>
@@ -143,7 +147,8 @@ namespace OpenAstroAra.Test {
             public string Frames { get { lock (_frames) { return string.Join(", ", _frames); } } }
             public string[] Said { get { lock (_said) { return [.. _said]; } } }
 
-            public Night(IFilterWheelRole wheel, Func<string> filterIn) {
+            public Night(IFilterWheelRole wheel, Func<string> filterIn, HeadlessProfileService? profile = null) {
+                Profile = profile ?? new HeadlessProfileService();
                 _filterIn = filterIn;
                 Root = new SequenceRootContainer { PauseGate = Gate };
                 Root.Add(Trigger);
@@ -178,11 +183,11 @@ namespace OpenAstroAra.Test {
                 }
             }
 
-            public SwitchFilter SwitchTo(string filter, short slot) {
+            public SwitchFilter SwitchTo(string filter, short slot, bool inProfile = true) {
                 var step = _factory.GetItem<SwitchFilter>();
                 step.Filter = new FilterInfo(filter, 0, slot);
-                if (slot >= 0) {
-                    Profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(step.Filter); // the profile has it, unless a test says no slot
+                if (inProfile) {
+                    Profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(step.Filter);
                 }
                 step.LostWheel = Wait;
                 return step;
@@ -316,13 +321,14 @@ namespace OpenAstroAra.Test {
             var wheel = new FakeWheel();
             var night = NightWith(wheel);
             night.Add("Ha", -1); // by its name only, as the flats of a night are written
+            wheel.Names.Remove("Ha");
 
             var run = night.Start();
             await night.PausedAsync(run);
             Assert.That(night.Frames, Is.EqualTo(LightsOfL));
-            Assert.That(night.Said[^1], Is.EqualTo("The filter did not change to Ha: the filter wheel has no such filter. Press Resume to try again"));
+            Assert.That(night.Said[^1], Is.EqualTo("The filter did not change to Ha: no such filter. Press Resume to try again"));
 
-            night.Profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("Ha", 0, 1));
+            wheel.Names.Add("Ha");
             night.Gate.Resume();
             await run.WaitAsync(Soon);
             Assert.That(night.Frames, Is.EqualTo(AllLights));
@@ -643,6 +649,55 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Gate.IsPauseRequested, Is.False, night.Said[^1]);
             await run.WaitAsync(Soon);
             Assert.That(night.Frames, Is.EqualTo(LightsOfL + ", R through R, R through R"));
+        }
+
+        /// <summary>After a start of the daemon the profile has no filters until the wheel has told them, a moment after it reads as connected.</summary>
+        [TestCase("R", (short)-1, "R")]
+        [TestCase("R", (short)1, "R")]
+        [TestCase("Ha", (short)-1, null)]
+        public async Task A_wheel_that_has_just_connected_tells_its_filters_first_and_only_a_filter_that_it_does_not_have_pauses_the_plan(string name, short position, string? gets) {
+            short slot = 0;
+            using var device = new FakeFilterWheelDevice { PositionScript = () => slot, OnSetPosition = p => slot = p, NamesFail = true };
+            var night = await ConnectedNightAsync(device);
+            night.Night.Root.Add(night.Night.SwitchTo(name, position, inProfile: false));
+            using var stop = new CancellationTokenSource();
+
+            var run = night.Night.Start(stop.Token);
+            await Task.Delay(150);
+            device.NamesFail = false;
+            await UntilAsync(() => night.Night.Gate.IsPauseRequested || run.IsCompleted, "the end");
+
+            Assert.That(night.Night.Gate.IsPauseRequested, Is.EqualTo(gets is null), night.Night.Said[^1]);
+            if (gets is null) {
+                Assert.That(night.Night.Said[^1], Is.EqualTo("The filter did not change to Ha: the filter wheel has 2 filters, and this is not one of them. Press Resume to try again"));
+            } else {
+                Assert.That(night.Wheel.GetInstalledFilter(), Is.EqualTo(gets));
+            }
+            await stop.CancelAsync();
+            await run.WaitAsync(Soon, CancellationToken.None);
+            night.Wheel.Dispose();
+        }
+
+        [Test]
+        public async Task A_filter_that_is_found_by_its_position_only_is_named_in_the_status_as_the_wheel_names_it() {
+            short slot = 0;
+            using var device = new FakeFilterWheelDevice { PositionScript = () => slot, OnSetPosition = p => slot = p };
+            var night = await ConnectedNightAsync(device);
+            night.Night.Root.Add(night.Night.SwitchTo("Ha", 1, inProfile: false));
+
+            await night.Night.Start().WaitAsync(Soon);
+
+            Assert.That(night.Wheel.GetInstalledFilter(), Is.EqualTo("R"));
+            Assert.That(night.Night.Said, Has.Some.EqualTo("Switching to the R filter: it is in the position that the plan gives for Ha"));
+            night.Wheel.Dispose();
+        }
+
+        private static async Task<(Night Night, FilterWheelService Wheel)> ConnectedNightAsync(FakeFilterWheelDevice device) {
+            var profile = new HeadlessProfileService();
+            var wheel = new FilterWheelService(profileService: profile) { DeviceFactory = _ => device, RefreshPeriod = TimeSpan.FromMilliseconds(50) };
+            await wheel.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false)), null, CancellationToken.None);
+            await UntilAsync(() => wheel.GetReading().Connected, "the wheel");
+            return (new Night(wheel, () => wheel.GetInstalledFilter() ?? "?", profile), wheel);
         }
     }
 }

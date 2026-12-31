@@ -358,7 +358,6 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
     public async Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(filter);
         var slots = RefreshSlots();
-        var target = (int)filter.Position;
         bool connected;
         lock (_gate) {
             connected = !_disposed && _state == EquipmentConnectionState.Connected;
@@ -366,9 +365,10 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         if (!connected) {
             throw FilterWheelService.NoFilterChange(filter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
         }
-        if (target < 0 || target >= slots.Count) {
+        if (FilterWheelService.PositionOf(filter, FilterWheelService.NamesOf(slots, profileFilters: null)) is not { } position) {
             throw FilterWheelService.NoSuchFilter(filter, slots.Count);
         }
+        int target = position;
         var name = NameAt(slots, target);
         RequestSwap(slots, target, notifyAgain: true); // a run stands still until it is answered
         while (true) {
