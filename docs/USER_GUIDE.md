@@ -287,6 +287,10 @@ The **Sequence** tab is where the night gets defined.
 
 - Build sequences in the tree editor: drag instructions from the catalog, reorder by drag,
   edit coordinates/filters inline, and **Validate** checks the plan against connected gear.
+- **Deep Sky Object block** — select the block to fill in its target: a name and the coordinates. A slew
+  or a **Center and Rotate** in the block goes to that target and says so. Change the coordinates of the
+  step to send it somewhere else. A block without a target never moves the mount: the step fails, the
+  message names the block, and the plan goes on after the block. RA 0h with Dec 0° counts as no target.
 - **Import from NINA** — existing NINA JSON sequences import with high fidelity (the common
   instruction set executes natively; anything unknown is shown and skipped safely). **Loop While Safe**
   and **Loop While Unsafe** follow your safety monitor: a monitor that is not connected, or cannot be

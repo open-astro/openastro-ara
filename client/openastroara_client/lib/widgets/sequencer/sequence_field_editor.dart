@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/sequence/block_target.dart';
 import '../../models/sequence/condition_catalog.dart';
 import '../../models/sequence/instruction_catalog.dart';
 import '../../models/sequence/loop_summary.dart';
@@ -27,6 +28,9 @@ import '../../state/equipment/switch_state.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/typed_number.dart';
+import 'block_target_editor.dart';
+import 'coordinates_editor.dart';
+import 'editor_fields.dart';
 import 'optimal_sub_advisor.dart';
 
 class SequenceFieldEditor extends ConsumerWidget {
@@ -67,6 +71,9 @@ class SequenceFieldEditor extends ConsumerWidget {
                 ?nodeAt(editor!.body, selectedPath.sublist(0, depth)),
             ],
           );
+
+    // The block whose target the go-to steps in it use.
+    final block = container ? null : deepSkyBlockAt(editor!.body, selectedPath);
 
     final children = <Widget>[
       // S9 — the title echoes the instruction's category hue (icon) and, for
@@ -113,13 +120,39 @@ class SequenceFieldEditor extends ConsumerWidget {
       ],
       const SizedBox(height: 12),
       if (container) ...[
-        _NameEditor(
+        NameEditor(
           // Fresh control when the selection changes (re-seeds initialValue).
           key: ValueKey('${selectedPath.join(".")}/__name'),
+          label: context.l10n.sequenceContainerName,
+          fieldKey: const Key('container_name'),
           name: node['Name'] is String ? node['Name'] as String : '',
           onChanged: (v) => notifier.setNodeField(selectedPath, 'Name', v),
         ),
         const SizedBox(height: 16),
+      ],
+      for (final field in editable)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: field.type == InstructionFieldType.coordinates && block != null
+              ? BlockStepTargetEditor(
+                  key: ValueKey('${selectedPath.join(".")}/${field.key}'),
+                  step: node,
+                  block: block,
+                  write: (fields, {typed = true}) =>
+                      notifier.setNodeFields(selectedPath, fields, typed: typed),
+                )
+              : _FieldControl(
+                  // Fresh control when the selection or field changes.
+                  key: ValueKey('${selectedPath.join(".")}/${field.key}'),
+                  field: field,
+                  value: node[field.key],
+                  node: node,
+                  enabled: field.enabledWhen?.call(node) ?? true,
+                  onChanged: (v) =>
+                      notifier.setNodeField(selectedPath, field.key, v),
+                ),
+        ),
+      if (container) ...[
         _ConditionsSection(
           containerPath: selectedPath,
           conditions: conditionsOf(node),
@@ -131,19 +164,6 @@ class SequenceFieldEditor extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
       ],
-      for (final field in editable)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: _FieldControl(
-            // Fresh control when the selection or field changes.
-            key: ValueKey('${selectedPath.join(".")}/${field.key}'),
-            field: field,
-            value: node[field.key],
-            node: node,
-            enabled: field.enabledWhen?.call(node) ?? true,
-            onChanged: (v) => notifier.setNodeField(selectedPath, field.key, v),
-          ),
-        ),
       // NEXTGEN §5 — the per-filter "Optimal Sub" advisor under a TakeExposure's
       // fields. It only ever writes a plain number into the standard
       // ExposureTime field, so the sequence stays NINA-round-trippable.
@@ -173,67 +193,6 @@ class SequenceFieldEditor extends ConsumerWidget {
 
     return ListView(padding: const EdgeInsets.all(12), children: children);
   }
-}
-
-/// A container's `Name` editor — a labelled free-text field. Commits every
-/// keystroke straight to the raw body's `Name` (an empty name is allowed — the
-/// tree falls back to the catalog label for it). Like [_NumField], it owns a
-/// controller and re-syncs in [didUpdateWidget] when [name] changes externally
-/// (e.g. a future undo/redo) so the displayed text can't lag the model. The
-/// path-based [Key] in the parent still gives a fresh editor per selection.
-class _NameEditor extends StatefulWidget {
-  const _NameEditor({super.key, required this.name, required this.onChanged});
-
-  final String name;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<_NameEditor> createState() => _NameEditorState();
-}
-
-class _NameEditorState extends State<_NameEditor> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.name,
-  );
-
-  @override
-  void didUpdateWidget(_NameEditor old) {
-    super.didUpdateWidget(old);
-    // Re-seed only on a genuine external change, and never clobber an identical
-    // value mid-edit (would move the caret): the guard on _controller.text keeps
-    // the user's own keystroke-driven updates untouched.
-    if (widget.name != old.name && _controller.text != widget.name) {
-      _controller.text = widget.name;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Text(
-        'Name',
-        style: TextStyle(color: AraColors.textSecondary, fontSize: 12),
-      ),
-      const SizedBox(height: 4),
-      TextField(
-        key: const Key('container_name'),
-        controller: _controller,
-        style: const TextStyle(color: AraColors.textPrimary, fontSize: 13),
-        decoration: const InputDecoration(
-          isDense: true,
-          border: OutlineInputBorder(),
-        ),
-        onChanged: widget.onChanged,
-      ),
-    ],
-  );
 }
 
 /// A container's loop-**Conditions** editor: a header with an "add" menu, then a
@@ -333,6 +292,7 @@ class _ConditionCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(sequenceEditorProvider.notifier);
+    final block = _blockWithTarget(ref, containerPath);
     final type = condition[r'$type'];
     final def = type is String ? conditionForType(type) : null;
     final name = type is String ? shortTypeName(type) : null;
@@ -391,6 +351,7 @@ class _ConditionCard extends ConsumerWidget {
                 ),
                 field: field,
                 value: condition[field.key],
+                block: block,
                 enabled: field.enabledWhen?.call(condition) ?? true,
                 onChanged: (v) => notifier.setConditionFieldOn(
                   containerPath,
@@ -500,6 +461,7 @@ class _TriggerCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(sequenceEditorProvider.notifier);
+    final block = _blockWithTarget(ref, containerPath);
     final type = trigger[r'$type'];
     final def = type is String ? triggerForType(type) : null;
     final label =
@@ -553,6 +515,7 @@ class _TriggerCard extends ConsumerWidget {
                 ),
                 field: field,
                 value: trigger[field.key],
+                block: block,
                 enabled: field.enabledWhen?.call(trigger) ?? true,
                 onChanged: (v) => notifier.setTriggerFieldOn(
                   containerPath,
@@ -568,6 +531,16 @@ class _TriggerCard extends ConsumerWidget {
   }
 }
 
+/// The block whose target the conditions and triggers of the container at [path]
+/// use; null where they use their own coordinates.
+Map<String, dynamic>? _blockWithTarget(WidgetRef ref, NodePath path) {
+  final body = ref.watch(sequenceEditorProvider)?.body;
+  final block = body == null ? null : deepSkyBlockAt(body, path);
+  return block == null || positionIn(blockTargetCoordinates(block)) == null
+      ? null
+      : block;
+}
+
 class _FieldControl extends StatelessWidget {
   const _FieldControl({
     super.key,
@@ -575,6 +548,7 @@ class _FieldControl extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.node,
+    this.block,
     this.enabled = true,
   });
 
@@ -585,6 +559,10 @@ class _FieldControl extends StatelessWidget {
   /// The node the field belongs to; the switch port picker reads its sibling
   /// `AlpacaDeviceNumber` from it.
   final Map<String, dynamic>? node;
+
+  /// The Deep Sky Object block that gives the field its coordinates; null: they
+  /// are its own.
+  final Map<String, dynamic>? block;
 
   /// When false the input widgets are truly disabled (`enabled: false` /
   /// `onChanged: null`), not just dimmed — so a greyed field can't be edited via
@@ -661,10 +639,10 @@ class _FieldControl extends StatelessWidget {
       case InstructionFieldType.number:
         if (field.min != null || field.max != null) {
           return _labelled(
-            _NumField(
+            NumField(
               // A non-num (missing/corrupt) stored value falls back to the lower
               // bound (or 0) so the control still renders; the model is corrected
-              // on the first edit (_NumField clamps + corrects the display).
+              // on the first edit (NumField clamps + corrects the display).
               value: value is num ? value as num : (field.min ?? 0),
               isInt: false,
               min: field.min,
@@ -712,13 +690,17 @@ class _FieldControl extends StatelessWidget {
         return _labelled(_binningEditor());
       case InstructionFieldType.coordinates:
         return _labelled(
-          _CoordinatesEditor(
-            fieldKey: field.key,
-            value: value,
-            enabled: enabled,
-            onChanged: onChanged,
-          ),
+          block != null
+              ? UsesBlockTarget(block: block!)
+              : CoordinatesEditor(
+                  fieldKey: field.key,
+                  value: value,
+                  enabled: enabled,
+                  onChanged: onChanged,
+                ),
         );
+      case InstructionFieldType.target:
+        return _labelled(BlockTargetEditor(value: value, onChanged: onChanged));
       case InstructionFieldType.waitLoopData:
         return _labelled(
           _WaitLoopDataEditor(
@@ -728,6 +710,7 @@ class _FieldControl extends StatelessWidget {
             // (AltitudeCondition → LessThan, AboveHorizon → GreaterThan) for a body
             // that arrives without one, rather than a fixed GreaterThan bias.
             fallbackComparator: _comparatorOf(field.defaultValue),
+            block: block,
             enabled: enabled,
             onChanged: onChanged,
           ),
@@ -787,7 +770,7 @@ class _FieldControl extends StatelessWidget {
       children: [
         SizedBox(
           width: 56,
-          child: _NumField(
+          child: NumField(
             // Scoped to the field so two binning fields couldn't collide.
             key: Key('${field.key}_x'),
             value: x,
@@ -802,7 +785,7 @@ class _FieldControl extends StatelessWidget {
         ),
         SizedBox(
           width: 56,
-          child: _NumField(
+          child: NumField(
             key: Key('${field.key}_y'),
             value: y,
             isInt: true,
@@ -846,7 +829,7 @@ class _FieldControl extends StatelessWidget {
 
   Widget _integerEditor(BuildContext context) {
     if (field.min != null || field.max != null) {
-      return _NumField(
+      return NumField(
         // Same defensive fallback as the number case above.
         value: value is num ? value as num : (field.min ?? 0),
         isInt: true,
@@ -1065,177 +1048,10 @@ class _FilterEditor extends ConsumerWidget {
   }
 }
 
-/// RA (H : M : S) / Dec (± D : M : S) editor over a nested `InputCoordinates`
-/// object. Each change rebuilds the whole map (preserving `$type`) and writes it
-/// back via [onChanged]. Components are range-clamped (RA h 0–23, d/m 0–59, Dec
-/// deg 0–90, seconds capped at 59.999 — the 3-decimal display precision,
-/// sub-arcsec); the int/double split matches the C# field types. ±90° forces the
-/// Dec minutes/seconds to 0. Field [Key]s are scoped by [fieldKey] so two
-/// coordinate editors on one panel (e.g. a slew and an altitude target) can't
-/// collide.
-class _CoordinatesEditor extends StatelessWidget {
-  const _CoordinatesEditor({
-    required this.fieldKey,
-    required this.value,
-    required this.onChanged,
-    this.enabled = true,
-  });
-
-  final String fieldKey;
-  final Object? value;
-  final ValueChanged<Map<String, dynamic>> onChanged;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = value is Map ? value as Map : const {};
-    final type = c[r'$type'] is String
-        ? c[r'$type'] as String
-        : defaultCoordinates[r'$type'];
-    int ri(String k) => c[k] is num ? (c[k] as num).toInt() : 0;
-    double rd(String k) => c[k] is num ? (c[k] as num).toDouble() : 0.0;
-    // NINA's shape: DecDegrees carries the sign, NegativeDec marks -0°xx′ too.
-    // Older client-written nodes carry an unsigned DecDegrees with the flag;
-    // both read, and every write goes out signed.
-    final neg = c['NegativeDec'] == true || ri('DecDegrees') < 0;
-    final decDegMagnitude = ri('DecDegrees').abs();
-    Map<String, dynamic> coord({
-      int? raH,
-      int? raM,
-      double? raS,
-      bool? negDec,
-      int? decD,
-      int? decM,
-      double? decS,
-    }) {
-      var dd = decD ?? decDegMagnitude;
-      var dm = decM ?? ri('DecMinutes');
-      var ds = decS ?? rd('DecSeconds');
-      final negative = negDec ?? neg;
-      // ±90° is the declination pole — minutes/seconds must be 0 there
-      // (90:30:00 is invalid). Enforce the cross-field boundary that the
-      // per-component clamps can't.
-      if (dd >= 90) {
-        dd = 90;
-        dm = 0;
-        ds = 0.0;
-      }
-      return <String, dynamic>{
-        r'$type': type,
-        'RAHours': raH ?? ri('RAHours'),
-        'RAMinutes': raM ?? ri('RAMinutes'),
-        'RASeconds': raS ?? rd('RASeconds'),
-        'NegativeDec': negative,
-        'DecDegrees': negative ? -dd : dd,
-        'DecMinutes': dm,
-        'DecSeconds': ds,
-      };
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _axisRow('RA', [
-          _NumField(
-            key: Key('${fieldKey}_ra_h'),
-            value: ri('RAHours'),
-            isInt: true,
-            min: 0,
-            max: 23,
-            enabled: enabled,
-            onChanged: (v) => onChanged(coord(raH: v.toInt())),
-          ),
-          _NumField(
-            key: Key('${fieldKey}_ra_m'),
-            value: ri('RAMinutes'),
-            isInt: true,
-            min: 0,
-            max: 59,
-            enabled: enabled,
-            onChanged: (v) => onChanged(coord(raM: v.toInt())),
-          ),
-          _NumField(
-            key: Key('${fieldKey}_ra_s'),
-            value: rd('RASeconds'),
-            isInt: false,
-            min: 0,
-            max: 59.999,
-            enabled: enabled,
-            onChanged: (v) => onChanged(coord(raS: v.toDouble())),
-          ),
-        ]),
-        const SizedBox(height: 6),
-        _axisRow('Dec', [
-          _SignToggle(
-            negative: neg,
-            onChanged: enabled ? (n) => onChanged(coord(negDec: n)) : null,
-          ),
-          _NumField(
-            key: Key('${fieldKey}_dec_d'),
-            value: decDegMagnitude,
-            isInt: true,
-            min: 0,
-            max: 90,
-            enabled: enabled,
-            onChanged: (v) => onChanged(coord(decD: v.toInt())),
-          ),
-          // At the ±90° pole, minutes/seconds must be 0 — disable them so the
-          // constraint is visible (rather than silently snapping back on edit).
-          _NumField(
-            key: Key('${fieldKey}_dec_m'),
-            value: ri('DecMinutes'),
-            isInt: true,
-            min: 0,
-            max: 59,
-            enabled: enabled && decDegMagnitude < 90,
-            onChanged: (v) => onChanged(coord(decM: v.toInt())),
-          ),
-          _NumField(
-            key: Key('${fieldKey}_dec_s'),
-            value: rd('DecSeconds'),
-            isInt: false,
-            min: 0,
-            max: 59.999,
-            enabled: enabled && decDegMagnitude < 90,
-            onChanged: (v) => onChanged(coord(decS: v.toDouble())),
-          ),
-        ]),
-      ],
-    );
-  }
-
-  static Widget _axisRow(String label, List<Widget> fields) => Row(
-    children: [
-      SizedBox(
-        width: 32,
-        child: Text(
-          label,
-          style: const TextStyle(color: AraColors.textSecondary, fontSize: 12),
-        ),
-      ),
-      // Scroll the H/M/S group horizontally so the (wider) Dec row with its
-      // sign toggle can't overflow a narrow side pane.
-      Expanded(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < fields.length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                SizedBox(width: 52, child: fields[i]),
-              ],
-            ],
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
 /// Composite editor over a nested `WaitLoopData` object (the altitude
 /// conditions' `Data`): a `Comparator` dropdown ([altitudeComparators]), a
 /// degrees `Offset` (signed — a horizon offset may be negative), and the target
-/// `Coordinates` (reusing [_CoordinatesEditor]). Any change rebuilds the whole
+/// `Coordinates` (reusing [CoordinatesEditor]). Any change rebuilds the whole
 /// `Data` map (preserving `$type` and the untouched fields) and writes it back
 /// via [onChanged]. Field [Key]s are scoped by [fieldKey].
 class _WaitLoopDataEditor extends StatelessWidget {
@@ -1244,6 +1060,7 @@ class _WaitLoopDataEditor extends StatelessWidget {
     required this.value,
     required this.fallbackComparator,
     required this.onChanged,
+    this.block,
     this.enabled = true,
   });
 
@@ -1254,6 +1071,9 @@ class _WaitLoopDataEditor extends StatelessWidget {
   /// own catalogued default (AltitudeCondition → LessThan/1, AboveHorizon →
   /// GreaterThan/3), so a body missing the key keeps the right loop direction.
   final int fallbackComparator;
+
+  /// [_FieldControl.block].
+  final Map<String, dynamic>? block;
   final ValueChanged<Map<String, dynamic>> onChanged;
   final bool enabled;
 
@@ -1331,7 +1151,7 @@ class _WaitLoopDataEditor extends StatelessWidget {
         // external state change; signed + clamped to the altitude domain (±90°:
         // a target altitude / horizon offset can't meaningfully exceed the
         // celestial pole), matching the bounds the other numeric fields set.
-        _NumField(
+        NumField(
           key: Key('${fieldKey}_offset'),
           value: offset,
           isInt: false,
@@ -1347,12 +1167,14 @@ class _WaitLoopDataEditor extends StatelessWidget {
           style: TextStyle(color: AraColors.textSecondary, fontSize: 12),
         ),
         const SizedBox(height: 4),
-        _CoordinatesEditor(
-          fieldKey: '${fieldKey}_coords',
-          value: coords,
-          enabled: enabled,
-          onChanged: (c) => onChanged(withData(newCoords: c)),
-        ),
+        block != null
+            ? UsesBlockTarget(block: block!)
+            : CoordinatesEditor(
+                fieldKey: '${fieldKey}_coords',
+                value: coords,
+                enabled: enabled,
+                onChanged: (c) => onChanged(withData(newCoords: c)),
+              ),
       ],
     );
   }
@@ -1362,7 +1184,7 @@ class _WaitLoopDataEditor extends StatelessWidget {
 /// Owns a controller and re-seeds it when [text] changes EXTERNALLY (Optimal
 /// Sub "Apply", undo/redo) — a bare `TextFormField(initialValue:)` only reads
 /// its value once, so the display could show 5.0 forever while the model held
-/// the applied 8.0. The mid-edit guard mirrors [_NameEditor]: an identical
+/// the applied 8.0. The mid-edit guard mirrors [NameEditor]: an identical
 /// value never re-seeds (would move the caret).
 class _ValueTextField extends StatefulWidget {
   const _ValueTextField({
@@ -1418,7 +1240,7 @@ class _ValueTextFieldState extends State<_ValueTextField> {
     // Numeric value fields accept only the characters of a number, '-' only
     // where their own keyboard has it. The free-text note field is exempt.
     final number = _numericFilter;
-    return _OnLeave(
+    return OnLeave(
       onLeave: () {
         final text = _controller.text;
         if (number != null &&
@@ -1461,24 +1283,6 @@ class _ValueTextFieldState extends State<_ValueTextField> {
   }
 }
 
-/// Runs [onLeave] when the field below loses the focus: a text that is no
-/// number then gives way to the value the plan holds.
-class _OnLeave extends StatelessWidget {
-  const _OnLeave({required this.onLeave, required this.child});
-  final VoidCallback onLeave;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onFocusChange: (focused) {
-      if (!focused) onLeave();
-    },
-    child: child,
-  );
-}
-
 class _Placeholder extends StatelessWidget {
   const _Placeholder(this.text);
   final String text;
@@ -1490,166 +1294,5 @@ class _Placeholder extends StatelessWidget {
       text,
       style: const TextStyle(color: AraColors.textSecondary, fontSize: 13),
     ),
-  );
-}
-
-/// A controlled non-negative numeric field (int or double) clamped to an
-/// optional `[min, max]`. A committed value is always in range: an out-of-range
-/// entry snaps to the bound AND the displayed text is corrected, so the field
-/// can never diverge from the model. An empty/partial entry is transient
-/// (mid-edit) and commits nothing until it parses.
-class _NumField extends StatefulWidget {
-  const _NumField({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    required this.isInt,
-    this.min,
-    this.max,
-    this.enabled = true,
-    this.signed = false,
-    this.thousands = false,
-  });
-  final num value;
-  final ValueChanged<num> onChanged;
-  final bool isInt;
-  final num? min;
-  final num? max;
-  final bool enabled;
-
-  /// Allow a leading minus (e.g. an altitude/horizon offset that may be
-  /// negative). Off by default — most fields are non-negative.
-  final bool signed;
-
-  /// [InstructionField.thousands].
-  final bool thousands;
-
-  @override
-  State<_NumField> createState() => _NumFieldState();
-}
-
-class _NumFieldState extends State<_NumField> {
-  late final TextEditingController _controller = TextEditingController(
-    text: _fmt(widget.value),
-  );
-
-  String _fmt(num v) {
-    // Display the in-range value (same clamp as on commit), so an out-of-range
-    // model value — e.g. a server-supplied 59.9995 — shows as 59.999, never a
-    // rounded-up 60. The model stays verbatim until the user actually edits.
-    final c = _clamp(v);
-    if (widget.isInt) return '${c.toInt()}';
-    final d = c.toDouble();
-    if (d == d.truncateToDouble()) return '${d.toInt()}';
-    // TRUNCATE (not round) to ≤3 decimals + strip trailing zeros: a float
-    // artifact like 30.300000000000004 shows 30.3, and an in-range 29.9995 shows
-    // 29.999 (rounding would flip it to '30' while the model still holds 29.9995).
-    // The 1e-9 nudge absorbs IEEE-754 representation noise (30.3 is stored as
-    // 30.29999…, so a bare floor would truncate to 30.299); it's far below the
-    // 3-decimal resolution, so a genuine 59.9995 still floors to 59.999.
-    final t = (d * 1000 + 1e-9).floorToDouble() / 1000;
-    if (t == t.truncateToDouble()) return '${t.toInt()}';
-    return t
-        .toStringAsFixed(3)
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
-  }
-
-  @override
-  void didUpdateWidget(_NumField old) {
-    super.didUpdateWidget(old);
-    // Text that already reads as the value stays as it was typed ("3,70").
-    if (widget.value != old.value &&
-        _read(_controller.text) != _clamp(widget.value)) {
-      _controller.text = _fmt(widget.value);
-    }
-  }
-
-  num? _read(String text) => widget.isInt
-      ? context.l10n.readWhole(text)
-      : context.l10n.readNumber(text, thousands: widget.thousands);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  num _clamp(num v) {
-    if (widget.min != null && v < widget.min!) return widget.min!;
-    if (widget.max != null && v > widget.max!) return widget.max!;
-    return v;
-  }
-
-  void _onChanged(String s) {
-    final v = _read(s);
-    if (v == null) return; // transient — keep the model, allow retyping
-    final clamped = _clamp(v);
-    if (clamped != v) {
-      final t = _fmt(clamped);
-      _controller.value = TextEditingValue(
-        text: t,
-        selection: TextSelection.collapsed(offset: t.length),
-      );
-    }
-    // Skip a no-op write (e.g. retyping the current value) to avoid a redundant
-    // setNodeField + rebuild.
-    if (clamped == widget.value) return;
-    widget.onChanged(clamped);
-  }
-
-  @override
-  Widget build(BuildContext context) => _OnLeave(
-    onLeave: () {
-      final text = _controller.text;
-      if (text.isNotEmpty && _read(text) == null) {
-        _controller.text = _fmt(widget.value);
-      }
-    },
-    child: TextField(
-      controller: _controller,
-      enabled: widget.enabled,
-      keyboardType: TextInputType.numberWithOptions(
-        decimal: !widget.isInt,
-        signed: widget.signed,
-      ),
-      inputFormatters: NumberInput.of(
-        decimal: !widget.isInt,
-        signed: widget.signed,
-      ),
-      style: const TextStyle(color: AraColors.textPrimary, fontSize: 13),
-      textAlign: TextAlign.center,
-      decoration: const InputDecoration(
-        isDense: true,
-        border: OutlineInputBorder(),
-        // The default horizontal padding ate ~24px of a 44px box and clipped
-        // two-digit values ("20" → "2("): compact padding + centered text.
-        contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
-      ),
-      onChanged: _onChanged,
-    ),
-  );
-}
-
-/// A compact `+ / −` toggle for the declination sign.
-class _SignToggle extends StatelessWidget {
-  const _SignToggle({required this.negative, required this.onChanged});
-  final bool negative;
-  // Nullable so a disabled coordinates editor can grey + block the toggle.
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) => OutlinedButton(
-    onPressed: onChanged == null ? null : () => onChanged!(!negative),
-    style: OutlinedButton.styleFrom(
-      padding: EdgeInsets.zero,
-      // shrinkWrap drops the default ~48px of hidden touch padding that would
-      // overlap the adjacent field; the explicit 36² minimum keeps it large
-      // enough to tap reliably while staying inside its 44px row slot.
-      minimumSize: const Size(36, 36),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      foregroundColor: AraColors.textPrimary,
-    ),
-    child: Text(negative ? '−' : '+', style: const TextStyle(fontSize: 16)),
   );
 }

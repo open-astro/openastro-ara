@@ -17781,6 +17781,54 @@ abstract class AppLocalizations {
   /// **'Loop While Unsafe'**
   String get sequenceLoopWhileUnsafe;
 
+  /// Sequence editor: the label of the field with the name of a set or a block of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get sequenceContainerName;
+
+  /// Sequence editor, a Deep Sky Object block: the label of the field with the name of its target
+  ///
+  /// In en, this message translates to:
+  /// **'Target name'**
+  String get sequenceBlockTargetName;
+
+  /// Sequence editor, a Deep Sky Object block: a warning under its target while the coordinates are empty
+  ///
+  /// In en, this message translates to:
+  /// **'No target yet. A step that goes to the target of this block fails until you fill in the coordinates.'**
+  String get sequenceBlockHasNoTarget;
+
+  /// Sequence editor, a slew or a centering step in a Deep Sky Object block: a note under its coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'Goes to the target of this block, {name}. Change the coordinates to send it somewhere else.'**
+  String sequenceStepGoesToBlockTarget(String name);
+
+  /// Sequence editor, a slew or a centering step in a Deep Sky Object block without a target: a warning under its coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'This block has no target, so this step fails. Fill in the target of the block, or coordinates here.'**
+  String get sequenceStepBlockHasNoTarget;
+
+  /// Sequence editor, a slew or a centering step in a Deep Sky Object block: a note under its coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'Goes to its own coordinates, not to the target of this block.'**
+  String get sequenceStepHasOwnCoordinates;
+
+  /// Sequence editor, a slew or a centering step with its own coordinates: the button that sends it to the target of its block
+  ///
+  /// In en, this message translates to:
+  /// **'Go to {name} instead'**
+  String sequenceStepUseBlockTarget(String name);
+
+  /// Sequence editor, a loop condition or a trigger in a Deep Sky Object block: stands in place of its coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the target of this block, {name}.'**
+  String sequenceUsesBlockTarget(String name);
+
   /// Sequencer, Import NINA: the button that uploads after the warnings
   ///
   /// In en, this message translates to:

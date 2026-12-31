@@ -9,9 +9,6 @@ import 'package:material_ui/material_ui.dart' show IconData, Icons;
 import 'instruction_catalog.dart';
 import 'nina_dom.dart';
 
-const _deepSkyObjectContainerType =
-    'OpenAstroAra.Sequencer.Container.DeepSkyObjectContainer, OpenAstroAra.Sequencer';
-
 /// The label to show for [node]: a container's user-given `Name` first (so
 /// "Ha x20" shows, not the generic "Sequential Instruction Set" catalog label),
 /// then the catalog instruction label when known, else the short `$type`.
@@ -20,11 +17,13 @@ String nodeLabel(Map<String, dynamic> node) {
   // A container is user-named — its own Name wins over the catalog label.
   if (isContainer(node)) {
     final name = node['Name'];
-    if (name is String && name.isNotEmpty) return name;
+    final def = type is String ? instructionForType(type) : null;
+    if (name is String && name.isNotEmpty && name != def?.label) return name;
     // §38 — a Deep Sky Object container is identified by its target, not a user-given Name
-    // (NINA often leaves Name empty). Prefer the target name so imported plans read by target.
+    // (NINA often leaves Name empty, and a new block has its catalog label). Prefer the target
+    // name so a plan reads by target.
     // Gated on the DSO type so another container that happens to carry a 'Target' isn't relabelled.
-    if (type == _deepSkyObjectContainerType) {
+    if (type == deepSkyObjectContainerType) {
       final target = node['Target'];
       if (target is Map) {
         final targetName = target['TargetName'];
