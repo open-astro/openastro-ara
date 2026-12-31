@@ -115,6 +115,7 @@ namespace OpenAstroAra.Test {
             /// <summary>Starts a plan that waits a second and then takes a light, on its own or in a parallel block.</summary>
             public async Task StartAsync(bool parallel = false) {
                 var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M 31" };
+                target.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByHours(0.7123), Angle.ByDegree(41.269), Epoch.J2000));
                 target.Items.Add(new WaitForTimeSpan { Time = 1 });
                 if (parallel) {
                     var block = new ParallelContainer();
