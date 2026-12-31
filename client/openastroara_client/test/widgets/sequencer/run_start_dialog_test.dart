@@ -485,6 +485,59 @@ void main() {
     expect(_steps(rig.stored), _steps(_plan()));
   });
 
+  group('between midnight and sunrise', () {
+    // Solar midnight is near 00:00 of the clock here, in each time zone.
+    final now = DateTime(2026, 9, 26, 2);
+    final site = TestSiteSettings(latitudeDeg: 35, longitudeDeg: now.timeZoneOffset.inMinutes / 4);
+    Map<String, dynamic> waitFor(int day, int hour) => scheduleRunBody(_plan(), DateTime(2026, 9, day, hour),
+        now: DateTime(2026, 9, 25, 18), daemonUtcOffsetMinutes: 0);
+
+    testWidgets('a wait for later in the night comes chosen, and Now takes it out', (tester) async {
+      expect(scheduleAllowed(site, now.toUtc()), isFalse);
+      final plan = waitFor(26, 4);
+      await pressRun(tester, now: now, site: site, plan: plan);
+      await answer(tester, 'Start at 04:00');
+      expect(_steps(rig.stored), _steps(plan));
+      await pressRun(tester, now: now, site: site, plan: plan);
+      await tester.tap(find.text('Now'));
+      await tester.pump();
+      expect(find.text("The sequence's own wait until 04:00 is taken out."), findsOneWidget);
+      await answer(tester, 'Start run');
+      expect(_steps(rig.stored), _steps(_plan()));
+    });
+
+    testWidgets('a wait for later in the night can be changed to another hour', (tester) async {
+      final plan = waitFor(26, 4);
+      await pressRun(tester, now: now, site: site, plan: plan);
+      await tester.tap(find.text('Pick a time'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '5');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await answer(tester, 'Start at 05:00');
+      final wait = childrenOf(rig.stored).lastWhere((s) => '${s[r'$type']}'.contains('WaitForTime'));
+      final was = childrenOf(plan).lastWhere((s) => '${s[r'$type']}'.contains('WaitForTime'));
+      expect(wait['Hours'], ((was['Hours'] as int) + 1) % 24);
+    });
+
+    testWidgets('a wait for the next evening is Now', (tester) async {
+      await pressRun(tester, now: now, site: site, plan: waitFor(25, 20));
+      expect(find.text("The sequence's own wait until 20:00 is taken out."), findsOneWidget);
+      await answer(tester, 'Start run');
+      expect(_steps(rig.stored), _steps(_plan()));
+    });
+  });
+
+  testWidgets('a wait of a morning hour that has just passed is Now', (tester) async {
+    final plan = scheduleRunBody(_plan(), DateTime(2026, 9, 25, 9),
+        now: DateTime(2026, 9, 25, 8), daemonUtcOffsetMinutes: 0);
+    await pressRun(tester, now: DateTime(2026, 9, 25, 10), site: const TestSiteSettings(), plan: plan);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored), _steps(_plan()));
+  });
+
   testWidgets("starting now says that the plan's own wait goes", (tester) async {
     // 21:00, asked at 22:30: that hour is tomorrow's.
     final now = DateTime(2026, 9, 25, 22, 30);

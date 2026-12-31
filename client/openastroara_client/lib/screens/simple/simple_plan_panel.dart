@@ -1873,7 +1873,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             : startAt != null && !imaging
             ? context.l10n.planStartAt(_hhmm(startAt))
             : run.sequenceId != null
-            ? context.l10n.planStartNow
+            ? darkNotKnown && !imaging
+                  ? context.l10n.planStartAtDark
+                  : context.l10n.planStartNow
             : context.l10n.planCreateAndStart,
       ),
     );

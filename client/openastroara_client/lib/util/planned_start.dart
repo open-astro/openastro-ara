@@ -13,9 +13,9 @@ DateTime dawnAfter(SiteSettings? site, DateTime t) {
 }
 
 /// The start hour in the [body] of a plan, which holds an hour and no date. Of
-/// a run that [began], the next one from then. Of a plan not started: the next
-/// one up to the morning after the coming night, else the last one, which has
-/// passed. Simple Mode's list and Standard's Run read it alike (#2501).
+/// a run that [began], the next one from then. Of a plan not started: the
+/// last one, which has passed, when that is less than 3 hours ago or the next one
+/// comes later than the morning after the coming night; else the next one. Simple Mode's list and Standard's Run read it alike (#2501).
 // shortcut: an hour of tomorrow evening, picked tonight, reads as passed on
 // another device; the wait would have to hold its date.
 DateTime? plannedStartOf(
@@ -32,8 +32,8 @@ DateTime? plannedStartOf(
     daemonUtcOffsetMinutes: daemonUtcOffsetMinutes,
   );
   if (next == null || began != null) return next;
+  final last = DateTime(next.year, next.month, next.day - 1, next.hour, next.minute);
   final morning = dawnAfter(site, now).add(const Duration(hours: 6));
-  return next.isAfter(morning)
-      ? DateTime(next.year, next.month, next.day - 1, next.hour, next.minute)
-      : next;
+  final justPassed = now.difference(last) < const Duration(hours: 3);
+  return justPassed || next.isAfter(morning) ? last : next;
 }

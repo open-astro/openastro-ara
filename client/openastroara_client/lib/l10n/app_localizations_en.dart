@@ -2719,6 +2719,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planStartNow => 'Start now';
 
   @override
+  String get planStartAtDark => 'Start at dark';
+
+  @override
+  String get planStoppedMeanwhile =>
+      'Not started: Emergency Stop was pressed. Check the mount, then start again.';
+
+  @override
   String get planCreateAndStart => 'Create and start';
 
   @override

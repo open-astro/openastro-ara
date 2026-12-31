@@ -769,6 +769,8 @@
   "planStarting": "Iniciando…",
   "planStartAt": "Começar às {time}",
   "planStartNow": "Começar agora",
+  "planStartAtDark": "Começar ao escurecer",
+  "planStoppedMeanwhile": "Não começou: a Parada de emergência foi pressionada. Verifique a montagem e comece de novo.",
   "planCreateAndStart": "Criar e começar",
   "planTargetRemoved": "{name} removido",
   "planUndo": "Desfazer",

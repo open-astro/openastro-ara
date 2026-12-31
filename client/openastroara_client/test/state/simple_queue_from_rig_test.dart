@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
@@ -1037,6 +1038,45 @@ void main() {
         expect(await list(tablet).start(), isTrue);
         expect(waits(), isEmpty);
       });
+
+      test('a morning hour that has just passed is now, also after a read of the rig', () async {
+        at(16, 9);
+        list(phone).pickStart(DateTime(2026, 12, 16, 10));
+        await _queue(phone, _m31, _oiii);
+        expect(waits(), ['9:45', '10:0']);
+        at(16, 10, 5);
+        await _open(phone);
+        await _open(tablet);
+        for (final c in [phone, tablet]) {
+          c.invalidate(simpleStartHourProvider);
+          expect(shown(c), isNull);
+        }
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      for (final (name, queued, press) in <(String, bool, Future<Object?> Function())>[
+        ('Start', true, () => list(phone).start()),
+        ('Create and start', true, () {
+          phone.read(planetariumSelectionProvider.notifier).set(_m42);
+          phone.read(simpleRunPlanProvider.notifier).load(_oiii);
+          return list(phone).createAndStart();
+        }),
+        ('the start of calibration frames', false, () => list(phone).runCalibration(calibrationBlock())),
+      ]) {
+        test('an Emergency Stop during $name: nothing starts, and a message says why', () async {
+          if (queued) await _queue(phone, _m31, _oiii);
+          rig.whileReading = () {
+            rig.whileReading = null;
+            phone.read(localEmergencyStopProvider.notifier).pressed();
+          };
+          expect(await press(), anyOf(isFalse, isNull));
+          expect(rig.whileReading, isNull);
+          expect(rig.starts, isEmpty);
+          expect(phone.read(simpleMessagesProvider).single.title, startsWith('Not started: Emergency Stop'));
+          expect(await list(phone).start(), isTrue, reason: 'a new press starts it');
+        });
+      }
 
       test('a refused "Start the queue now?" leaves the hour as it was', () async {
         list(phone).pickStart(nine);

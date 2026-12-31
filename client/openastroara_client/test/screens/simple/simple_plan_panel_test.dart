@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'dart:convert';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
 import 'package:openastroara/models/guider_status.dart';
@@ -2370,6 +2371,7 @@ void main() {
         expect(find.text('hint: $unknown'), findsOneWidget);
         expect(find.text('Starts now'), findsNothing);
         await tap(tester, 'simple-run-queue');
+        expect(go(tester), 'Start at dark');
         await tap(tester, 'simple-shutter');
         expect(seq.calls.where((call) => call.startsWith('start ')), isEmpty);
         expect(c.read(simpleMessagesProvider).single.title, unknown);
@@ -2379,6 +2381,7 @@ void main() {
         await tap(tester, 'simple-run-start-now');
         expect(segment('now').selected, isTrue);
         expect(find.text('hint: Tap the shutter to start the plan'), findsOneWidget);
+        expect(go(tester), 'Start now');
         await tap(tester, 'simple-shutter');
         expect(seq.calls.last, 'start seq-1');
         expect(waits(seq), isEmpty);
@@ -2813,6 +2816,30 @@ void main() {
     expect(seq.startError, isNull);
     expect(seq.calls.where((x) => x.startsWith('start ')), hasLength(1),
         reason: 'the second start went');
+  });
+
+  testWidgets('an Emergency Stop at "Is the mount at Home?": a yes starts nothing', (tester) async {
+    final seq = _Seq()
+      ..startErrorOnce = true
+      ..startError = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+          'reason': 'mount-position-unverified',
+          'position_unverified_reason': 'at_home_on_connect',
+          'detail': 'Mount position unverified.',
+        }),
+      );
+    final c = await _pump(tester, seq,
+        SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
+    c.read(simpleRunProvider.notifier).askHome = (e) async {
+      c.read(localEmergencyStopProvider.notifier).pressed();
+      return true;
+    };
+    await tester.tap(find.byKey(const Key('simple-run-start')));
+    await tester.pumpAndSettle();
+    expect(seq.startError, isNull, reason: 'the first start was refused');
+    expect(seq.calls.where((x) => x.startsWith('start ')), isEmpty);
+    expect(c.read(simpleMessagesProvider).single.title, startsWith('Not started: Emergency Stop'));
   });
 
   const failedStep = 'A step failed in M31: Mount position unverified: '

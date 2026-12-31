@@ -4668,6 +4668,18 @@ abstract class AppLocalizations {
   /// **'Start now'**
   String get planStartNow;
 
+  /// Plan sheet start button when a queue exists and the hour of dark is not known yet
+  ///
+  /// In en, this message translates to:
+  /// **'Start at dark'**
+  String get planStartAtDark;
+
+  /// Simple Mode: Emergency Stop was pressed on this device while the plan was being started
+  ///
+  /// In en, this message translates to:
+  /// **'Not started: Emergency Stop was pressed. Check the mount, then start again.'**
+  String get planStoppedMeanwhile;
+
   /// Plan sheet start button: create the plan and start it
   ///
   /// In en, this message translates to:

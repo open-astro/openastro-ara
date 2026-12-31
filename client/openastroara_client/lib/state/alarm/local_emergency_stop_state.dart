@@ -23,6 +23,12 @@ final localEmergencyStopProvider =
       LocalEmergencyStopNotifier.new,
     );
 
+/// Emergency Stop was pressed here while a start was on its way: it starts
+/// nothing.
+class StoppedMeanwhile implements Exception {
+  const StoppedMeanwhile();
+}
+
 /// A stop is on its way: one at a time, whichever control sent it.
 class EmergencyStopInFlight extends Notifier<bool> {
   @override

@@ -169,10 +169,12 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
         site != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0);
     final now = ref.read(clockProvider)();
     final dark = darkStart(site, now.toUtc())?.toLocal();
-    // As Simple Mode: no later start while the night ends.
+    // As Simple Mode: no later start while the night ends, but an hour that the
+    // plan has and that is still to come stays.
     final canSchedule = scheduleAllowed(site, now.toUtc());
 
-    final when = !canSchedule || (_when == _When.dark && dark == null)
+    final when = (!canSchedule && _picked == null) ||
+            (_when == _When.dark && dark == null)
         ? _When.now
         : _when;
     final at = switch (when) {
@@ -252,7 +254,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.runStartAtDark(_hhmm(dark))),
                     ),
-                  if (canSchedule)
+                  if (canSchedule || _picked != null)
                     RadioListTile<_When>(
                       value: _When.time,
                       contentPadding: EdgeInsets.zero,

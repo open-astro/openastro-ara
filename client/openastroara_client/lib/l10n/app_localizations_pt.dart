@@ -2719,6 +2719,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planStartNow => 'Start now';
 
   @override
+  String get planStartAtDark => 'Start at dark';
+
+  @override
+  String get planStoppedMeanwhile =>
+      'Not started: Emergency Stop was pressed. Check the mount, then start again.';
+
+  @override
   String get planCreateAndStart => 'Create and start';
 
   @override
@@ -17971,6 +17978,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planStartNow => 'Começar agora';
+
+  @override
+  String get planStartAtDark => 'Começar ao escurecer';
+
+  @override
+  String get planStoppedMeanwhile =>
+      'Não começou: a Parada de emergência foi pressionada. Verifique a montagem e comece de novo.';
 
   @override
   String get planCreateAndStart => 'Criar e começar';

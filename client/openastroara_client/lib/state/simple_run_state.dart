@@ -50,6 +50,7 @@ import '../services/tonight_sky_api.dart' show TonightFilterAdvice;
 import '../util/mosaic_geometry.dart' show MosaicGridX;
 import '../util/session_planner.dart' show SessionOverheads, SessionPlanTarget;
 import '../l10n/l10n.dart';
+import 'alarm/local_emergency_stop_state.dart';
 import 'app_locale_state.dart';
 import '../util/dedupe_catalog.dart' show separationArcmin;
 import '../util/friendly_error.dart';
@@ -2009,6 +2010,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<String?> runCalibration(Map<String, dynamic> block) async {
     final api = ref.read(sequenceApiProvider);
     if (api == null || state.busy) return null;
+    final stop = _lastStop;
     // What the queue's own run says: the one open here can be another plan's
     // (#1185), and the queue can have ended while that one was.
     final queue = state.sequenceId;
@@ -2037,7 +2039,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           targets: [_calibrationTarget(time)],
         );
         // Calibration frames do not depend on the clock: no #1945 question.
-        return await _start(null) ? id : null;
+        return await _start(null, stop) ? id : null;
       } catch (e) {
         _fail(_why(e, (l) => l.calibrationActionShoot), undo: const SimpleRun());
         return null;
@@ -2068,7 +2070,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
               SimpleMessageAction(l.calibrationNotNow, () {}),
               SimpleMessageAction(
                 l.calibrationStartQueueNow,
-                () => _askClock(() => _startQueue(atOnce: true), wait: false),
+                () => _askClock(() => _startQueue(_lastStop, atOnce: true), wait: false),
               ),
             ],
           );
@@ -2171,14 +2173,16 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// queue, Start now: the target goes first. The run starts at once but waits
   /// on the rig for the start hour (cooling 15 min before).
   Future<bool> createAndStart() async {
+    final stop = _lastStop;
     if (!await create(first: state.sequenceId != null)) return false;
     // Waits for the #1945 answer: the sheet closes only on a real start.
-    return _askClock(_startQueue);
+    return _askClock(() => _startQueue(stop));
   }
 
   /// Starts the queue as it stands (Preflight's last Done). False while the
   /// #1945 clock question is open; Start anyway starts it.
-  Future<bool> startQueue() => _askClock(_startQueue, wait: false);
+  Future<bool> startQueue() =>
+      _askClock(() => _startQueue(_lastStop), wait: false);
 
   /// The question open on a wrong rig clock, and its pill.
   Completer<bool>? _clockAsk;
@@ -2224,7 +2228,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// At the start hour, or [atOnce]. A start that fails changes nothing about
   /// the hour: what it took out of the list on the rig is a pick again.
-  Future<bool> _startQueue({bool atOnce = false}) async {
+  Future<bool> _startQueue(DateTime? stop, {bool atOnce = false}) async {
     // An edit or reorder still on its way: _op would skip the start quietly
     // and this would report success (review of #1486).
     if (state.busy) {
@@ -2249,7 +2253,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         return false;
       }
     }
-    final ok = await _start(atOnce ? null : when.at);
+    final ok = await _start(atOnce ? null : when.at, stop);
     if (!ok && when is! SimpleDarkNotKnown && _startsWhen() != when) {
       pickStart(when.at);
     }
@@ -2264,14 +2268,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The shutter's actions, and the sheet's Start with no target picked.
   /// Starting asks first on a wrong rig clock (#1945) and settles the dawn
   /// stop.
-  Future<bool> start() => _askClock(_startQueue);
+  Future<bool> start() => _askClock(() => _startQueue(_lastStop));
 
-  Future<bool> _start(DateTime? startAt) async {
+  DateTime? get _lastStop => ref.read(localEmergencyStopProvider);
+
+  /// Starts nothing when Emergency Stop was pressed here after [stop].
+  Future<bool> _start(DateTime? startAt, DateTime? stop) async {
     if (!await _settlePlan(startAt)) return false;
     return _op(
       (api, id) async {
         // A rig from before #1185 starts the list beside the plan that runs.
         if (await _planInTheWay(api, id) case final refusal?) throw refusal;
+        if (_lastStop != stop) throw const StoppedMeanwhile();
         return api.start(id);
       },
       (l) => l.planActionStart,
@@ -2524,6 +2532,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
     if (e is RunEndingException) return l.planRunEnding;
+    if (e is StoppedMeanwhile) return l.planStoppedMeanwhile;
     return friendlyError(l, e, action: action(l));
   }
 }

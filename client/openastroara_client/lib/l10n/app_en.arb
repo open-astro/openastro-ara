@@ -3321,6 +3321,14 @@
   "@planStartNow": {
     "description": "Plan sheet start button when a queue exists: start this target now"
   },
+  "planStartAtDark": "Start at dark",
+  "@planStartAtDark": {
+    "description": "Plan sheet start button when a queue exists and the hour of dark is not known yet"
+  },
+  "planStoppedMeanwhile": "Not started: Emergency Stop was pressed. Check the mount, then start again.",
+  "@planStoppedMeanwhile": {
+    "description": "Simple Mode: Emergency Stop was pressed on this device while the plan was being started"
+  },
   "planCreateAndStart": "Create and start",
   "@planCreateAndStart": {
     "description": "Plan sheet start button: create the plan and start it"
