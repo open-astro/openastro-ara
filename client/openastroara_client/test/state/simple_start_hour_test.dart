@@ -24,6 +24,8 @@ void main() {
     ('a read of the same hour keeps its day', SimpleStartHour(onRig: at(17, 21)).readBack(nine, noon), at(17, 21), null),
     ('a read of another hour ends the pick', onRig.picked(null, noon).readBack(eleven, noon), eleven, null),
     ('a read of no hour ends the pick', onRig.picked(eleven, noon).readBack(null, noon), null, null),
+    ('the hour on the rig goes on to the next list as its pick', onRig.forNextList(), null, (at: nine, made: nine)),
+    ('a pick goes on to the next list', onRig.picked(null, noon).forNextList(), null, (at: null, made: noon)),
     ('a start ends the pick', onRig.picked(null, noon).started(), nine, null),
   ]) {
     test('start hour, what changes it: $name', () => expect((got.onRig, got.pick), (rig, pick)));

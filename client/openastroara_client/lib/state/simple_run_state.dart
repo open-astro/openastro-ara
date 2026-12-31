@@ -53,6 +53,7 @@ import '../l10n/l10n.dart';
 import 'app_locale_state.dart';
 import '../util/dedupe_catalog.dart' show separationArcmin;
 import '../util/friendly_error.dart';
+import '../util/planned_start.dart';
 import '../util/sky_tonight.dart'
     show
         darkStart,
@@ -1115,7 +1116,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final shown = same ? before.start : const SimpleStartHour();
       final hour = runs && waitsFrom == null
           ? shown.onRig
-          : simpleListHour(
+          : plannedStartOf(
               body,
               site: site,
               now: now.toLocal(),
@@ -1342,7 +1343,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
     if (simpleListOver(run) && state.sequenceId == id && !state.busy) {
-      state = SimpleRun(start: SimpleStartHour(pick: state.start.pick));
+      state = SimpleRun(start: state.start.forNextList());
     }
     return true;
   }
@@ -2237,12 +2238,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
     var when = _startsWhen();
-    if (when is SimpleDarkNotKnown && !atOnce) {
+    // The dawn stop needs the site too, whatever the hour.
+    if (ref.read(siteSettingsProvider).value == null) {
       state = state.copyWith(busy: true);
       await ref.read(siteSettingsProvider.notifier).rigCopy();
       state = state.copyWith(busy: false);
       when = _startsWhen();
-      if (when is SimpleDarkNotKnown) {
+      if (when is SimpleDarkNotKnown && !atOnce) {
         _fail(l10nFor(ref.read(appLocaleProvider)).planDarkNotKnown);
         return false;
       }

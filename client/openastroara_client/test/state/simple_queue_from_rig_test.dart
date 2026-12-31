@@ -932,6 +932,54 @@ void main() {
         expect((run.started, run.start.pick), (true, null));
       });
 
+      test('a list made after one that was stopped keeps the hour that the sheet shows', () async {
+        at(16, 16);
+        list(phone).pickStart(nine);
+        await _queue(phone, _m31, _oiii);
+        expect(await list(phone).start(), isTrue);
+        at(16, 16, 30);
+        rig.runs['seq-1'] = SequenceRunState.stopped;
+        // Another finished plan is the open one: this app shows the list as ready.
+        rig.bodies['other'] = const {};
+        rig.runs['other'] = SequenceRunState.completed;
+        phone.read(selectedSequenceIdProvider.notifier).select('other');
+        await pumpEventQueue();
+        expect(phone.read(simpleStartHourProvider(true)).at, nine);
+        phone.read(planetariumSelectionProvider.notifier).set(_m42);
+        phone.read(simpleRunPlanProvider.notifier).load(_oiii);
+        expect(await list(phone).createAndStart(), isTrue);
+        final made = rig.bodies[phone.read(simpleRunProvider).sequenceId!]!;
+        expect(
+          [
+            for (final c in childrenOf(made))
+              if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+          ],
+          ['20:45', '21:0'],
+        );
+      });
+
+      test('a start whose site was not in loads it first, so the plan keeps its stop at dawn', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        final stop = dawnStopOf(rig.bodies['seq-1']!);
+        expect(stop, isNotNull);
+        final profile = FakeSectionRig({
+          'site': {
+            ...rigDefaults['site']!,
+            'latitude_deg': site.latitudeDeg,
+            'longitude_deg': site.longitudeDeg,
+          },
+        })..failGet.add('site');
+        final c = _device(rig, profile: profile.api());
+        await _open(c);
+        c.read(siteSettingsProvider);
+        await pumpEventQueue();
+        profile.failGet.clear(); // the rig answers again
+        expect(await list(c).start(), isTrue);
+        expect(dawnStopOf(rig.bodies['seq-1']!), stop);
+        expect(waits(), contains(hm(darkOf(16))));
+      });
+
       test('a failed start does not count an hour as written', () async {
         await _queue(phone, _m31, _oiii);
         list(phone).pickStart(nine);

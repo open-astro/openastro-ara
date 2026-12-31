@@ -465,6 +465,26 @@ void main() {
     expect(rig.calls, ['start']);
   });
 
+  testWidgets('a wait after midnight comes chosen in the afternoon before, as in Simple Mode', (tester) async {
+    final now = DateTime(2026, 9, 25, 15);
+    final at = DateTime(2026, 9, 26, 4);
+    await pressRun(tester, now: now, site: const TestSiteSettings(),
+        plan: scheduleRunBody(_plan(), at, now: now, daemonUtcOffsetMinutes: 0));
+    final waits = _steps(rig.stored);
+    await answer(tester, 'Start at 04:00');
+    expect(_steps(rig.stored), waits);
+    expect(rig.calls, ['start']);
+  });
+
+  testWidgets('a wait of last evening has passed after midnight too, as in Simple Mode', (tester) async {
+    final plan = scheduleRunBody(_plan(), DateTime(2026, 9, 25, 21),
+        now: DateTime(2026, 9, 25, 18), daemonUtcOffsetMinutes: 0);
+    await pressRun(tester, now: DateTime(2026, 9, 26, 2), site: const TestSiteSettings(), plan: plan);
+    expect(find.text("The sequence's own wait until 21:00 is taken out."), findsOneWidget);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored), _steps(_plan()));
+  });
+
   testWidgets("starting now says that the plan's own wait goes", (tester) async {
     // 21:00, asked at 22:30: that hour is tomorrow's.
     final now = DateTime(2026, 9, 25, 22, 30);

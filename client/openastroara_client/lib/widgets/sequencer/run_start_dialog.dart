@@ -14,6 +14,7 @@ import '../../state/settings/site_settings_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../../state/turns_by_hand_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/planned_start.dart';
 import '../../util/sky_tonight.dart';
 
 /// What the run's start dialog was answered with.
@@ -105,24 +106,17 @@ class RunStartDialog extends ConsumerStatefulWidget {
 }
 
 class _RunStartDialogState extends ConsumerState<RunStartDialog> {
-  /// The next time the clock shows the hour the plan already waits for.
-  late final DateTime? _planned = scheduledStartOf(
+  /// The hour the plan already waits for, as Simple Mode reads it.
+  late final DateTime? _planned = plannedStartOf(
     widget.body,
+    site: ref.read(siteSettingsProvider.notifier).saved,
     now: ref.read(clockProvider)(),
-    within: const Duration(days: 1),
     daemonUtcOffsetMinutes: widget.daemonUtcOffsetMinutes,
   );
 
-  /// That time when it is tonight's, or the one picked here. At 22:30 a wait
-  /// until 21:00 has passed; at 08:00 one until 21:30 is still today's.
-  late DateTime? _picked = () {
-    final now = ref.read(clockProvider)();
-    final at = _planned;
-    if (at == null) return null;
-    final today =
-        at.year == now.year && at.month == now.month && at.day == now.day;
-    return today || at.difference(now) <= const Duration(hours: 12) ? at : null;
-  }();
+  /// That hour while it is still to come, or the one picked here.
+  late DateTime? _picked =
+      _planned?.isAfter(ref.read(clockProvider)()) ?? false ? _planned : null;
   late _When _when = _picked == null ? _When.now : _When.time;
   bool _stopAtDawn = true;
 

@@ -1,0 +1,39 @@
+import '../models/sequence/imaging_run_body.dart' show scheduledStartOf;
+import '../state/settings/site_settings_state.dart' show SiteSettings;
+import 'sky_tonight.dart' show restOfNightSpan;
+
+/// The dawn that ends the night of [t]: 06:00 where the site has none.
+DateTime dawnAfter(SiteSettings? site, DateTime t) {
+  if (restOfNightSpan(site, t.toUtc()) case final night?) {
+    return night.to.toLocal();
+  }
+  final at = t.toLocal();
+  final six = DateTime(at.year, at.month, at.day, 6);
+  return six.isAfter(at) ? six : DateTime(at.year, at.month, at.day + 1, 6);
+}
+
+/// The start hour in the [body] of a plan, which holds an hour and no date. Of
+/// a run that [began], the next one from then. Of a plan not started: the next
+/// one up to the morning after the coming night, else the last one, which has
+/// passed. Simple Mode's list and Standard's Run read it alike (#2501).
+// shortcut: an hour of tomorrow evening, picked tonight, reads as passed on
+// another device; the wait would have to hold its date.
+DateTime? plannedStartOf(
+  Map<String, dynamic> body, {
+  required SiteSettings? site,
+  required DateTime now,
+  DateTime? began,
+  int? daemonUtcOffsetMinutes,
+}) {
+  final next = scheduledStartOf(
+    body,
+    now: began ?? now,
+    within: const Duration(days: 1),
+    daemonUtcOffsetMinutes: daemonUtcOffsetMinutes,
+  );
+  if (next == null || began != null) return next;
+  final morning = dawnAfter(site, now).add(const Duration(hours: 6));
+  return next.isAfter(morning)
+      ? DateTime(next.year, next.month, next.day - 1, next.hour, next.minute)
+      : next;
+}
