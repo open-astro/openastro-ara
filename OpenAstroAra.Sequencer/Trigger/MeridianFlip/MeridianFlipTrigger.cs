@@ -334,7 +334,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
             // #2449 — Resume, a centering or a go-to stopped the guider, so the flip finds it stopped. It comes back the flip's way.
             // The run owes it too until then: when this block is skipped, its next light starts it.
-            _guidingOwed |= OwedGuiding.IsOwedBy(context);
+            // Not before a go-to: that stops the guider again, and it or the next light starts it.
+            _guidingOwed |= nextGoTo is null && OwedGuiding.IsOwedBy(context);
             bool success;
             var mountFlipped = false;
             _flipping = true;

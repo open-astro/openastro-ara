@@ -4029,6 +4029,8 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 **Related:** #2500, #1671, #1901; tests `DomeEmergencyStopTest`, `SafetyReactionDomeTest`.
 
+---
+
 ## 2026-12-31 — Center stops guiding first and starts it again before its job is complete (#2449)
 
 **Endpoint(s) or area:** `POST /api/v1/platesolve/center` and its job (`GET /api/v1/jobs/{id}`). No new field, event or refusal.

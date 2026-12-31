@@ -492,8 +492,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
     public bool GuidingLeftStopped { get; private set; }
 
-    // Only between a flip that saw the pier side change and the first start of guiding after it: the calibration that Ara saw
-    // measured on the old side. Null = that start teaches nothing.
+    // The calibration that Ara saw measured on the old side, from a flip that saw the pier side change. The first start by this
+    // class that works uses it up. Guiding that a light or a person starts does not, so it can stay until the next flip clears it.
+    // Null = that start teaches nothing.
     private MeasuredGuiderCalibration? calibrationToLearnFrom;
 
     internal const string GuidingNotRestartedTitle = "Guiding did not start again";

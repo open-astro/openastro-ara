@@ -17,11 +17,15 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Sequencer.Trigger.Platesolving;
 using OpenAstroAra.Sequencer.Utility;
+using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -202,6 +206,87 @@ namespace OpenAstroAra.Test {
             await night.UntilEnd();
 
             Assert.That(night.Record, Is.EqualTo("LIGHT stop center center start LIGHT"));
+        }
+
+        /// <summary>A flip that works at once, and starts guiding when it is asked to.</summary>
+        private sealed class NotedFlip(Night night) : IMeridianFlipExecutor {
+            public bool Flipped { get; private set; }
+
+            public Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, IProgress<ApplicationStatus> progress, CancellationToken token) {
+                night.Note("flip");
+                Flipped = true;
+                return Task.FromResult(true);
+            }
+
+            public Task<bool> RestoreGuiding(bool recalibrateGuider, IProgress<ApplicationStatus> progress, CancellationToken token, Func<bool>? pauseCame = null) {
+                night.Note("start");
+                (night.Guiding, night.GuidingStoppedUtc) = (true, null);
+                return Task.FromResult(true);
+            }
+        }
+
+        /// <summary>A pause ends the go-to, and Resume finds a flip due: it comes before the go-to runs again. That go-to stops
+        /// guiding again, so the flip leaves the guiding to it, or to the next light.</summary>
+        [Test]
+        public async Task A_flip_right_before_a_go_to_leaves_guiding_to_what_comes_after_it([Values("center", "slew")] string goTo,
+                [Values("works", "is skipped", "fails")] string andThen) {
+            var night = new Night { CameraAngle = 35 };
+            var moves = 0;
+            async Task Move(CancellationToken token) {
+                night.Note("move");
+                if (++moves == 1 || andThen == "is skipped") {
+                    await Task.Delay(Timeout.Infinite, token);
+                } else if (andThen == "fails") {
+                    throw new SequenceEntityFailedException("the mount did not get there");
+                }
+            }
+            night.AtTheCentering = Move;
+            night.Slew = async token => {
+                await Move(token);
+                return true;
+            };
+            var executor = new NotedFlip(night);
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, Coordinates = DriftTarget, TimeToMeridianFlip = executor.Flipped ? 11 : 0,
+            });
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.MeridianFlipSettings.AutoFlip = true;
+            profile.ActiveProfile.MeridianFlipSettings.UseSideOfPier = false;
+            var flip = new MeridianFlipTrigger(profile, mount.Object, executor);
+            if (goTo == "center") {
+                night.Target(night.Marker("step"), night.Frame()).Add(flip);
+            } else {
+                var block = new SequentialContainer { Name = "target" };
+                var slew = night.SlewToTarget();
+                slew.Coordinates = new InputCoordinates(DriftTarget);
+                block.Add(slew);
+                block.Add(night.Marker("step"));
+                block.Add(night.Frame());
+                block.Add(flip);
+                night.Root.Add(block);
+            }
+
+            // The flip is not due yet at the first go-to: nobody asks for it.
+            flip.Status = SequenceEntityStatus.DISABLED;
+            night.Start();
+            await Night.Until(() => moves == 1, "the go-to began");
+            flip.Status = SequenceEntityStatus.CREATED;
+            night.Gate.AskFirst(flip);
+            night.Gate.RequestPause(PauseKind.User);
+            night.Gate.Resume();
+            await Night.Until(() => moves >= 2, "the go-to runs again");
+            if (andThen == "is skipped") {
+                await night.Skip();
+            } else if (andThen == "fails") {
+                await Night.Until(() => night.Gate.IsPauseRequested, "the run waits for the user");
+                await night.Skip();
+                night.Gate.Resume();
+            }
+            await night.UntilEnd();
+
+            Assert.That(night.Record.Replace(" move move ", " move ", StringComparison.Ordinal),
+                Is.EqualTo(andThen == "works" ? "stop move flip move start step LIGHT" : "stop move flip move step start LIGHT"));
         }
     }
 }
