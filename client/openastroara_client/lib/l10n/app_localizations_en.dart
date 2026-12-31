@@ -2978,6 +2978,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String estopNotReached(String rig) {
+    return 'The stop did not reach $rig: Ara is not connected to it.';
+  }
+
+  @override
   String get estopSendAgain => 'Send again';
 
   @override

@@ -1,0 +1,5 @@
+### Fixed (Emergency Stop)
+- **A hold always takes its full 2 seconds** (#2476): with the system's animations off (Android and Linux), a press of about a tenth of a second sent the stop. Now a release before 2 seconds sends nothing and a hold of 2 seconds sends one stop, whatever the animation setting, in every form of the button. A second finger on the button no longer ends or restarts the hold, and the red fill, on the shutters too, is full only at the end.
+- **A bigger button in Standard Mode** (#2476): Emergency Stop was 19 px high at normal text size. It is now at least 24 px on a computer, and 44 px on a tablet, where the bottom bar grew from 40 to 48 px.
+- **Its words are whole and it always has a spoken name** (#2476): the label takes a second line before it is cut (it was cut in the Shut down window on a narrow phone with large Portuguese text), and a screen reader says "Stopping…" for the square STOP while a stop is on its way.
+- **STOP works offline after a restart** (#2476): when Ara knows a last rig, STOP is on and a hold says that the stop did not reach it. Send again sends the stop once that same rig is connected, never to another rig.

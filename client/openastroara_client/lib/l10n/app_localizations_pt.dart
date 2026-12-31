@@ -2978,6 +2978,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String estopNotReached(String rig) {
+    return 'The stop did not reach $rig: Ara is not connected to it.';
+  }
+
+  @override
   String get estopSendAgain => 'Send again';
 
   @override
@@ -18031,6 +18036,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String estopFailed(String error) {
     return 'FALHA NA PARADA DE EMERGÊNCIA — $error Verifique seu setup manualmente.';
+  }
+
+  @override
+  String estopNotReached(String rig) {
+    return 'A parada não chegou a $rig: o Ara não está conectado.';
   }
 
   @override

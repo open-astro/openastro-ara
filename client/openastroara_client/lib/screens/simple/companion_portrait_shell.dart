@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/saved_server_state.dart' show activeServerProvider;
+import '../../state/server_state.dart' show lastRigProvider;
 import '../../state/simple_mode_state.dart' show simpleModeActiveProvider;
 import '../../state/simple_preflight_state.dart' show doneTonightProvider, railRunningProvider;
 import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
@@ -367,7 +368,8 @@ const double _kBarRest = 160;
 const double _kBarTall = 420;
 
 /// The phone's square STOP. Disabled only on first run: no link and no rig ever
-/// chosen. After a dropped link it stays live and says there is no server.
+/// connected, on an earlier start either. After a dropped link, or offline, it
+/// stays live and says that the stop did not reach the rig.
 class CompanionStop extends ConsumerWidget {
   const CompanionStop({super.key});
 
@@ -378,7 +380,12 @@ class CompanionStop extends ConsumerWidget {
       compact: true,
       enabled:
           ref.watch(serverLinkUpProvider) ||
-          ref.watch(activeServerProvider) != null,
+          ref.watch(activeServerProvider) != null ||
+          // Live too for the moment it takes to read which rig was the last.
+          switch (ref.watch(lastRigProvider)) {
+            AsyncData(value: null) => false,
+            _ => true,
+          },
     ),
   );
 }

@@ -5082,6 +5082,12 @@ abstract class AppLocalizations {
   /// **'EMERGENCY STOP FAILED — {error} Check your rig manually.'**
   String estopFailed(String error);
 
+  /// Why an Emergency Stop failed (the error in estopFailed): Ara has just started, or planning offline, and only knows the name of its last rig
+  ///
+  /// In en, this message translates to:
+  /// **'The stop did not reach {rig}: Ara is not connected to it.'**
+  String estopNotReached(String rig);
+
   /// Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop
   ///
   /// In en, this message translates to:
