@@ -4053,8 +4053,9 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 **Decision:**
 - The start answers the 409 of a person's GoTo while something else holds the mount, before anything is sent: the title `run_in_progress` for a plan, `mount_held` for any other holder, or the reason `polar-align-moving-mount`. The detail names the holder. No `force` gets past it.
-- The step aborts only a slew that the mount service accepted from it. After a refused move nothing is sent. When somebody else stopped the mount, the step ends and sends no stop of its own.
-- A plan or a Center can still start while the step moves the mount. Once its move has reached the mount, the step ends as `failed` with the error "Something else moved the mount before it reached the tuning spot.", and a stop of the step sends nothing.
+- The step aborts only a slew that the mount took from it, or may have taken: a move with no answer counts as one. When the mount refused the move, or the move was dropped before it was sent, the step sends nothing and ends as `failed` with the error "The mount did not take the move to the tuning spot.". When somebody else stopped the mount, the step ends and sends no stop of its own.
+- A stop of the step while its move is not sent yet takes the move back. While the mount has not answered the step's move, or a newer one, the stop waits for that answer, with no limit of its own. A driver that answers a move only at its end holds the stop up that long. `POST /api/v1/equipment/telescope/abort` works meanwhile and ends the wait.
+- A plan or a Center can still start while the step moves the mount. Once its move has reached the mount, or may have, the step ends as `failed` with the error "Something else moved the mount before it reached the tuning spot.", and a stop of the step sends nothing.
 - The step's own abort has the reason `guiding_step`. It was `user_request`.
 
 **Reasoning:** the start was accepted during a plan. The move was then refused, and the clean-up aborted the plan's slew as if a person had pressed Stop Mount.

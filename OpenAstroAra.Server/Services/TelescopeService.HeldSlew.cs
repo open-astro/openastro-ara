@@ -12,44 +12,66 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Server.Contracts;
 using System;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
-/// <summary>#2503 — whose slew it is: the GoTo of a routine that holds the mount (<see cref="SlewWhileHoldingAsync"/>), after a
-/// newer move may have replaced it.</summary>
+/// <summary>#2503 — the GoTo of a routine that holds the mount, and whose slew the mount makes: this one, or the one of a plan,
+/// a Center or the direction pad.</summary>
 public sealed partial class TelescopeService {
-
-    // The note of the last such GoTo. Under _abortReasonsGate.
-    private PendingMotion? _heldSlew;
 
     private static readonly TimeSpan HeldSlewPoll = TimeSpan.FromMilliseconds(20);
 
-    /// <inheritdoc />
-    public bool? HeldSlewHasTheMount {
-        get {
-            lock (_abortReasonsGate) {
-                if (_heldSlew is not { } slew || AbortedSince(slew.From)) {
-                    return false;
-                }
-                if (_pendingMotions.Values.Any(note => note.Order > slew.Order)) {
-                    return null; // the mount may yet refuse it
-                }
-                if (_motionTaken <= slew.Order) {
-                    return true;
-                }
-                return _pendingMotions.ContainsValue(slew) ? null : false; // still to be sent: it may come after the newer move
+    public async Task<IHeldSlew> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(request);
+        ThrowIfMountHeld(holder);
+        var note = new PendingMotion();
+        await SlewAdmittedAsync(request, idempotencyKey: null, ct, note).ConfigureAwait(false);
+        return new HeldSlew(this, note);
+    }
+
+    public void ThrowIfMountHeld(string holder) => ThrowUnlessPersonAdmitted(MoveKind.Slew, "slew", asker: holder);
+
+    private HeldSlewState StateOf(PendingMotion note) {
+        lock (_abortReasonsGate) {
+            if (AbortedSince(note.From)) {
+                return HeldSlewState.Stopped;
             }
+            if (note.Outcome is MotionOutcome.Open) {
+                return HeldSlewState.Undecided;
+            }
+            if (note.Outcome is MotionOutcome.NotTaken) {
+                return HeldSlewState.NotTaken;
+            }
+            if (_motionUnanswered > note.Order) {
+                return HeldSlewState.Replaced; // perhaps: a stop could end the newer move
+            }
+            return NewerMove(note) switch {
+                NewerMotionState.Sent => HeldSlewState.Replaced,
+                NewerMotionState.Pending => HeldSlewState.Undecided, // the mount may yet refuse it
+                _ => note.Outcome is MotionOutcome.Taken ? HeldSlewState.HasTheMount : HeldSlewState.MayHaveTheMount,
+            };
         }
     }
 
-    /// <inheritdoc />
-    public async Task AbortHeldSlewAsync(string reason) {
-        while (HeldSlewHasTheMount is not false) { // the abort's own count makes it false
-            await AbortSlewCoreAsync(RequireConnectedClient(), reason, rethrow: true, onlyIf: () => HeldSlewHasTheMount == true).ConfigureAwait(false);
-            await Task.Delay(HeldSlewPoll).ConfigureAwait(false);
+    private sealed class HeldSlew(TelescopeService mount, PendingMotion note) : IHeldSlew {
+        public HeldSlewState State => mount.StateOf(note);
+
+        private bool MayMoveTheMount => State is HeldSlewState.HasTheMount or HeldSlewState.MayHaveTheMount;
+
+        public async Task AbortAsync(string reason) {
+            note.Withdrawn = true;
+            while (State is HeldSlewState.Undecided || MayMoveTheMount) {
+                if (MayMoveTheMount) {
+                    // Asked again in the step that counts the stop: a newer move may have come since. Once counted, it is Stopped.
+                    await mount.AbortSlewCoreAsync(mount.RequireConnectedClient(), reason, rethrow: true, onlyIf: () => MayMoveTheMount).ConfigureAwait(false);
+                } else {
+                    await Task.Delay(HeldSlewPoll).ConfigureAwait(false);
+                }
+            }
         }
     }
 }

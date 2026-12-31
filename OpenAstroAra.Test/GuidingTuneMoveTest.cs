@@ -78,9 +78,27 @@ namespace OpenAstroAra.Test {
             public async Task<Task<bool>> TakenOverAsync(MoveAsker by) {
                 await StartAsync();
                 await Mount.SlewedAsync();
-                var goTo = Mount.Service.SlewToCoordinatesAsync(new Coordinates(7, 20, Epoch.JNOW, Coordinates.RAType.Hours), by, CancellationToken.None);
+                var goTo = GoToAsync(by);
                 await FakeMountRig.WaitForAsync(() => Mount.Fake.Slews == 2, "the other routine's slew");
                 return goTo;
+            }
+
+            /// <summary>Another routine's GoTo: it ends when the mount stands at the target.</summary>
+            public Task<bool> GoToAsync(MoveAsker by) =>
+                Mount.Service.SlewToCoordinatesAsync(new Coordinates(7, 20, Epoch.JNOW, Coordinates.RAType.Hours), by, CancellationToken.None);
+
+            /// <summary>The slew that a plan started just before the step: it goes on for the whole test.</summary>
+            public async Task PlanSlewsAsync() {
+                _ = GoToAsync(MoveAsker.Session);
+                await FakeMountRig.WaitForAsync(() => Mount.Fake.IsSlewing, "the plan's slew");
+            }
+
+            /// <summary>The step ends while the mount has not answered yet: a person stops it, or it waited for too long (its slew
+            /// timeout is zero then).</summary>
+            public async Task<Task> EndsBeforeTheAnswerAsync(bool byTimeout) {
+                var ended = byTimeout ? Step.RunTask : Step.StopAsync();
+                await Task.Delay(byTimeout ? 1500 : 200); // the step looks at the mount once a second
+                return ended;
             }
 
             /// <summary>Who stopped the mount since the rig was made.</summary>
@@ -211,7 +229,7 @@ namespace OpenAstroAra.Test {
                 answer.Wait(TimeSpan.FromSeconds(20));
                 throw new ASCOM.InvalidOperationException("refused");
             };
-            var goTo = rig.Mount.Service.SlewToCoordinatesAsync(new Coordinates(7, 20, Epoch.JNOW, Coordinates.RAType.Hours), MoveAsker.Session, CancellationToken.None);
+            var goTo = rig.GoToAsync(MoveAsker.Session);
             await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the plan's GoTo on the wire");
 
             var stop = rig.Step.StopAsync();
@@ -230,6 +248,156 @@ namespace OpenAstroAra.Test {
             using var rig = await StepRig.MakeAsync();
             await rig.StartAsync();
             await rig.Mount.SlewedAsync();
+
+            await rig.Mount.Service.AbortSlewAsync(CancellationToken.None);
+            await rig.Step.StopAsync();
+
+            Assert.That(rig.Mount.Fake.Aborts, Is.EqualTo(1));
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByStopMount));
+        }
+
+        private const string NotTaken = "The mount did not take the move to the tuning spot.";
+        private static void Refuse(double ra, double dec) => throw new ASCOM.InvalidOperationException("refused");
+
+        [Test]
+        public async Task A_goto_that_the_mount_refused_ends_the_step_with_that_reason_and_no_stop([Values] bool planSlews) {
+            using var rig = await StepRig.MakeAsync();
+            if (planSlews) {
+                await rig.PlanSlewsAsync();
+            }
+            rig.Mount.Fake.OnSlew = Refuse;
+
+            await rig.StartAsync();
+            var ended = await rig.EndedAsync();
+
+            Assert.That((ended.State, ended.Error), Is.EqualTo((GuidingTuneService.Failed, NotTaken)));
+            Assert.That((rig.Mount.Fake.Aborts, rig.Mount.Fake.IsSlewing), Is.EqualTo((0, planSlews)));
+        }
+
+        [Test]
+        public async Task Stopping_the_step_after_the_mount_refused_its_goto_lets_the_plans_slew_go_on() {
+            using var rig = await StepRig.MakeAsync();
+            await rig.PlanSlewsAsync();
+            rig.Mount.Fake.OnSlew = Refuse;
+            await rig.StartAsync();
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the step's GoTo");
+
+            await rig.Step.StopAsync();
+
+            Assert.That(rig.Mount.Fake.Aborts, Is.Zero);
+            Assert.That(rig.StoppedBy, Is.Empty);
+        }
+
+        // Its checks are done, but its call has not started: the mount still makes the plan's slew.
+        [Test]
+        public async Task A_goto_that_was_not_sent_when_the_step_ends_is_never_sent_and_the_plans_slew_goes_on([Values] bool byTimeout) {
+            using var rig = await StepRig.MakeAsync(slewTimeout: byTimeout ? TimeSpan.Zero : null);
+            await rig.PlanSlewsAsync();
+            using var tracks = new ManualResetEventSlim();
+            using var held = new ManualResetEventSlim();
+            rig.Mount.Fake.TrackingOn = false; // the GoTo turns it on right before its call
+            rig.Mount.Fake.OnTrackingWrite = on => {
+                if (on) {
+                    held.Set();
+                    tracks.Wait(TimeSpan.FromSeconds(20));
+                }
+            };
+            await rig.StartAsync();
+            await FakeMountRig.WaitForAsync(() => held.IsSet, "the step's GoTo before its call");
+
+            var end = await rig.EndsBeforeTheAnswerAsync(byTimeout);
+            tracks.Set();
+            await end.WaitAsync(TimeSpan.FromSeconds(20));
+
+            await FakeMountRig.WaitForAsync(() => !rig.Mount.Fake.TrackingOn, "tracking as it was");
+            Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.Aborts), Is.EqualTo((1, 0)), "the plan's slew only");
+            Assert.That(rig.StoppedBy, Is.Empty);
+        }
+
+        // Until the mount answers, it may still make the plan's slew.
+        [Test]
+        public async Task A_step_that_ends_while_its_goto_is_on_the_wire_aborts_it_only_once_the_mount_took_it([Values] bool byTimeout, [Values] bool taken) {
+            using var rig = await StepRig.MakeAsync(slewTimeout: byTimeout ? TimeSpan.Zero : null);
+            await rig.PlanSlewsAsync();
+            using var answer = new ManualResetEventSlim();
+            rig.Mount.Fake.OnSlew = (ra, dec) => {
+                answer.Wait(TimeSpan.FromSeconds(20));
+                if (!taken) {
+                    Refuse(ra, dec);
+                }
+            };
+            await rig.StartAsync();
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the step's GoTo on the wire");
+
+            var end = await rig.EndsBeforeTheAnswerAsync(byTimeout);
+            var abortsMeanwhile = rig.Mount.Fake.Aborts;
+            answer.Set();
+            await end.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.That((abortsMeanwhile, rig.Mount.Fake.Aborts), Is.EqualTo((0, taken ? 1 : 0)));
+            Assert.That(rig.StoppedBy, taken ? Is.EqualTo(OnceByTheStep) : Is.Empty);
+        }
+
+        [Test]
+        public async Task A_goto_without_an_answer_is_aborted_as_the_mount_may_have_taken_it([Values] bool moves) {
+            using var rig = await StepRig.MakeAsync();
+            rig.Mount.Fake.OnSlew = (_, _) => {
+                rig.Mount.Fake.IsSlewing = moves;
+                throw new TimeoutException("no answer");
+            };
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+
+            if (moves) {
+                await rig.Step.StopAsync();
+            }
+            var ended = await rig.EndedAsync();
+
+            Assert.That((ended.State, ended.Error), Is.EqualTo(moves ? (GuidingTuneService.Stopped, null) : (GuidingTuneService.Failed, NotTaken)));
+            Assert.That(rig.Mount.Fake.Aborts, Is.EqualTo(1));
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByTheStep));
+        }
+
+        [Test]
+        public async Task Stopping_the_step_after_a_newer_goto_without_an_answer_sends_no_stop() {
+            using var rig = await StepRig.MakeAsync();
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+            rig.Mount.Fake.OnSlew = (_, _) => throw new TimeoutException("no answer");
+            await ((Task)rig.GoToAsync(MoveAsker.Session)).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var abortsBefore = rig.Mount.Fake.Aborts;
+
+            await rig.Step.StopAsync();
+
+            Assert.That((abortsBefore, rig.Mount.Fake.Aborts), Is.EqualTo((0, 0)), "the mount may make the plan's slew");
+        }
+
+        [Test]
+        public async Task Stop_Mount_ends_the_wait_of_a_step_that_a_newer_goto_holds_up() {
+            using var rig = await StepRig.MakeAsync();
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+            using var answer = new ManualResetEventSlim();
+            rig.Mount.Fake.OnSlew = (_, _) => answer.Wait(TimeSpan.FromSeconds(20));
+            var goTo = rig.GoToAsync(MoveAsker.Session);
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the plan's GoTo on the wire");
+            var stop = rig.Step.StopAsync();
+
+            await rig.Mount.Service.AbortSlewAsync(CancellationToken.None);
+            await stop.WaitAsync(TimeSpan.FromSeconds(5)); // the plan's GoTo has no answer yet
+
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByStopMount));
+            answer.Set();
+            await ((Task)goTo).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        [Test]
+        public async Task Stop_Mount_after_a_refused_goto_of_the_step_is_the_only_stop() {
+            using var rig = await StepRig.MakeAsync();
+            await rig.PlanSlewsAsync();
+            rig.Mount.Fake.OnSlew = Refuse;
+            await rig.StartAsync();
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the step's GoTo");
 
             await rig.Mount.Service.AbortSlewAsync(CancellationToken.None);
             await rig.Step.StopAsync();

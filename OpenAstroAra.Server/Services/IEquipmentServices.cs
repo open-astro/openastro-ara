@@ -100,6 +100,31 @@ public interface ICameraService {
 /// <paramref name="State"/> then holds a fallback, not an answer. A driver that does not have the read has not failed.</param>
 public readonly record struct MountMotionReading(string? State, bool Unknown);
 
+/// <summary>#2503 — whose slew the mount makes, as the routine that sent a GoTo sees it.</summary>
+public enum HeldSlewState {
+    /// <summary>The mount has not answered this GoTo, or a newer move, yet.</summary>
+    Undecided,
+    /// <summary>The mount took this GoTo, and no move after it.</summary>
+    HasTheMount,
+    /// <summary>As <see cref="HasTheMount"/>, but the GoTo got no answer: the mount may not have taken it.</summary>
+    MayHaveTheMount,
+    /// <summary>The mount refused this GoTo, or it was dropped before it was sent.</summary>
+    NotTaken,
+    /// <summary>A newer move (a plan's, a Center's, the direction pad's) reached the mount, or may have.</summary>
+    Replaced,
+    /// <summary>The mount was stopped since.</summary>
+    Stopped,
+}
+
+/// <summary>#2503 — the GoTo of <see cref="ITelescopeService.SlewWhileHoldingAsync"/>.</summary>
+public interface IHeldSlew {
+    HeldSlewState State { get; }
+    /// <summary>Takes the GoTo back if it was not sent, and aborts its slew if it has the mount, or may have it. In every other
+    /// state it sends nothing. While the state is <see cref="HeldSlewState.Undecided"/> it waits, with no limit of its own: a
+    /// driver that answers a move only at its end holds it up that long. A Stop Mount ends the wait.</summary>
+    Task AbortAsync(string reason);
+}
+
 /// <summary>The mount. #2066 — it is the daemon's <see cref="IMountMotionControl"/>: a routine that drives the motors itself
 /// (Polar Align) takes that seam, never this interface.</summary>
 public interface ITelescopeService : IMountMotionControl {
@@ -144,18 +169,12 @@ public interface ITelescopeService : IMountMotionControl {
     Task<OperationAcceptedDto> SlewAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct);
     /// <summary>A person's GoTo that <paramref name="holder"/> (its <see cref="RigOccupancy"/> name) sends while it holds the
     /// mount itself: the Guiding step's move to the tuning spot. Every rule of <see cref="SlewAsync"/> binds it, but its own
-    /// hold of the mount does not refuse it; any other holder does, and no <c>force</c> gets past one.</summary>
-    Task<OperationAcceptedDto> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) => SlewAsync(request, idempotencyKey: null, ct);
+    /// hold of the mount does not refuse it; any other holder does, and no <c>force</c> gets past one. The answer says what
+    /// becomes of it, and stops it.</summary>
+    Task<IHeldSlew> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct);
     /// <summary>#2503 — throws the refusal that <see cref="SlewWhileHoldingAsync"/> would get now because something other than
     /// <paramref name="holder"/> holds the mount: a routine asks before it starts.</summary>
-    void ThrowIfMountHeld(string holder) { }
-    /// <summary>#2503 — whether the last <see cref="SlewWhileHoldingAsync"/> is still what moves the mount, or moved it last.
-    /// False once a stop was counted or a newer move (a plan's, a Center's, the direction pad's) reached the mount; null while
-    /// a newer move is on its way and the mount may still refuse it.</summary>
-    bool? HeldSlewHasTheMount => true;
-    /// <summary>#2503 — aborts the slew of the last <see cref="SlewWhileHoldingAsync"/>, and nothing once
-    /// <see cref="HeldSlewHasTheMount"/> is false. It waits while that is null.</summary>
-    Task AbortHeldSlewAsync(string reason) => AbortSlewAsync(reason, CancellationToken.None);
+    void ThrowIfMountHeld(string holder);
     /// <summary>The park that never yields to the mount's motion owner: the safety and fault parks call it (they end Polar
     /// Align through its takeover first). #2066 — the user's park is <see cref="ParkUnlessMotionOwnedAsync"/>.</summary>
     Task<OperationAcceptedDto> ParkAsync(ParkRequestDto request, string? idempotencyKey, CancellationToken ct);

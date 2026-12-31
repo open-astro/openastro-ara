@@ -948,38 +948,44 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
         // The step holds the mount in Rig Occupancy: its own hold must not refuse its own GoTo.
-        var stops = _telescope.AbortEpoch;
-        await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
+        var slew = await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
         try {
-            await WaitForArrivalAsync(stops, ct).ConfigureAwait(false);
+            await WaitForArrivalAsync(slew, ct).ConfigureAwait(false);
         } catch {
-            await AbortSlewQuietlyAsync().ConfigureAwait(false);
+            await AbortQuietlyAsync(slew).ConfigureAwait(false);
             throw;
         }
     }
 
-    /// <summary>The GoTo is accepted at once and sent after guiding stopped: wait for the mount to start, then to stop.</summary>
-    /// <param name="stops">The stop count from before the GoTo.</param>
-    private async Task WaitForArrivalAsync(long stops, CancellationToken ct) {
+    /// <summary>The GoTo is accepted at once and sent in the background: wait for the mount to take it and to start, then to stop.</summary>
+    private async Task WaitForArrivalAsync(IHeldSlew slew, CancellationToken ct) {
+        const string NotTaken = "The mount did not take the move to the tuning spot.";
         var started = DateTimeOffset.UtcNow;
+        DateTimeOffset? answered = null;
         var seenSlewing = false;
         while (true) {
             await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
             var slewing = await _telescope.ReadSlewingNowAsync(ct).ConfigureAwait(false);
-            var has = _telescope.HeldSlewHasTheMount; // before the stop count: a stop makes it false too
-            if (_telescope.AbortEpoch != stops) {
-                throw new MountStoppedException(); // #2067 — it stands still, but not at the spot: no calibration starts there
+            var state = slew.State;
+            switch (state) {
+                case HeldSlewState.Stopped:
+                    throw new MountStoppedException(); // #2067 — it stands still, but not at the spot: no calibration starts there
+                case HeldSlewState.Replaced:
+                    throw new InvalidOperationException("Something else moved the mount before it reached the tuning spot.");
+                case HeldSlewState.NotTaken:
+                    throw new InvalidOperationException(NotTaken);
             }
-            if (has == false) {
-                throw new InvalidOperationException("Something else moved the mount before it reached the tuning spot.");
+            if (state is not HeldSlewState.Undecided) { // before that it may be an older slew that is seen
+                answered ??= DateTimeOffset.UtcNow;
+                seenSlewing |= slewing == true;
+                if (slewing == false && (seenSlewing || DateTimeOffset.UtcNow - answered > TimeSpan.FromSeconds(5))) {
+                    if (!seenSlewing && state is HeldSlewState.MayHaveTheMount) {
+                        throw new InvalidOperationException(NotTaken); // no answer, and it never moved
+                    }
+                    return;
+                }
             }
-            var waited = DateTimeOffset.UtcNow - started;
-            if (slewing == true) {
-                seenSlewing = true;
-            } else if (slewing == false && has == true && (seenSlewing || waited > TimeSpan.FromSeconds(5))) {
-                return;
-            }
-            if (waited > SlewTimeout) {
+            if (DateTimeOffset.UtcNow - started > SlewTimeout) {
                 throw new TimeoutException("The mount did not reach the tuning spot in time.");
             }
         }
@@ -987,9 +993,9 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best effort: a failed abort must not hide why the step ended.")]
-    private async Task AbortSlewQuietlyAsync() {
+    private static async Task AbortQuietlyAsync(IHeldSlew slew) {
         try {
-            await _telescope.AbortHeldSlewAsync(MountStopReasons.GuidingStep).ConfigureAwait(false);
+            await slew.AbortAsync(MountStopReasons.GuidingStep).ConfigureAwait(false);
         } catch (Exception ex) {
             OpenAstroAra.Core.Utility.Logger.Warning($"Guiding step: the slew to the tuning spot was not aborted: {ex.Message}");
         }
