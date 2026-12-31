@@ -21,8 +21,14 @@ import 'over_sky.dart';
 /// composited *above* Flutter, would punch through the route on top of it.
 /// Registered in `main.dart`'s `MaterialApp.navigatorObservers`; harmless on
 /// non-Linux platforms (nothing subscribes there).
-final RouteObserver<ModalRoute<void>> planetariumRouteObserver =
-    RouteObserver<ModalRoute<void>>();
+final RouteObserver<ModalRoute<void>> planetariumRouteObserver = _SkyRoutes();
+
+class _SkyRoutes extends RouteObserver<ModalRoute<void>> {
+  /// A window that Ara takes down itself goes this way, not with a pop.
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      didPop(route, previousRoute);
+}
 
 /// Linux Planning surface: an in-window placeholder that drives the native
 /// WebKitGTK overlay (see `services/planetarium_overlay.dart` and
@@ -35,10 +41,11 @@ final RouteObserver<ModalRoute<void>> planetariumRouteObserver =
 /// sky, and no route covers it. What it shows is [skyPageProvider]'s: the
 /// webview is never torn down, so the atlas keeps its state.
 ///
-/// In Simple Mode the panels, Switch look, the messages and Emergency Stop lie
-/// over this widget's rect, so the overlay takes the largest part of it that
-/// none of them is on (see [OverSky]), and the page hears of them as they are
-/// from there ([SkyPageNotifier.standsAt]).
+/// Things lie over this widget's rect: in Simple Mode the panels, Switch look,
+/// the messages and Emergency Stop, in Standard Mode Stop Mount, a message, the
+/// question of Home and the Connect card. The overlay takes the largest part of
+/// the rect that none of them is on (see [OverSky]). In Simple Mode the page
+/// hears of them as they are from there ([SkyPageNotifier.standsAt]).
 class LinuxPlanetariumOverlay extends ConsumerStatefulWidget {
   const LinuxPlanetariumOverlay({super.key});
 
@@ -55,7 +62,18 @@ class _LinuxPlanetariumOverlayState
   // Planning is tab 0 in AppShell (see [selectedTabIndexProvider]).
   static const _planningTabIndex = 0;
 
+  /// In Standard Mode, how long the room of what went stays free: messages come
+  /// one after another, and the sky must not move for each.
+  static const _moment = Duration(seconds: 1);
+
   Rect? _lastBounds;
+
+  /// This widget's own rect when it was last looked at.
+  Rect? _lastRoom;
+
+  /// Runs while the sky waits to take room back.
+  Timer? _back;
+  ModalRoute<void>? _route;
   bool _routeOnTop = false;
   bool? _lastVisible;
   bool _wanted = false;
@@ -80,7 +98,7 @@ class _LinuxPlanetariumOverlayState
     // Without this, `this` could stay bound to a stale route and fire didPushNext/
     // didPopNext (or setState-after-dispose) spuriously.
     planetariumRouteObserver.unsubscribe(this);
-    final route = ModalRoute.of(context);
+    final route = _route = ModalRoute.of(context);
     if (route != null) planetariumRouteObserver.subscribe(this, route);
   }
 
@@ -90,6 +108,7 @@ class _LinuxPlanetariumOverlayState
   @override
   void deactivate() {
     _applyVisibility(false);
+    _lastRoom = null;
     super.deactivate();
   }
 
@@ -123,24 +142,31 @@ class _LinuxPlanetariumOverlayState
     setState(() => _routeOnTop = true);
   }
 
-  // The covering route was popped — the app shell is frontmost again. The deferred
+  // A route over the app shell went. Ara may have taken it from under another one;
+  // else the app shell is frontmost again. The deferred
   // re-show in build() reapplies the correct visibility (isPlanning && !_routeOnTop);
   // a one-frame delay on *show* is invisible, so no synchronous call is needed.
   @override
-  void didPopNext() => setState(() => _routeOnTop = false);
+  void didPopNext() =>
+      setState(() => _routeOnTop = !(_route?.isCurrent ?? true));
 
   // ARA_OVERLAY_DEBUG=1 (with the native side's logging) traces each push.
   static final bool _debug = Platform.environment.containsKey('ARA_OVERLAY_DEBUG');
 
-  /// Where the overlay goes; null when there is no room for it.
-  Rect? _place() {
+  /// This widget's rect on the screen; null before it is laid out.
+  Rect? _room() {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) {
       if (_debug) debugPrint('planetarium_overlay: no box to push');
       return null;
     }
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    return _inSimple ? clearSky(rect) : rect;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// Where the overlay goes; null when there is no room for it.
+  Rect? _place() {
+    final room = _room();
+    return room == null ? null : clearSky(room);
   }
 
   void _pushBounds() {
@@ -157,9 +183,37 @@ class _LinuxPlanetariumOverlayState
     _overlay.setBounds(rect);
   }
 
-  /// Shows the overlay where it may be now, or hides it.
+  /// Shows the overlay where it may be now, or hides it. It gives way at once,
+  /// and in Standard Mode takes the room back after a [_moment].
   void _sync() {
-    if (!_wanted || _place() == null) {
+    if (!_wanted) {
+      _applyVisibility(false);
+      _lastRoom = null;
+      return;
+    }
+    final room = _room();
+    final same = room == _lastRoom;
+    _lastRoom = room;
+    if (!_inSimple && same && _growsBack()) {
+      _back ??= Timer(_moment, _stand);
+      return;
+    }
+    _stand();
+  }
+
+  /// Whether what lay over the sky went, and nothing new came.
+  bool _growsBack() {
+    final to = _place();
+    if (to == null) return false;
+    final from = _lastBounds;
+    return _lastVisible != true ||
+        from != null && from != to && to.expandToInclude(from) == to;
+  }
+
+  void _stand() {
+    _back?.cancel();
+    _back = null;
+    if (_place() == null) {
       _applyVisibility(false);
       return;
     }
@@ -176,8 +230,9 @@ class _LinuxPlanetariumOverlayState
     _pushBounds();
   }
 
-  /// A panel that opens or moves over the sky does not rebuild this widget, so
-  /// in Simple Mode every frame checks again. It asks for no frame itself.
+  /// What comes or moves over the sky, and what takes room beside it, does not
+  /// rebuild this widget, so every frame checks again while the sky shows. It
+  /// asks for no frame itself.
   void _follow() {
     if (_following) return;
     _following = true;
@@ -185,11 +240,15 @@ class _LinuxPlanetariumOverlayState
       _following = false;
       if (!mounted) return;
       _sync();
-      if (_wanted && _inSimple) _follow();
+      if (_wanted) _follow();
     });
   }
 
   void _applyVisibility(bool visible) {
+    if (!visible) {
+      _back?.cancel();
+      _back = null;
+    }
     if (visible == _lastVisible) return;
     _lastVisible = visible;
     _overlay.setVisible(visible);

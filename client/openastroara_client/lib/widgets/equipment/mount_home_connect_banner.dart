@@ -10,6 +10,7 @@ import '../../state/equipment/mount_state.dart';
 import '../../state/rig_prompts_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
+import '../sky_atlas/over_sky.dart';
 import 'mount_home_question.dart' show mountPointsShort;
 
 /// Item L — right after the mount connects saying Home (its position then
@@ -85,7 +86,7 @@ class _MountHomeConnectBannerState
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 760),
-                  child: _banner(context, prompt, side: side),
+                  child: OverSky(child: _banner(context, prompt, side: side)),
                 ),
               ),
             ),

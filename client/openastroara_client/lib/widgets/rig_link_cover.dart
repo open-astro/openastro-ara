@@ -12,6 +12,7 @@ import '../state/software_state.dart';
 import '../state/ws/ws_providers.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
+import 'sky_atlas/over_sky.dart';
 
 /// Gap 1 of ADR 0027: Standard's page ([child]) under Simple Mode's Connect to
 /// your rig card while there is no rig to work with ([standardShowsRigCard]).
@@ -167,7 +168,10 @@ class _RigLinkCoverState extends ConsumerState<RigLinkCover> {
       fit: StackFit.expand,
       children: [
         // Holds every tap and scroll: the page under it waits for the rig.
-        const ModalBarrier(color: AraColors.linkCoverDim, dismissible: false),
+        // On Linux the sky, a window of its own, hides for as long.
+        const OverSky(
+          child: ModalBarrier(color: AraColors.linkCoverDim, dismissible: false),
+        ),
         Center(
           child: Padding(
             padding: const EdgeInsets.all(AraSpace.s16),

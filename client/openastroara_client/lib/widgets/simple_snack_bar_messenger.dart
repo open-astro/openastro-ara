@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../state/simple_messages_state.dart';
 import '../state/simple_mode_state.dart';
 import '../theme/ara_colors.dart';
+import 'sky_atlas/over_sky.dart';
 
 /// The words of a SnackBar's content: Text and rich text, read through the
 /// layout widgets around them. Null when there are none to read.
@@ -213,7 +214,10 @@ class _TimedSnackBarState extends State<SnackBar> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      OverSky(slide: _timed.bar.animation, child: _held(context));
+
+  Widget _held(BuildContext context) {
     final bar = _timed.bar;
     return HoldsTime(
       time: _timed.time,

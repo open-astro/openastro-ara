@@ -1,19 +1,32 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// Marks what lies over the sky in Simple Mode. Linux draws the sky in a native
+/// Marks what lies over the sky, in both looks. Linux draws the sky in a native
 /// window above everything Flutter paints, so there the window is laid out
 /// around every [OverSky] on screen: the sky hides none and takes no tap meant
 /// for one. Elsewhere this does nothing.
 class OverSky extends SingleChildRenderObjectWidget {
-  const OverSky({super.key, required Widget super.child});
+  const OverSky({super.key, this.slide, required Widget super.child});
+
+  /// How far [child] has slid in. It counts once it is all there, so the sky
+  /// moves once for it, not with every frame of the slide.
+  final Animation<double>? slide;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderOverSky();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderOverSky(slide);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderOverSky).slide = slide;
 }
 
 class _RenderOverSky extends RenderProxyBox {
-  static final _onScreen = <RenderBox>{};
+  _RenderOverSky(this.slide);
+
+  Animation<double>? slide;
+
+  static final _onScreen = <_RenderOverSky>{};
 
   @override
   void attach(PipelineOwner owner) {
@@ -33,7 +46,9 @@ class _RenderOverSky extends RenderProxyBox {
 Rect? clearSky(Rect room, {double gap = 8, Size smallest = const Size(160, 120)}) {
   final clear = largestClear(room, [
     for (final box in _RenderOverSky._onScreen)
-      if (box.hasSize && !box.size.isEmpty)
+      if (box.hasSize &&
+          !box.size.isEmpty &&
+          (box.slide?.isCompleted ?? true))
         (box.localToGlobal(Offset.zero) & box.size).inflate(gap),
   ]);
   return clear.width < smallest.width || clear.height < smallest.height

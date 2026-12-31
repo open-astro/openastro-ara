@@ -1,15 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/screens/app_shell.dart';
 import 'package:openastroara/screens/simple/companion_portrait_shell.dart';
+import 'package:openastroara/screens/simple/simple_message_pills.dart';
+import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/shutdown_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/sky_atlas/linux_planetarium_overlay.dart';
+import 'package:openastroara/widgets/sky_atlas/tonight_sky_panel.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -23,7 +32,9 @@ class _SkyWindow {
         final a = call.arguments as Map;
         if (call.method == 'setVisible') _visible = a['visible'] as bool;
         if (call.method == 'setBounds') {
-          _bounds = Rect.fromLTWH(a['x'], a['y'], a['width'], a['height']);
+          final to = Rect.fromLTWH(a['x'], a['y'], a['width'], a['height']);
+          if (to != _bounds) moves.add(to);
+          _bounds = to;
         }
         return null;
       },
@@ -32,6 +43,9 @@ class _SkyWindow {
 
   var _visible = false;
   Rect? _bounds;
+
+  /// Every place it went to, in order.
+  final moves = <Rect>[];
 
   /// Where it covers the app; null while it is hidden.
   Rect? get over => _visible ? _bounds : null;
@@ -56,6 +70,62 @@ void _expectClear(WidgetTester tester, Rect sky, String at) {
     }
   }
 }
+
+/// Standard Mode's Planning tab, with the sky in its own window.
+Future<ProviderContainer> _planning(
+  WidgetTester tester, {
+  FakeRig? rig,
+  RigLink? link,
+  Size? size,
+  double text = 1,
+}) async {
+  final was = SkyPageNotifier.ownWindow;
+  SkyPageNotifier.ownWindow = true;
+  addTearDown(() => SkyPageNotifier.ownWindow = was);
+  tester.platformDispatcher.textScaleFactorTestValue = text;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  final c = await showLook(
+    tester,
+    Look.full,
+    rig ?? FakeRig(),
+    socket: (link ?? RigLink()).call,
+    tab: kPlanningTabIndex,
+    size: size,
+    platform: TargetPlatform.linux,
+  );
+  c.read(profileGatePassedProvider.notifier).pass();
+  await settle(tester);
+  return c;
+}
+
+/// The sky takes back the room that a message or a banner had after a moment.
+Future<void> _roomBack(WidgetTester tester) async {
+  await settle(tester);
+  await tester.pump(const Duration(seconds: 1));
+  await settle(tester);
+}
+
+/// All of [what] is over the sky, or beside it, and the sky still shows.
+void _expectSkyBeside(WidgetTester tester, _SkyWindow window, Finder what) {
+  final at = tester.getRect(what);
+  expect(window.over, isNotNull, reason: '$what: there is room for a sky');
+  expect(window.over!.overlaps(at), isFalse, reason: '${window.over} over $what $at');
+  expect(window.over!.width, greaterThan(300));
+  expect(window.over!.height, greaterThan(150));
+}
+
+/// The mount said Home as it connected.
+FakeRig _homeRig() => FakeRig({
+  '/api/v1/equipment/telescope': {
+    'device_id': 'd', 'state': 'connected', 'name': 'Mount',
+    'capabilities': {'can_find_home': true, 'can_park': true, 'can_slew': true},
+    'runtime': {
+      'state': 'idle', 'tracking': false, 'at_home': true, 'parked': false,
+      'right_ascension_hours': 5.5, 'declination_degrees': 89.9,
+      'position_unverified': true, 'position_unverified_reason': 'at_home_on_connect',
+    },
+  },
+});
 
 const _m1 = PlanetariumSelection(
   name: 'Crab Nebula', kind: 'Nebula', raHours: 5.5, decDeg: 22, raJ2000Hours: 5.47, decJ2000Deg: 21.98,
@@ -207,6 +277,234 @@ void main() {
     final planetarium = find.byKey(const Key('simple-planetarium'));
     await tester.pump(const Duration(seconds: 4));
     expect(planetarium, findsNothing, reason: 'offstage');
+    await closeLook(tester, c);
+  });
+
+  for (final (size, text) in [
+    (const Size(1600, 1000), 1.0),
+    (const Size(1600, 1000), 2.0),
+    (const Size(1100, 600), 1.0),
+  ]) {
+    testWidgets('on Linux in Standard Mode Stop Mount is in full view over the sky and works, at $size with text x$text', apartFromEquipmentChips((
+      tester,
+    ) async {
+      final window = _SkyWindow(tester);
+      final (rig, link) = (FakeRig(), RigLink());
+      final c = await _planning(tester, rig: rig, link: link, size: size, text: text);
+      final whole = window.over!;
+      link.send('telescope.slew_started', const {'target_ra_hours': 5.5, 'target_dec_degrees': 22.0});
+      await settle(tester);
+      _expectSkyBeside(tester, window, find.byKey(const Key('stop_mount_banner')));
+      await tester.tap(find.byKey(const Key('stop_mount_button')).hitTestable());
+      await settle(tester);
+      expect(rig.told, contains('/api/v1/equipment/telescope/abort'));
+      link.send('telescope.slew_complete');
+      await _roomBack(tester);
+      expect(window.over, whole);
+      await closeLook(tester, c);
+    }));
+
+    testWidgets('on Linux in Standard Mode a message is in full view over the sky, at $size with text x$text', apartFromEquipmentChips((
+      tester,
+    ) async {
+      final window = _SkyWindow(tester);
+      final c = await _planning(tester, size: size, text: text);
+      final whole = window.over!;
+      final say = userNotifier(tester.element(find.byType(AppShell)));
+      say('Saved.');
+      await settle(tester);
+      _expectSkyBeside(tester, window, find.byType(SnackBar).last);
+      await tester.pump(const Duration(seconds: 6));
+      await _roomBack(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(window.over, whole);
+      say('The mount did not answer.', error: true);
+      await settle(tester);
+      _expectSkyBeside(tester, window, find.byType(SnackBar).last);
+      await closeLook(tester, c);
+    }));
+  }
+
+  for (final (look, size) in [
+    for (final look in [Look.full, Look.simple])
+      for (final size in const [Size(1280, 900), Size(1100, 600)]) (look, size),
+  ]) {
+    testWidgets('on Linux the question "Is it at Home?" and its Yes are in full view over the sky: ${look.title} at $size', (
+      tester,
+    ) async {
+      final window = _SkyWindow(tester);
+      final ProviderContainer c;
+      if (look == Look.full) {
+        c = await _planning(tester, rig: _homeRig(), size: size);
+      } else {
+        c = await showLook(tester, look, _homeRig(), sky: _sky, tab: kPlanningTabIndex, size: size, platform: TargetPlatform.linux);
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('simple-sky')));
+        await settle(tester);
+      }
+      _expectSkyBeside(tester, window, find.byKey(const Key('home-connect-banner')));
+      final asked = window.over!;
+      await tester.tap(find.byKey(const Key('home-connect-not-sure')).hitTestable());
+      await _roomBack(tester);
+      expect(window.over!.height, greaterThan(asked.height), reason: 'the room is its own again');
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('on Linux in Standard Mode the sky moves once for messages one after another, and once back', (
+    tester,
+  ) async {
+    final window = _SkyWindow(tester);
+    final c = await _planning(tester);
+    final whole = window.over!;
+    window.moves.clear();
+    final say = userNotifier(tester.element(find.byType(AppShell)));
+    say('Saved.');
+    say('Saved again.');
+    await tester.pump();
+    while (find.byType(SnackBar).evaluate().isNotEmpty) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(window.moves, hasLength(1));
+    await _roomBack(tester);
+    expect(window.moves, hasLength(2));
+    expect(window.moves.last, whole);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('on Linux in Standard Mode the sky gives way to the Connect card', (
+    tester,
+  ) async {
+    final window = _SkyWindow(tester);
+    final link = RigLink();
+    final c = await _planning(tester, link: link);
+    final whole = window.over!;
+    final card = find.byKey(const Key('simple-rig-card'));
+    link.drop();
+    await settle(tester);
+    expect(card.hitTestable(), findsOneWidget);
+    expect(window.over, isNull, reason: 'the page under the card waits, the sky too');
+    link.comeBack();
+    for (var i = 0; i < 8 && card.evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+    await _roomBack(tester);
+    expect(card, findsNothing);
+    expect(window.over, whole);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('on Linux in Standard Mode the sky is beside the bar the Connect card folds into', (
+    tester,
+  ) async {
+    final window = _SkyWindow(tester);
+    final c = await _planning(tester);
+    final card = find.byKey(const Key('simple-rig-card'));
+    c.read(offlineModeProvider.notifier).enter();
+    await settle(tester);
+    expect(card.hitTestable(), findsOneWidget);
+    expect(window.over, isNull);
+    await tester.tap(find.byKey(const Key('simple-rig-card-close')));
+    await _roomBack(tester);
+    _expectSkyBeside(tester, window, find.byKey(const Key('rig-link-cover-bar')));
+    await closeLook(tester, c);
+  });
+
+  testWidgets('on Linux in Standard Mode the sky leaves room for a stop that failed, and for the panel beside it', (
+    tester,
+  ) async {
+    final window = _SkyWindow(tester);
+    final c = await _planning(tester);
+    final whole = window.over!;
+    final strip = c.read(simpleMessagesProvider.notifier).show(
+      SimpleMessageKind.error,
+      'EMERGENCY STOP FAILED',
+      bothLooks: true,
+    );
+    await _roomBack(tester);
+    _expectSkyBeside(tester, window, find.byType(StandardWaitingMessages).hitTestable());
+    c.read(simpleMessagesProvider.notifier).dismiss(strip);
+    await _roomBack(tester);
+    expect(window.over, whole);
+
+    c.read(skyAtlasModeProvider.notifier).toggle();
+    await _roomBack(tester);
+    _expectSkyBeside(tester, window, find.byType(TonightSkyPanel));
+    c.read(skyAtlasModeProvider.notifier).toggle();
+    await _roomBack(tester);
+    expect(window.over, whole);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('on Linux in Standard Mode no sky is over a window, a menu, the flip alert or Shut down', (
+    tester,
+  ) async {
+    final window = _SkyWindow(tester);
+    final link = RigLink();
+    final c = await _planning(tester, link: link);
+    final whole = window.over!;
+    final shell = tester.element(find.byType(AppShell));
+
+    unawaited(showDialog<void>(context: shell, builder: (_) => const Text('A window')));
+    await settle(tester);
+    expect(window.over, isNull, reason: 'a window');
+    Navigator.of(shell).pop();
+    await settle(tester);
+    expect(window.over, whole);
+
+    unawaited(showMenu<void>(context: shell, position: RelativeRect.fill, items: const [PopupMenuItem(child: Text('A menu'))]));
+    await settle(tester);
+    expect(window.over, isNull, reason: 'a menu');
+    Navigator.of(shell).pop();
+    await settle(tester);
+    expect(window.over, whole);
+
+    final shutdown = c.read(shutdownProvider.notifier);
+    shutdown.show();
+    await settle(tester);
+    expect(c.read(shutdownProvider).open, isTrue);
+    expect(window.over, isNull, reason: 'Shut down');
+    shutdown.hide();
+    await settle(tester);
+    expect(window.over, whole);
+
+    link.send('sequence.progress', const {
+      'sequence_id': 'seq-1',
+      'run_id': 'run-1',
+      'state': 'running',
+      'reason_code': 'meridian',
+      'meridian_wait_seconds_left': 636,
+      'meridian_flip_unconfirmed': true,
+    });
+    await settle(tester);
+    expect(find.byKey(const Key('flip-alert')), findsOneWidget);
+    expect(window.over, isNull, reason: 'the flip alert');
+    await closeLook(tester, c);
+  });
+
+  testWidgets('on Linux the sky comes back after a window that closed by itself, not while another is open', (
+    tester,
+  ) async {
+    final window = _SkyWindow(tester);
+    final c = await _planning(tester);
+    final whole = window.over!;
+    final nav = Navigator.of(tester.element(find.byType(AppShell)));
+    DialogRoute<void> open(String words) {
+      final route = DialogRoute<void>(context: nav.context, builder: (_) => Text(words));
+      unawaited(nav.push(route));
+      return route;
+    }
+
+    final (first, second) = (open('One'), open('Two'));
+    await settle(tester);
+    expect(window.over, isNull);
+    nav.removeRoute(first);
+    await settle(tester);
+    expect(window.over, isNull, reason: 'the other is open');
+    nav.removeRoute(second);
+    await settle(tester);
+    expect(window.over, whole);
     await closeLook(tester, c);
   });
 }
