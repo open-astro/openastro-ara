@@ -12748,6 +12748,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stepUndo => 'Undo';
 
   @override
+  String get sequencerRowRunning => 'running';
+
+  @override
+  String get sequencerRowPaused => 'paused';
+
+  @override
+  String get sequencerRowDone => 'done';
+
+  @override
   String sequencerDeleted(String label) {
     return 'Deleted $label';
   }

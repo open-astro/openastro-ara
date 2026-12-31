@@ -1008,9 +1008,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   bool _revealStoragePending = false;
 
   /// Keys 1 to 6 pick a mode, the arrows walk the modes (wrapping): never while
-  /// a text field has focus. A key it
-  /// does not take is left `ignored`, so a field still gets its digits and
-  /// arrows.
+  /// a text field has focus, nor with Settings, a list or a window open over
+  /// the mode. A key it does not take is left `ignored`, so a field still gets
+  /// its digits and arrows.
   KeyEventResult _railKey(FocusNode _, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (event is KeyDownEvent &&
@@ -1046,6 +1046,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
             ?.findAncestorWidgetOfExactType<EditableText>() !=
         null;
     if (typing) return KeyEventResult.ignored;
+    if (_adding || _windowUp && _popover != _Popover.modes) {
+      return KeyEventResult.ignored;
+    }
     // In the menu the arrows move the focus.
     if (digit < 0 && _popover == _Popover.modes) return KeyEventResult.ignored;
     final at = railOrder.indexOf(ref.read(simpleShowingProvider));
@@ -1513,6 +1516,36 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
   }
 
+  /// Whether a window or a list is over the page: not a mode's own panel, nor
+  /// Plan's sheet.
+  bool get _windowUp =>
+      _device != null || _popover != _Popover.none && !_popover.ofMode;
+
+  /// What was open at the last build, and what had the keyboard before it.
+  Object? _wasOpen;
+  FocusNode? _left;
+
+  /// A window that closes gives the keyboard back to where it was. One that
+  /// opens over it leaves it to the page, or it would go on to another button,
+  /// such as the shutdown.
+  void _moveKeyboard() {
+    final open = _anyPanel ? (_popover, _device, _adding) : null;
+    if (open == _wasOpen) return;
+    final had = FocusManager.instance.primaryFocus;
+    if (_wasOpen == null) _left = had;
+    _wasOpen = open;
+    final back = open == null ? _left : _focus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      // The search takes it by itself.
+      if (open != null && _popover == _Popover.search) return;
+      bool works(FocusNode? node) =>
+          (node?.context?.mounted ?? false) && node!.canRequestFocus;
+      if (works(had) && (open != null || had != _focus)) return;
+      (works(back) ? back! : _focus).requestFocus();
+    });
+  }
+
   /// Whether any window is open (a device window, a panel, Plan's sheet
   /// or the Info tiles): a tap on the background closes them all.
   /// Info that waits under the card that offers the rig is not open.
@@ -1799,6 +1832,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         (modePopover.ofMode || _adding) &&
         (side || _waits);
     final modeCovered = _modeCovered;
+    _moveKeyboard();
+    // What each window hides of the page: upright the veil of Settings all but
+    // the strip, the shade of the menu all but the deck, that of the gear list
+    // what is between them, and a sheet what is above the deck.
+    final windowUp = !side && _windowUp;
+    final menuUp = !side && _popover == _Popover.modes;
+    final shaded =
+        menuUp ||
+        !side && (_popover == _Popover.menu || _popover == _Popover.gear);
     final edge = side ? 0.0 : kSimpleInset;
     // Upright everything stands in one column in the middle of the window.
     final column = side ? 0.0 : simpleColumnMargin(context);
@@ -2215,6 +2257,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         !emergencyStop &&
         ((statusHidden && messages.isEmpty) ||
             (sideFull && !messagesOpen && !inHeader));
+    // The Rig setup sheet lies under every other one but the search: sideways
+    // under Settings, and in a low window under the modes' own.
+    final setupUnder = side
+        ? _popover == _Popover.menu ||
+              !tall && _device == null && (_popover.ofMode || _adding)
+        : _anyPanel && _popover != _Popover.search;
+    final pillsHidden = side ? hidePills : messagesFolded && takesLine;
     final pillsLeft = side ? sideSpace?.left ?? 0.0 : column;
     // Opened while the on-screen keyboard is up, they take the top of what it
     // leaves, and scroll there.
@@ -2305,13 +2354,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                       : aboveRow),
             ),
           ),
-          child: Offstage(
-            offstage: side ? hidePills : messagesFolded && takesLine,
+          child: _Under(
+            covered: pillsHidden || menuUp && !cardOver,
+            child: Offstage(
+            offstage: pillsHidden,
             child: SingleChildScrollView(
               child: SizeChangedLayoutNotifier(
                 child: inHeader ? null : statusCard,
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -2385,6 +2437,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                           top: !side,
                           right: !side,
                           bottom: !side,
+                          child: _Under(
+                          covered: shaded,
                           // Screen readers get the immersive toggle by name.
                           child: Semantics(
                             button: !showSky,
@@ -2488,6 +2542,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                             ),
                           ),
                           ),
+                          ),
                         ),
                         // The planetarium takes taps itself, so while a
                         // window is open a layer over the background closes
@@ -2555,7 +2610,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                 right: railGap,
                                 top: edge,
                                 height: barHeight,
-                                child: _StatusStrip(
+                                child: _Under(
+                                  covered:
+                                      menuUp ||
+                                      // In a low window the search lies over it.
+                                      sideFull &&
+                                          !tall &&
+                                          _popover == _Popover.search,
+                                  child: _StatusStrip(
                                   side: side,
                                   open: _popover,
                                   device: _device,
@@ -2569,6 +2631,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       _openMenu(section: 'Devices'),
                                   onUpdates: _openUpdates,
                                   onFullUi: _leaveForFullUi,
+                                ),
                                 ),
                               ),
                               // Info: fact tiles in the bottom corner, above
@@ -2625,7 +2688,12 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   right: column,
                                   bottom: rowBottom,
                                   height: bottomRow,
-                                  child: const _StatsRow(),
+                                  child: _Under(
+                                    covered:
+                                        _anyPanel &&
+                                        _popover != _Popover.search,
+                                    child: const _StatsRow(),
+                                  ),
                                 ),
                               // The bigger guiding graph, opened from the Guider
                               // strip: above the bottom row.
@@ -2647,7 +2715,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                                   simpleRailScale(context)
                                             : 900,
                                       ),
-                                      child: const SimpleGuideGraphPanel(),
+                                      child: _Under(
+                                        covered: _anyPanel,
+                                        child: const SimpleGuideGraphPanel(),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -2659,7 +2730,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   bottom: kSimpleInset,
                                   child: KeyedSubtree(
                                     key: _deckKey,
-                                    child: CompanionDeck(
+                                    child: _Under(
+                                      covered: _popover == _Popover.menu,
+                                      child: CompanionDeck(
                                       mode: shown,
                                       preflight: pilot != null,
                                       chipLabel: _deckChipLabel(shown, pilot != null),
@@ -2678,6 +2751,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                         }
                                       }),
                                       onSettings: () => _toggle(_Popover.settings),
+                                    ),
                                     ),
                                   ),
                                 )
@@ -2729,11 +2803,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   side: side,
                                   alignment: Alignment.topCenter,
                                   width: kSidewaysWideWidth,
+                                  child: _Under(
+                                  covered: setupUnder,
                                   child: SimpleRigSetupHost(
                                   autoOpened: _rigSetupOpened,
                                   onOpenRig: _showRigPage,
                                   onOpenOptics: _showRigOptics,
                                   onOpenGuider: () => _openFromPill(SimpleStatusOrigin.guide),
+                                ),
                                 ),
                                 ),
                               ),
@@ -2823,7 +2900,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   child: Center(
                                     child: KeyedSubtree(
                                       key: _simplePreflightRowKey,
-                                      child: const SimplePreflightStrip(),
+                                      child: _Under(
+                                        covered: windowUp,
+                                        child: const SimplePreflightStrip(),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -3006,11 +3086,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   top: kSimpleInset + barHeight,
                                   right: 0,
                                   bottom: deckTop,
-                                  child: ModalBarrier(
+                                  // Its own part for a screen reader: it takes
+                                  // nothing that is lit from it.
+                                  child: Semantics(
+                                    container: true,
+                                    child: ModalBarrier(
                                     key: const Key('simple-gear-barrier'),
                                     color: AraColors.popoverShade,
                                     onDismiss: () => setState(
                                       () => _popover = _Popover.none,
+                                    ),
                                     ),
                                   ),
                                 ),
@@ -3045,11 +3130,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   top: 0,
                                   right: 0,
                                   bottom: deckTop,
-                                  child: ModalBarrier(
+                                  // Its own part for a screen reader: it takes
+                                  // nothing that is lit from it.
+                                  child: Semantics(
+                                    container: true,
+                                    child: ModalBarrier(
                                     key: const Key('companion-menu-barrier'),
                                     color: AraColors.popoverShade,
                                     onDismiss: () => setState(
                                       () => _popover = _Popover.none,
+                                    ),
                                     ),
                                   ),
                                 ),
@@ -3320,6 +3410,21 @@ class _FullPictureFoot extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What stands [covered] by a window: neither Tab nor a screen reader finds it,
+/// as the pointer does not.
+class _Under extends StatelessWidget {
+  const _Under({required this.covered, required this.child});
+
+  final bool covered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ExcludeFocus(
+    excluding: covered,
+    child: ExcludeSemantics(excluding: covered, child: child),
+  );
 }
 
 /// Fades the panels out for the immersive view (220 ms, instant with reduced

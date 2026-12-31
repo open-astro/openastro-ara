@@ -28,7 +28,9 @@ class NightHotkey extends ConsumerWidget {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): toggle,
         const SingleActivator(LogicalKeyboardKey.keyN, meta: true): toggle,
       },
-      child: Focus(autofocus: true, child: child),
+      // No stop on Tab's way: the page itself does nothing on Enter, and the
+      // keys of what is inside it, Escape too, would not work from there.
+      child: Focus(autofocus: true, skipTraversal: true, child: child),
     );
   }
 }

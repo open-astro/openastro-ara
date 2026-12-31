@@ -20501,6 +20501,24 @@ abstract class AppLocalizations {
   /// **'Undo'**
   String get stepUndo;
 
+  /// Standard, Sequence tab, screen reader: state of the row of the plan that runs now, spoken after its name
+  ///
+  /// In en, this message translates to:
+  /// **'running'**
+  String get sequencerRowRunning;
+
+  /// Standard, Sequence tab, screen reader: state of the row at which the plan is paused, spoken after its name
+  ///
+  /// In en, this message translates to:
+  /// **'paused'**
+  String get sequencerRowPaused;
+
+  /// Standard, Sequence tab, screen reader: state of a row of the plan that is done, spoken after its name
+  ///
+  /// In en, this message translates to:
+  /// **'done'**
+  String get sequencerRowDone;
+
   /// Standard, Run tab: message after Delete, with an Undo button; label is the name of the item
   ///
   /// In en, this message translates to:
