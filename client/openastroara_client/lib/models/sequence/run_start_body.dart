@@ -147,10 +147,11 @@ bool _isPark(Map<String, dynamic> step) => isType(step, parkScopeType);
 
 bool _isUnpark(Map<String, dynamic> step) => isType(step, unparkScopeType);
 
-/// A step that puts the rig away, or a block of nothing else: after it the
-/// mount can be without power or connection, or under a closed roof.
+/// A step that can put the rig away (a switch can be the mount's power), or a
+/// block of nothing else: after it the mount can be without power or
+/// connection, or under a closed roof.
 bool _putsAway(Map<String, dynamic> step) =>
-    isContainer(step) && childrenOf(step).every(_putsAway) ||
+    childrenOf(step).isNotEmpty && childrenOf(step).every(_putsAway) ||
     const [
       warmCameraType,
       'SetSwitchValue',

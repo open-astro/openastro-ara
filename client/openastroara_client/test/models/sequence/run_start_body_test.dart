@@ -158,6 +158,11 @@ void main() {
     }
   });
 
+  test('the park goes in after an empty block, which can still get a target (#2456)', () {
+    expect(withParkAtEnd(block('Night', [m31, block('Next', [])]), true),
+        block('Night', [m31, block('Next', []), step(parkScopeType)]));
+  });
+
   test("a park inside a block is the plan's own", () {
     final plan = block('Night', [block('End', [step(parkScopeType)])]);
     expect(parksAtEnd(plan), isFalse);
