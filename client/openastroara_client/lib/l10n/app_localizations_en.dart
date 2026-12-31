@@ -8848,9 +8848,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get wizardReviewRowAfterFilterChange => 'After a filter change';
-
-  @override
   String get wizardReviewRowFolder => 'Folder';
 
   @override

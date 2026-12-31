@@ -1143,7 +1143,7 @@ keeps what it holds.
 - **Method** (Imaging → Autofocus): Ara picks the curve itself.
 - **After filter change** (Imaging → Autofocus): in a plan, the triggers for temperature, HFR drift and hours
   refocus, and **Keep focus sharp** sets those three. In the plan editor, the **Autofocus After Filter Change**
-  trigger does work: add it to a plan of your own.
+  trigger does work: add it to a plan of your own. The review page of the setup wizard does not show this setting.
 - **Abort sequence if AF fails** (Imaging → Autofocus): when autofocus fails again and again, Ara pauses the
   plan and waits for you.
 - **Date separator** (Your night → Files & headers): the file name template decides where the date goes.

@@ -8848,9 +8848,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get wizardReviewRowAfterFilterChange => 'After a filter change';
-
-  @override
   String get wizardReviewRowFolder => 'Folder';
 
   @override
@@ -24154,9 +24151,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String wizardReviewStepsEachSide(int count) {
     return '$count de cada lado do foco';
   }
-
-  @override
-  String get wizardReviewRowAfterFilterChange => 'Após trocar de filtro';
 
   @override
   String get wizardReviewRowFolder => 'Pasta';

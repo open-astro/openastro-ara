@@ -10593,10 +10593,6 @@
       }
     }
   },
-  "wizardReviewRowAfterFilterChange": "After a filter change",
-  "@wizardReviewRowAfterFilterChange": {
-    "description": "Wizard step 5 (review): row label: whether autofocus runs after a filter change"
-  },
   "wizardReviewRowFolder": "Folder",
   "@wizardReviewRowFolder": {
     "description": "Wizard step 5 (review): row label"

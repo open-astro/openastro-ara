@@ -14646,12 +14646,6 @@ abstract class AppLocalizations {
   /// **'{count} on each side of focus'**
   String wizardReviewStepsEachSide(int count);
 
-  /// Wizard step 5 (review): row label: whether autofocus runs after a filter change
-  ///
-  /// In en, this message translates to:
-  /// **'After a filter change'**
-  String get wizardReviewRowAfterFilterChange;
-
   /// Wizard step 5 (review): row label
   ///
   /// In en, this message translates to:
