@@ -3617,7 +3617,7 @@
   "@estopConfirmTitle": {
     "description": "Emergency Stop confirm dialog (keyboard/screen reader, full UI): title"
   },
-  "estopConfirmBody": "This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.",
+  "estopConfirmBody": "This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.",
   "@estopConfirmBody": {
     "description": "Emergency Stop confirm dialog: what the stop does"
   },
@@ -3700,6 +3700,14 @@
   "@estopCoolerOff": {
     "description": "Emergency Stop result list item"
   },
+  "estopDomeStopped": "dome stopped",
+  "@estopDomeStopped": {
+    "description": "Emergency Stop result list item"
+  },
+  "estopDomeShutterCloses": "dome shutter still closing",
+  "@estopDomeShutterCloses": {
+    "description": "Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes"
+  },
   "estopSummary": "Emergency stop executed: {parts}.",
   "@estopSummary": {
     "description": "Emergency Stop result; parts is the comma-separated list of what each step did",
@@ -3737,6 +3745,22 @@
   "estopFailRotator": "ROTATOR HALT FAILED — it may still be turning",
   "@estopFailRotator": {
     "description": "Emergency Stop failed step"
+  },
+  "estopFailDome": "DOME STOP FAILED — it may still be moving",
+  "@estopFailDome": {
+    "description": "Emergency Stop failed step: the dome was turning or its shutter was opening"
+  },
+  "estopFailDomeShutterClose": "DOME SHUTTER DID NOT START TO CLOSE AGAIN — it may be open",
+  "@estopFailDomeShutterClose": {
+    "description": "Emergency Stop failed step: the dome turned while its shutter closed, both were stopped, and the close that was sent again did not work"
+  },
+  "estopFailDomeShutterUnknown": "DOME SHUTTER MAY BE OPEN (the dome does not say)",
+  "@estopFailDomeShutterUnknown": {
+    "description": "Emergency Stop failed step: the dome's shutter could not be read"
+  },
+  "estopFailRoofLeftOpen": "ROOF STOPPED PART WAY: the mount may not be parked. Close the roof when the telescope is clear",
+  "@estopFailRoofLeftOpen": {
+    "description": "Emergency Stop: a roof that was closing was stopped, because it could hit a mount that is not known to be parked. It stays open until a person closes it."
   },
   "estopFailFlatPanel": "FLAT PANEL LIGHT-OFF FAILED",
   "@estopFailFlatPanel": {

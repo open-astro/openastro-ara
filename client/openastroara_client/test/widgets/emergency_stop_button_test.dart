@@ -100,8 +100,9 @@ void main() {
   test('the confirmation says the mount stops where it is and names every step, in both languages (#1737)', () {
     final en = AppLocalizationsEn().estopConfirmBody.toLowerCase();
     final pt = AppLocalizationsPtBr().estopConfirmBody.toLowerCase();
-    expect(en, isNot(contains('park')));
-    expect(pt, isNot(contains('estacion')));
+    // It parks nothing; only a closing roof depends on a mount that is parked (#2500).
+    expect(en.replaceFirst('if the mount is parked', ''), isNot(contains('park')));
+    expect(pt.replaceFirst('se a montagem estiver estacionada', ''), isNot(contains('estacion')));
     for (final step in ['where it is', 'tracking', 'bahtinov', 'autofocus', 'polar']) {
       expect(en, contains(step));
     }
@@ -301,6 +302,10 @@ void main() {
     ('stop_bahtinov', 'BAHTINOV READOUT MAY STILL BE RUNNING'),
     ('cancel_autofocus', 'AUTOFOCUS MAY STILL BE RUNNING'),
     ('stop_polar_align', 'POLAR ALIGNMENT MAY STILL BE RUNNING'),
+    ('stop_dome', 'DOME STOP FAILED'),
+    ('close_dome_shutter', 'DOME SHUTTER DID NOT START TO CLOSE AGAIN'),
+    ('read_dome_shutter', 'DOME SHUTTER MAY BE OPEN'),
+    ('roof_left_open', 'ROOF STOPPED PART WAY'),
   ]) {
     testWidgets('a failed $rung is called out in words, not its wire token', (tester) async {
       await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true);
@@ -1070,6 +1075,40 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('camera cooler off'), findsOneWidget);
+    });
+
+    testWidgets('the confirm window and the summary say what happens to the dome (#2500)', (
+      tester,
+    ) async {
+      await pumpButton(tester);
+      fake.result = EmergencyStopResult.fromJson(const {
+        'mount_stopped': true,
+        'dome_stopped': true,
+        'dome_shutter_closes': true,
+        'failed_rungs': <String>[],
+      });
+
+      await activateWithoutPointer(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('stops the dome if it is turning'), findsOneWidget);
+      expect(find.textContaining('closing finishes closing'), findsOneWidget);
+      expect(find.textContaining('if the mount is parked; if not, the roof stops'), findsOneWidget);
+      await tester.tap(find.text('EMERGENCY STOP'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('dome stopped, dome shutter still closing'), findsOneWidget);
+    });
+
+    testWidgets('a rig without a dome hears nothing of one', (tester) async {
+      await pumpButton(tester);
+
+      await activateWithoutPointer(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('EMERGENCY STOP'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Emergency stop executed'), findsOneWidget);
+      expect(find.textContaining('dome'), findsNothing);
     });
   });
 

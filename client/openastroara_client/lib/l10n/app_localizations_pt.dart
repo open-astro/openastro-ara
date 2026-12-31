@@ -2955,7 +2955,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get estopConfirmBody =>
-      'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.';
+      'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.';
 
   @override
   String get estopCancel => 'Cancel';
@@ -3018,6 +3018,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get estopCoolerOff => 'camera cooler off';
 
   @override
+  String get estopDomeStopped => 'dome stopped';
+
+  @override
+  String get estopDomeShutterCloses => 'dome shutter still closing';
+
+  @override
   String estopSummary(String parts) {
     return 'Emergency stop executed: $parts.';
   }
@@ -3044,6 +3050,21 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get estopFailRotator =>
       'ROTATOR HALT FAILED — it may still be turning';
+
+  @override
+  String get estopFailDome => 'DOME STOP FAILED — it may still be moving';
+
+  @override
+  String get estopFailDomeShutterClose =>
+      'DOME SHUTTER DID NOT START TO CLOSE AGAIN — it may be open';
+
+  @override
+  String get estopFailDomeShutterUnknown =>
+      'DOME SHUTTER MAY BE OPEN (the dome does not say)';
+
+  @override
+  String get estopFailRoofLeftOpen =>
+      'ROOF STOPPED PART WAY: the mount may not be parked. Close the roof when the telescope is clear';
 
   @override
   String get estopFailFlatPanel => 'FLAT PANEL LIGHT-OFF FAILED';
@@ -18040,7 +18061,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopConfirmBody =>
-      'Isto aborta a sequência em andamento, para a montagem onde ela está, com o rastreamento desligado, para o rotador onde ele está, aborta a exposição atual, para o foco da câmera de guiagem, a leitura de Bahtinov, o autofoco e o alinhamento polar, para a guiagem, e desliga a luz do painel de flat e a refrigeração da câmera. Não pode ser desfeito — a sequência não é retomada.';
+      'Isto aborta a sequência em andamento, para a montagem onde ela está, com o rastreamento desligado, para o rotador onde ele está, para a cúpula se ela estiver girando e a janela dela se estiver abrindo (uma janela que está fechando termina de fechar, e um teto também, se a montagem estiver estacionada; se não, o teto para), aborta a exposição atual, para o foco da câmera de guiagem, a leitura de Bahtinov, o autofoco e o alinhamento polar, para a guiagem, e desliga a luz do painel de flat e a refrigeração da câmera. Não pode ser desfeito — a sequência não é retomada.';
 
   @override
   String get estopCancel => 'Cancelar';
@@ -18104,6 +18125,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get estopCoolerOff => 'refrigeração da câmera desligada';
 
   @override
+  String get estopDomeStopped => 'cúpula parada';
+
+  @override
+  String get estopDomeShutterCloses => 'janela da cúpula ainda fechando';
+
+  @override
   String estopSummary(String parts) {
     return 'Parada de emergência executada: $parts.';
   }
@@ -18131,6 +18158,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get estopFailRotator =>
       'FALHA AO PARAR O ROTADOR — ele pode ainda estar girando';
+
+  @override
+  String get estopFailDome =>
+      'FALHA AO PARAR A CÚPULA — ela pode ainda estar se movendo';
+
+  @override
+  String get estopFailDomeShutterClose =>
+      'A JANELA DA CÚPULA NÃO VOLTOU A FECHAR — ela pode estar aberta';
+
+  @override
+  String get estopFailDomeShutterUnknown =>
+      'A JANELA DA CÚPULA PODE ESTAR ABERTA (a cúpula não informa)';
+
+  @override
+  String get estopFailRoofLeftOpen =>
+      'O TETO PAROU NO MEIO DO CAMINHO: a montagem pode não estar estacionada. Feche o teto quando o telescópio estiver livre';
 
   @override
   String get estopFailFlatPanel => 'FALHA AO DESLIGAR A LUZ DO PAINEL DE FLAT';

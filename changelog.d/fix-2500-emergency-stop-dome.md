@@ -1,0 +1,5 @@
+### Fixed (safety)
+- **Emergency Stop stops the dome** (#2500): it sent nothing to a dome that was turning or to a shutter that was opening. Now both stop where they are, right after the mount. A shutter that is closing finishes closing, so that the rain does not get in. A roll-off roof does so only when the mount is parked. If it is not, or Ara cannot tell, the roof stops so that it does not hit the telescope, and the message asks you to close it when the telescope is clear. If the dome turns while its shutter closes, both stop and the shutter closes again. The "Stop everything now?" window and the message after the stop say so, in Simple Mode and Standard Mode. If the dome does not answer, or its shutter may be open, the message says that too.
+
+### Changed (safety)
+- **Emergency Stop no longer stops a dome that bad weather is closing** (#2500): a closing that has begun finishes, whether you, a plan or bad weather began it. One that has not begun does not begin, as before. A roof over a mount that is not parked is the exception. To stop a closing shutter, use the Stop button of the dome.

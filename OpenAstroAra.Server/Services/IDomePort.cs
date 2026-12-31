@@ -27,14 +27,17 @@ public readonly record struct DomeStatus(EquipmentConnectionState State, string 
 }
 
 /// <summary>
-/// What the daemon's own routines (the weather reaction and the dome follower) need from the dome beside the Sequencer's
+/// What the daemon's own routines (the weather reaction, Emergency Stop and the dome follower) need from the dome beside the Sequencer's
 /// <see cref="IDomeRole"/> (#1545, ADR 0023 rule 9). <see cref="DomeService"/> implements it.
 /// </summary>
 public interface IDomePort : IDomeRole {
     /// <summary>The last readings, without a call to the device. It never throws.</summary>
     DomeStatus GetStatus();
 
-    /// <summary>Stops the dome and its shutter now; the same stop as <see cref="IDomeService.AbortSlewAsync"/>.</summary>
-    /// <exception cref="Contracts.Refusals.RefusalException">The dome is not connected.</exception>
-    Task<OperationAcceptedDto> AbortSlewAsync(string? idempotencyKey, CancellationToken ct);
+    /// <summary>Emergency Stop's part of the dome (#2500): stops a dome that turns and a shutter that opens, and lets a
+    /// shutter that closes finish. Unlike <see cref="IDomeService.AbortSlewAsync"/>, the dome's own Stop, which stops a
+    /// closing shutter too. A closing roof (a dome that cannot turn) finishes only when the mount is parked. It does nothing
+    /// when no dome is connected, and what failed is in the result.</summary>
+    /// <param name="mountParked">Asks the mount now whether it is parked and stands still; null = not known.</param>
+    Task<DomeEmergencyStop> StopForEmergencyAsync(Func<Task<bool?>> mountParked);
 }

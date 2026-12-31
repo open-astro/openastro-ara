@@ -389,7 +389,7 @@ namespace OpenAstroAra.Test {
             // #1738 — Program.cs resolves these with GetService, so a missing registration would silently
             // drop that step from the stop.
             Assert.Multiple(() => {
-                Assert.That(app.Services.GetRequiredService<EmergencyStopService>(), Is.Not.Null);
+                Assert.That(app.Services.GetRequiredService<EmergencyStopService>().KnowsDome, Is.True, "#2500");
                 Assert.That(app.Services.GetService<IGuideFocusService>(), Is.Not.Null);
                 Assert.That(app.Services.GetService<IBahtinovFocusService>(), Is.Not.Null);
                 Assert.That(app.Services.GetService<AutofocusRunTracker>(), Is.Not.Null);

@@ -660,9 +660,16 @@ Ara assumes you're asleep while it works:
   and the window stays. In Standard a window that Ara opens by itself waits until your finger is off the button. The safety alarm has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
   With a keyboard or screen reader, activating it opens a "Stop everything now?" confirmation
   instead (in Simple Mode, press it again within 3 s). Before anything else it latches the stop, so a
-  polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), abort
+  polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), stop the dome, abort
   the in-flight exposure, stop the guide-camera focus loop, the Bahtinov readout, a running autofocus and polar alignment, stop guiding, stop the mount and the Polar Aligner again if a polar alignment was running, switch the flat panel light off, and switch the camera's cooler off — then reports honestly what each step did (an unreachable mount is called out loudly so you go check,
-  never papered over). A panicked double-press is ignored while the first stop is running.
+  never papered over). Of the dome it stops one that turns and a shutter that opens. A shutter that
+  is closing finishes closing, so that the rain does not get in, whether you, a plan or bad weather closed it. A roll-off roof
+  does so only when the mount is parked. If it is not parked, or Ara cannot tell, the roof stops, so that it does not hit the
+  telescope. It then stays part way open: the message tells you, and you close it when the telescope is clear. If the dome
+  turns while its shutter closes, both stop and the shutter closes again. If the shutter does not
+  start to close again, or Ara cannot tell how it stands, the message says that it may be open. If it does not report
+  within 5 minutes that it is closed, you get a critical alert. The
+  dome's own **Stop** button stops a closing shutter too. A panicked double-press is ignored while the first stop is running.
   If the stop did not reach the rig, or a step failed, the message has a **Send again** button: one press sends one
   more stop.
 - **Stop Mount**: while the mount moves by itself, one tap stops it from every page. Standard has the
@@ -705,7 +712,8 @@ Ara assumes you're asleep while it works:
   open the dome, then press **Resume**. Ara then
   unparks the mount, turns tracking on, centers the target again and goes on. Resume is refused
   while the dome does not read fully open. If the dome does read fully open, auto-resume goes on by
-  itself. After an Emergency Stop, and while the rig shuts down, Ara does not close the dome.
+  itself. After an Emergency Stop, and while the rig shuts down, Ara does not
+  begin to close the dome. A shutter that is closing already finishes, and a roof too if the mount is parked.
 - **Weather thresholds**: beyond the boolean safety monitor, Ara can react to the numbers from a
   connected weather station — turn on **Settings → Unattended running → When to stop →
   "React to weather-station thresholds"** and set your wind (km/h, sustained or gust), humidity (%), and dew-delta (°C)

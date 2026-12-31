@@ -190,9 +190,15 @@ public sealed record EmergencyStopResultDto(
     // Rungs that were ATTEMPTED and faulted (tokens: abort_runs,
     // halt_rotator, abort_exposure, stop_guide_focus, stop_bahtinov, cancel_autofocus,
     // stop_polar_align, stop_centering, stop_end_night, stop_guiding_step, stop_filter_offset_calibration, stop_rotation_assist,
-    // stop_live_view, stop_storage_copy, stop_polar_aligner, stop_guiding, stop_mount, flat_panel_light_off, cooler_off). A device
+    // stop_live_view, stop_storage_copy, stop_polar_aligner, stop_guiding, stop_mount, stop_dome, close_dome_shutter,
+    // read_dome_shutter (it may be open: the dome does not say), roof_left_open (a closing roof was stopped, because the
+    // mount is not known to be parked), flat_panel_light_off, cooler_off). A device
     // that isn't connected at all reads false above but is NOT listed here —
     // a rig without a flat panel is not a failure.
     System.Collections.Generic.IReadOnlyList<string> FailedRungs,
     // The camera's cooler was on and was switched off.
-    bool CoolerOff = false);
+    bool CoolerOff = false,
+    // #2500 — the dome took the stop: it turned, its shutter opened, or its roof closed over a mount that is not parked.
+    bool DomeStopped = false,
+    // The dome's shutter, or the roof, goes on closing (a closing one is not stopped, but for a roof over a mount that is not parked), or closes again after the stop.
+    bool DomeShutterCloses = false);

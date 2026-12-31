@@ -52,7 +52,6 @@ public sealed partial class SafetyReactionService {
     /// <summary>A close that failed within this time is tried once more. One that took longer was already waited for: the
     /// person hears of it at once.</summary>
     internal TimeSpan QuickFailure { get; set; } = TimeSpan.FromMinutes(1);
-    internal TimeSpan EmergencyStopPollInterval { get; set; } = TimeSpan.FromMilliseconds(200);
 
     internal const string DomeClosedTitle = "Unsafe — mount parked, dome closed";
     internal const string DomeStillOpenTitle = "Unsafe — the dome is still open";
@@ -214,7 +213,7 @@ public sealed partial class SafetyReactionService {
         }
     }
 
-    /// <summary>Emergency Stop, or a shutdown of the rig: after them nothing here moves the dome. Null = neither came.</summary>
+    /// <summary>Emergency Stop, or a shutdown of the rig: after them no closing begins here. Null = neither came.</summary>
     private string? NothingMovesTheDome(long stopsBefore, long emergencyStops) =>
         EmergencyStopCount() != emergencyStops ? "Emergency Stop was pressed"
         : _shutdownLadderRuns?.Invoke() == true || _goingDown?.IsGoingDown == true
@@ -252,27 +251,19 @@ public sealed partial class SafetyReactionService {
         return NothingMovesTheDome(stopsBefore, emergencyStops) is null && await ReadParkedAsync(CancellationToken.None).ConfigureAwait(false) == true;
     }
 
-    /// <summary>One close, waited for until the shutter reads closed. Null = closed; else why not. An Emergency Stop meanwhile
-    /// ends the wait and stops the shutter.</summary>
+    /// <summary>One close, waited for until the shutter reads closed. Null = closed; else why not. After an Emergency Stop it
+    /// does not begin; one that has begun finishes, for the gear must not stay open to the rain (#2500).</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Device boundary: a dome command can throw any driver or HTTP exception; each one is a close that failed, with its reason.")]
     private async Task<string?> CloseTheShutterAsync(long emergencyStops) {
-        using var move = new CancellationTokenSource();
         try {
             if (_dome?.Invoke() is not { } dome) {
                 return "Ara lost contact with the dome";
             }
-            var command = dome.CloseShutterAsync(move.Token);
-            while (!command.IsCompleted) {
-                if (EmergencyStopCount() != emergencyStops) {
-                    await move.CancelAsync().ConfigureAwait(false);
-                    await command.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                    await dome.AbortSlewAsync(null, CancellationToken.None).ConfigureAwait(false);
-                    return "Emergency Stop was pressed, so Ara stopped it";
-                }
-                await Task.WhenAny(command, Task.Delay(EmergencyStopPollInterval, CancellationToken.None)).ConfigureAwait(false);
+            if (EmergencyStopCount() != emergencyStops) {
+                return "Emergency Stop was pressed"; // since the last look: the mount was asked in between
             }
-            await command.ConfigureAwait(false);
+            await dome.CloseShutterAsync(CancellationToken.None).ConfigureAwait(false);
             return null;
         } catch (EquipmentRefusedException ex) when (ex.Cause == EquipmentRefusalCause.NotConnected) {
             return "Ara lost contact with the dome";
