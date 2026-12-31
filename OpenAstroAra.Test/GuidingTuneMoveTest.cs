@@ -498,6 +498,7 @@ namespace OpenAstroAra.Test {
             await step.HeldAsync();
             _ = rig.GoToAsync(MoveAsker.Session);
             await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 1, "the plan's slew");
+            rig.Mount.Fake.IsSlewing = false; // a mount may report its slew late
 
             var stop = rig.Step.StopAsync();
             await Task.Delay(200);
