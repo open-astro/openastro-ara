@@ -5,12 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/equipment/mount_home_ask_state.dart'
+    show MountHomeAction, mountHomeAskProvider;
 import '../../state/simple_mode_state.dart' show simpleOnComputerProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/adaptive_controls.dart' show AdaptiveSlider;
+import '../../widgets/equipment/mount_home_question.dart' show MountHomePlace;
 import 'sideways_rows.dart' show WholeWords;
 import 'simple_device_windows.dart' show SimpleWindowButton;
+import 'simple_mount_home.dart' show SimpleMountHomeSwap;
 import 'simple_shell.dart' show SimplePanel, SimpleSegments;
 
 /// Whether the panels under it are laid out for a phone: rows in groups, the
@@ -73,11 +77,17 @@ class PhoneSheet extends StatelessWidget {
     this.onBack,
     this.onClose,
     this.closeKey = const Key('phone-sheet-close'),
+    this.asks = const {},
     required this.child,
   });
 
   final String title;
   final Key closeKey;
+
+  /// What is pressed in this panel, or on the bar for it, that may need "Is the
+  /// mount at Home?" answered first: the question then takes the panel's place
+  /// until it is.
+  final Set<MountHomeAction> asks;
 
   /// Sideways, a routine's [PhoneSteps] in the header, in [about]'s place: a
   /// row of their own would take the height.
@@ -97,7 +107,34 @@ class PhoneSheet extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => SimplePanel(
+  Widget build(BuildContext context) => MountHomePlace(
+    actions: asks,
+    builder: (context, asked) => _sheet(
+      context,
+      title: asked == null ? title : context.l10n.homeAskTitle,
+      about: asked == null ? about : null,
+      steps: asked == null ? steps : null,
+      onBack: asked == null ? onBack : null,
+      // The x is the question's Cancel; the panel stays.
+      onClose: asked == null
+          ? onClose
+          : ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(mountHomeAskProvider.notifier).cancel,
+      child: SimpleMountHomeSwap(asked: asked, child: child),
+    ),
+  );
+
+  Widget _sheet(
+    BuildContext context, {
+    required String title,
+    required Widget? about,
+    required Widget? steps,
+    required VoidCallback? onBack,
+    required VoidCallback? onClose,
+    required Widget child,
+  }) => SimplePanel(
     key: const Key('phone-sheet'),
     child: PhoneLook(
       sideways: phoneIsSideways(context),

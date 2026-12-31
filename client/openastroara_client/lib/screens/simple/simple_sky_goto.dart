@@ -131,6 +131,7 @@ class _PhoneSkyPickState extends ConsumerState<PhoneSkyPick> {
         );
         return PhoneSheet(
           title: l10n.phoneMoveMount,
+          asks: const {MountHomeAction.goTo},
           onClose: close,
           child: PhoneSheetBody(
             key: const Key('simple-sky-goto-ask'),

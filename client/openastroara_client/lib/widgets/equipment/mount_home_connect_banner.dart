@@ -5,6 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../screens/simple/companion_portrait_shell.dart'
     show simpleSideways, kSideBarWidth;
 import '../../screens/simple/simple_shell.dart' show simpleRailScale;
+import '../../state/equipment/mount_home_ask_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/rig_prompts_state.dart';
 import '../../theme/ara_colors.dart';
@@ -60,13 +61,15 @@ class _MountHomeConnectBannerState
             .firstOrNull,
       ),
     );
+    // A refused move asks the same thing, and has its own Stop: never both.
+    final asked = ref.watch(mountHomeAskProvider.select((a) => a != null));
     final side = simpleSideways(context, ref);
     // Always a Stack, so the page under it keeps its state when it comes.
     return Stack(
       fit: StackFit.passthrough,
       children: [
         widget.child,
-        if (prompt != null)
+        if (prompt != null && !asked)
           Positioned(
             top: 64,
             left: 12,

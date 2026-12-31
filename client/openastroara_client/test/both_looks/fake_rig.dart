@@ -31,6 +31,10 @@ class FakeRig extends HttpOverrides {
   /// Writes it says no to: the status and the reason, by their path.
   final refuse = <String, (int, String)>{};
 
+  /// The next writes it refuses with a 409 and this whole body, by their path:
+  /// one body a write, then it takes them again.
+  final refuseNext = <String, List<Map<String, Object?>>>{};
+
   /// Its computer is off: nobody answers.
   var off = false;
 
@@ -471,6 +475,9 @@ class _Request implements HttpClientRequest {
       }
       if (_rig.refuse[path] case (final status, final detail)?) {
         return _Response(status, utf8.encode(jsonEncode({'detail': detail})));
+      }
+      if (_rig.refuseNext[path] case final next? when next.isNotEmpty) {
+        return _Response(409, utf8.encode(jsonEncode(next.removeAt(0))));
       }
       return _Response(
         200,

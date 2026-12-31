@@ -11,6 +11,7 @@ import '../../services/refusal.dart';
 import '../../util/friendly_error.dart';
 import '../../util/sky_tonight.dart' show altitudeDegAt, angularSeparationDeg;
 import '../app_locale_state.dart';
+import '../equipment/mount_home_ask_state.dart';
 import '../equipment/mount_state.dart';
 import '../polar_align/polar_align_state.dart';
 import '../sequencer/sequence_list_state.dart' show planRunsOnRig;
@@ -162,6 +163,10 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
           now.phase != SkyGoToPhase.going &&
           sel?.name != now.name) {
         state = null;
+        // Its "Is the mount at Home?" too: a yes would send nothing.
+        ref
+            .read(mountHomeAskProvider.notifier)
+            .cancel(only: MountHomeAction.goTo);
       }
     });
     ref.listen(mountProvider, (_, next) => _follow(next.value));
