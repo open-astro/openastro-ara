@@ -290,7 +290,7 @@ The **Sequence** tab is where the night gets defined.
 - **Deep Sky Object block** — select the block to fill in its target: a name and the coordinates. A slew
   or a **Center and Rotate** in the block goes to that target and says so. Change the coordinates of the
   step to send it somewhere else. A block without a target never moves the mount: the step fails, the
-  message names the block, and the plan goes on after the block. RA 0h with Dec 0° counts as no target.
+  message names the block, nothing else in the block runs, and the plan goes on after the block. RA 0h with Dec 0° counts as no target.
   **Center After Drift**, a re-center before guiding starts again, a meridian flip and Resume all keep the
   mount where the last slew or centering step sent it. After a slew to an altitude and azimuth, a park or
   Find Home there is no such place, so nothing centers again. The altitude and horizon conditions of the block

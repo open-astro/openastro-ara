@@ -135,6 +135,53 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Failures[0], Does.Contain("New block").And.Contain("no target"));
         }
 
+        // The second set would image on, wherever the mount points: its own go-to stands for its lights.
+        [Test]
+        public async Task A_block_without_a_target_runs_no_other_set(
+                [Values(InstructionErrorBehavior.ContinueOnError, InstructionErrorBehavior.SkipInstructionSetOnError)] InstructionErrorBehavior onError,
+                [Values] bool withHorizon) {
+            var rig = new Rig();
+            var goTo = GoTo("slew", null, inherited: true);
+            goTo.ErrorBehavior = onError;
+            var first = Set(goTo);
+            if (withHorizon) {
+                var horizon = new AboveHorizonCondition(new HeadlessProfileService());
+                horizon.Data.Offset = -90;
+                first.Conditions.Add(horizon);
+            }
+            var plan = rig.Load(
+                Block("New block", null, first, Set(GoTo("slew", At(HelixRa, HelixDec), inherited: false))),
+                Block("M31", At(M31Ra, M31Dec), GoTo("slew", null, inherited: true)));
+
+            await plan.Run(NoProgress, CancellationToken.None);
+
+            AssertWentTo(rig, (M31Ra, M31Dec));
+            Assert.That(rig.Failures.Single(), Does.Contain("New block"));
+        }
+
+        // The app writes a copy of the target into the step ("Go to M31 instead"), and the plan has an $id on each object.
+        // NINA writes Items before Target.
+        [Test]
+        public async Task A_step_with_a_copy_of_the_blocks_target_loads_in_a_plan_with_ids([Values] bool itemsFirst) {
+            var rig = new Rig();
+            var plan = rig.Load(json => {
+                var root = JObject.Parse(json);
+                var block = (JObject)root.SelectToken("Items.$values[0]")!;
+                var place = (JObject)block.SelectToken("Target.InputCoordinates")!.DeepClone();
+                Assert.That(place.Remove("$id"), Is.True, "precondition: the target has an $id");
+                block.SelectToken("Items.$values[0]")!["Coordinates"] = place;
+                var late = block.Property(itemsFirst ? "Target" : "Items", StringComparison.Ordinal)!;
+                late.Remove();
+                block.Add(late);
+                return root.ToString();
+            }, Block("M31", At(M31Ra, M31Dec), GoTo("slew", At(HelixRa, HelixDec), inherited: true)));
+
+            await plan.Run(NoProgress, CancellationToken.None);
+
+            Assert.That(rig.Failures, Is.Empty);
+            AssertWentTo(rig, (M31Ra, M31Dec));
+        }
+
         // An older plan has no Target at all, and the app writes this one in a new block (instruction_catalog.dart).
         [TestCase(null)]
         [TestCase("null")]

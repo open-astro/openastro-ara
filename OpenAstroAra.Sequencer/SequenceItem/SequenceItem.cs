@@ -216,6 +216,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                     _ = root?.Interrupt();
                     break;
 
+                case InstructionErrorBehavior.ContinueOnError or InstructionErrorBehavior.SkipInstructionSetOnError
+                        when this is ISkyTargetStep step && BlockTarget.BlockLeftWithoutTarget(step) is { } block:
+                    // #2501 — not only the set or the plain block around the step: no other one has a target either.
+                    Logger.Error($"Instruction {Name} failed after {Attempts} {attemptWord}. The block {block.Name} has no target, so the rest of it is skipped.");
+                    _ = block.Interrupt();
+                    break;
+
                 case InstructionErrorBehavior.SkipInstructionSetOnError:
                     Logger.Error($"Instruction {Name} failed after {Attempts} {attemptWord}. Error behavior is set to {ErrorBehavior}. Skipping current instruction set.");
                     _ = Parent?.Interrupt();

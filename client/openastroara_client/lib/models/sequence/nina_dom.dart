@@ -568,16 +568,52 @@ int? _mapRuleIndex(
   return (kept: kept, lost: lost);
 }
 
-/// [body] with every one of [changes] set.
+/// [body] with every one of [changes] set. [body] can be another copy of the
+/// plan than the one they were made on, with other objects under their ids.
 Map<String, dynamic> applyFieldChanges(
     Map<String, dynamic> body, List<FieldChange> changes) {
   var out = body;
   for (final c in changes) {
     out = switch (c.target) {
-      'condition' => setConditionField(out, c.path, c.index!, c.key, c.value),
-      'trigger' => setTriggerField(out, c.path, c.index!, c.key, c.value),
-      _ => setField(out, c.path, c.key, c.value),
+      'condition' => setConditionField(out, c.path, c.index!, c.key, copyOfValue(c.value)),
+      'trigger' => setTriggerField(out, c.path, c.index!, c.key, copyOfValue(c.value)),
+      _ => setField(out, c.path, c.key, copyOfValue(c.value)),
     };
   }
   return out;
+}
+
+/// The objects in [root] by their `$id`.
+Map<String, Map> objectsById(Object? root) {
+  final ids = <String, Map>{};
+  void index(Object? v) {
+    if (v is Map) {
+      final id = v[r'$id'];
+      if (id is String) ids[id] = v;
+      v.values.forEach(index);
+    } else if (v is List) {
+      v.forEach(index);
+    }
+  }
+
+  index(root);
+  return ids;
+}
+
+/// [value], a setting of a stored plan, to write at another place of it: without
+/// its `$id`s, because the rig does not load a plan where two objects have the
+/// same one. A `$ref` to a part of [value] itself becomes a copy of that part.
+/// Not for a step: its `Parent` refers back to it.
+Object? copyOfValue(Object? value) {
+  final own = objectsById(value);
+  Object? copy(Object? v) => switch (v) {
+    {r'$ref': final id} when own.containsKey(id) => copy(own[id]),
+    Map m => <String, dynamic>{
+      for (final e in m.entries)
+        if (e.key != r'$id') e.key as String: copy(e.value),
+    },
+    List l => [for (final e in l) copy(e)],
+    _ => v,
+  };
+  return copy(value);
 }

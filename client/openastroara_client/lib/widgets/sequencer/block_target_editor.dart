@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../models/sequence/block_target.dart';
 import '../../models/sequence/camera_turns.dart' show sameFramingAngle;
 import '../../models/sequence/instruction_catalog.dart' show defaultTarget;
+import '../../models/sequence/nina_dom.dart' show copyOfValue;
 import '../../state/sequencer/sequence_editor_state.dart'
     show SequenceEditorController;
 import '../../theme/ara_colors.dart';
@@ -117,7 +118,7 @@ class GoToTargetEditor extends StatelessWidget {
           TextButton(
             onPressed: () =>
                 write({
-                  'Coordinates': target,
+                  'Coordinates': copyOfValue(target),
                   'Inherited': true,
                   ...sameFramingAngle(step),
                 }, typed: false),

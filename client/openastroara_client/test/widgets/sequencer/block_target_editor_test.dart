@@ -141,6 +141,30 @@ void main() {
     expect(find.textContaining('Goes to its own coordinates'), findsOneWidget);
   });
 
+  testWidgets('the target of the block goes into the step without its ids', (tester) async {
+    // A plan from NINA, or one that the rig saved, has an id on each object, and
+    // the rig does not load a step that has the id of another object.
+    final target = {
+      r'$id': '5',
+      ..._m31,
+      'InputCoordinates': {r'$id': '6', ...inputCoordinatesFromDeg(10.6847, 41.269)},
+    };
+    final step = {
+      ..._new(slewScopeToRaDecType),
+      'Coordinates': {r'$id': '9', ...inputCoordinatesFromDeg(200, 50)},
+      'Inherited': false,
+    };
+    await _open(tester, _plan(target: target, steps: [step]), const [0, 0]);
+
+    await tester.tap(find.byType(TextButton));
+    await tester.pump();
+
+    final written = _at(tester, const [0, 0]);
+    expect(goesToBlockTarget(written), isTrue);
+    expect(written['Coordinates'], inputCoordinatesFromDeg(10.6847, 41.269));
+    expect(_at(tester, const [0])['Target'], target, reason: 'the target keeps its own');
+  });
+
   testWidgets('a Center and Rotate shows the target of its block', (tester) async {
     await _open(tester, _plan(target: _m31, steps: [_new(centerAndRotateType)]), const [0, 0]);
     expect(find.textContaining('Goes to the target of this block, M 31.'), findsOneWidget);

@@ -44,13 +44,18 @@ namespace OpenAstroAra.Sequencer.Utility {
                 ? ItemUtility.RetrieveContextCoordinates(block)?.Coordinates
                 : step.Coordinates?.Coordinates;
 
+        /// <summary>The Deep Sky Object block whose missing target makes <paramref name="step"/> fail; null when the step has a place, or
+        /// is in no block. Nothing else in that block may run: its lights would show whatever the mount points at.</summary>
+        public static IDeepSkyObjectContainer? BlockLeftWithoutTarget(ISkyTargetStep step) =>
+            Find(step) is null ? ItemUtility.GetDeepSkyBlock(step.Parent) : null;
+
         /// <summary>As <see cref="Find"/>, for the step that runs.</summary>
         /// <exception cref="SequenceEntityFailedException">There is no place to go to.</exception>
         public static Coordinates Of(ISkyTargetStep step) {
             if (Find(step) is { } target) {
                 return target;
             }
-            if (ItemUtility.GetDeepSkyBlock(step.Parent) is not { } block) {
+            if (BlockLeftWithoutTarget(step) is not { } block) {
                 throw new SequenceEntityFailedException("The step has no target coordinates.");
             }
             var name = new[] { block.Target?.TargetName, block.Name }.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "Deep Sky Object";
