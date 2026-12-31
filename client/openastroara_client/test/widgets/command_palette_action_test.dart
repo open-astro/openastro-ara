@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
@@ -476,6 +477,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(mountApi.commands, isEmpty);
       expect(find.text(l.refusalMountPositionUnverified), findsOneWidget);
+    });
+  });
+
+  group('Enter runs the row that has the focus (#2465)', () {
+    const tab = LogicalKeyboardKey.tab;
+    const down = LogicalKeyboardKey.arrowDown;
+
+    /// Searches for [query], sends [path] and then Enter: what the mount got.
+    Future<List<String>> enter(WidgetTester tester, String query, List<LogicalKeyboardKey> path) async {
+      final (_, mountApi, _) = await _pumpEquipmentPalette(tester);
+      await tester.enterText(find.byType(TextField), query);
+      await tester.pump();
+      for (final key in path) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+      // One row is marked: with an arrow the keyboard is in the search field.
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasPrimaryFocus,
+        path.last != tab,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing, reason: 'the search window closed');
+      return mountApi.commands;
+    }
+
+    // "the mount" finds a help page, Unpark and Home, in this order.
+    for (final (how, path) in [
+      ('Tab', [tab, tab, tab]),
+      ('the arrows', [down, down]),
+      ('Tab and then an arrow', [tab, tab, down]),
+    ]) {
+      testWidgets('the third row, reached with $how', (tester) async {
+        expect(await enter(tester, 'the mount', path), ['home']);
+      });
+    }
+
+    testWidgets('and never the first row, Park, from a setting under it', (tester) async {
+      expect(await enter(tester, 'park', [tab, tab]), isEmpty);
     });
   });
 

@@ -329,6 +329,81 @@ void main() {
     }
   }
 
+  for (final quiet in [false, true]) {
+    testWidgets('quiet $quiet: a space typed in a text field stays there while the mount slews', (tester) async {
+      await pump(tester, quiet: quiet, child: const TextField(autofocus: true));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      final taken = await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(mountApi.commands, isEmpty);
+      expect(taken, isFalse, reason: 'the key goes on to the field, which types it');
+
+    });
+
+    testWidgets('quiet $quiet: Space stops the slew after a text field was left, but not under a dialog', (tester) async {
+      await pump(tester, quiet: quiet, child: const TextField(autofocus: true));
+      // Once for the click beside the field, once more for a Save button.
+      for (var left = 1; left <= 2; left++) {
+        mountApi.commands.clear();
+        FocusManager.instance.primaryFocus!.unfocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, isEmpty, reason: 'nothing moves');
+        await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, ['abort'], reason: 'left $left times');
+        await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
+      }
+
+      mountApi.commands.clear();
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      showDialog<void>(
+        context: tester.element(find.byType(StopMountListener)),
+        builder: (_) => const AlertDialog(title: Text('a question')),
+      ).ignore();
+      await tester.pumpAndSettle();
+      for (var left = 0; left <= 2; left++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, isEmpty, reason: 'left $left times');
+        FocusManager.instance.primaryFocus!.unfocus();
+        await tester.pump();
+      }
+    });
+
+    testWidgets('quiet $quiet: Space stops the slew from a focused button, and from a field that takes no text', (tester) async {
+      var pressed = 0;
+      final button = FocusNode();
+      final field = FocusNode();
+      addTearDown(button.dispose);
+      addTearDown(field.dispose);
+      await pump(
+        tester,
+        quiet: quiet,
+        child: Column(
+          children: [
+            TextButton(focusNode: button, onPressed: () => pressed++, child: const Text('a button')),
+            TextField(focusNode: field, readOnly: true),
+          ],
+        ),
+      );
+      for (final focus in [button, field]) {
+        mountApi.commands.clear();
+        await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+        focus.requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, ['abort']);
+        await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
+      }
+      expect(pressed, 0);
+    });
+  }
+
   testWidgets('tapping the button issues the panic stop', (tester) async {
     await pump(tester);
     await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
