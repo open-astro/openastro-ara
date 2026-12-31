@@ -16,6 +16,7 @@
   "deviceFocuser": "Focalizador",
   "deviceGuider": "Guia",
   "deviceConnecting": "Conectando…",
+  "deviceReading": "Lendo…",
   "deviceNotConnected": "Não conectado",
   "deviceCurrentTemperature": "Temperatura do sensor",
   "deviceCooler": "Refrigeração",

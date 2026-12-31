@@ -70,6 +70,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceConnecting => 'Connecting…';
 
   @override
+  String get deviceReading => 'Reading…';
+
+  @override
   String get deviceNotConnected => 'Not connected';
 
   @override

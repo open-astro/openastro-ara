@@ -70,6 +70,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceConnecting => 'Connecting…';
 
   @override
+  String get deviceReading => 'Reading…';
+
+  @override
   String get deviceNotConnected => 'Not connected';
 
   @override
@@ -15285,6 +15288,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceConnecting => 'Conectando…';
+
+  @override
+  String get deviceReading => 'Lendo…';
 
   @override
   String get deviceNotConnected => 'Não conectado';

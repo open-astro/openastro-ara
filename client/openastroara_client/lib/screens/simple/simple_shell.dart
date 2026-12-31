@@ -5571,6 +5571,14 @@ class _AddGearRow extends ConsumerWidget {
   }
 }
 
+/// A device row's word: its state's own, or what became of the reading.
+String _gearWord(AppLocalizations l10n, OldReading? old, String word) =>
+    switch (old) {
+      null => word,
+      OldReading.unread => l10n.deviceReading,
+      OldReading.linkDown || OldReading.readFailed => l10n.shellFailed,
+    };
+
 class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
   const _GearRow({
     required this.id,
@@ -5634,7 +5642,7 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
           ? type
           : l10n.shellGearTitle(type, status.name),
       dot: readingLevel(reading.old, dot),
-      word: reading.old == null ? word : l10n.shellFailed,
+      word: _gearWord(l10n, reading.old, word),
       verb: verb,
       label: label,
       action: action,
@@ -5737,7 +5745,7 @@ class _SwitchGearRows extends ConsumerWidget {
           ? l10n.shellSwitches
           : l10n.shellGearTitle(l10n.shellSwitches, d.name),
       dot: readingLevel(old, dot),
-      word: old == null ? word : l10n.shellFailed,
+      word: _gearWord(l10n, old, word),
       verb: verb,
       label: label,
       action: action,
@@ -5828,7 +5836,7 @@ class _GuiderGearRow extends ConsumerWidget {
           ? l10n.shellSectionGuider
           : l10n.shellGearTitle(l10n.shellSectionGuider, camera),
       dot: readingLevel(old, dot),
-      word: old == null ? word : l10n.shellFailed,
+      word: _gearWord(l10n, old, word),
       verb: verb,
       label: label,
       action: action,

@@ -171,7 +171,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
           ...switch (switches) {
             // The list keeps up through a missed poll; an error means that it
             // is old, and an old card would show a state (#2502).
-            AsyncError(:final error) => [
+            AsyncValue(:final error?) => [
               _MessageRow(
                 icon: Icons.error_outline,
                 color: AraColors.accentError,
@@ -179,7 +179,8 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
                 onRetry: () => ref.read(switchListProvider.notifier).refresh(),
               ),
             ],
-            AsyncValue(:final value?, hasValue: true) => [
+            // Not the cards of the rig before, while a new one is read.
+            AsyncData(:final value) => [
               if (value.isEmpty)
                 const _EmptyState()
               else

@@ -862,10 +862,10 @@ class SimpleGuiderState extends ConsumerWidget {
     return Text(
       ref.watch(simpleGuiderViewProvider) == SimpleGuiderView.ready
           ? l10n.gsOnceANight
-          : reading.old == OldReading.linkDown
-          ? l10n.shellRigNotConnected
-          : reading.old != null
+          : reading.old == OldReading.readFailed
           ? l10n.shellFailed
+          : reading.old != null
+          ? oldReadingText(l10n, reading.old!, EquipmentDeviceType.guider)
           : g == null || !g.isConnected
           ? l10n.guiderStateNotConnected
           : g.phaseText(l10n),

@@ -848,8 +848,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     // What says whether the rig is safe leads; the rest waits behind the
     // warnings that are known to be true.
     final silentSafety = [
-      if (safetyRead.lastKnown) MonitorDevice.safetyMonitor,
-      if (weatherRead.lastKnown) MonitorDevice.weather,
+      if (safetyRead.silent) MonitorDevice.safetyMonitor,
+      if (weatherRead.silent) MonitorDevice.weather,
     ].firstOrNull;
     final silentDevice = [
       for (final (device, read) in [
@@ -858,7 +858,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         (MonitorDevice.guider, guiderRead),
         (MonitorDevice.focuser, focuserRead),
       ])
-        if (read.lastKnown) device,
+        if (read.silent) device,
     ].firstOrNull;
     final waitingDevice = [
       if (mount?.isWaiting ?? false) MonitorDevice.mount,

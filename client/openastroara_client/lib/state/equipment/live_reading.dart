@@ -9,25 +9,33 @@ enum OldReading {
   /// The app has no link to the rig.
   linkDown,
 
-  /// The rig is there, and the device's own reads fail: more in a row than a
-  /// device notifier lets pass (`MissedReads.limit`).
+  /// The rig is there, and the device's own reads fail: the first one, or more
+  /// in a row than a device notifier lets pass (`MissedReads.limit`).
   readFailed,
+
+  /// The app went to another rig, or this rig got another address, and its
+  /// first read is not in: what is there came before that.
+  unread,
 }
 
 /// What a window or a status line may show of a device (#2502): here its reading
 /// becomes old. The equipment chips, the connection card and Standard's Switches
 /// page take the same two facts themselves, the link and the failed read, as they
-/// also show a first read and the error's own words. A device provider keeps its last status past a failed read, so
-/// a window or a status line that took it from there showed a state that the
-/// rig no longer backs.
+/// also show a first read and the error's own words. A device provider keeps its
+/// last status past a failed read and past a change of rig, so a window or a
+/// status line that took it from there showed a state that no rig backs.
 @immutable
 class LiveReading<T extends Object> {
   LiveReading(AsyncValue<T?> read, {required bool linkUp})
     : last = read.value,
       old = !linkUp
           ? OldReading.linkDown
-          : read is AsyncError
+          : read.hasError
           ? OldReading.readFailed
+          // Only a new rig or address (and the guider's own connect and
+          // disconnect) loads over a value: a refresh keeps it as data.
+          : read is AsyncLoading && read.value != null
+          ? OldReading.unread
           : null;
 
   /// What the device said last, however long ago: to keep a Stop on the screen
@@ -46,6 +54,9 @@ class LiveReading<T extends Object> {
 
   /// [last] is there and old: Monitor shows it as "Last known".
   bool get lastKnown => last != null && old != null;
+
+  /// The device was there and does not answer now.
+  bool get silent => last != null && old == OldReading.readFailed;
 }
 
 extension WatchReading on WidgetRef {

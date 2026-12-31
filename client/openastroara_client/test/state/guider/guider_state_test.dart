@@ -130,6 +130,19 @@ class _SettlingGuiderApi extends _FakeGuiderApi {
   }
 }
 
+/// The first read after the connect fails.
+class _BlipAfterConnectApi extends _SettlingGuiderApi {
+  var _failed = false;
+  @override
+  Future<GuiderStatus?> getStatus() async {
+    if (connectCalls > 0 && !_failed) {
+      _failed = true;
+      throw StateError('no answer');
+    }
+    return super.getStatus();
+  }
+}
+
 void main() {
   // connect() re-reads while connecting; no real waits in tests.
   setUp(() => GuiderStatusNotifier.settleInterval = Duration.zero);
@@ -226,6 +239,24 @@ void main() {
 
       expect(c.read(guiderStatusProvider).value!.connectionState, GuiderConnectionState.connected,
           reason: 'not left on Connecting…');
+    });
+
+    test('a read that fails after an accepted connect is asked again (#2502)', () async {
+      final api = _BlipAfterConnectApi()
+        ..status = const GuiderStatus(
+          deviceId: 'phd2',
+          name: 'OpenAstro Guider',
+          connectionState: GuiderConnectionState.disconnected,
+          runtimeState: GuiderRuntimeState.stopped,
+        );
+      final c = _container(const [server], api);
+      await c.read(savedServersProvider.future);
+      await c.read(guiderStatusProvider.future);
+
+      await c.read(guiderStatusProvider.notifier).connect(host: '10.0.0.5', port: 4401);
+
+      expect(c.read(guiderStatusProvider).hasError, isFalse);
+      expect(c.read(guiderStatusProvider).value!.connectionState, GuiderConnectionState.connected);
     });
 
     test('a no-args connect() targets the PROFILE phd2 host/port, not localhost',

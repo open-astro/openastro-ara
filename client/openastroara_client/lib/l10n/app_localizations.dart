@@ -192,6 +192,12 @@ abstract class AppLocalizations {
   /// **'Connecting…'**
   String get deviceConnecting;
 
+  /// In a device's window, status line and list row: the app went to another rig and reads this device for the first time.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading…'**
+  String get deviceReading;
+
   /// Device window caption when the device is not connected
   ///
   /// In en, this message translates to:

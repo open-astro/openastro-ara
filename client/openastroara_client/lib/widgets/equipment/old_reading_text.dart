@@ -10,6 +10,7 @@ String oldReadingText(
   EquipmentDeviceType device,
 ) => switch (old) {
   OldReading.linkDown => l10n.shellRigNotConnected,
+  OldReading.unread => l10n.deviceReading,
   OldReading.readFailed => switch (device) {
     EquipmentDeviceType.weather ||
     EquipmentDeviceType.safetyMonitor => l10n.deviceSensorReadFailed,

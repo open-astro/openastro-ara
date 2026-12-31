@@ -92,17 +92,18 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
           AsyncData(:final value) => value == null
               ? _noDevice(context)
               : _device(context, value),
-          AsyncError(:final error) => _withStop(_MessageRow(
+          // A failed first read too, while Riverpod tries it again.
+          AsyncValue(:final error?) => _withStop(_MessageRow(
               icon: Icons.error_outline,
               color: AraColors.accentError,
               text: context.l10n.equipmentUnread(
                   deviceTypeLabel, failureReason(context.l10n, error)),
               onRetry: onRetry,
             )),
-          _ => const Padding(
+          _ => _withStop(const Padding(
               padding: EdgeInsets.all(12),
               child: Center(child: AdaptiveProgressIndicator()),
-            ),
+            )),
         },
       ),
     );

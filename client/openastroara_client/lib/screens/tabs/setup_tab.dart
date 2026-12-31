@@ -422,7 +422,7 @@ class _DeviceRow extends StatelessWidget {
     final name = reading.current?.name ?? '';
     final (color, text) = switch (reading.current?.connectionState) {
       _ when reading.old != null => (
-        reading.old == OldReading.linkDown ? AraColors.textDisabled : AraColors.accentError,
+        reading.old == OldReading.readFailed ? AraColors.accentError : AraColors.textDisabled,
         oldReadingText(l10n, reading.old!, device),
       ),
       EquipmentConnectionState.connected => (

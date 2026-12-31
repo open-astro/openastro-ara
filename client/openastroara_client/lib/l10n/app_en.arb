@@ -79,6 +79,10 @@
   "@deviceConnecting": {
     "description": "Device window caption while the device connects"
   },
+  "deviceReading": "Reading…",
+  "@deviceReading": {
+    "description": "In a device's window, status line and list row: the app went to another rig and reads this device for the first time."
+  },
   "deviceNotConnected": "Not connected",
   "@deviceNotConnected": {
     "description": "Device window caption when the device is not connected"

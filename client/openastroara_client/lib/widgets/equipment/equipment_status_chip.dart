@@ -46,10 +46,12 @@ StatusLevel equipmentStatusLevel(EquipmentDeviceStatus? status) {
 }
 
 /// The dot of a reading that may be old: grey with no link to the rig, red when
-/// the device does not answer, else [level], the one of its state.
+/// the device does not answer, blue until a new rig's first read is in, else
+/// [level], the one of its state.
 StatusLevel readingLevel(OldReading? old, StatusLevel level) => switch (old) {
   OldReading.linkDown => StatusLevel.disconnected,
   OldReading.readFailed => StatusLevel.error,
+  OldReading.unread => StatusLevel.info,
   null => level,
 };
 
