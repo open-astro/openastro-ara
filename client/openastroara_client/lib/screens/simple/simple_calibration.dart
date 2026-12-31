@@ -454,6 +454,7 @@ void _askGuideCover(
         l.calibrationGuideCover,
         origin: SimpleStatusOrigin.calibration,
         urgent: true,
+        bothLooks: true,
         actions: [
           SimpleMessageAction(l.calibrationNotNow, () {}),
           SimpleMessageAction(l.calibrationGuideCovered, build),
@@ -587,7 +588,7 @@ Widget _tabPanel(
         ? foot
         : [
             FilledButton(
-              key: const Key('simple-calibration-panel-stop'),
+              key: _panelStopKey,
               style: phoneFootButton(main: false),
               onPressed: ref.read(simpleCalibrationProvider.notifier).stop,
               child: Text(l.calibrationShutterStop),
@@ -935,6 +936,20 @@ bool _canShoot(WidgetRef ref) =>
     (ref.watch(cameraStatusProvider).value?.isConnected ?? false) &&
     simpleCalibrationProgress(ref) == null;
 
+const _panelStopKey = Key('simple-calibration-panel-stop');
+
+/// Upright, what a tab shows in the place of its main button while a
+/// calibration run goes, null while none does: the same Stop as sideways, so a
+/// button named Shoot or Build never stops the run (#2465).
+Widget? _panelStop(BuildContext context, WidgetRef ref) =>
+    simpleCalibrationProgress(ref) == null
+    ? null
+    : SimpleWindowButton(
+        key: _panelStopKey,
+        label: context.l10n.calibrationShutterStop,
+        onTap: ref.read(simpleCalibrationProvider.notifier).stop,
+      );
+
 /// Why the panel's buttons are off, in words (a dimmed button alone tells a
 /// screen reader nothing): the camera is not connected.
 Widget? _cameraOff(BuildContext context, WidgetRef ref) =>
@@ -1000,6 +1015,7 @@ class _FlatsTab extends ConsumerWidget {
           ), reshoot: true)
         : null;
     final cameraOff = _cameraOff(context, ref);
+    final stop = _panelStop(context, ref);
     return _tabPanel(context, ref, frame: frame, side: () => (
       rows: [
         // What blocks the buttons comes before them.
@@ -1083,7 +1099,9 @@ class _FlatsTab extends ConsumerWidget {
           onPick: onLight,
         ),
         Text(lightNote, style: _dim),
-        if (toShoot)
+        if (stop != null)
+          stop
+        else if (toShoot)
           SimpleWindowButton(
             key: const Key('simple-calibration-shoot-flats'),
             fill: AraColors.selectionBg,
@@ -1528,12 +1546,14 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
             spacing: AraSpace.s8,
             children: [
               Expanded(
-                child: SimpleWindowButton(
-                  key: const Key('simple-calibration-build-library'),
-                  fill: AraColors.selectionBg,
-                  label: buildLabel,
-                  onTap: onBuild,
-                ),
+                child:
+                    _panelStop(context, ref) ??
+                    SimpleWindowButton(
+                      key: const Key('simple-calibration-build-library'),
+                      fill: AraColors.selectionBg,
+                      label: buildLabel,
+                      onTap: onBuild,
+                    ),
               ),
               Expanded(
                 child: SimpleWindowButton(

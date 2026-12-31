@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/l10n.dart';
 import '../screens/simple/simple_rig_setup_sheet.dart'
     show RigSetupItem, rigSetupItems, rigSetupProgressText;
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/rig_setup_state.dart';
 import '../state/saved_server_state.dart';
 import '../state/settings/settings_nav.dart';
@@ -294,7 +295,9 @@ class _RigSetupAutoOpenState extends ConsumerState<RigSetupAutoOpen> {
     if (ref.read(rigSetupGapsProvider).isEmpty) return;
     _opened.add(key);
     // A frame late: this can fire while the tree builds.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref.read(emergencyStopHeldProvider.notifier).released();
       if (!mounted) return;
       showDialog<void>(
         context: context,

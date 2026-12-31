@@ -22,6 +22,7 @@ import 'sequencer/sequence_editor_state.dart' show resumeWithEdits, sequenceEdit
 import 'sequencer/sequence_list_state.dart';
 import 'settings/filter_set_state.dart';
 import 'simple_messages_state.dart';
+import 'stop_state.dart';
 import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
 import 'settings/phd2_settings_state.dart' show phd2SettingsProvider;
@@ -2073,6 +2074,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             l.calibrationStartQueue,
             origin: SimpleStatusOrigin.plan,
             urgent: true,
+            bothLooks: true,
             actions: [
               SimpleMessageAction(l.calibrationNotNow, () {}),
               SimpleMessageAction(l.calibrationStartQueueNow, () => startQueue()),
@@ -2218,6 +2220,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       clockWrongText(l, clockErr),
       origin: SimpleStatusOrigin.plan,
       urgent: true,
+      bothLooks: true,
       actions: [
         SimpleMessageAction(l.calibrationNotNow, () {
           messages.dismiss(qid!);
@@ -2439,7 +2442,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }, (l) => l.planActionSkipTarget);
   }
 
-  Future<void> stop() => _op((api, id) => api.stop(id), (l) => l.planActionStop);
+  /// Stop plan: sent at once, whatever else is on its way (#2500).
+  Future<void> stop() async {
+    await ref.read(stopProvider.notifier).run(_runId);
+    if (ref.mounted) await ref.read(sequenceRunStateProvider.notifier).refresh();
+  }
+
+  /// The run in progress (perhaps adopted from the daemon), else our plan.
+  String? get _runId {
+    final info = ref.read(sequenceRunStateProvider).value;
+    return (info?.state?.isActive ?? false) ? info!.sequenceId : state.sequenceId;
+  }
 
   /// Night done's New plan: back to the sheet.
   void newPlan() => state = const SimpleRun();
@@ -2453,11 +2466,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     bool ownQueue = false,
   }) async {
     final api = ref.read(sequenceApiProvider);
-    final info = ref.read(sequenceRunStateProvider).value;
-    // A run in progress (perhaps adopted from the daemon), else our plan.
-    final id = !ownQueue && (info?.state?.isActive ?? false)
-        ? info!.sequenceId
-        : state.sequenceId;
+    final id = ownQueue ? state.sequenceId : _runId;
     // One at a time: a second tap while the first is on its way isn't sent.
     if (api == null || id == null || id.isEmpty || state.busy) return false;
     final undo = state;

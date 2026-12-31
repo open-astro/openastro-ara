@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/saved_server_state.dart' show activeServerProvider;
+import '../../state/server_state.dart' show lastRigProvider;
 import '../../state/simple_mode_state.dart' show simpleModeActiveProvider;
 import '../../state/simple_preflight_state.dart' show doneTonightProvider, railRunningProvider;
 import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
@@ -12,6 +13,8 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
 import '../../widgets/sky_atlas/over_sky.dart';
+import '../../widgets/stop_under_windows.dart' show StopUnderWindows;
+import '../../widgets/window_observer.dart';
 import 'phone_sheet.dart' show phoneIsSideways;
 import 'simple_calibration.dart' show SimpleCalibrationShutter;
 import 'simple_screen.dart';
@@ -367,18 +370,49 @@ const double _kBarRest = 160;
 const double _kBarTall = 420;
 
 /// The phone's square STOP. Disabled only on first run: no link and no rig ever
-/// chosen. After a dropped link it stays live and says there is no server.
-class CompanionStop extends ConsumerWidget {
-  const CompanionStop({super.key});
+/// connected, on an earlier start either. After a dropped link, or offline, it
+/// stays live and says that the stop did not reach the rig.
+///
+/// While a window or a menu is open over the page, [StopUnderWindows] draws one
+/// in the same place, above it.
+class CompanionStop extends ConsumerStatefulWidget {
+  const CompanionStop({super.key}) : _overWindows = false;
+
+  /// The one of [StopUnderWindows].
+  const CompanionStop.overWindows({super.key}) : _overWindows = true;
+
+  final bool _overWindows;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SizedBox.square(
+  ConsumerState<CompanionStop> createState() => _CompanionStopState();
+}
+
+class _CompanionStopState extends ConsumerState<CompanionStop> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget._overWindows) windowObserver.simpleStop(context, here: true);
+  }
+
+  @override
+  void dispose() {
+    if (!widget._overWindows) windowObserver.simpleStop(context, here: false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
     dimension: kSimpleStopSize * simpleRailScale(context),
     child: EmergencyStopButton(
       compact: true,
       enabled:
           ref.watch(serverLinkUpProvider) ||
-          ref.watch(activeServerProvider) != null,
+          ref.watch(activeServerProvider) != null ||
+          // Live too for the moment it takes to read which rig was the last.
+          switch (ref.watch(lastRigProvider)) {
+            AsyncData(value: null) => false,
+            _ => true,
+          },
     ),
   );
 }

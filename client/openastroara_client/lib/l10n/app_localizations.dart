@@ -1776,12 +1776,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t move the rotator'**
   String get deviceCouldntMoveRotator;
 
-  /// Error pill when a stop never reached the rotator
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t stop the rotator'**
-  String get deviceCouldntStopRotator;
-
   /// Screen-reader label of the red stop square in the middle of the rotator dial
   ///
   /// In en, this message translates to:
@@ -2165,12 +2159,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'start polar alignment'**
   String get polarActionStart;
-
-  /// Simple Mode Polar align panel: error message tail after "Couldn't " when stopping the routine fails; lower-case, no period
-  ///
-  /// In en, this message translates to:
-  /// **'stop polar alignment'**
-  String get polarActionStop;
 
   /// Simple Mode Polar align panel: error message tail after "Couldn't " when saving its settings fails; lower-case, no period
   ///
@@ -5082,6 +5070,12 @@ abstract class AppLocalizations {
   /// **'EMERGENCY STOP FAILED — {error} Check your rig manually.'**
   String estopFailed(String error);
 
+  /// Why an Emergency Stop failed (the error in estopFailed): Ara has just started, or planning offline, and only knows the name of its last rig
+  ///
+  /// In en, this message translates to:
+  /// **'The stop did not reach {rig}: Ara is not connected to it.'**
+  String estopNotReached(String rig);
+
   /// Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop
   ///
   /// In en, this message translates to:
@@ -7188,12 +7182,6 @@ abstract class AppLocalizations {
   /// **'start guiding'**
   String get guideActionStart;
 
-  /// Action named in an error: the guider refused to stop
-  ///
-  /// In en, this message translates to:
-  /// **'stop guiding'**
-  String get guideActionStop;
-
   /// Guide panel hint while idle
   ///
   /// In en, this message translates to:
@@ -7295,12 +7283,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Guide failed: {reason}'**
   String guidingStripGuideFailed(String reason);
-
-  /// The rig did not take the stop of guiding from the guiding strip
-  ///
-  /// In en, this message translates to:
-  /// **'Stop guiding failed: {reason}'**
-  String guidingStripStopFailed(String reason);
 
   /// No description provided for @guideTabGuide.
   ///
@@ -9522,24 +9504,6 @@ abstract class AppLocalizations {
   /// **'find devices'**
   String get deviceChooserFindAction;
 
-  /// After Couldn't: the Stop Mount request failed
-  ///
-  /// In en, this message translates to:
-  /// **'stop the mount'**
-  String get stopMountAction;
-
-  /// Message pill: Stop Mount could not be sent, no server
-  ///
-  /// In en, this message translates to:
-  /// **'Stop Mount was not issued — no server connection.'**
-  String get stopMountNoServer;
-
-  /// Message pill: Stop Mount failed. reason is a whole sentence
-  ///
-  /// In en, this message translates to:
-  /// **'{reason} Try Stop Mount again.'**
-  String stopMountFailed(String reason);
-
   /// Full UI: banner over the Stop Mount button while the mount moves, target not known
   ///
   /// In en, this message translates to:
@@ -11471,12 +11435,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'start the calibration frames'**
   String get calibrationActionShoot;
-
-  /// Simple Mode, after Couldn't: stopping the calibration run failed
-  ///
-  /// In en, this message translates to:
-  /// **'stop the calibration frames'**
-  String get calibrationActionStop;
 
   /// Calibration mode (#1757): flats, darks and bias for the main camera and the Guide Camera's dark library; the mode grid's tile and the rail's name
   ///
@@ -16067,12 +16025,6 @@ abstract class AppLocalizations {
   /// **'Polar align shows the turns and you make them.'**
   String get polarAlignerHandCaption;
 
-  /// Completes 'Couldn't …': Stop motors failed
-  ///
-  /// In en, this message translates to:
-  /// **'stop the motors'**
-  String get polarAlignerActionStop;
-
   /// Completes 'Couldn't …': Resume failed
   ///
   /// In en, this message translates to:
@@ -16992,7 +16944,7 @@ abstract class AppLocalizations {
   /// Refusal (polar-align-moving-mount, #2066): a GoTo, Center, Home or Park was refused because polar alignment holds the mount for its whole run (its turns, solves and adjust loop); a direction-pad move only while it turns the RA motor; Stop Mount ends polar alignment too
   ///
   /// In en, this message translates to:
-  /// **'Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.'**
+  /// **'Polar alignment is using the mount. Stop polar alignment first. While the mount moves, you can also tap Stop Mount.'**
   String get refusalPolarAlignMovingMount;
 
   /// Polar Align card (both modes): why the run ended when a stop it did not send ended it (polar_align.error slew_aborted_externally, #2066, #2107); {by} is the stop's stopped_by token
@@ -20500,6 +20452,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Undo'**
   String get stepUndo;
+
+  /// Standard, Sequence tab, screen reader: state of the row of the plan that runs now, spoken after its name
+  ///
+  /// In en, this message translates to:
+  /// **'running'**
+  String get sequencerRowRunning;
+
+  /// Standard, Sequence tab, screen reader: state of the row at which the plan is paused, spoken after its name
+  ///
+  /// In en, this message translates to:
+  /// **'paused'**
+  String get sequencerRowPaused;
+
+  /// Standard, Sequence tab, screen reader: state of a row of the plan that is done, spoken after its name
+  ///
+  /// In en, this message translates to:
+  /// **'done'**
+  String get sequencerRowDone;
 
   /// Standard, Run tab: message after Delete, with an Undo button; label is the name of the item
   ///
@@ -24124,6 +24094,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The plan no longer waits for the camera to be turned.'**
   String get refusalCameraTurnNotAsked;
+
+  /// Under the sky picture of a target in Plan it, after its width; also the hint for a screen reader. A finger aims the camera frame with a long press, then a drag
+  ///
+  /// In en, this message translates to:
+  /// **'hold, then drag to aim'**
+  String get targetPreviewHoldToAim;
+
+  /// Title of the message that a stop of the mount failed, was refused, got lost or was not sent; the reason stands under it, the button estopSendAgain beside it
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The mount may still move.'**
+  String get stopFailedMount;
+
+  /// As stopFailedMount, for Stop plan and for Abort of the Sequence tab
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The plan may still run and move the mount.'**
+  String get stopFailedPlan;
+
+  /// As stopFailedMount, for Stop calibration (flats, darks, bias)
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The calibration frames may still go on.'**
+  String get stopFailedCalibration;
+
+  /// As stopFailedMount, for the Stop of polar alignment
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. Polar alignment may still move the mount.'**
+  String get stopFailedPolarAlign;
+
+  /// As stopFailedMount, for Stop motors of the Polar Aligner
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The Polar Aligner may still move.'**
+  String get stopFailedPolarAligner;
+
+  /// As stopFailedMount, for Stop guiding
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. Guiding may still move the mount.'**
+  String get stopFailedGuiding;
+
+  /// As stopFailedMount, for the Stop of the Guiding step (the check that slews, calibrates and measures)
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The Guiding step may still move the mount.'**
+  String get stopFailedGuidingStep;
+
+  /// As stopFailedMount, for the Stop of the rotator
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The rotator may still turn.'**
+  String get stopFailedRotator;
+
+  /// As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The Guiding Assistant may still move the mount.'**
+  String get stopFailedGuidingAssistant;
+
+  /// Simple Mode message while the mount slews by itself (a plan, a park), with the button mountMovingStop
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is moving'**
+  String get mountMovingPill;
+
+  /// Simple Mode, button of mountMovingPill: one press stops the mount. Other texts name it Stop Mount, as Standard Mode's stopMountButton
+  ///
+  /// In en, this message translates to:
+  /// **'Stop mount'**
+  String get mountMovingStop;
+
+  /// Why a stop failed (under stopFailedMount and its like), when Ara knows no rig; with a known rig it is estopNotReached
+  ///
+  /// In en, this message translates to:
+  /// **'It was not sent: Ara is not connected to a rig.'**
+  String get stopNotSent;
 }
 
 class _AppLocalizationsDelegate

@@ -23,6 +23,7 @@ import '../../widgets/status_indicator.dart';
 import 'phone_page.dart';
 import 'phone_sheet.dart' show kPhoneText;
 import 'simple_device_windows.dart' show simpleClockTime, simpleWeatherBreachText;
+import 'simple_message_pills.dart' show SimpleMovingLine;
 import 'simple_monitor_sideways.dart';
 import 'simple_plan_panel.dart' show simpleRunDuration;
 import 'simple_preview_panel.dart' show simpleCountdown;
@@ -134,6 +135,7 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _TopLine(s: s, clock: clock),
+              const SimpleMovingLine(),
               if (!sideways) const SizedBox(height: _kGap),
               // Frozen, the tiles say Last known with grey dots; no dimming,
               // which took the last known values under 3:1.

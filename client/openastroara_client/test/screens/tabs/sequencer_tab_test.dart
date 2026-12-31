@@ -16,8 +16,10 @@ import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/widgets/sequencer/sequence_editor_tree.dart';
 import 'package:openastroara/widgets/sequencer/sequence_field_editor.dart';
 import 'package:openastroara/widgets/sequencer/sequencer_palette.dart';
+import 'package:openastroara/widgets/sequencer/sequencer_toolbar.dart';
 
 // A body whose single child is a Take Exposure, so the tree renders a row the
 // test can see — and the root Name carries the id to prove the right load.
@@ -35,6 +37,17 @@ Map<String, dynamic> _bodyFor(String id) => {
         ],
       },
     };
+
+/// What Tab would give the keyboard: the row, tile or button that [of] is in.
+FocusNode _focusOf(WidgetTester tester, Finder of) =>
+    Focus.of(tester.element(of));
+
+Finder _inTree(Finder what) =>
+    find.descendant(of: find.byType(SequenceEditorTree), matching: what);
+final _row = _inTree(find.text('Take Exposure'));
+final _otherRow = _inTree(find.text('Seq seq-d'));
+final _tile = find.descendant(
+    of: find.byType(SequencerPalette), matching: find.byType(InkWell)).first;
 
 class _FakeClient implements SequenceClient {
   @override
@@ -423,6 +436,46 @@ void main() {
       expect(childCount(container), 0);
     });
 
+    for (final (label, finder) in <(String, Finder)>[
+      ('a palette tile',
+          find.descendant(of: _tile, matching: find.byType(Text)).first),
+      ('a toolbar button',
+          find.descendant(
+              of: find.byType(SequencerToolbar), matching: find.text('Load'))),
+      ("a row's own button", _inTree(find.byIcon(Icons.delete_outline))),
+      ('another row of the tree', _otherRow),
+    ]) {
+      testWidgets('Delete with $label focused leaves the selected step alone (#2465)',
+          (tester) async {
+        final container = await pumpLoaded(tester);
+        final node = _focusOf(tester, finder)..requestFocus();
+        await tester.pumpAndSettle();
+        expect(node.hasPrimaryFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pumpAndSettle();
+
+        expect(childCount(container), 1);
+      });
+    }
+
+    testWidgets('the arrow keys take the focus with them, and Delete removes the row it is on (#2465)',
+        (tester) async {
+      final container = await pumpLoaded(tester);
+      container.read(sequenceEditorProvider.notifier).select(const []);
+      _focusOf(tester, _otherRow).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_focusOf(tester, _row).hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(childCount(container), 0);
+    });
+
     testWidgets('Backspace in the palette search edits the query, not the tree',
         (tester) async {
       final container = await pumpLoaded(tester);
@@ -631,6 +684,29 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(client.calls.where((c) => c == 'pause' || c == 'resume'), isEmpty,
           reason: 'the shortcut must yield while a button owns focus');
+    });
+
+    testWidgets('Space on a focused row selects it instead of pausing (#2465)',
+        (tester) async {
+      final (container, client) = await pumpWithRun(tester, SequenceRunState.running);
+      _focusOf(tester, _row).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(client.calls, isEmpty);
+      expect(container.read(sequenceEditorProvider)!.selectedPath, const [0]);
+    });
+
+    testWidgets('Space on a focused palette tile adds its step instead of pausing (#2465)',
+        (tester) async {
+      final (container, client) = await pumpWithRun(tester, SequenceRunState.running);
+      _focusOf(tester, find.descendant(of: _tile, matching: find.byType(Text)).first)
+          .requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(client.calls, isEmpty);
+      expect(childrenOf(container.read(sequenceEditorProvider)!.body), hasLength(2));
     });
 
     testWidgets('Space in the palette search types a space instead of pausing',

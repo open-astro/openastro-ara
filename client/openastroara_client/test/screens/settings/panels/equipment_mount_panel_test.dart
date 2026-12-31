@@ -15,9 +15,11 @@ import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
+import 'package:openastroara/state/equipment/mount_hold_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -562,7 +564,7 @@ void main() {
       final hold = await tester.startGesture(
         tester.getCenter(find.byIcon(Icons.north)),
       );
-      await tester.pump();
+      await tester.pump(kMountTouchDelay);
       expect(
         api.calls.any(
           (c) => c.startsWith('command:moveaxis') && c.endsWith('rate=6.0'),
@@ -696,8 +698,13 @@ void main() {
       return (api, run, polar, guider);
     }
 
-    Future<TestGesture> press(WidgetTester tester, IconData arrow) =>
-        tester.startGesture(tester.getCenter(find.byIcon(arrow)));
+    Future<TestGesture> press(WidgetTester tester, IconData arrow) async {
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byIcon(arrow)),
+      );
+      await tester.pump(kMountTouchDelay);
+      return finger;
+    }
 
     testWidgets('a held arrow is renewed on a short lease and ends on release', (
       tester,
@@ -795,10 +802,11 @@ void main() {
       await tester.tap(find.byIcon(Icons.stop));
       await tester.pump();
       await tester.pump();
-      expect(
-        find.text('MOUNT STOP FAILED — verify it manually'),
-        findsOneWidget,
-      );
+      // The app's messages show it, over every tab.
+      final messages = ProviderScope.containerOf(
+        tester.element(find.byIcon(Icons.stop)),
+      ).read(simpleMessagesProvider);
+      expect(messages.single.title, 'The stop failed. The mount may still move.');
     });
   });
 
@@ -840,7 +848,7 @@ void main() {
     final hold = await tester.startGesture(
       tester.getCenter(find.byIcon(Icons.north_west)),
     );
-    await tester.pump();
+    await tester.pump(kMountTouchDelay);
     await tester.pump();
     expect(
       api.calls.where((c) => c.startsWith('command:moveaxis') && !c.endsWith('rate=0.0')).length,
@@ -890,7 +898,7 @@ void main() {
     final hold = await tester.startGesture(
       tester.getCenter(find.byIcon(Icons.north)),
     );
-    await tester.pump();
+    await tester.pump(kMountTouchDelay);
     await tester.pump();
     expect(find.textContaining('manual nudge refused'), findsOneWidget,
         reason: 'the daemon\'s 409 detail reaches the user');

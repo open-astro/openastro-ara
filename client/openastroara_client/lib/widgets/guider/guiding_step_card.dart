@@ -21,7 +21,9 @@ import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStep
 import '../imaging/guiding_strip.dart'
     show GuideGraphArea, GuidingStrip, watchGuideGraphModel;
 import '../../state/guider/live_guiding_state.dart';
+import '../../state/simple_messages_state.dart' show SimpleStatusOrigin;
 import '../../state/guider/guider_live_state.dart';
+import '../equipment/stops_mount.dart';
 import 'guide_darks_view.dart' show GuideScopeCapNote, guideDarksMissingNow, showGuideDarksDialog;
 
 /// Which part of the Guiding step a [GuidingStepCard] shows.
@@ -177,6 +179,12 @@ class GuidingStepCard extends ConsumerWidget {
     final spot = ref.read(guidingTuneProvider).tune.spot;
     if (spot == null) return;
     final notifier = ref.read(guidingTuneProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final told = failureOfPanel(
+      context,
+      (e) => failureReason(l10n, e),
+      origin: SimpleStatusOrigin.guide,
+    );
     final go = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -205,14 +213,21 @@ class GuidingStepCard extends ConsumerWidget {
       ),
     );
     if (go != true) return;
-    await notifier.start(assistant: assistant);
-    // Item L — refused for an unverified mount: ask "Is the mount at Home?"
-    // here, then start once more after a yes.
-    final error = ref.read(guidingTuneProvider).error;
-    if (error != null &&
-        context.mounted &&
-        await askMountHome(context, error, action: MountHomeAction.guiding)) {
+    // Kept while it asks: the panel with this step may be closed meanwhile.
+    final tune = container.listen(guidingTuneProvider, (_, _) {});
+    try {
       await notifier.start(assistant: assistant);
+      // Item L — refused for an unverified mount: ask "Is the mount at Home?"
+      // here, then start once more after a yes.
+      final error = tune.read().error;
+      if (error != null &&
+          context.mounted &&
+          await askMountHome(context, error, action: MountHomeAction.guiding)) {
+        await notifier.start(assistant: assistant);
+      }
+      if (tune.read().error case final left?) told(left);
+    } finally {
+      tune.close();
     }
   }
 
@@ -371,7 +386,6 @@ class _Running extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final busy = ref.watch(guidingTuneProvider.select((s) => s.busy));
     final part = tune.part ?? 1;
     final spot = tune.spot;
     final assistant = tune.assistant;
@@ -458,18 +472,16 @@ class _Running extends ConsumerWidget {
                 label: Text(l10n.gsGuideCamera),
               ),
             // It stops a mount that moves.
-            FilledButton(
+            StopsMount(child: FilledButton(
               key: const Key('guiding-step-stop'),
               style: FilledButton.styleFrom(
                 minimumSize: GuidingStepCard.minTap,
                 backgroundColor: AraColors.emergencyStop,
                 foregroundColor: AraColors.onEmergencyStop,
               ),
-              onPressed: busy
-                  ? null
-                  : ref.read(guidingTuneProvider.notifier).stop,
+              onPressed: ref.read(guidingTuneProvider.notifier).stop,
               child: Text(l10n.gsStop),
-            ),
+            )),
           ],
         ),
     ];

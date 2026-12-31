@@ -39,7 +39,8 @@ Best, and **Info**, which shows the facts of the last frame. A green tick means 
 means running now.
 
 To close something, press its ✕, tap the picture, or press **Escape** on a keyboard. With a keyboard,
-**1** to **6** and the arrow keys change the mode too.
+**1** to **6** and the arrow keys change the mode too, but not while Settings, a list or a window is
+open.
 
 Simple Mode's list of targets for the night is kept on the rig. Close the app or pick up another
 phone or tablet: the list is there when Simple Mode opens, started or not. A list nobody started is
@@ -571,7 +572,7 @@ framing/focus loop when you need to point or focus by eye.
   From Start until it ends (its solves, the live adjust loop and its own trips Home too), Polar Align holds the mount: a
   GoTo, a sync, Center, Home and Park are refused ("Polar alignment is using the mount"), and so are a
   sequence's GoTo, Park, Find Home and meridian flip; a direction-pad move is refused while it turns
-  the mount. Stop Polar Align first, or tap Stop Mount. Emergency Stop, Stop Mount, a pad
+  the mount. Stop Polar Align first, or tap Stop Mount while the mount moves. Emergency Stop, Stop Mount, a pad
   release and Tracking off always get through. When the sky turns unsafe, a device fault ends in a
   park, or End Night (or the unattended shutdown) homes and parks the mount, it stops Polar Align and
   the Polar Aligner first. A Home you tap just before Stop Mount or Emergency Stop does not start
@@ -663,8 +664,9 @@ Ara assumes you're asleep while it works:
   until you press it at twilight.
 - **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
   status bar at the bottom of Standard, in the bar of Simple Mode and of its pages, and at the bottom of Standard's
-  pages that cover the status bar (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
-  has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
+  pages that cover the status bar (the Image Library, Stats, Calibration, Backup & Restore, the set-up wizard). It
+  also stays in reach while a window, a question or the warning before a meridian flip is open: one hold sends the stop,
+  and the window stays. In Standard a window that Ara opens by itself waits until your finger is off the button. The safety alarm has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
   With a keyboard or screen reader, activating it opens a "Stop everything now?" confirmation
   instead (in Simple Mode, press it again within 3 s). Before anything else it latches the stop, so a
   polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), abort
@@ -672,6 +674,16 @@ Ara assumes you're asleep while it works:
   never papered over). A panicked double-press is ignored while the first stop is running.
   If the stop did not reach the rig, or a step failed, the message has a **Send again** button: one press sends one
   more stop.
+- **Stop Mount**: while the mount moves by itself, one tap stops it from every page. Standard has the
+  red **STOP MOUNT** button. Simple Mode has "The mount is moving" with **Stop mount** among its
+  messages (on Monitor under the top line); it goes when the mount stands. It is not there where
+  the page has a Stop for that move already, and a small correction shows it only once it takes longer than 3 s.
+- **Stop the plan with the keyboard** (Simple Mode): press **⌘.** / **Ctrl-.** twice within 3 s. It
+  works on every page, also with a window or Settings open.
+- **When another stop fails**: the same goes for the stops of the mount, a plan, calibration frames,
+  polar alignment, the Polar Aligner's motors, guiding, the Guiding step, the Guiding Assistant and the rotator. When one is refused,
+  gets no answer or cannot be sent, a message says what may still move, and why. It stays, in both
+  looks, until you close it or a later stop works. **Send again** sends the stop once more.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
   rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
@@ -1130,6 +1142,7 @@ resumes where it left off, and transfers pause while an exposure is downloading 
 | see a device's driver and firmware | the device's button in the top bar, or Settings → the device in Simple Mode |
 | find any setting | ⌘K / Ctrl-K, in both looks |
 | open Settings | ⌘, / Ctrl-, in both looks |
+| stop the running plan | ⌘. / Ctrl-. twice, in Simple Mode |
 | connect gear | top-bar equipment chips |
 | pick tonight's target | Planning → Tonight's Sky |
 | define the night | Sequence (or import your NINA sequence) |

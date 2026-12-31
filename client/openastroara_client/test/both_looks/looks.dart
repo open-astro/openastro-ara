@@ -17,6 +17,8 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
+import 'package:openastroara/state/alarm/flip_alert_state.dart'
+    show flipAlertPlayerProvider;
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
@@ -180,10 +182,25 @@ class RigLink {
   var _down = false;
   var _seq = 1;
 
+  /// The code the link closes with: 4004 when another device took over.
+  int? closeCode;
+
+  /// What the app said over it.
+  final said = <String>[];
+
+  /// How often it connected or tried to.
+  var dials = 0;
+
   WsSocket call(Uri url, Map<String, String> headers) {
+    dials++;
     final stream = _down ? const Stream<dynamic>.empty() : _frames.stream;
     if (!_down) send('hello');
-    return WsSocket(stream: stream, send: (_) {}, close: () async {});
+    return WsSocket(
+      stream: stream,
+      send: said.add,
+      close: () async {},
+      closeCode: () => closeCode,
+    );
   }
 
   void send(String type, [Map<String, Object?> payload = const {}]) =>
@@ -195,6 +212,15 @@ class RigLink {
           'payload': payload,
         }),
       );
+
+  /// Another device, [from], asks to take over.
+  void askTakeover(String from) => _frames.add(
+    jsonEncode({
+      'type': 'connection.request',
+      'from': from,
+      'request_id': 'req-$from',
+    }),
+  );
 
   void drop() {
     _down = true;
@@ -269,6 +295,7 @@ Future<ProviderContainer> showLook(
       selectedTabIndexProvider.overrideWith(() => _StartOnTab(tab)),
       lastPlaceStoreProvider.overrideWithValue(_Places(places ?? {})),
       updateCheckLogProvider.overrideWithValue(_LookedToday()),
+      flipAlertPlayerProvider.overrideWithValue(_NoSound.new),
       if (clock != null) clockProvider.overrideWithValue(clock),
       if (!rigSetup)
         rigSetupDismissedPrefsProvider.overrideWith((ref, key) => _Prefs(true)),

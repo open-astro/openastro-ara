@@ -15,6 +15,7 @@ import '../../widgets/alarm_sound_text.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopButton;
 import '../../widgets/safety_alarm.dart';
 import '../../widgets/shutdown_window.dart';
+import '../../widgets/stop_under_windows.dart' show simpleStopOverProvider;
 import '../../theme/ara_metrics.dart';
 import 'phone_page.dart' show phonePageBar;
 import 'simple_message_pills.dart';
@@ -38,15 +39,20 @@ class SafetyAlarmLayer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final simple = ref.watch(simpleModeActiveProvider);
+    final covered = ref.watch(
+      simpleStopOverProvider.select((over) => over != null),
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
         child,
         // With the shell on top its own pills show; over a pushed page these do.
-        // Not over Monitor: its top line carries the message (#1724).
+        // Not over Monitor: its top line carries the message (#1724). Over a
+        // window and the flip alert always, or their buttons would be under it.
         if (simple &&
-            !ref.watch(simpleShellOnTopProvider) &&
-            !ref.watch(monitorShowingProvider))
+            (covered ||
+                !ref.watch(simpleShellOnTopProvider) &&
+                    !ref.watch(monitorShowingProvider)))
           const _MessagesOverRoutes(),
         // Under the alarm, over every page: it outlives the shell and the look.
         const ShutdownWindow(),
@@ -56,9 +62,8 @@ class SafetyAlarmLayer extends ConsumerWidget {
   }
 }
 
-/// Tells whether a dialog or a bottom sheet is the screen on top. It has no
-/// Stop to sit beside, and its buttons are at the bottom, so there a phone's
-/// messages show at the top.
+/// Tells whether a dialog or a bottom sheet is the screen on top. Its buttons
+/// are at the bottom, so there a phone's messages show at the top.
 class PopupOnTopObserver extends NavigatorObserver {
   final onTop = ValueNotifier(false);
   final _routes = <Route<dynamic>>[];
@@ -174,7 +179,10 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
     final beside =
         media.size.width - media.padding.horizontal - AraSpace.s12 * 3 - stop;
     final above = open && beside < 240;
-    final popup = widget.overPopup;
+    // The strip beside or under a window, for STOP ([StopUnderWindows]).
+    final strip =
+        ref.watch(simpleStopOverProvider)?.strip ?? EdgeInsets.zero;
+    final popup = widget.overPopup || strip != EdgeInsets.zero;
     final popupTop = media.padding.top + AraSpace.s8;
     // Upright the bar fills the whole row: the line stands over it.
     final bar = widget.bar;
@@ -193,7 +201,7 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
         Positioned(
           left: media.padding.left + AraSpace.s12,
           right:
-              media.padding.right +
+              math.max(media.padding.right, strip.right) +
               AraSpace.s12 +
               (above || popup || bar != null ? 0 : AraSpace.s12 + stop),
           top: popup ? popupTop : null,
@@ -206,7 +214,9 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
                 maxWidth: kSimpleMessagesMaxWidth,
                 maxHeight: math.max(
                   kSimpleMessageHeight,
-                  media.size.height - bottom - (popup ? popupTop : top),
+                  media.size.height -
+                      math.max(bottom, strip.bottom) -
+                      (popup ? popupTop : top),
                 ),
               ),
               child: SingleChildScrollView(child: pills),

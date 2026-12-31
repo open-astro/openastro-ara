@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +13,7 @@ import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/site_settings_state.dart';
 import '../../simple/simple_mount_controls.dart' show simplePointingProvider;
+import '../../simple/simple_mount_home.dart' show SimpleMountHomeSwap;
 import '../../../theme/ara_colors.dart';
 import '../../../util/slew_rates.dart';
 import '../../../util/tracking_rate_words.dart';
@@ -25,6 +28,8 @@ import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/stop_state.dart';
+import '../../../widgets/equipment/stops_mount.dart';
 
 /// §37.5 Mount panel. Shows the connected mount's live RA/Dec + tracking/park
 /// state with tracking, park/unpark, and abort-slew controls (each gated on the
@@ -49,7 +54,7 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
       orElse: () => null,
     );
 
-    return ListView(
+    final page = ListView(
       padding: const EdgeInsets.all(24),
       children: [
         SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
@@ -84,6 +89,18 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           _ManualControl(status: mount),
         ],
       ],
+    );
+    // Opened from Simple Mode, the page asks "Is the mount at Home?" itself, and
+    // its bar keeps Emergency Stop; Standard has a dialog for it.
+    return MountHomePlace(
+      actions: const {
+        MountHomeAction.park,
+        MountHomeAction.home,
+        MountHomeAction.goTo,
+        MountHomeAction.center,
+      },
+      builder: (_, asked) =>
+          SimpleMountHomeSwap(asked: asked, titled: true, child: page),
     );
   }
 }
@@ -235,7 +252,7 @@ class _MountBody extends ConsumerWidget {
                         ref,
                         GearMove.parkMount,
                         l10n.actionParkIt,
-                        () => ref.read(mountProvider.notifier).park(),
+                        ref.read(mountProvider.notifier).park,
                       ),
                 child: Text(l10n.devicePark),
               ),
@@ -267,18 +284,15 @@ class _MountBody extends ConsumerWidget {
                         ref,
                         GearMove.homeMount,
                         l10n.actionHomeIt,
-                        () => ref.read(mountProvider.notifier).findHome(),
+                        ref.read(mountProvider.notifier).findHome,
                       ),
                 child: Text(l10n.deviceHome),
               ),
-            OutlinedButton(
-              onPressed: () => _run(
-                context,
-                ref,
-                l10n.actionStopIt,
-                () => ref.read(mountProvider.notifier).abortSlew(),
+            StopsMount(
+              child: OutlinedButton(
+                onPressed: () => unawaited(ref.read(stopProvider.notifier).mount()),
+                child: Text(l10n.deviceStop),
               ),
-              child: Text(l10n.deviceStop),
             ),
           ],
         ),
@@ -559,12 +573,13 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
       return;
     }
     final l10n = context.l10n;
+    final mount = ref.read(mountProvider.notifier);
     try {
       // Item L — refused for an unverified mount: ask here, then go again.
       final performed = await retryAfterHomeQuestion(
         context,
         MountHomeAction.goTo,
-        () => _slew(ra, dec),
+        () => _slew(mount, ra, dec),
       );
       if (!performed) {
         messenger.showSnackBar(
@@ -586,8 +601,7 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
   /// A slew the daemon refuses because a run is in progress is put to the
   /// user: slewing now stops guiding and parks the run. Yes repeats it forced;
   /// No leaves the run alone (and counts as performed: nothing else is wrong).
-  Future<bool> _slew(double ra, double dec) async {
-    final mount = ref.read(mountProvider.notifier);
+  Future<bool> _slew(MountNotifier mount, double ra, double dec) async {
     try {
       return await mount.slewTo(ra, dec);
     } catch (e) {
@@ -657,7 +671,6 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
         '${context.l10n.errorCouldnt(context.l10n.actionNudgeMount)}: '
         '${failureReason(context.l10n, e)}',
       ),
-      onStopFailed: (_) => _say(context.l10n.estopFailStopMount),
     );
   }
 
@@ -697,7 +710,7 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
     final blocker = watchMountHoldBlocker(ref, context.l10n, widget.status);
     final rate = blocker == null ? _rate : null;
     // Locked while held (a plan started, the mount parked): stop at once.
-    if (rate == null && _hold.held != null) {
+    if (rate == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _hold.release());
     }
     return Column(
@@ -767,11 +780,9 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
   Widget _directionPad(double? rate) {
     Widget pad(IconData icon, String direction) => _HoldButton(
       icon: icon,
-      held: _hold.held == direction,
-      onDown: rate == null ? null : () => _press(direction, rate),
-      onUp: () {
-        if (_hold.held == direction) _hold.release();
-      },
+      hold: _hold,
+      direction: direction,
+      onPress: rate == null ? null : () => _press(direction, rate),
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -837,34 +848,34 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
   }
 }
 
-/// One arrow: [onDown] on touch, [onUp] when the touch ends however it ends.
+/// One arrow, drawn; [MountArrow] says when a press starts and ends.
 class _HoldButton extends StatelessWidget {
   final IconData icon;
-  final bool held;
+  final MountHold hold;
+  final String direction;
 
   /// Null: the arrow is off.
-  final VoidCallback? onDown;
-  final VoidCallback onUp;
+  final VoidCallback? onPress;
   const _HoldButton({
     required this.icon,
-    required this.held,
-    required this.onDown,
-    required this.onUp,
+    required this.hold,
+    required this.direction,
+    required this.onPress,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(4),
-      child: Listener(
-        onPointerDown: (_) => onDown?.call(),
-        onPointerUp: (_) => onUp(),
-        onPointerCancel: (_) => onUp(),
+      child: MountArrow(
+        hold: hold,
+        direction: direction,
+        onPress: onPress,
         child: Container(
           width: 52,
           height: 52,
           decoration: BoxDecoration(
-            color: held
+            color: hold.held == direction
                 ? AraColors.accentBusy.withValues(alpha: 0.25)
                 : AraColors.bgPanel,
             border: Border.all(color: AraColors.border),
@@ -872,7 +883,7 @@ class _HoldButton extends StatelessWidget {
           ),
           child: Icon(
             icon,
-            color: onDown != null ? null : AraColors.textDisabled,
+            color: onPress != null ? null : AraColors.textDisabled,
           ),
         ),
       ),

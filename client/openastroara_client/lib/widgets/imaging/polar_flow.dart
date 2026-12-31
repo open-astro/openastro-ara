@@ -13,7 +13,9 @@ import '../../state/night_mode_state.dart';
 import '../../state/polar_align/polar_align_flow_state.dart';
 import '../../state/polar_align/polar_align_routine_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
+import '../../state/simple_messages_state.dart' show SimpleStatusOrigin;
 import '../../state/settings/polar_align_settings_state.dart';
+import '../../state/stop_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
@@ -125,9 +127,10 @@ String polarVerdictTotal(AppLocalizations l, PolarAlignCheckResult r) =>
 };
 
 /// Stop while the mount goes Home: the Mount tab's own stop (abort the slew).
+/// The step stays, with its Stop, until one works.
 Future<void> polarStopGoingHome(WidgetRef ref) async {
-  ref.read(mountHomeProvider.notifier).clear();
-  await ref.read(mountProvider.notifier).abortSlew();
+  final home = ref.read(mountHomeProvider.notifier);
+  if (await ref.read(stopProvider.notifier).mount()) home.clear();
 }
 
 /// A run started the chosen way ([PolarAlignStartModes]; null = the
@@ -141,12 +144,14 @@ Future<void> polarStartAs(
   Future<void> Function(String verb, Future<void> Function(PolarAlignClient api) op) run,
 ) {
   final mount = ref.read(mountProvider).value;
+  // Read first: the panel may be gone when "Is the mount at Home?" is answered.
+  final mountHome = ref.read(mountHomeProvider.notifier);
   final awayFromHome =
       (mount?.capabilities?.canFindHome ?? false) && !(mount?.atHome ?? true);
   if (mode == PolarAlignStartModes.home && awayFromHome) {
     return run(
       l10n.polarActionHome,
-      (_) => ref.read(mountHomeProvider.notifier).home(),
+      (_) => mountHome.home(),
     );
   }
   return run(l10n.polarActionStart, (api) => api.start(mode: mode));
@@ -195,6 +200,8 @@ class PolarReadyControl extends ConsumerWidget {
     final l10n = context.l10n;
     final stack = layout ?? _stack;
     final busy = ref.watch(polarAlignActionProvider).busy;
+    // Read now: this may be gone when "Is the mount at Home?" is answered.
+    final mountHome = ref.read(mountHomeProvider.notifier);
     // The profile's own turn: unsaid until it is in from the rig (ADR 0015).
     final settings = ref.watch(polarAlignSettingsProvider).value;
     final turn = settings?.turnSpreadDeg;
@@ -211,7 +218,11 @@ class PolarReadyControl extends ConsumerWidget {
             MountHomeAction.polarAlign,
             () => op(api),
           ),
-          describe: (e) => friendlyError(l10n, e, action: verb),
+          describe: failureOfPanel(
+            context,
+            (e) => friendlyError(l10n, e, action: verb),
+            origin: SimpleStatusOrigin.polar,
+          ),
         );
 
     // Simple asks first; Standard starts its own choice.
@@ -294,7 +305,7 @@ class PolarReadyControl extends ConsumerWidget {
                 : () => go(
                     () => run(
                       l10n.polarActionHome,
-                      (_) => ref.read(mountHomeProvider.notifier).home(),
+                      (_) => mountHome.home(),
                     ),
                   ),
           ),
@@ -305,8 +316,7 @@ class PolarReadyControl extends ConsumerWidget {
           OutlinedButton(
             key: const Key('polar-align-home-stop'),
             // Stop never waits on another call: it halts a moving mount.
-            onPressed: () =>
-                run(l10n.polarActionStopMount, (_) => polarStopGoingHome(ref)),
+            onPressed: () => polarStopGoingHome(ref),
             child: Text(l10n.polarStop),
           ),
         ]),

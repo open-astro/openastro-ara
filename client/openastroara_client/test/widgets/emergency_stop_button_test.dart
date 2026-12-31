@@ -14,18 +14,23 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/l10n/app_localizations_pt.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/services/last_rig_service.dart';
 import 'package:openastroara/services/server_api.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/server_state.dart' show lastRigServiceProvider;
 import 'package:openastroara/state/ws/client_session_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/theme/ara_theme.dart';
 import 'package:openastroara/screens/simple/simple_preview_panel.dart'
     show SimpleShutterButton, SimpleStatusPill;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
+import 'package:openastroara/widgets/page_with_stop.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+
+import '../helpers/fake_last_rig.dart';
 
 /// Records §35.3 emergency-stop calls; the handshake/§27 members are unused
 /// by the button.
@@ -68,6 +73,12 @@ class _FixedServers extends SavedServersNotifier {
   void connect(AraServer server) => state = AsyncData([server]);
 }
 
+/// The app has just started and has connected to no rig yet.
+class _NoServers extends _FixedServers {
+  @override
+  Future<List<AraServer>> build() async => const [];
+}
+
 class _Prefs extends SimpleModePrefsService {
   _Prefs(this.value);
   final bool value;
@@ -105,6 +116,8 @@ void main() {
     bool simpleMode = false,
     bool pills = false,
     bool statusLines = false,
+    bool offline = false,
+    LastRig? lastRig,
   }) async {
     fake = _FakeServerApi();
     sentTo = [];
@@ -112,7 +125,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          savedServersProvider.overrideWith(_FixedServers.new),
+          savedServersProvider.overrideWith(offline ? _NoServers.new : _FixedServers.new),
+          lastRigServiceProvider.overrideWithValue(FakeLastRig(lastRig)),
           serverApiFactoryProvider.overrideWithValue((server) {
             sentTo.add(server);
             return fake;
@@ -127,7 +141,10 @@ void main() {
           // The app's own theme: its onError is black, not the default white.
           // araTheme is built once at load, so the platform is set per test.
           theme: araTheme.copyWith(platform: defaultTargetPlatform),
-          home: Scaffold(
+          // Standard Mode's message stands over the bar that has the button.
+          home: !simpleMode && !pills && !statusLines
+              ? PageOverBar(bar: button, child: const Scaffold())
+              : Scaffold(
             body: pills
                 // The pill the stop's message lands in, as Simple Mode shows it.
                 ? Column(children: [const SizedBox(width: 420, child: SimpleMessagePills(maxHeight: 600)), button])
@@ -477,49 +494,19 @@ void main() {
       });
     }
 
-    testWidgets('Standard: its button can be read, and the failure still goes by itself after 10 s', (tester) async {
+    testWidgets('Standard: its button can be read', (tester) async {
       await pumpButton(tester);
       fake.error = Exception('connection refused');
       await stop(tester, simple: false);
-      expect(find.text('Send again'), findsOneWidget);
-      final button = tester
-          .widget<TextButton>(find.descendant(of: find.byType(SnackBarAction), matching: find.byType(TextButton)))
-          .style!;
-      final bar = tester
-          .widgetList<Material>(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)))
-          .first
+      final again = find.widgetWithText(TextButton, 'Send again');
+      final words = tester
+          .widget<RichText>(find.descendant(of: again, matching: find.byType(RichText)))
+          .text
+          .style!
           .color!;
-      final fill = Color.alphaBlend(button.backgroundColor?.resolve({}) ?? Colors.transparent, bar);
-      final (a, b) = (fill.computeLuminance(), button.foregroundColor!.resolve({})!.computeLuminance());
+      final bar = tester.widget<Material>(find.ancestor(of: again, matching: find.byType(Material)).at(0)).color!;
+      final (a, b) = (bar.computeLuminance(), words.computeLuminance());
       expect((math.max(a, b) + 0.05) / (math.min(a, b) + 0.05), greaterThanOrEqualTo(4.5));
-      await tester.pump(const Duration(seconds: 10));
-      await tester.pumpAndSettle();
-      expect(find.text('Send again'), findsNothing);
-    });
-
-    testWidgets('Standard: a new stop also takes away an old failure that still waits behind another snack bar', (
-      tester,
-    ) async {
-      await pumpButton(tester);
-      ScaffoldMessenger.of(tester.element(find.byType(EmergencyStopButton))).showSnackBar(
-        const SnackBar(content: Text('Frame saved'), duration: Duration(seconds: 30)),
-      );
-      await tester.pumpAndSettle();
-      fake.error = Exception('connection refused');
-      await stop(tester, simple: false);
-      expect(find.text('Frame saved'), findsOneWidget);
-      expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing, reason: 'it waits its turn');
-      fake
-        ..error = null
-        ..result = worked;
-      await stop(tester, simple: false);
-      expect(fake.calls, 2);
-      // The first one's time is up: the failure's turn, which is over.
-      await tester.pump(const Duration(seconds: 30));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing);
-      expect(find.text('Send again'), findsNothing);
-      expect(find.textContaining('Emergency stop executed'), findsOneWidget);
     });
 
     for (final (what, answer) in const [
@@ -613,6 +600,74 @@ void main() {
     }
   });
 
+  // #2476 — the app knows no address of its last rig after a restart.
+  group('offline after a restart', () {
+    const last = LastRig('Backyard', uuid: 'rig-a');
+    const failure = 'The stop did not reach Backyard';
+
+    /// Holds the button for 2 s and lets go.
+    Future<void> hold(WidgetTester tester) async {
+      final press = await tester.startGesture(tester.getCenter(find.byType(EmergencyStopButton)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2100));
+      await press.up();
+      await tester.pumpAndSettle();
+    }
+
+    _FixedServers servers(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(EmergencyStopButton))).read(savedServersProvider.notifier)
+            as _FixedServers;
+
+    for (final (look, simple) in const [('Simple', true), ('Standard', false)]) {
+      testWidgets('$look: a hold sends nothing and says that the stop did not reach the last rig', (tester) async {
+        await pumpButton(tester, button: EmergencyStopButton(compact: simple), simpleMode: simple, pills: simple, offline: true, lastRig: last);
+        await hold(tester);
+        expect(sentTo, isEmpty);
+        expect(find.textContaining(failure), findsOneWidget);
+        expect(find.text(AppLocalizationsEn().estopNoServer), findsNothing);
+
+        await tester.tap(find.text('Send again'));
+        await tester.pumpAndSettle();
+        expect(sentTo, isEmpty, reason: 'still no rig');
+        expect(find.textContaining(failure), findsOneWidget, reason: 'one failure, the newest');
+
+        servers(tester).connect(const AraServer(hostname: 'pi-test', port: 5555, uuid: 'rig-a'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Send again'));
+        await tester.pumpAndSettle();
+        expect([for (final s in sentTo) s.hostname], ['pi-test']);
+        expect(find.textContaining(failure), findsNothing);
+        expect(find.textContaining('Emergency stop executed'), findsOneWidget);
+      });
+    }
+
+    testWidgets('no rig ever: the message says that there is nothing to stop', (tester) async {
+      await pumpButton(tester, offline: true);
+      await hold(tester);
+      expect(find.text(AppLocalizationsEn().estopNoServer), findsOneWidget);
+      expect(find.text('Send again'), findsNothing);
+    });
+
+    for (final (what, rig, now, sent) in const [
+      ('another rig', last, AraServer(hostname: 'other-pi', port: 5555, uuid: 'rig-b'), false),
+      ('a rig with another uuid and the same name', last, AraServer(hostname: 'other-pi', port: 5555, mdnsName: 'Backyard', uuid: 'rig-b'), false),
+      ('a rig typed in by hand, which says no name', last, AraServer(hostname: 'other-pi', port: 5555), false),
+      ('a rig with another name', LastRig('pi.local'), AraServer(hostname: 'other-pi', port: 5555, mdnsName: 'dome-local'), false),
+      ('the same rig, known by its name alone', LastRig('pi.local'), AraServer(hostname: 'other-pi', port: 5555, mdnsName: 'pi-local'), true),
+    ]) {
+      testWidgets('Send again sends only the last rig a stop: $what', (tester) async {
+        await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true, pills: true, offline: true, lastRig: rig);
+        await hold(tester);
+        servers(tester).connect(now);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Send again'));
+        await tester.pumpAndSettle();
+        expect(sentTo, hasLength(sent ? 1 : 0));
+        expect(find.textContaining('The stop did not reach ${rig.name}'), sent ? findsNothing : findsOneWidget);
+      });
+    }
+  });
+
   testWidgets('while the stop is on its way the status card says so, and it opens nothing (#1911)', (tester) async {
     await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true, statusLines: true);
     expect(find.byKey(const Key('simple-status-pill')), findsNothing);
@@ -685,6 +740,174 @@ void main() {
       expect(fake.calls, 0, reason: 'that press only armed it again');
     });
   });
+
+  // #2476 — with animations off Flutter runs an animation at a twentieth of
+  // its time; the hold is not one.
+  group('the hold takes its full 2 s', () {
+    void animations(WidgetTester tester, {required bool on}) {
+      if (on) return;
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    }
+
+    Offset centre(WidgetTester tester) => tester.getCenter(find.byType(EmergencyStopButton));
+    const ms = Duration(milliseconds: 1);
+
+    for (final (name, button) in const [
+      ('compact', EmergencyStopButton(compact: true)),
+      ('simple', EmergencyStopButton(simple: true)),
+      ('full UI', EmergencyStopButton()),
+    ]) {
+      for (final (animated, on) in const [('on', true), ('off', false)]) {
+        testWidgets('$name, animations $animated: a release at 1.9 s sends nothing, 2 s sends one stop', (tester) async {
+          animations(tester, on: on);
+          await pumpButton(tester, button: button);
+          var press = await tester.startGesture(centre(tester));
+          for (var t = 0; t < 1900; t += 50) {
+            await tester.pump(ms * 50);
+          }
+          expect(fake.calls, 0);
+          await press.up();
+          await tester.pump(const Duration(seconds: 3));
+          expect(fake.calls, 0, reason: 'released at 1.9 s');
+
+          press = await tester.startGesture(centre(tester));
+          await tester.pump(ms * 1999);
+          expect(fake.calls, 0);
+          await tester.pump(ms);
+          expect(fake.calls, 1);
+          await tester.pump(const Duration(seconds: 5));
+          await press.up();
+          await tester.pumpAndSettle();
+          expect(fake.calls, 1, reason: 'held on: still one stop');
+          expect(find.text('Stop everything now?'), findsNothing);
+        });
+      }
+
+      testWidgets('$name: a second finger neither ends the hold nor starts it anew', (tester) async {
+        await pumpButton(tester, button: button);
+        final first = await tester.startGesture(centre(tester));
+        await tester.pump(const Duration(seconds: 1));
+        final second = await tester.startGesture(centre(tester));
+        await tester.pump(ms * 500);
+        await second.up();
+        await tester.pump(ms * 499);
+        expect(fake.calls, 0);
+        await tester.pump(ms);
+        expect(fake.calls, 1);
+        await first.up();
+        await tester.pump(const Duration(seconds: 5));
+        expect(fake.calls, 1);
+      });
+    }
+
+    testWidgets('a second finger has to hold for its own 2 s when the first one lifts', (tester) async {
+      await pumpButton(tester);
+      final first = await tester.startGesture(centre(tester));
+      await tester.pump(const Duration(seconds: 1));
+      final second = await tester.startGesture(centre(tester));
+      await tester.pump(ms * 900);
+      await first.up();
+      await tester.pump();
+      expect(find.text('Hold to confirm'), findsOneWidget);
+      await tester.pump(ms * 1099);
+      expect(fake.calls, 0);
+      await tester.pump(ms);
+      expect(fake.calls, 1);
+      await second.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('two fingers that lift early leave no dialog and no stop', (tester) async {
+      await pumpButton(tester);
+      final first = await tester.startGesture(centre(tester));
+      final second = await tester.startGesture(centre(tester));
+      await tester.pump(ms * 300);
+      await second.up();
+      await tester.pump(ms * 100);
+      await first.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Stop everything now?'), findsNothing);
+      expect(find.text('Emergency Stop'), findsOneWidget);
+      expect(fake.calls, 0);
+    });
+
+    testWidgets('a finger that slides off still has to stay down for the full 2 s', (tester) async {
+      await pumpButton(tester);
+      for (final (held, calls) in [(1900, 0), (2000, 1)]) {
+        final press = await tester.startGesture(centre(tester));
+        await tester.pump(const Duration(seconds: 1));
+        await press.moveBy(const Offset(0, 200));
+        await tester.pump(ms * (held - 1000));
+        await press.up();
+        await tester.pump(const Duration(seconds: 3));
+        expect(fake.calls, calls, reason: 'up at $held ms');
+      }
+    });
+
+    double sweep(WidgetTester tester) => tester
+        .widget<FractionallySizedBox>(
+          find.descendant(of: find.byType(EmergencyStopButton), matching: find.byType(FractionallySizedBox)),
+        )
+        .widthFactor!;
+
+    testWidgets('with animations off the fill moves in steps and is full only at the end', (tester) async {
+      animations(tester, on: false);
+      await pumpButton(tester);
+      final press = await tester.startGesture(centre(tester));
+      await tester.pump();
+      final seen = <double>{};
+      for (var t = 0; t < 1950; t += 50) {
+        seen.add(sweep(tester));
+        await tester.pump(ms * 50);
+      }
+      expect(seen, {0, 0.25, 0.5, 0.75});
+      await press.up();
+      await tester.pump();
+      expect(sweep(tester), 0, reason: 'gone at once');
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("with animations off the shutter's red fill is full only at the end too", (tester) async {
+      animations(tester, on: false);
+      await pumpButton(tester, simpleMode: true, button: Center(child: SimpleShutterButton(running: false, onPressed: () {})));
+      final press = await tester.startGesture(tester.getCenter(find.byKey(const Key('simple-shutter'))));
+      await tester.pump(ms * 500);
+      await tester.pump();
+      final seen = <double>{};
+      for (var t = 500; t < 1950; t += 50) {
+        final fill = tester.widget<CustomPaint>(
+          find.descendant(of: find.byKey(const Key('emergency-hold-fill')), matching: find.byType(CustomPaint)),
+        );
+        seen.add((fill.painter as dynamic).progress as double);
+        await tester.pump(ms * 50);
+      }
+      expect(seen, {0, 0.25, 0.5, 0.75});
+      await press.up();
+      await tester.pump(const Duration(seconds: 3));
+      expect(fake.calls, 0);
+    });
+  });
+
+  for (final (name, button) in const [
+    ('compact', EmergencyStopButton(compact: true)),
+    ('simple', EmergencyStopButton(simple: true)),
+    ('full UI', EmergencyStopButton()),
+    ("the alarm's", EmergencyStopButton(simple: true, label: 'Emergency Abort')),
+  ]) {
+    testWidgets('while a stop is on its way a screen reader hears Stopping… ($name)', (tester) async {
+      await pumpButton(tester, button: button);
+      fake.hold = Completer<void>();
+      final press = await tester.startGesture(tester.getCenter(find.byType(EmergencyStopButton)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 2100));
+      await press.up();
+      await tester.pump();
+      expect(tester.getSemantics(find.byType(FilledButton)).label, 'Stopping…');
+      fake.hold!.complete();
+      await tester.pumpAndSettle();
+    });
+  }
 
   group('EmergencyStopButton hold to confirm', () {
     testWidgets(
@@ -1007,6 +1230,22 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(fake.calls, 0);
       expect(taps, 0);
+    });
+
+    testWidgets('a second finger neither ends the hold nor makes it a tap', (tester) async {
+      await pumpShutter(tester);
+      for (final (held, calls) in [(1000, 0), (2000, 1)]) {
+        final first = await press(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        final second = await press(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+        await second.up();
+        await tester.pump(Duration(milliseconds: held - 700));
+        await first.up();
+        await tester.pump(const Duration(seconds: 3));
+        expect(taps, 0, reason: 'held $held ms');
+        expect(fake.calls, calls, reason: 'held $held ms');
+      }
     });
 
     testWidgets('a shutter greyed out for its own mode still holds for Emergency Stop', (tester) async {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/run_index_map.dart';
 import 'package:openastroara/state/sequencer/run_spotlight_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/widgets/sequencer/sequence_editor_tree.dart';
 
 InstructionDef _def(String type) => instructionForType(type)!;
@@ -471,6 +473,42 @@ void main() {
     });
   });
 
+  testWidgets('a screen reader hears which row is selected, runs, waits or is done (#2465)',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    final container = ProviderContainer(overrides: [
+      runSpotlightProvider.overrideWith(_FixedSpotlight.new),
+      sequenceRunStateProvider.overrideWith(_FixedRun.new),
+    ]);
+    addTearDown(container.dispose);
+    container.read(sequenceEditorProvider.notifier)
+      ..load(sampleDetail())
+      ..select(const [1]);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: Scaffold(body: SequenceEditorTree())),
+    ));
+    await tester.pump();
+    void row(String label, {required String value, required bool selected}) =>
+        expect(
+            tester.getSemantics(find.text(label)),
+            isSemantics(
+                label: label,
+                value: value,
+                isSelected: selected,
+                hasSelectedState: true,
+                isButton: true,
+                hasTapAction: true));
+
+    row('My Sequence', value: '', selected: false);
+    row('Take Exposure', value: 'done', selected: false);
+    row('Switch Filter', value: 'running', selected: true);
+    (container.read(sequenceRunStateProvider.notifier) as _FixedRun).pause();
+    await tester.pump();
+    row('Switch Filter', value: 'paused', selected: true);
+    semantics.dispose();
+  });
+
   group('resolveInsertBefore / resolveInsertInto (palette-drop policy)', () {
     test('insert before a row lands in its parent at its slot', () {
       final r = resolveInsertBefore(nestedDetail().body, const [1]);
@@ -529,6 +567,14 @@ void main() {
 }
 
 /// Fixed spotlight: leaf [1] executing, leaf [0] completed (verified).
+class _FixedRun extends SequenceRunStateNotifier {
+  @override
+  Future<SequenceRunStateInfo?> build() =>
+      SynchronousFuture(const SequenceRunStateInfo(state: SequenceRunState.running));
+  void pause() => state =
+      const AsyncData(SequenceRunStateInfo(state: SequenceRunState.paused));
+}
+
 class _FixedSpotlight extends RunSpotlightNotifier {
   @override
   RunSpotlight? build() => const RunSpotlight(

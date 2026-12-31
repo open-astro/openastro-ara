@@ -4,11 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/screens/simple/simple_device_windows.dart';
+import 'package:openastroara/screens/simple/simple_queue_screen.dart'
+    show simpleQueueSheetProvider;
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart'
-    show kLiveTabIndex;
+    show kLiveTabIndex, kOptionsTabIndex, selectedSettingsPanelProvider;
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart'
     show
@@ -325,6 +328,69 @@ void main() {
         await tester.pump();
         expect(c.read(simpleShowingProvider), SimpleModeScreen.guide);
       });
+
+      testWidgets(
+        'with Settings, a device window or a list open, the digits and the arrow keys leave it and the mode alone (#2465)',
+        (tester) async {
+          final c = await _pump(tester, size);
+          await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+          await tester.pump();
+          Future<void> settings() async {
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+            await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          }
+
+          Future<void> tap(String key) => tester.tap(find.byKey(Key(key)));
+          // As a tap on the camera's dot.
+          Future<void> camera() async {
+            c.read(selectedSettingsPanelProvider.notifier).select('eq.camera');
+            c.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
+          }
+
+          for (final (open, window) in [
+            (settings, find.byKey(const Key('simple-menu'))),
+            (() => tap('simple-bell'), find.byKey(const Key('simple-notices'))),
+            (() => tap('simple-ara-mark'), find.byKey(const Key('simple-ara-sheet'))),
+            (camera, find.byType(SimpleCameraWindow)),
+          ]) {
+            await open();
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(window, findsOneWidget);
+            for (final key in [
+              LogicalKeyboardKey.digit4,
+              LogicalKeyboardKey.arrowDown,
+              LogicalKeyboardKey.arrowUp,
+              LogicalKeyboardKey.arrowLeft,
+              LogicalKeyboardKey.arrowRight,
+            ]) {
+              await tester.sendKeyEvent(key);
+              await tester.pump(const Duration(milliseconds: 400));
+              final reason = '$window, ${key.keyLabel}';
+              expect(c.read(simpleShowingProvider), SimpleModeScreen.focus, reason: reason);
+              expect(window, findsOneWidget, reason: reason);
+            }
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(window, findsNothing);
+          }
+          // Plan's own window, to add or change a target.
+          await tester.sendKeyEvent(LogicalKeyboardKey.digit5);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          c.read(simpleQueueSheetProvider.notifier).open();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          expect(c.read(simpleQueueSheetProvider).adding, isTrue);
+          expect(c.read(simpleShowingProvider), SimpleModeScreen.plan);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+          await tester.pump();
+          expect(c.read(simpleShowingProvider), SimpleModeScreen.guide);
+        },
+      );
 
       testWidgets(
         'a digit typed into a focused text field does not switch the mode (Search)',

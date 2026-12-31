@@ -262,22 +262,28 @@ class _AppShellState extends ConsumerState<AppShell> {
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                SkySlot(
-                                  shown: selectedTab == kPlanningTabIndex,
-                                  child: liveTabs.contains(kPlanningTabIndex)
-                                      ? _tabs[kPlanningTabIndex].body
-                                      : const TheSky(),
-                                ),
-                                buildTabStack(
-                                  selected: selectedTab,
-                                  visited: liveTabs.difference({
-                                    kPlanningTabIndex,
-                                  }),
-                                  bodies: [for (final t in _tabs) t.body],
-                                ),
                                 // Gap 1 (ADR 0027): no rig, the card over the
                                 // page, which keeps its state under it.
-                                const RigLinkCover(),
+                                RigLinkCover(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      SkySlot(
+                                        shown: selectedTab == kPlanningTabIndex,
+                                        child: liveTabs.contains(kPlanningTabIndex)
+                                            ? _tabs[kPlanningTabIndex].body
+                                            : const TheSky(),
+                                      ),
+                                      buildTabStack(
+                                        selected: selectedTab,
+                                        visited: liveTabs.difference({
+                                          kPlanningTabIndex,
+                                        }),
+                                        bodies: [for (final t in _tabs) t.body],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 // Gap 2: what a new rig still needs opens by itself.
                                 const RigSetupAutoOpen(),
                               ],

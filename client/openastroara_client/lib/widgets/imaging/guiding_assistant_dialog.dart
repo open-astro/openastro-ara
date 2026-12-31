@@ -256,9 +256,7 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
               ] else
                 FilledButton.tonalIcon(
                   key: const Key('guiding-assistant-stop'),
-                  onPressed: state.busy
-                      ? null
-                      : () => unawaited(notifier.stop()),
+                  onPressed: () => unawaited(notifier.stop()),
                   icon: const Icon(Icons.stop, size: 16),
                   label: const Text('Stop'),
                 ),

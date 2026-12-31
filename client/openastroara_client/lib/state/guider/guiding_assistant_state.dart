@@ -6,6 +6,7 @@ import '../../models/guiding_assistant.dart';
 import '../../models/server.dart';
 import '../../services/guiding_assistant_api.dart';
 import '../saved_server_state.dart';
+import '../stop_state.dart';
 
 /// Builds a [GuidingAssistantClient] for a server. Overridable in tests.
 final guidingAssistantApiFactoryProvider =
@@ -162,7 +163,11 @@ class GuidingAssistantNotifier extends Notifier<GuidingAssistantState> {
         );
       });
 
-  Future<void> stop() => _act((api) => api.stop());
+  /// Waits for no other command: the backlash test moves the mount.
+  Future<void> stop() async {
+    await ref.read(stopProvider.notifier).guidingAssistant();
+    if (ref.mounted) await refresh();
+  }
 
   Future<void> apply(List<String> which) => _act((api) async {
     // Taken before the await: the marks belong to the root provider, so a

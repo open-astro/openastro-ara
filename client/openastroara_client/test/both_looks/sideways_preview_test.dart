@@ -287,20 +287,23 @@ void main() {
     });
   }
 
-  testWidgets('on a phone sideways Calibration stops its own run, whose progress it shows', (tester) async {
-    final rig = FakeRig(_night({'L': 30, 'OIII': 0}));
-    final shell = await _phone(tester, rig, overrides: [
-      simpleCalibrationProvider.overrideWith(_Started.new),
-      simpleCalibrationRunStateProvider.overrideWith(_Running.new),
-    ]);
-    await _calibration(tester);
-    expect(find.text('Calibration frames · 12 of 48'), findsOneWidget);
-    expect(_key('simple-calibration-shoot-flats'), findsNothing, reason: 'it would stop the run under another name');
-    await tester.tap(_key('simple-calibration-panel-stop'));
-    await settle(tester);
-    expect(rig.told, contains(contains('/cal/')));
-    await closeLook(tester, shell);
-  });
+  for (final (way, size) in [('sideways', _sideways), ('upright', _upright)]) {
+    testWidgets('on a phone $way Calibration stops its own run under the word Stop only, and shows its progress', (tester) async {
+      final rig = FakeRig(_night({'L': 30, 'OIII': 0}));
+      final shell = await _phone(tester, rig, size: size, overrides: [
+        simpleCalibrationProvider.overrideWith(_Started.new),
+        simpleCalibrationRunStateProvider.overrideWith(_Running.new),
+      ]);
+      await _calibration(tester);
+      expect(find.text('Calibration frames · 12 of 48'), findsOneWidget);
+      expect(_key('simple-calibration-shoot-flats'), findsNothing, reason: 'it would stop the run under another name');
+      final stop = _key('simple-calibration-panel-stop');
+      expect(find.descendant(of: stop, matching: find.text('Stop calibration')), findsOneWidget);
+      await _tap(tester, 'simple-calibration-panel-stop');
+      expect(rig.told, contains(contains('/cal/')));
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets('on a phone sideways Darks says what the plan needs, and opens what is on file and what to build', (tester) async {
     final shell = await _phone(tester, FakeRig({..._night({'L': 30}), ..._library}));

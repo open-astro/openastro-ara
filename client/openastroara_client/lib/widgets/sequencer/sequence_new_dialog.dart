@@ -109,7 +109,9 @@ class _SequenceNewDialogState extends ConsumerState<SequenceNewDialog> {
                 const Text('Start from a template:',
                     style: TextStyle(color: AraColors.textSecondary)),
                 const SizedBox(height: 8),
-                ConstrainedBox(
+                // A short window has less room for it, over the bar with Emergency Stop.
+                Flexible(
+                  child: ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 280),
                   child: RadioGroup<String>(
                     groupValue: _selectedTemplate,
@@ -139,6 +141,7 @@ class _SequenceNewDialogState extends ConsumerState<SequenceNewDialog> {
                         );
                       },
                     ),
+                  ),
                   ),
                 ),
                 const SizedBox(height: 12),

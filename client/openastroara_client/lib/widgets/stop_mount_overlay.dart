@@ -7,18 +7,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/verify_position_result.dart';
 import '../models/ws_event.dart';
 import '../models/ws_event_types.dart';
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/plate_solve/plate_solve_api_state.dart';
 import '../state/sequencer/sequence_editor_state.dart'
     show resumeWithEdits, sequenceEditorProvider;
 import '../state/sequencer/sequence_list_state.dart';
-import '../state/simple_messages_state.dart';
 import '../state/ws/ws_providers.dart';
 import '../util/friendly_error.dart';
 import '../l10n/l10n.dart';
+import '../state/stop_state.dart';
 import '../theme/ara_colors.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
+import 'sky_atlas/over_sky.dart';
 
 /// Whether [event] is a stop that a running plan pauses for. Not when Ara ended
 /// the last move of its own sky flats for a plan that starts (#1185): nobody
@@ -28,6 +30,22 @@ bool slewStopPausesPlan(WsEvent? event) =>
     event?.type == WsEventTypes.telescopeSlewAborted &&
     event?.payloadAs(TelescopeSlewAbortedPayload.fromJson)?.reason !=
         'sky_flats';
+
+/// Space, unless it is typed into a text field: there it goes on to the field.
+/// One that takes no text has no use for it, so the mount stops.
+class _StopKey extends SingleActivator {
+  const _StopKey() : super(LogicalKeyboardKey.space);
+
+  @override
+  bool accepts(KeyEvent event, HardwareKeyboard state) =>
+      super.accepts(event, state) && !_typing;
+
+  static bool get _typing {
+    final field = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>();
+    return field != null && !field.readOnly;
+  }
+}
 
 /// §57.2/57.3/57.4 — the Stop Mount panic button. Wraps the app shell's body:
 /// while the daemon reports an autonomous slew in progress (any source —
@@ -40,10 +58,16 @@ class StopMountListener extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Simple Mode (no popups): no slewing banner and no "Mount stopped"
-  /// dialog. Its own shutter stops a Go to, and Stop is always out.
+  /// dialog. Its Stop mount pill does that.
   final bool quiet;
 
   const StopMountListener({super.key, required this.child, this.quiet = false});
+
+  /// Whether Space stops the mount now: a key handler inside [child] gets the
+  /// key first and must let this one go by.
+  static bool takesSpace(BuildContext context) =>
+      context.findAncestorStateOfType<_StopMountListenerState>()?._slewing ??
+      false;
 
   @override
   ConsumerState<StopMountListener> createState() => _StopMountListenerState();
@@ -66,11 +90,35 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addLateKeyEventHandler(_spaceNowhere);
     // Cold start during a server-initiated slew (flip/recovery/park) — the
     // started transition predates this session, so seed from the live status.
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => unawaited(_reconcileFromStatus()),
     );
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeLateKeyEventHandler(_spaceNowhere);
+    super.dispose();
+  }
+
+  /// Whoever leaves a text field (a click beside it, Save) leaves the focus on
+  /// the page around this widget, where its own key never comes. Not under a
+  /// dialog or an alert: their keys are theirs.
+  KeyEventResult _spaceNowhere(KeyEvent event) {
+    if (!_slewing) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus;
+    final around = Focus.maybeOf(context, scopeOk: true, createDependency: false);
+    if (around == null ||
+        (focus != around && !around.ancestors.contains(focus)) ||
+        ModalRoute.of(context)?.isCurrent == false ||
+        !const _StopKey().accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(_stopMount());
+    return KeyEventResult.handled;
   }
 
   /// One-shot best-effort read of the mount's live state, arm-only: the
@@ -128,9 +176,11 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
           _awaitingPause = true;
           if (!widget.quiet) {
             final stop = event.payloadAs(TelescopeSlewAbortedPayload.fromJson);
-            _showStoppedModal(
-              haltedRa: stop?.haltedRaHours,
-              haltedDec: stop?.haltedDecDegrees,
+            unawaited(
+              _showStoppedModal(
+                haltedRa: stop?.haltedRaHours,
+                haltedDec: stop?.haltedDecDegrees,
+              ),
             );
           }
         case SequenceWsEvents.paused:
@@ -166,10 +216,9 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     // with the same parent and keeps its State.
     return CallbackShortcuts(
       // §57.3 — Space is the desktop panic key while (and only while) a slew
-      // is in progress; a focused text field consumes Space first, which is
-      // the right precedence.
+      // is in progress, also on a focused button.
       bindings: <ShortcutActivator, VoidCallback>{
-        if (_slewing) const SingleActivator(LogicalKeyboardKey.space): _stopMount,
+        if (_slewing) const _StopKey(): _stopMount,
       },
       child: Stack(
         // Fill the parent regardless of the child's own size, so the banner's
@@ -188,7 +237,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
             child: SafeArea(
               bottom: false,
               minimum: const EdgeInsets.only(top: 64),
-              child: Center(child: _slewBanner(context)),
+              child: Center(child: OverSky(child: _slewBanner(context))),
             ),
           ),
         ],
@@ -243,37 +292,17 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   Future<void> _stopMount() async {
     if (_stopRequested || !_slewing) return;
     setState(() => _stopRequested = true);
-    // abortSlew bypasses the per-device re-entrancy guard (#837 r3, the
-    // moveAxis pattern) so a panic tap can never be silently dropped while
-    // another mount command is in flight; false = no server, throw = the
-    // request failed in transit.
-    var ok = false;
-    Object? failure;
-    try {
-      ok = await ref.read(mountProvider.notifier).abortSlew();
-    } catch (e) {
-      failure = e;
-    }
-    if (!mounted) return;
-    if (!ok) {
-      setState(() => _stopRequested = false);
-      // A pill in Simple Mode, which has no popups (the Space key reaches here).
-      final l10n = context.l10n;
-      final why = failure == null
-          ? null
-          : friendlyError(l10n, failure, action: l10n.stopMountAction);
-      userNotifier(context)(
-        why == null
-            ? l10n.stopMountNoServer
-            : l10n.stopMountFailed(why.endsWith('.') ? why : '$why.'),
-        error: true,
-      );
-    }
+    // It goes out also while another mount command is in flight (#837 r3), and
+    // says itself when it fails.
+    final ok = await ref.read(stopProvider.notifier).mount();
+    if (!ok && mounted) setState(() => _stopRequested = false);
     // On success the daemon's slew_aborted event closes the overlay and
     // opens the post-stop modal — no optimistic hide, the event is truth.
   }
 
-  void _showStoppedModal({double? haltedRa, double? haltedDec}) {
+  Future<void> _showStoppedModal({double? haltedRa, double? haltedDec}) async {
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (!mounted) return;
     unawaited(
       showAdaptiveAlert<void>(
         context: context,
@@ -290,8 +319,13 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   Future<void> _runSequenceAction(_StopModalAction action) async {
     final api = ref.read(sequenceApiProvider);
     final editor = ref.read(sequenceEditorProvider.notifier);
+    final stops = ref.read(stopProvider.notifier);
     final ids = List<String>.of(_pausedRunIds);
     final messenger = ScaffoldMessenger.of(context);
+    if (action == _StopModalAction.endSession && ids.isNotEmpty) {
+      await stops.runs(ids);
+      return;
+    }
     if (api == null || ids.isEmpty) {
       messenger.showSnackBar(
         SnackBar(content: Text(context.l10n.stopMountNoPausedRun)),
@@ -317,7 +351,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
             await api.skipTarget(id);
             await resumeWithEdits(editor, api, id, recenter: false, refocus: false);
           case _StopModalAction.endSession:
-            await api.stop(id);
+            break; // sent above, all at once
         }
       }
     } catch (e) {

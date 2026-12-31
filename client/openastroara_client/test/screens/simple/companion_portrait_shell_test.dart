@@ -17,7 +17,7 @@ import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/rig_setup_state.dart';
 import 'package:openastroara/state/server_state.dart'
-    show discoveredServersProvider;
+    show discoveredServersProvider, lastRigServiceProvider;
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/services/monitor_device_service.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
@@ -33,6 +33,8 @@ import 'package:openastroara/screens/simple/simple_preview_panel.dart'
 import 'package:openastroara/screens/simple/simple_status_card.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
+
+import '../../helpers/fake_last_rig.dart';
 
 class _Prefs extends SimpleModePrefsService {
   @override
@@ -71,6 +73,7 @@ Future<ProviderContainer> _pump(
       simpleModePrefsProvider.overrideWithValue(_Prefs()),
       simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs()),
       serverLinkUpProvider.overrideWithValue(linkUp),
+      lastRigServiceProvider.overrideWithValue(FakeLastRig()),
       discoveredServersProvider.overrideWith(
         (ref) => const Stream<AraServer>.empty(),
       ),

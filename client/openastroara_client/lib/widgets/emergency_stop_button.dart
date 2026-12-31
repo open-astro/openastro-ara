@@ -9,20 +9,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
 import '../models/server.dart';
+import '../services/last_rig_service.dart';
 import '../services/server_api.dart';
 import '../state/equipment/camera_state.dart';
 import '../state/alarm/local_emergency_stop_state.dart';
 import '../theme/ara_colors.dart';
 import '../state/saved_server_state.dart';
-import '../state/server_state.dart' show sameRig;
+import '../state/server_state.dart' show autoPickRig, lastRigProvider, sameRig;
 import '../util/friendly_error.dart';
 import '../state/simple_messages_state.dart';
+import '../state/simple_mode_state.dart' show simpleOnComputerProvider;
+import '../state/stop_state.dart';
 import '../state/ws/client_session_state.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
+import 'window_observer.dart';
 
 export '../state/alarm/local_emergency_stop_state.dart'
-    show emergencyStopInFlightProvider;
+    show emergencyStopHeldProvider, emergencyStopInFlightProvider;
 
 /// §35.3 — the persistent big red button, always visible in the bottom
 /// status bar. Press and hold for 2 s ("Hold to confirm", a fill sweeping
@@ -30,7 +34,7 @@ export '../state/alarm/local_emergency_stop_state.dart'
 /// the running sequence, stops the mount where it is with tracking off (never a park),
 /// halts the rotator, aborts the in-flight exposure, stops the guide-camera focus loop,
 /// the Bahtinov readout, autofocus and polar alignment, stops guiding, switches the
-/// flat panel light off and the camera's cooler off. The snackbar
+/// flat panel light off and the camera's cooler off. The message
 /// reports honestly what each rung did (a dead mount says so instead of
 /// pretending it stopped). Letting go early sends nothing. Keyboard and
 /// screen-reader activation can't hold, so they get the confirm dialog
@@ -39,7 +43,8 @@ export '../state/alarm/local_emergency_stop_state.dart'
 ///
 /// Heavier than any other control (ALP-4812): a ring of Fault Red set off by
 /// a dark gap. [simple] is Simple Mode's version — 56 px tall, 10 px corners,
-/// 14 px text — matching the design preview.
+/// 14 px text — matching the design preview. Standard Mode's own is 24 px tall
+/// on a computer and 44 px on a phone or tablet.
 class EmergencyStopButton extends ConsumerStatefulWidget {
   const EmergencyStopButton({
     super.key,
@@ -49,9 +54,8 @@ class EmergencyStopButton extends ConsumerStatefulWidget {
     this.label,
   });
 
-  /// Replaces the idle "STOP" word (the safety alarm's "Emergency Abort")
-  /// and lets the label wrap to two lines; the hold, its fill and the stop
-  /// itself are unchanged.
+  /// Replaces the idle "STOP" word (the safety alarm's "Emergency Abort");
+  /// the hold, its fill and the stop itself are unchanged.
   final String? label;
 
   final bool simple;
@@ -77,24 +81,22 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   /// A stop is on its way, from this button or a shutter's hold.
   bool get _inFlight => ref.read(emergencyStopInFlightProvider);
 
-  /// Runs while the button is held; reaching the end is the confirmation.
-  late final AnimationController _hold =
-      AnimationController(vsync: this, duration: kEmergencyStopHold)
-        ..addStatusListener((status) {
-          if (status == AnimationStatus.completed) {
-            _hold.value = 0;
-            setState(() => _holding = false);
-            _stop();
-          }
-        });
+  /// The fill's sweep. It only shows the hold: [_holds] confirm it.
+  late final AnimationController _hold = _holdFill(this, kEmergencyStopHold);
 
-  /// Set by a pointer press so the button's own onPressed (which fires on
+  /// The fingers that hold the button, each with its own full
+  /// [kEmergencyStopHold]: the first to reach it is the confirmation. A timer,
+  /// not the animation, which the system can shorten.
+  final _holds = <int, Timer>{};
+
+  /// Every finger on the button, so that its own onPressed (which fires on
   /// release) doesn't also open the dialog meant for keyboard and screen
   /// readers.
-  bool _viaPointer = false;
+  final _touching = <int>{};
+  late final _held = ref.read(emergencyStopHeldProvider.notifier);
 
   /// The press is down and counting: the label reads "Hold to confirm".
-  bool _holding = false;
+  bool get _holding => _holds.isNotEmpty;
 
   /// Simple Mode, keyboard or screen reader: pressed once, waiting for the
   /// second press.
@@ -106,6 +108,9 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
 
   @override
   void dispose() {
+    _endHolds();
+    // Not while the tree changes.
+    if (_touching.isNotEmpty) scheduleMicrotask(() => _held.set(this, held: false));
     _hold.dispose();
     _disarm?.cancel();
     super.dispose();
@@ -117,27 +122,55 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
     if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton) {
       return;
     }
-    _viaPointer = true;
+    _touching.add(e.pointer);
+    _held.set(this, held: true);
     if (_inFlight) return;
-    setState(() => _holding = true);
-    _hold.forward(from: 0);
+    if (!_holding) _hold.forward(from: 0);
+    setState(() => _holds[e.pointer] = Timer(kEmergencyStopHold, _confirmed));
   }
 
-  void _pressEnd(PointerEvent _) {
+  void _confirmed() {
+    setState(_endHolds);
+    _hold.value = 0;
+    _stop();
+  }
+
+  void _endHolds() {
+    for (final hold in _holds.values) {
+      hold.cancel();
+    }
+    _holds.clear();
+  }
+
+  void _pressEnd(PointerEvent e) {
     // The finger can outlast the page the button was on.
     if (!mounted) return;
+    final first = _holds.keys.firstOrNull;
     // A release short of 2 s sends nothing.
-    if (_holding) {
-      setState(() => _holding = false);
-      _hold.reverse();
+    if (_holds.remove(e.pointer) case final hold?) {
+      hold.cancel();
+      setState(() {});
+      if (!_holding) {
+        MediaQuery.disableAnimationsOf(context)
+            ? _hold.value = 0
+            : _hold.reverse();
+      } else if (e.pointer == first) {
+        // Another finger still holds, for less long: the fill must not run
+        // ahead of it.
+        _hold.forward(from: 0);
+      }
     }
     // onPressed (if the release counts as a tap) runs in this same dispatch.
-    scheduleMicrotask(() => _viaPointer = false);
+    scheduleMicrotask(() {
+      _touching.remove(e.pointer);
+      if (mounted) _held.set(this, held: _touching.isNotEmpty);
+    });
   }
 
   void _onPressed() {
-    if (_viaPointer) return;
-    if (widget.simple || widget.compact) {
+    if (_touching.isNotEmpty) return;
+    // The flip alert would cover the question.
+    if (widget.simple || widget.compact || windowObserver.alertUp) {
       _pressAgain();
     } else {
       _confirmAndStop();
@@ -165,7 +198,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   Future<void> _confirmAndStop() async {
     final l10n = context.l10n;
     final confirmed = await showAdaptiveAlert<bool>(
-      context: context,
+      context: windowObserver.openFrom(context),
       builder: (dialogContext) => adaptiveAlertDialog(
         icon: Icon(
           Icons.warning_amber_rounded,
@@ -205,6 +238,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     ref.watch(emergencyStopInFlightProvider);
+    final still = MediaQuery.disableAnimationsOf(context);
     final compact = widget.compact;
     final simple = widget.simple || compact;
     const red = AraColors.emergencyStop;
@@ -232,8 +266,9 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
           : _armed
           ? l10n.estopPressAgain
           : (widget.label ?? l10n.estopLabel),
-      // A caller's own label (the alarm's longer words) may wrap to two lines.
-      maxLines: _armed && compact || widget.label != null ? 2 : 1,
+      semanticsLabel: compact && _inFlight ? l10n.estopStopping : null,
+      // A second line before it is cut. The square's one word has no second.
+      maxLines: compact && !_armed ? 1 : 2,
       textAlign: TextAlign.center,
     );
     final style = FilledButton.styleFrom(
@@ -248,11 +283,20 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
       disabledForegroundColor: widget.enabled ? null : AraColors.textSecondary,
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 0 : (simple ? 8 : 18),
-        vertical: simple ? 0 : 7,
       ),
-      minimumSize: Size(0, compact ? 54 : (simple ? 50 : 0)),
+      minimumSize: Size(
+        0,
+        compact
+            ? 54
+            : simple
+            ? 50
+            : ref.watch(simpleOnComputerProvider)
+            ? 24
+            : 44,
+      ),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: simple ? VisualDensity.standard : VisualDensity.compact,
+      // A computer's compact density would take 8 px off the height.
+      visualDensity: VisualDensity.standard,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
       ),
@@ -314,7 +358,7 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
                       animation: _hold,
                       builder: (context, _) => FractionallySizedBox(
                         alignment: Alignment.centerLeft,
-                        widthFactor: _hold.value,
+                        widthFactor: _sweep(_hold.value, still: still),
                         // Darkens, keeping HOLD at 7.7:1.
                         child: const ColoredBox(color: AraColors.holdFill),
                       ),
@@ -329,6 +373,20 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
     );
   }
 }
+
+/// The fill of a hold: it keeps its time when the system has animations off,
+/// where Flutter runs any other animation at a twentieth of it.
+AnimationController _holdFill(TickerProvider vsync, Duration duration) =>
+    AnimationController(
+      vsync: vsync,
+      duration: duration,
+      animationBehavior: AnimationBehavior.preserve,
+    );
+
+/// How much of the fill shows. With animations off ([still]) it moves in four
+/// steps, and it is never full before the hold is.
+double _sweep(double value, {required bool still}) =>
+    still ? (value * 4).floor() / 4 : value;
 
 /// The one Emergency Stop path (ADR 0009 rule 3): the status-bar button,
 /// Simple Mode's Stop, every shutter's 2 s hold and a failure's Send again all
@@ -346,23 +404,26 @@ Future<void> emergencyStopNow(
 );
 
 /// [emergencyStopNow] without its context, which is gone when Send again is
-/// pressed on another page. [again] is the rig a failed stop was for.
+/// pressed on another page. [again] is the rig a failed stop was for, [lost]
+/// the last rig of an earlier start, of which the app knows no address.
 Future<void> _send(
   ProviderContainer container,
   UserNotify notify,
   AppLocalizations l10n, {
   required bool failuresFirst,
   AraServer? again,
+  LastRig? lost,
 }) async {
   if (container.read(emergencyStopInFlightProvider)) return;
   final active = container.read(activeServerProvider);
   // Its newest address, but never another rig that is connected by now.
-  final server = again == null || (active != null && sameRig(again, active))
+  final server = lost != null
+      ? autoPickRig([?active], lost)
+      : again == null || (active != null && sameRig(again, active))
       ? active
       : again;
   if (server == null) {
-    notify(l10n.estopNoServer, error: true, snackBarRed: false);
-    return;
+    return _notReached(container, notify, l10n, failuresFirst, lost);
   }
   // The person has asked for this stop already: one press, no second hold.
   final sendAgain = SimpleMessageAction(
@@ -390,12 +451,10 @@ Future<void> _send(
       unawaited(container.read(cameraStatusProvider.notifier).refresh());
     }
     final failed = result.failedRungs.isNotEmpty;
-    // A rung that failed keeps its pill up until it is read.
+    _tellFailedStops(container.read(stopProvider.notifier), server, result);
     final clear = notify(
       _summarize(l10n, result, failuresFirst: failuresFirst),
       error: failed,
-      snackBarRed: false,
-      snackBarDuration: const Duration(seconds: 10),
       // Red when a rung failed; else amber, done but the rig needs a look.
       // Either way it waits to be read (user, 2026-11-04).
       warning: true,
@@ -407,11 +466,73 @@ Future<void> _send(
     clearFailure = notify(
       l10n.estopFailed(friendlyError(l10n, e, action: l10n.estopActionReach)),
       error: true,
-      snackBarRed: false,
-      snackBarDuration: const Duration(seconds: 10),
       // The stop did NOT happen: it waits to be read (ALP-5016).
       sticky: true,
       action: sendAgain,
+    );
+  } finally {
+    inFlight.end(clearFailure);
+  }
+}
+
+/// What Emergency Stop has stopped may no longer move: the message of an earlier
+/// Stop that failed goes (#2500). A device that is not connected is no failed
+/// rung, so the rotator's and the Polar Aligner's messages stay.
+void _tellFailedStops(
+  StopNotifier stops,
+  AraServer rig,
+  EmergencyStopResult result,
+) {
+  final asked = !result.alreadyInProgress;
+  for (final (what, ended) in [
+    (StopOf.mount, result.mountStopped),
+    (StopOf.guiding, result.guidingStopped),
+    for (final run in [StopOf.plan, StopOf.calibration])
+      (run, asked && !result.failedRungs.contains('abort_runs')),
+    (
+      StopOf.polarAlign,
+      asked && !result.failedRungs.contains('stop_polar_align'),
+    ),
+  ]) {
+    if (ended) stops.worked(what, rig: rig);
+  }
+}
+
+/// A stop with no rig to send it to. When the app knows its last rig ([lost],
+/// else the one kept from an earlier start) it says that the stop did not reach
+/// it; Send again sends one once that same rig is connected again.
+Future<void> _notReached(
+  ProviderContainer container,
+  UserNotify notify,
+  AppLocalizations l10n,
+  bool failuresFirst,
+  LastRig? lost,
+) async {
+  final inFlight = container.read(emergencyStopInFlightProvider.notifier);
+  inFlight.begin();
+  VoidCallback? clearFailure;
+  try {
+    final last = lost ?? await container.read(lastRigProvider.future);
+    if (last == null) {
+      notify(l10n.estopNoServer, error: true, snackBarRed: false);
+      return;
+    }
+    clearFailure = notify(
+      l10n.estopFailed(l10n.estopNotReached(last.name)),
+      error: true,
+      sticky: true,
+      action: SimpleMessageAction(
+        l10n.estopSendAgain,
+        () => unawaited(
+          _send(
+            container,
+            notify,
+            l10n,
+            failuresFirst: failuresFirst,
+            lost: last,
+          ),
+        ),
+      ),
     );
   } finally {
     inFlight.end(clearFailure);
@@ -490,22 +611,22 @@ class EmergencyStopHold extends ConsumerStatefulWidget {
 class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
     with SingleTickerProviderStateMixin {
   /// The fill's sweep, from 500 ms to 2 s after pointer down.
-  late final AnimationController _fill = AnimationController(
-    vsync: this,
-    duration: kEmergencyStopHold - kLongPressTimeout,
+  late final AnimationController _fill = _holdFill(
+    this,
+    kEmergencyStopHold - kLongPressTimeout,
   );
   Timer? _fillTimer;
   Timer? _fireTimer;
 
-  /// A press is down and counting.
-  bool _down = false;
+  /// The finger whose press counts, the first one down; null when none does.
+  int? _down;
 
   /// 500 ms passed: the red fill and HOLD show.
   bool _filling = false;
 
-  /// The press came from a pointer, which the [Listener] handled; the
+  /// The pointers on the control, which the [Listener] handles; the
   /// [InkResponse] tap is for the keyboard and screen readers only.
-  bool _viaPointer = false;
+  final _touching = <int>{};
 
   @override
   void dispose() {
@@ -516,13 +637,13 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
   }
 
   void _pointerDown(PointerDownEvent e) {
-    _viaPointer = true;
+    _touching.add(e.pointer);
     // Only a finger or the main mouse button, as the Emergency Stop.
     if (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryButton) {
       return;
     }
-    if (_down) return;
-    _down = true;
+    if (_down != null) return;
+    _down = e.pointer;
     _fillTimer = Timer(kLongPressTimeout, () {
       _filling = true;
       _fill.forward(from: 0);
@@ -535,32 +656,32 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
   }
 
   void _pointerMove(PointerMoveEvent e) {
-    if (!_down) return;
+    if (e.pointer != _down) return;
     final size = context.size;
     if (size != null && !(Offset.zero & size).contains(e.localPosition)) {
       _reset();
     }
   }
 
-  void _pointerUp(PointerUpEvent _) {
-    scheduleMicrotask(() => _viaPointer = false);
-    if (!_down) return;
+  void _pointerUp(PointerUpEvent e) {
+    scheduleMicrotask(() => _touching.remove(e.pointer));
+    if (e.pointer != _down) return;
     final tap = !_filling;
     _reset();
     if (tap) widget.onTap?.call();
   }
 
-  void _pointerCancel(PointerCancelEvent _) {
-    scheduleMicrotask(() => _viaPointer = false);
-    _reset();
+  void _pointerCancel(PointerCancelEvent e) {
+    scheduleMicrotask(() => _touching.remove(e.pointer));
+    if (e.pointer == _down) _reset();
   }
 
   /// Ends the press: the timers stop and the fill goes. A press that fired
-  /// leaves [_down] false, so its release is no tap.
+  /// leaves [_down] null, so its release is no tap.
   void _reset() {
     _fillTimer?.cancel();
     _fireTimer?.cancel();
-    _down = false;
+    _down = null;
     if (_filling) {
       _filling = false;
       _fill.value = 0;
@@ -584,7 +705,7 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
             onTap: widget.onTap == null
                 ? null
                 : () {
-                    if (!_viaPointer) widget.onTap?.call();
+                    if (_touching.isEmpty) widget.onTap?.call();
                   },
             child: widget.child,
           ),
@@ -599,7 +720,7 @@ class _EmergencyStopHoldState extends ConsumerState<EmergencyStopHold>
                     builder: (context, _) => CustomPaint(
                       painter: _HoldSweep(
                         // Reduced motion: four steps, not a smooth sweep.
-                        still ? (_fill.value * 4).ceil() / 4 : _fill.value,
+                        _sweep(_fill.value, still: still),
                       ),
                       child: Center(
                         child: Text(

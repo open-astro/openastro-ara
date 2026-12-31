@@ -31,6 +31,7 @@ const STATE = {
   moveCount: ['keep', 'keep', 'keep', 'clear'],
   // Stop's own word: the rig is the same one after Switch look
   stopping: ['keep', 'clear', 'keep', 'clear'],
+  stopPresses: ['keep', 'keep', 'keep', 'clear'],
   // the hour the sky shows: only the full UI has a control for it
   pinnedMs: ['clear', 'keep', 'keep', 'clear'],
   // what is picked: the full UI's is put down, Simple Mode's comes back. The app puts
@@ -129,7 +130,7 @@ async function used(query) {
 
 test('what was used is really filled before the change', async () => {
   const { fresh, before } = await used();
-  for (const n of ['move', 'moveCount', 'stopping', 'pinnedMs', 'curKey', 'frameOn', 'frameRotDeg', 'frameCols', 'frameRows', 'frameOverlap',
+  for (const n of ['move', 'moveCount', 'stopping', 'stopPresses', 'pinnedMs', 'curKey', 'frameOn', 'frameRotDeg', 'frameCols', 'frameRows', 'frameOverlap',
     'frameRaDeg', 'frameTargetName', 'frameTargetRaDeg', 'frameCatPaDeg', 'optics', 'pushedOptics', 'scopeBox', 'selRaHours', '_savedTimeSpeed']) {
     assert.notEqual(before[n], fresh[n], n);
   }

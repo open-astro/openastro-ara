@@ -1294,10 +1294,6 @@
   "@deviceCouldntMoveRotator": {
     "description": "Error pill when the rotator refused or failed a move"
   },
-  "deviceCouldntStopRotator": "Couldn't stop the rotator",
-  "@deviceCouldntStopRotator": {
-    "description": "Error pill when a stop never reached the rotator"
-  },
   "deviceStopRotator": "Stop the rotator",
   "@deviceStopRotator": {
     "description": "Screen-reader label of the red stop square in the middle of the rotator dial"
@@ -1600,10 +1596,6 @@
   "polarActionStart": "start polar alignment",
   "@polarActionStart": {
     "description": "Simple Mode Polar align panel: error message tail after \"Couldn't \" when starting the routine fails; lower-case, no period"
-  },
-  "polarActionStop": "stop polar alignment",
-  "@polarActionStop": {
-    "description": "Simple Mode Polar align panel: error message tail after \"Couldn't \" when stopping the routine fails; lower-case, no period"
   },
   "polarActionSave": "save the polar-align settings",
   "@polarActionSave": {
@@ -3650,6 +3642,15 @@
       }
     }
   },
+  "estopNotReached": "The stop did not reach {rig}: Ara is not connected to it.",
+  "@estopNotReached": {
+    "description": "Why an Emergency Stop failed (the error in estopFailed): Ara has just started, or planning offline, and only knows the name of its last rig",
+    "placeholders": {
+      "rig": {
+        "type": "String"
+      }
+    }
+  },
   "estopSendAgain": "Send again",
   "@estopSendAgain": {
     "description": "Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop"
@@ -5363,10 +5364,6 @@
   "@guideActionStart": {
     "description": "Action named in an error: the guider refused to start"
   },
-  "guideActionStop": "stop guiding",
-  "@guideActionStop": {
-    "description": "Action named in an error: the guider refused to stop"
-  },
   "guideTapShutter": "Tap the shutter to start guiding. It calibrates first when needed.",
   "@guideTapShutter": {
     "description": "Guide panel hint while idle"
@@ -5424,8 +5421,6 @@
   "@guidingStripGuide": {"description": "Button on the guiding strip of Standard's Live tab that starts guiding"},
   "guidingStripGuideFailed": "Guide failed: {reason}",
   "@guidingStripGuideFailed": {"description": "The rig did not take the start of guiding from the guiding strip", "placeholders": {"reason": {"type": "String"}}},
-  "guidingStripStopFailed": "Stop guiding failed: {reason}",
-  "@guidingStripStopFailed": {"description": "The rig did not take the stop of guiding from the guiding strip", "placeholders": {"reason": {"type": "String"}}},
   "guideTabGuide": "Guide",
   "guideTabTuning": "Tuning",
   "guideTabTools": "Tools",
@@ -6819,23 +6814,6 @@
   "@deviceChooserFindAction": {
     "description": "After Couldn't"
   },
-  "stopMountAction": "stop the mount",
-  "@stopMountAction": {
-    "description": "After Couldn't: the Stop Mount request failed"
-  },
-  "stopMountNoServer": "Stop Mount was not issued — no server connection.",
-  "@stopMountNoServer": {
-    "description": "Message pill: Stop Mount could not be sent, no server"
-  },
-  "stopMountFailed": "{reason} Try Stop Mount again.",
-  "@stopMountFailed": {
-    "description": "Message pill: Stop Mount failed. reason is a whole sentence",
-    "placeholders": {
-      "reason": {
-        "type": "String"
-      }
-    }
-  },
   "stopMountSlewing": "Mount is slewing",
   "@stopMountSlewing": {"description": "Full UI: banner over the Stop Mount button while the mount moves, target not known"},
   "stopMountSlewingTo": "Mount is slewing to {position}",
@@ -8194,10 +8172,6 @@
   "calibrationActionShoot": "start the calibration frames",
   "@calibrationActionShoot": {
     "description": "Simple Mode, after Couldn't: generating or starting the calibration run failed"
-  },
-  "calibrationActionStop": "stop the calibration frames",
-  "@calibrationActionStop": {
-    "description": "Simple Mode, after Couldn't: stopping the calibration run failed"
   },
   "shellModeCalibration": "Calibration",
   "@shellModeCalibration": {
@@ -11829,10 +11803,6 @@
   "@polarAlignerHandCaption": {
     "description": "Settings > Devices, Turned by By hand: caption"
   },
-  "polarAlignerActionStop": "stop the motors",
-  "@polarAlignerActionStop": {
-    "description": "Completes 'Couldn't …': Stop motors failed"
-  },
   "polarAlignerActionResume": "resume the motors",
   "@polarAlignerActionResume": {
     "description": "Completes 'Couldn't …': Resume failed"
@@ -12400,7 +12370,7 @@
   "@refusalPolarAlignMountParked": {"description": "Refusal (polar-align-mount-parked): polar alignment was started on a parked mount; it never unparks the mount itself"},
   "refusalPolarAlignNotHome": "The mount is not at Home. Send it Home first, then start polar alignment.",
   "@refusalPolarAlignNotHome": {"description": "Refusal (polar-align-not-home): polar alignment was started on a mount that can find Home by itself and does not report being at Home; every run starts from Home"},
-  "refusalPolarAlignMovingMount": "Polar alignment is using the mount. Stop polar alignment first, or tap Stop Mount.",
+  "refusalPolarAlignMovingMount": "Polar alignment is using the mount. Stop polar alignment first. While the mount moves, you can also tap Stop Mount.",
   "@refusalPolarAlignMovingMount": {"description": "Refusal (polar-align-moving-mount, #2066): a GoTo, Center, Home or Park was refused because polar alignment holds the mount for its whole run (its turns, solves and adjust loop); a direction-pad move only while it turns the RA motor; Stop Mount ends polar alignment too"},
   "polarAlignStoppedFromOutside": "{by, select, user_request{The mount was stopped from outside polar alignment (Stop Mount). Polar alignment ended. Start again when ready.} emergency_stop{Emergency Stop stopped the mount. Polar alignment ended. Start again when ready.} watchdog{The meridian-flip watchdog stopped the mount. Polar alignment ended. Check the mount, then start again.} park{The mount was parked from outside polar alignment. Polar alignment ended. Unpark it and start again when ready.} findhome{The mount was sent Home from outside polar alignment. Polar alignment ended. Start again when ready.} pad_stop{The mount was stopped from the direction pad. Polar alignment ended. Start again when ready.} fault_reaction{The equipment-fault reaction stopped the mount (its park was refused because the mount's position is unverified). Polar alignment ended. Check the rig before you start again.} pose_unverified{The safety reaction stopped the mount (conditions turned unsafe, and the park was refused because the mount's position is unverified). Polar alignment ended. Check the rig before you start again.} other{The mount was stopped from outside polar alignment. Polar alignment ended. Start again when ready.}}",
   "@polarAlignStoppedFromOutside": {
@@ -14012,6 +13982,12 @@
   "@stepUndone": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepUndo": "Undo",
   "@stepUndo": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
+  "sequencerRowRunning": "running",
+  "@sequencerRowRunning": {"description": "Standard, Sequence tab, screen reader: state of the row of the plan that runs now, spoken after its name"},
+  "sequencerRowPaused": "paused",
+  "@sequencerRowPaused": {"description": "Standard, Sequence tab, screen reader: state of the row at which the plan is paused, spoken after its name"},
+  "sequencerRowDone": "done",
+  "@sequencerRowDone": {"description": "Standard, Sequence tab, screen reader: state of a row of the plan that is done, spoken after its name"},
   "sequencerDeleted": "Deleted {label}",
   "@sequencerDeleted": {
     "description": "Standard, Run tab: message after Delete, with an Undo button; label is the name of the item",
@@ -15651,5 +15627,31 @@
   "runStartTurns": "No rotator is connected. Ara pauses at these targets if the camera is at another angle: {targets}.",
   "@runStartTurns": {"description": "Start dialog of Standard; {targets} is a list such as M 31 (35°), M 33 (120°)", "placeholders": {"targets": {"type": "String"}}},
   "refusalCameraTurnNotAsked": "The plan no longer waits for the camera to be turned.",
-  "@refusalCameraTurnNotAsked": {"description": "The person pressed cameraTurnKeep, and the run had gone on"}
+  "@refusalCameraTurnNotAsked": {"description": "The person pressed cameraTurnKeep, and the run had gone on"},
+  "targetPreviewHoldToAim": "hold, then drag to aim",
+  "@targetPreviewHoldToAim": {"description": "Under the sky picture of a target in Plan it, after its width; also the hint for a screen reader. A finger aims the camera frame with a long press, then a drag"},
+  "stopFailedMount": "The stop failed. The mount may still move.",
+  "@stopFailedMount": {"description": "Title of the message that a stop of the mount failed, was refused, got lost or was not sent; the reason stands under it, the button estopSendAgain beside it"},
+  "stopFailedPlan": "The stop failed. The plan may still run and move the mount.",
+  "@stopFailedPlan": {"description": "As stopFailedMount, for Stop plan and for Abort of the Sequence tab"},
+  "stopFailedCalibration": "The stop failed. The calibration frames may still go on.",
+  "@stopFailedCalibration": {"description": "As stopFailedMount, for Stop calibration (flats, darks, bias)"},
+  "stopFailedPolarAlign": "The stop failed. Polar alignment may still move the mount.",
+  "@stopFailedPolarAlign": {"description": "As stopFailedMount, for the Stop of polar alignment"},
+  "stopFailedPolarAligner": "The stop failed. The Polar Aligner may still move.",
+  "@stopFailedPolarAligner": {"description": "As stopFailedMount, for Stop motors of the Polar Aligner"},
+  "stopFailedGuiding": "The stop failed. Guiding may still move the mount.",
+  "@stopFailedGuiding": {"description": "As stopFailedMount, for Stop guiding"},
+  "stopFailedGuidingStep": "The stop failed. The Guiding step may still move the mount.",
+  "@stopFailedGuidingStep": {"description": "As stopFailedMount, for the Stop of the Guiding step (the check that slews, calibrates and measures)"},
+  "stopFailedRotator": "The stop failed. The rotator may still turn.",
+  "@stopFailedRotator": {"description": "As stopFailedMount, for the Stop of the rotator"},
+  "stopFailedGuidingAssistant": "The stop failed. The Guiding Assistant may still move the mount.",
+  "@stopFailedGuidingAssistant": {"description": "As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount"},
+  "mountMovingPill": "The mount is moving",
+  "@mountMovingPill": {"description": "Simple Mode message while the mount slews by itself (a plan, a park), with the button mountMovingStop"},
+  "mountMovingStop": "Stop mount",
+  "@mountMovingStop": {"description": "Simple Mode, button of mountMovingPill: one press stops the mount. Other texts name it Stop Mount, as Standard Mode's stopMountButton"},
+  "stopNotSent": "It was not sent: Ara is not connected to a rig.",
+  "@stopNotSent": {"description": "Why a stop failed (under stopFailedMount and its like), when Ara knows no rig; with a known rig it is estopNotReached"}
 }

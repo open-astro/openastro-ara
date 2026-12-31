@@ -132,10 +132,11 @@ class _Guider extends GuiderStatusNotifier {
     state = AsyncData(GuiderStatus.fromJson({...json, 'runtime': <String, dynamic>{...json['runtime'] as Map<String, dynamic>, 'state': 'looping'}}));
   }
   @override
-  Future<void> stopGuiding() async {
+  Future<bool> stopGuiding() async {
     calls.add('stop');
-    if (lag) return;
+    if (lag) return true;
     state = AsyncData(GuiderStatus.fromJson({...json, 'runtime': <String, dynamic>{...json['runtime'] as Map<String, dynamic>, 'state': 'stopped'}}));
+    return true;
   }
 }
 
@@ -1152,7 +1153,9 @@ void main() {
     await tester.pump();
     expect(_g.calls, ['stop']);
     await tester.pump(const Duration(seconds: 11)); // still paused after 10 s of reads
-    expect(c.read(simpleMessagesProvider).single.title, "The guider didn't stop: it is still paused. Try Stop again.");
+    final pill = c.read(simpleMessagesProvider).single;
+    expect((pill.title, pill.detail),
+        ('The stop failed. Guiding may still move the mount.', "The guider didn't stop: it is still paused. Try Stop again."));
   });
 
   testWidgets("a start the guider gives up on says why in a pill, and the shutter is Start again (#1664)",

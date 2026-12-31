@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../util/friendly_error.dart';
@@ -375,10 +377,7 @@ class _StoragePanelState extends ConsumerState<StoragePanel>
         Align(
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => const BackupRestoreModal(),
-            ),
+            onPressed: () => unawaited(openBackupRestore(context)),
             icon: const Icon(Icons.backup, size: 16),
             label: const Text('Open Backup & Restore'),
           ),

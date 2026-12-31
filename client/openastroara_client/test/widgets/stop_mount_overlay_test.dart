@@ -98,6 +98,8 @@ class _FakeSolveApi extends PlateSolveApi {
 }
 
 class _FakeSeqClient implements SequenceClient {
+  /// The run that refuses its stop.
+  String? refuseStopOf;
   @override
   Future<SequenceDetail> addRunItem(String id,
           {required List<int> parentPath,
@@ -158,6 +160,7 @@ class _FakeSeqClient implements SequenceClient {
   @override
   Future<String> stop(String id) async {
     lifecycle.add('stop:$id');
+    if (id == refuseStopOf) throw StateError('It said no.');
     return 'op';
   }
 
@@ -329,6 +332,81 @@ void main() {
     }
   }
 
+  for (final quiet in [false, true]) {
+    testWidgets('quiet $quiet: a space typed in a text field stays there while the mount slews', (tester) async {
+      await pump(tester, quiet: quiet, child: const TextField(autofocus: true));
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      final taken = await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(mountApi.commands, isEmpty);
+      expect(taken, isFalse, reason: 'the key goes on to the field, which types it');
+
+    });
+
+    testWidgets('quiet $quiet: Space stops the slew after a text field was left, but not under a dialog', (tester) async {
+      await pump(tester, quiet: quiet, child: const TextField(autofocus: true));
+      // Once for the click beside the field, once more for a Save button.
+      for (var left = 1; left <= 2; left++) {
+        mountApi.commands.clear();
+        FocusManager.instance.primaryFocus!.unfocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, isEmpty, reason: 'nothing moves');
+        await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, ['abort'], reason: 'left $left times');
+        await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
+      }
+
+      mountApi.commands.clear();
+      await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+      showDialog<void>(
+        context: tester.element(find.byType(StopMountListener)),
+        builder: (_) => const AlertDialog(title: Text('a question')),
+      ).ignore();
+      await tester.pumpAndSettle();
+      for (var left = 0; left <= 2; left++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, isEmpty, reason: 'left $left times');
+        FocusManager.instance.primaryFocus!.unfocus();
+        await tester.pump();
+      }
+    });
+
+    testWidgets('quiet $quiet: Space stops the slew from a focused button, and from a field that takes no text', (tester) async {
+      var pressed = 0;
+      final button = FocusNode();
+      final field = FocusNode();
+      addTearDown(button.dispose);
+      addTearDown(field.dispose);
+      await pump(
+        tester,
+        quiet: quiet,
+        child: Column(
+          children: [
+            TextButton(focusNode: button, onPressed: () => pressed++, child: const Text('a button')),
+            TextField(focusNode: field, readOnly: true),
+          ],
+        ),
+      );
+      for (final focus in [button, field]) {
+        mountApi.commands.clear();
+        await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+        focus.requestFocus();
+        await tester.pump();
+        expect(focus.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(mountApi.commands, ['abort']);
+        await fire(tester, _event(WsEventTypes.telescopeSlewComplete));
+      }
+      expect(pressed, 0);
+    });
+  }
+
   testWidgets('tapping the button issues the panic stop', (tester) async {
     await pump(tester);
     await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
@@ -413,7 +491,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(container.read(simpleMessagesProvider).map((m) => m.title),
-        contains("Couldn't stop the mount. Try Stop Mount again."),
+        contains('The stop failed. The mount may still move.'),
         reason: 'friendly and localised, never the raw exception');
     expect(find.byType(SnackBar), findsNothing);
   });
@@ -530,6 +608,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(seqApi.lifecycle, ['stop:run-a', 'stop:run-b']);
+  });
+
+  testWidgets('End session that one of two runs refuses says so, though the other ended (#2500)', (tester) async {
+    await pump(tester);
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
+    for (final id in ['run-a', 'run-b']) {
+      await fire(tester, _event(SequenceWsEvents.paused, {'sequence_id': id}));
+    }
+    seqApi.refuseStopOf = 'run-a';
+    await tester.tap(find.byKey(const ValueKey('stop_modal_end')));
+    await tester.pumpAndSettle();
+    expect(seqApi.lifecycle, ['stop:run-a', 'stop:run-b']);
+    expect(
+      container.read(simpleMessagesProvider).single.title,
+      'The stop failed. The plan may still run and move the mount.',
+    );
   });
 
   testWidgets('the panic tap dispatches even while another command is acting', (

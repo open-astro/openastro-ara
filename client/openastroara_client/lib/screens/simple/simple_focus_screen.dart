@@ -105,6 +105,7 @@ class SimpleFocusScreen extends SimpleScreen {
   void onLeave(BuildContext context, WidgetRef ref) {
     final bahtinov = ref.read(bahtinovFocusProvider);
     if (!bahtinov.status.hasMeasurement || bahtinov.finished) return;
+    final mask = ref.read(bahtinovFocusProvider.notifier);
     final l10n = context.l10n;
     ref
         .read(simpleMessagesProvider.notifier)
@@ -112,12 +113,12 @@ class SimpleFocusScreen extends SimpleScreen {
           SimpleMessageKind.question,
           l10n.bahtinovMaskQuestion,
           detail: l10n.bahtinovMaskQuestionDetail,
+          bothLooks: true,
           actions: [
             SimpleMessageAction(l10n.bahtinovNotYet, () {}),
             SimpleMessageAction(
               l10n.bahtinovMaskRemoved,
-              () =>
-                  unawaited(ref.read(bahtinovFocusProvider.notifier).finish()),
+              () => unawaited(mask.finish()),
             ),
           ],
         );

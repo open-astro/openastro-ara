@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/state/equipment/mount_hold_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -127,7 +128,7 @@ void main() {
       final arrow = find.byIcon(Icons.north);
       await tester.ensureVisible(arrow);
       final press = await tester.startGesture(tester.getCenter(arrow));
-      await tester.pump();
+      await tester.pump(kMountTouchDelay);
       expect(_key('mount-sync'), findsNothing);
       await press.up();
       await settle(tester);

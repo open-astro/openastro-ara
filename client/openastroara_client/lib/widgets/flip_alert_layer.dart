@@ -10,11 +10,14 @@ import '../state/alarm/flip_alert_state.dart';
 import '../state/alarm/safety_alarm_state.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/launch_gate_state.dart';
+import '../state/shutdown_state.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
 import '../util/friendly_error.dart';
 import 'alarm_sound_text.dart';
 import 'imaging/flip_timer_banner.dart' show formatFlipClock;
+import 'keyboard_keeper.dart';
+import 'window_observer.dart';
 
 /// #1589 — shows the [flipAlertProvider] Prompt over every screen of both
 /// shells. MaterialApp's builder puts it above the Navigator, so a pushed page
@@ -64,12 +67,24 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
   // The popup takes the keyboard, but no button of it: a key meant for the
   // screen underneath must neither stop the run nor close the warning.
   final _focus = FocusScopeNode(debugLabel: 'Flip alert');
+  late final KeyboardKeeper _keyboard;
   late final Timer _tick;
 
   @override
   void initState() {
     super.initState();
+    // The safety alarm and the shut down window lie above it and keep the
+    // keyboard themselves: two keepers at once would take it from each other
+    // without end.
+    _keyboard = KeyboardKeeper(
+      _focus,
+      up: () =>
+          ref.read(flipAlertProvider) != null &&
+          !ref.read(safetyAlarmShowingProvider) &&
+          !ref.read(shutdownProvider).open,
+    );
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    windowObserver.alertUp = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
@@ -77,7 +92,9 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
 
   @override
   void dispose() {
+    windowObserver.alertUp = false;
     _tick.cancel();
+    _keyboard.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -118,6 +135,9 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
       key: const Key('flip-alert'),
       child: FocusScope(
         node: _focus,
+        // No key reaches a button: an arrow or Tab and then Enter would press
+        // it. A tap and a screen reader do.
+        child: ExcludeFocus(
         child: BlockSemantics(
           child: Stack(
             fit: StackFit.expand,
@@ -271,6 +291,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

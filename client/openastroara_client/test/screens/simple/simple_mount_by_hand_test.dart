@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -262,7 +263,7 @@ Future<(ProviderContainer, _Mount, _Solver, _Centre)> _pump(
 
 Future<void> _hold(WidgetTester tester, String dir, Future<void> Function() whileHeld) async {
   final g = await tester.startGesture(tester.getCenter(find.byKey(Key('simple-mount-pad-$dir'))));
-  await tester.pump();
+  await tester.pump(kMountTouchDelay);
   await whileHeld();
   await g.up();
   await tester.pump();
@@ -344,7 +345,7 @@ void main() {
     testWidgets('the mount reporting the pad move as slewing never stops the press', (tester) async {
       final (_, mount, _, _) = await _pump(tester, _wire());
       final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('simple-mount-pad-n'))));
-      await tester.pump();
+      await tester.pump(kMountTouchDelay);
       mount.set(_wire(runtime: 'slewing')); // ASCOM: Slewing is true while MoveAxis runs
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 650));
@@ -400,7 +401,7 @@ void main() {
     testWidgets('leaving the app mid-press stops the move', (tester) async {
       final (_, mount, _, _) = await _pump(tester, _wire());
       final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('simple-mount-pad-ne'))));
-      await tester.pump();
+      await tester.pump(kMountTouchDelay);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       expect(mount.calls.skip(2), ['move 1 0.0', 'move 0 0.0']);
@@ -415,7 +416,7 @@ void main() {
     testWidgets('closing the window mid-press stops the move', (tester) async {
       final (_, mount, _, _) = await _pump(tester, _wire());
       await tester.startGesture(tester.getCenter(find.byKey(const Key('simple-mount-pad-w'))));
-      await tester.pump();
+      await tester.pump(kMountTouchDelay);
       await tester.pumpWidget(const SizedBox());
       expect(mount.calls.last, 'move 0 0.0');
       await tester.pump(const Duration(seconds: 4)); // the pad's "still moving" settle
@@ -424,7 +425,7 @@ void main() {
     testWidgets('closing the window mid-press lets the pad-moving flag settle', (tester) async {
       final (c, _, _, _) = await _pump(tester, _wire());
       await tester.startGesture(tester.getCenter(find.byKey(const Key('simple-mount-pad-w'))));
-      await tester.pump();
+      await tester.pump(kMountTouchDelay);
       expect(c.read(mountPadMovingProvider), isTrue);
       await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const SizedBox()));
       await tester.pump(const Duration(seconds: 4));
@@ -525,6 +526,190 @@ void main() {
       final pad = tester.getRect(find.byKey(const Key('simple-mount-pad-s')));
       final flip = tester.getRect(find.byKey(const Key('simple-window-row-Meridian flip')));
       expect(pad.top, greaterThan(flip.bottom));
+    });
+  });
+
+  group('a finger on the direction pad (#2465)', () {
+    final north = find.byKey(const Key('simple-mount-pad-n'));
+    const start = 'move 1 $_medium lease 1000', stop = 'move 1 0.0';
+
+    /// The window on a screen too low for it, so the page scrolls.
+    Future<(_Mount, ScrollPosition)> low(WidgetTester tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      tester.view.physicalSize = const Size(800, 400);
+      await tester.pump();
+      await tester.ensureVisible(north);
+      await tester.pump();
+      final page = tester.state<ScrollableState>(find.ancestor(of: north, matching: find.byType(Scrollable)).first).position;
+      expect(page.maxScrollExtent, greaterThan(100));
+      return (mount, page);
+    }
+
+    /// Long enough for a renewal, and for the pad to be still again.
+    Future<void> later(WidgetTester tester) => tester.pump(const Duration(seconds: 5));
+
+    for (final (pace, step) in const [('quick', 12.0), ('slow', 2.0)]) {
+      testWidgets('a $pace swipe that starts on an arrow scrolls the page and moves nothing', (tester) async {
+        final (mount, page) = await low(tester);
+        final from = page.pixels;
+        final g = await tester.startGesture(tester.getCenter(north));
+        for (var y = 0.0; y < 60; y += step) {
+          await tester.pump(const Duration(milliseconds: 16));
+          await g.moveBy(Offset(0, step));
+        }
+        await g.up();
+        await later(tester);
+        expect(page.pixels, isNot(from));
+        expect(mount.calls, isEmpty);
+      });
+    }
+
+    testWidgets('a touch let go before the move begins sends nothing', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      await tester.tap(north);
+      await later(tester);
+      expect(mount.calls, isEmpty);
+    });
+
+    testWidgets('press, hold and let go sends one start within 0.1 s and one stop', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      final g = await tester.startGesture(tester.getCenter(north));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(mount.calls, [start]);
+      await g.up();
+      expect(mount.calls, [start, stop]);
+      await later(tester);
+      expect(mount.calls, [start, stop]);
+    });
+
+    testWidgets('a hold that turns into a scroll stops the mount at once', (tester) async {
+      final (mount, page) = await low(tester);
+      final from = page.pixels;
+      final g = await tester.startGesture(tester.getCenter(north));
+      await tester.pump(kMountTouchDelay);
+      expect(mount.calls, [start]);
+      await g.moveBy(const Offset(0, 24)); // still on the arrow
+      expect(mount.calls, [start, stop], reason: 'before the finger lifts');
+      await tester.pump(const Duration(seconds: 1));
+      await g.moveBy(const Offset(0, 24));
+      expect(page.pixels, isNot(from));
+      await g.up();
+      await later(tester);
+      expect(mount.calls, [start, stop], reason: 'nothing renews it');
+    });
+
+    testWidgets('a hold that slides off its arrow stops the mount at once', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      final g = await tester.startGesture(tester.getCenter(north));
+      await tester.pump(kMountTouchDelay);
+      await g.moveBy(const Offset(20, 0));
+      expect(mount.calls, [start], reason: 'still on the arrow');
+      await g.moveBy(const Offset(20, 0));
+      expect(mount.calls, [start, stop]);
+      await g.moveBy(const Offset(-40, 0));
+      await later(tester);
+      expect(mount.calls, [start, stop], reason: 'coming back is no new press');
+      await g.up();
+    });
+
+    testWidgets('a cancelled hold stops the mount at once', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      final g = await tester.startGesture(tester.getCenter(north));
+      await tester.pump(kMountTouchDelay);
+      await g.cancel();
+      expect(mount.calls, [start, stop]);
+      await later(tester);
+      expect(mount.calls, [start, stop]);
+    });
+
+    testWidgets('a second finger ends the first move before its own, and each move gets its stop', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      final first = await tester.startGesture(tester.getCenter(north), pointer: 7);
+      await tester.pump(kMountTouchDelay);
+      final second = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('simple-mount-pad-e'))),
+        pointer: 8,
+      );
+      await tester.pump(kMountTouchDelay);
+      const east = 'move 0 $_medium lease 1000';
+      expect(mount.calls, [start, stop, east]);
+      await first.up();
+      expect(mount.calls, [start, stop, east], reason: 'the second finger still holds');
+      await second.up();
+      await later(tester);
+      expect(mount.calls, [start, stop, east, 'move 0 0.0']);
+    });
+
+    testWidgets("a second finger on the pad's Stop ends the move for good", (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire(home: false));
+      final first = await tester.startGesture(tester.getCenter(north), pointer: 7);
+      await tester.pump(kMountTouchDelay);
+      final second = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('simple-mount-pad-stop'))),
+        pointer: 8,
+      );
+      expect(mount.calls, [start, stop, 'abort'], reason: 'on touch');
+      await second.up();
+      await later(tester);
+      await first.up();
+      expect(mount.calls, [start, stop, 'abort'], reason: 'the first finger needs a new press');
+    });
+
+    testWidgets('a hold whose starts fail still sends its stop on letting go', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      final g = await tester.startGesture(tester.getCenter(north));
+      await tester.pump(kMountTouchDelay);
+      mount.refuseMoves = StateError('no link'); // the first start did go through
+      await tester.pump(kMountHoldRenew);
+      await g.up();
+      expect(mount.calls, [start, start, stop]);
+      await later(tester);
+      await tester.pump(const Duration(seconds: 12)); // the pill fades
+    });
+
+    for (final (what, end) in <(String, Future<void> Function(WidgetTester, _Mount))>[
+      ('Escape stops the mount', (tester, _) => tester.sendKeyEvent(LogicalKeyboardKey.escape)),
+      ('the app is left', (tester, _) async {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      }),
+      ('the mount parks', (tester, mount) async => mount.set(_wire(parked: true, runtime: 'parked'))),
+      ('the window closes', (tester, _) => tester.pumpWidget(const SizedBox())),
+    ]) {
+      testWidgets('a finger that waits on an arrow moves nothing once $what', (tester) async {
+        final (_, mount, _, _) = await _pump(tester, _wire());
+        final g = await tester.startGesture(tester.getCenter(north));
+        await tester.pump(const Duration(milliseconds: 50));
+        await end(tester, mount);
+        await tester.pump();
+        await later(tester);
+        expect(mount.calls.where((c) => c.startsWith('move')), isEmpty);
+        await g.up();
+      });
+    }
+
+    testWidgets('a mouse button moves the mount at once, until it is let go', (tester) async {
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      final g = await tester.startGesture(tester.getCenter(north), kind: PointerDeviceKind.mouse);
+      expect(mount.calls, [start]);
+      await g.moveBy(const Offset(0, 80));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(mount.calls, [start], reason: 'a mouse may leave the arrow');
+      await g.up();
+      expect(mount.calls, [start, stop]);
+      await later(tester);
+    });
+
+    testWidgets("a screen reader's double tap on an arrow nudges the mount, then stops it", (tester) async {
+      final handle = tester.ensureSemantics();
+      final (_, mount, _, _) = await _pump(tester, _wire());
+      tester.semantics.tap(find.semantics.byLabel('Move north'));
+      expect(mount.calls, [start]);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(mount.calls.last, stop);
+      await later(tester);
+      expect(mount.calls.last, stop);
+      handle.dispose();
     });
   });
 

@@ -119,6 +119,9 @@ class PolarAlignActionNotifier extends Notifier<PolarAlignAction> {
   }) async {
     final api = ref.read(polarAlignApiProvider);
     if (api == null) return false;
+    // A call may wait for "Is the mount at Home?" while its panel is closed, and
+    // its failure is still worded.
+    final alive = ref.keepAlive();
     _inFlight++;
     state = (busy: true, error: null);
     try {
@@ -129,8 +132,21 @@ class PolarAlignActionNotifier extends Notifier<PolarAlignAction> {
       return false;
     } finally {
       _inFlight--;
+      alive.close();
       if (ref.mounted) state = (busy: _inFlight > 0, error: state.error);
     }
+  }
+
+  /// [send] is one of [StopNotifier]'s: it goes out whatever else is on its way,
+  /// and says itself when it fails.
+  Future<void> stop(Future<bool> Function() send) async {
+    final alive = ref.keepAlive();
+    _inFlight++;
+    state = (busy: true, error: null);
+    await send();
+    _inFlight--;
+    alive.close();
+    if (ref.mounted) state = (busy: _inFlight > 0, error: state.error);
   }
 
   /// A refusal a panel finds itself (an exposure out of range).

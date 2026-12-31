@@ -490,8 +490,9 @@ class AlbumCard extends StatelessWidget {
       barrierColor: AraColors.barrierSheet,
       transitionDuration: reduceMotionOf(context) ? Duration.zero : const Duration(milliseconds: 320),
       pageBuilder: (dialogContext, _, _) => const SizedBox.shrink(),
-      transitionBuilder: (dialogContext, animation, _, _) {
-        final screen = MediaQuery.sizeOf(dialogContext);
+      transitionBuilder: (_, animation, _, _) => LayoutBuilder(builder: (dialogContext, room) {
+        // Not the screen's height: Standard Mode's bottom bar stays under it.
+        final screen = room.biggest;
         final insets = MediaQuery.paddingOf(dialogContext);
         // Scale up over the neighbours, centred on the card, kept inside the safe area: a
         // landscape phone limits the card by its height, not its width.
@@ -535,7 +536,7 @@ class AlbumCard extends StatelessWidget {
             ),
           ),
         ]);
-      },
+      }),
     );
   }
 }

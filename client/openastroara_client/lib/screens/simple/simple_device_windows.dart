@@ -66,6 +66,7 @@ import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/loaded_section.dart';
 import '../../state/app_locale_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/stop_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/sky_tonight.dart' show moonPhase;
@@ -98,6 +99,7 @@ import '../../widgets/page_with_stop.dart' show AraPageRoute;
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/equipment/mount_home_question.dart';
 import '../../widgets/equipment/mount_pointing_readout.dart';
+import '../../widgets/equipment/stops_mount.dart';
 
 /// One window per device in Simple Mode (design/briefs/simple-mode-settings.md):
 /// the same widget opens from the device's dot in the top bar and as its page
@@ -502,10 +504,12 @@ class _StopBelow extends StatelessWidget {
         ? const SizedBox.shrink()
         : SizedBox(
             width: double.infinity,
-            child: SimpleWindowButton(
-              label: context.l10n.deviceStop,
-              fill: AraColors.emergencyStop,
-              onTap: onStop,
+            child: StopsMount(
+              child: SimpleWindowButton(
+                label: context.l10n.deviceStop,
+                fill: AraColors.emergencyStop,
+                onTap: onStop,
+              ),
             ),
           ),
   );
@@ -1490,17 +1494,6 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     );
   }
 
-  /// As the pad's Stop: never locked by what else is under way.
-  Future<void> _stopMount(BuildContext context) async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
-    final l10n = context.l10n;
-    try {
-      await ref.read(mountProvider.notifier).abortSlew();
-    } catch (e) {
-      notify(l10n.estopFailStopMount, detail: failureReason(l10n, e), error: true);
-    }
-  }
-
   /// The rate line of [_sideways] is open.
   bool _rateOpen = false;
 
@@ -1671,7 +1664,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                       moving ||
                           homing ||
                           (m.isBusy && !ref.watch(mountPadMovingProvider))
-                      ? () => _stopMount(context)
+                      ? () => unawaited(ref.read(stopProvider.notifier).mount())
                       : null,
                 ),
                 if (_asking case final park?)
@@ -1899,26 +1892,31 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   }
 
   // Item L — a park or Home refused for an unverified mount asks "Is the
-  // mount at Home?" here, then goes again after a yes.
-  void _park(BuildContext context, bool park, {bool thenTrack = false}) => _run(
-    context,
-    () => retryAfterHomeQuestion(
+  // mount at Home?" here, then goes again after a yes. The notifiers are read
+  // first: the window may be closed, or turned, before the answer.
+  void _park(BuildContext context, bool park, {bool thenTrack = false}) {
+    final motion = ref.read(simpleMountMotionProvider.notifier);
+    _run(
       context,
-      MountHomeAction.park,
-      () => ref
-          .read(simpleMountMotionProvider.notifier)
-          .park(park, thenTrack: thenTrack),
-    ),
-  );
+      () => retryAfterHomeQuestion(
+        context,
+        MountHomeAction.park,
+        () => motion.park(park, thenTrack: thenTrack),
+      ),
+    );
+  }
 
-  void _home(BuildContext context) => _run(
-    context,
-    () => retryAfterHomeQuestion(
+  void _home(BuildContext context) {
+    final mountHome = ref.read(mountHomeProvider.notifier);
+    _run(
       context,
-      MountHomeAction.home,
-      () => ref.read(mountHomeProvider.notifier).home(),
-    ),
-  );
+      () => retryAfterHomeQuestion(
+        context,
+        MountHomeAction.home,
+        mountHome.home,
+      ),
+    );
+  }
 
   /// Set once: the profile keeps it. Applied to the rig's copy (loaded once
   /// more first when it isn't in) and saved whole; not loaded, refused or
@@ -2031,7 +2029,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     final l10n = context.l10n;
     try {
       final performed = await action();
-      if (!performed) _sayBusy(ref, l10n);
+      if (!performed && mounted) _sayBusy(ref, l10n);
       return performed;
     } catch (e) {
       notify(
@@ -3893,17 +3891,8 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
   }
 
   Future<void> _halt() async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.rotator);
-    final l10n = context.l10n;
-    try {
-      await ref.read(rotatorProvider.notifier).halt();
-      if (mounted) ref.read(rotatorCommandProvider.notifier).stopped();
-    } catch (e) {
-      notify(
-        l10n.deviceCouldntStopRotator,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
+    if (await ref.read(stopProvider.notifier).rotator() && mounted) {
+      ref.read(rotatorCommandProvider.notifier).stopped();
     }
   }
 

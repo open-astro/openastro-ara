@@ -203,6 +203,12 @@ class _CalRun extends SimpleCalibrationRunStateNotifier {
   void set(SequenceRunStateInfo s) => state = AsyncData(s);
 }
 
+/// The calibration run is already started; its Stop is the real one.
+class _StartedRun extends SimpleCalibrationNotifier {
+  @override
+  SimpleCalibrationRun? build() => (sequenceId: 'queue-cal', total: 205);
+}
+
 class _Panel extends FlatPanelNotifier {
   _Panel(this.connected, {this.cover = true});
   final bool connected;
@@ -563,6 +569,40 @@ void main() {
       expect(find.byKey(const Key('simple-calibration-camera-off')), findsOneWidget);
       expect(find.text('Connect the camera first.'), findsWidgets);
     });
+
+    for (final (name, tab, flats, main) in [
+      ('one flat set missing', SimpleCalibrationTab.flats, false, 'simple-calibration-shoot-flats'),
+      ('every flat set on file', SimpleCalibrationTab.flats, true, 'simple-calibration-reshoot-flats'),
+      ('darks and bias', SimpleCalibrationTab.darks, false, 'simple-calibration-build-library'),
+    ]) {
+      testWidgets('upright, a calibration run puts Stop calibration in the place of the main button until it ends: $name', (tester) async {
+        final (c, cal, seq, run) = await _pump(tester, [_session(flats: flats)], panel: true, plan: _queued(), child: panel(), overrides: [
+          simpleCalibrationProvider.overrideWith(_StartedRun.new),
+        ]);
+        c.read(simpleCalibrationTabProvider.notifier).set(tab);
+        await tester.pumpAndSettle();
+        final stop = find.byKey(const Key('simple-calibration-panel-stop'));
+        expect(find.byKey(Key(main)), findsOneWidget);
+        expect(stop, findsNothing);
+
+        run.set(const SequenceRunStateInfo(sequenceId: 'queue-cal', state: SequenceRunState.running, framesCaptured: 46));
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key(main)), findsNothing);
+        expect(find.textContaining(RegExp('shoot', caseSensitive: false)), findsNothing);
+        expect(find.descendant(of: stop, matching: find.text('Stop calibration')), findsOneWidget);
+        await tester.ensureVisible(stop);
+        await tester.tap(stop);
+        await tester.pumpAndSettle();
+        expect(seq.calls, ['stop queue-cal']);
+        expect(cal.requests, isEmpty);
+        expect(cal.builds, isEmpty);
+
+        run.set(const SequenceRunStateInfo(sequenceId: 'queue-cal', state: SequenceRunState.stopped, framesCaptured: 46));
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key(main)), findsOneWidget);
+        expect(stop, findsNothing);
+      });
+    }
 
     testWidgets('while the Plan images, the shutter puts the flats in its queue after the targets', (tester) async {
       final (c, cal, seq, run) = await _pump(tester, [_session()], panel: true, plan: _queued(), child: shutter());

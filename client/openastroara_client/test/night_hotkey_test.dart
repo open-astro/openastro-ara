@@ -60,4 +60,34 @@ void main() {
     await tester.pump();
     expect(night(c), isTrue);
   });
+
+  testWidgets('Tab goes from one button to the next, never to the page itself (#2465)', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: NightHotkey(
+            child: Column(
+              children: [
+                for (final name in ['one', 'two'])
+                  TextButton(onPressed: () {}, child: Text(name)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final name in ['one', 'two', 'one', 'two']) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byWidget(FocusManager.instance.primaryFocus!.context!.widget),
+          matching: find.byType(Text),
+        ),
+        findsOneWidget,
+      );
+      expect(Focus.of(tester.element(find.text(name))).hasPrimaryFocus, isTrue);
+    }
+  });
 }

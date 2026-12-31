@@ -89,6 +89,26 @@ void main() {
   setUpAll(prepareLooks);
   setUp(() => _answers = 0);
 
+  testWidgets('the time a result has left goes on after it was folded and opened again (#2491)', (tester) async {
+    final shell = await _phone(tester);
+    _messages(shell).show(SimpleMessageKind.result, 'Frame saved');
+    await settle(tester);
+    double left() => tester
+        .widget<FractionallySizedBox>(
+          find.byKey(const Key('simple-message-time-left')),
+        )
+        .widthFactor!;
+    await tester.pump(const Duration(seconds: 4));
+    final before = left();
+    expect(before, lessThan(0.6));
+    await _openPlan(tester);
+    expect(find.byKey(const Key('simple-message-time-left')), findsNothing);
+    await tester.tap(_line);
+    await settle(tester);
+    expect(left(), lessThan(before));
+    await closeLook(tester, shell);
+  });
+
   for (final size in _phones) {
     final at = '${size.width.toInt()}x${size.height.toInt()}';
 

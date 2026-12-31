@@ -65,13 +65,6 @@ class PolarAlignerNotifier extends AsyncNotifier<PolarAligner?> {
     await _follow();
   }
 
-  Future<void> stop() async {
-    await ref.read(polarAlignerApiProvider)?.stop();
-    await refresh();
-  }
-
-  Future<void> stopInRoutine() async => ref.read(polarAlignerApiProvider)?.stopInRoutine();
-
   Future<void> resumeInRoutine() async => ref.read(polarAlignerApiProvider)?.resumeInRoutine();
 
   Future<void> _follow() async {

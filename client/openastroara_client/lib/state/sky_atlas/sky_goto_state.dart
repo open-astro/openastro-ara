@@ -11,11 +11,13 @@ import '../../services/refusal.dart';
 import '../../util/friendly_error.dart';
 import '../../util/sky_tonight.dart' show altitudeDegAt, angularSeparationDeg;
 import '../app_locale_state.dart';
+import '../equipment/mount_home_ask_state.dart';
 import '../equipment/mount_state.dart';
 import '../polar_align/polar_align_state.dart';
 import '../sequencer/sequence_list_state.dart' show planRunsOnRig;
 import '../settings/site_settings_state.dart';
 import '../simple_messages_state.dart';
+import '../stop_state.dart';
 import 'planetarium_selection_state.dart';
 import 'tonight_sky_state.dart' show clockProvider;
 
@@ -149,6 +151,11 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
   Timer? _giveUp;
   bool _sawSlewing = false;
 
+  /// A Stop is on its way, or one failed: a mount that stands is then no sign
+  /// that it is there.
+  bool _stopping = false;
+  bool _stopFailed = false;
+
   /// How long the progress card waits for a mount that never says it arrived.
   static const longest = Duration(minutes: 3);
 
@@ -162,6 +169,10 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
           now.phase != SkyGoToPhase.going &&
           sel?.name != now.name) {
         state = null;
+        // Its "Is the mount at Home?" too: a yes would send nothing.
+        ref
+            .read(mountHomeAskProvider.notifier)
+            .cancel(only: MountHomeAction.goTo);
       }
     });
     ref.listen(mountProvider, (_, next) => _follow(next.value));
@@ -208,14 +219,19 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
     final going = asked.to(SkyGoToPhase.going);
     state = going;
     _sawSlewing = false;
+    _stopping = _stopFailed = false;
     _giveUp?.cancel();
     _giveUp = Timer(longest, () {
-      if (identical(state, going)) state = null;
+      if (state?.phase == SkyGoToPhase.going) state = null;
     });
     final mount = ref.read(mountProvider.notifier);
     try {
       // A parked mount ignores a slew, so the full UI unparks first too.
-      if (ref.read(mountProvider).value?.parked ?? false) await mount.unpark();
+      if (ref.read(mountProvider).value?.parked ?? false) {
+        await mount.unpark();
+        // Stopped meanwhile: the move is not sent.
+        if (!ref.mounted || !identical(state, going)) return;
+      }
       final sent = await mount.slewTo(
         asked.raHours,
         asked.decDeg,
@@ -244,10 +260,21 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
     }
   }
 
-  /// The card's own Stop the mount: the mount stops, as with the big STOP.
+  /// The card's own Stop the mount: the mount stops, as with the big STOP. The
+  /// card stays, with its Stop, until one works (#2500).
   Future<void> stop() async {
-    _end(null);
-    await ref.read(mountProvider.notifier).abortSlew();
+    // Another object: whatever go() still has under way ends here.
+    final stopped = state?.to(SkyGoToPhase.going);
+    state = stopped;
+    _stopping = true;
+    final worked = await ref.read(stopProvider.notifier).mount();
+    if (!ref.mounted || !identical(state, stopped)) return;
+    _stopping = false;
+    if (worked) {
+      _end(null);
+    } else {
+      _stopFailed = true;
+    }
   }
 
   void _end(SkyGoTo? next) {
@@ -264,7 +291,10 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
       return;
     }
     final left = skyGoToDegrees(mount, now);
-    if (_sawSlewing || (left != null && left < 0.25)) {
+    if (_stopping) return;
+    final there = left != null && left < 0.25;
+    if (_stopFailed && _sawSlewing && !there) return _end(null);
+    if (_sawSlewing && !_stopFailed || there) {
       _end(null);
       ref
           .read(simpleMessagesProvider.notifier)

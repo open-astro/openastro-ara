@@ -200,6 +200,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// [guideStartLateFailureProvider] instead (#1756).
   Future<void> startGuiding() => _guideAction((api) async {
         _dropLateStart();
+        final stops = _stops;
         ref.read(guideStartLateFailureProvider.notifier).clear();
         // Listening before the ask: a guider that refuses at once can answer
         // before the 202 does.
@@ -215,7 +216,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
           if (id == null) return;
           // A start that works can run long (calibration): stop waiting once the
           // guider is past picking a star, or after 10 s, as before (no false failure).
-          for (var i = 0; ref.mounted; i++) {
+          for (var i = 0; ref.mounted && stops == _stops; i++) {
             final p = done[id];
             if (p != null) {
               final failed = _failureOf(p);
@@ -254,12 +255,21 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     if (ref.mounted) await refresh(api);
   }
 
-  /// Stop guiding by hand. Throws when the daemon refuses. A start still
-  /// calibrating ends here, and its outcome is not a failure to report.
-  Future<void> stopGuiding() => _guideAction((api) {
-        _dropLateStart();
-        return api.stopGuiding();
-      });
+  /// Stop guiding by hand, whatever else is on its way (#2500). Throws when the
+  /// daemon refuses; false with no server. A start still under way ends here,
+  /// and its outcome is not a failure to report.
+  Future<bool> stopGuiding() async {
+    final api = ref.read(guiderApiProvider);
+    if (api == null) return false;
+    _stops++;
+    _dropLateStart();
+    await api.stopGuiding();
+    if (ref.mounted) await refresh(api);
+    return true;
+  }
+
+  /// How many stops went out: a start that waits for its outcome gives up.
+  var _stops = 0;
 
   // Unlike connect, keeps the current status on screen (no loading state):
   // the strip must not blank while a start settles.

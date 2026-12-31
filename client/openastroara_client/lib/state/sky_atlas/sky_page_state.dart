@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, SocketException;
 import 'dart:math' as math;
 
+import 'package:dio/dio.dart' show DioException, RequestOptions, Response;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,12 +17,14 @@ import '../../services/stellarium_server.dart';
 import '../../util/planetarium_seed.dart';
 import '../alarm/local_emergency_stop_state.dart';
 import '../app_locale_state.dart';
+import '../equipment/mount_state.dart';
 import '../night_mode_state.dart';
 import '../prefs_sync.dart';
 import '../profile_cache_state.dart';
 import '../saved_server_state.dart';
 import '../simple_mode_state.dart';
 import '../simple_run_state.dart' show SimpleMosaic, simpleRunProvider;
+import '../stop_state.dart';
 import 'dso_catalog_state.dart';
 import 'plan_framing_state.dart';
 import 'planetarium_prefs_sync.dart';
@@ -581,12 +584,45 @@ class SkyPageNotifier extends Notifier<AsyncValue<SkyPage>> {
         } else if (mosaic != null) {
           unawaited(ref.read(simpleRunProvider.notifier).addMosaic(mosaic));
         }
+      // Its Stop, which the page sends itself (#2500).
+      case 'mountStop':
+        _stopSent(event);
       case 'move':
         _waits(event);
       case 'moveOver' || 'moveDropped':
         if (_move?['id'] == event['id']) _waits(null);
         if (event['type'] == 'moveDropped') _unsent(event);
     }
+  }
+
+  // A failed one is worded as if the app had sent it.
+  void _stopSent(Map<String, Object?> event) {
+    final rig = (ref.read(savedServersProvider).value ?? const [])
+        .where((s) => s.baseUrl == event['api'])
+        .firstOrNull;
+    final stops = ref.read(stopProvider.notifier);
+    if (event['ok'] == true) {
+      if (rig != null) stops.worked(StopOf.mount, rig: rig);
+      return;
+    }
+    final to = RequestOptions(path: 'abort');
+    stops.failed(
+      StopOf.mount,
+      () => ref.read(mountProvider.notifier).abortSlew(),
+      switch (event['status']) {
+        final int status => DioException.badResponse(
+          statusCode: status,
+          requestOptions: to,
+          response: Response(
+            requestOptions: to,
+            statusCode: status,
+            data: event['answer'],
+          ),
+        ),
+        _ => const SocketException('no answer'),
+      },
+      rig: rig,
+    );
   }
 
   // The page is told to drop a move that waits too long, and it says that it did, so

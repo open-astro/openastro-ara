@@ -96,7 +96,10 @@ class _Guider extends GuiderStatusNotifier {
     state = AsyncData(_at('calibrating'));
   }
   @override
-  Future<void> stopGuiding() async => calls.add('stop');
+  Future<bool> stopGuiding() async {
+    calls.add('stop');
+    return true;
+  }
   void guiding() => state = AsyncData(_at('guiding'));
 }
 

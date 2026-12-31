@@ -6,6 +6,7 @@ import '../../models/guiding_tune.dart';
 import '../../models/server.dart';
 import '../../services/guiding_tune_api.dart';
 import '../saved_server_state.dart';
+import '../stop_state.dart';
 import 'guiding_assistant_state.dart';
 
 /// Builds a [GuidingTuneClient] for a server. Overridable in tests.
@@ -120,7 +121,11 @@ class GuidingTuneNotifier extends Notifier<GuidingTuneState> {
     if (ref.mounted) state = state.copyWith(tune: tune);
   });
 
-  Future<void> stop() => _act((api) => api.stop());
+  /// Waits for no other command: the mount may be moving.
+  Future<void> stop() async {
+    await ref.read(stopProvider.notifier).guidingStep();
+    if (ref.mounted) await refresh();
+  }
 
   /// Put back the guider settings the last run applied on its own.
   Future<void> undo() => _act((api) async {

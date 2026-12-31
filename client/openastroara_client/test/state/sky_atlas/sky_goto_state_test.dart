@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,6 +93,9 @@ class _Mount implements EquipmentDeviceClient<MountStatus> {
   final DioException? refuse;
   final told = <(String, Map<String, dynamic>?)>[];
 
+  /// What an unpark waits for.
+  Completer<void>? unparked;
+
   @override
   Future<MountStatus?> getStatus() async => MountStatus(
     deviceId: 'm',
@@ -116,6 +121,7 @@ class _Mount implements EquipmentDeviceClient<MountStatus> {
   @override
   Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
     told.add((subpath, body));
+    if (subpath == 'unpark') await unparked?.future;
     if (subpath == 'slew' && refuse != null && body?['force'] != true) {
       if (refusals case final n?) {
         if (n <= 0) return;
@@ -227,6 +233,19 @@ void main() {
       ]);
     },
   );
+
+  test('stopped while it unparks: the slew is not sent (#2500)', () async {
+    final mount = _Mount(parked: true)..unparked = Completer<void>();
+    final c = await _rig(mount);
+    final goTo = c.read(skyGoToProvider.notifier);
+    await goTo.ask();
+    final going = goTo.go();
+    await goTo.stop();
+    mount.unparked!.complete();
+    await going;
+    expect(mount.told.map((t) => t.$1), ['unpark', 'abort']);
+    expect(c.read(skyGoToProvider), isNull);
+  });
 
   test(
     'below the horizon, or never up here: refused with the reason, no question',

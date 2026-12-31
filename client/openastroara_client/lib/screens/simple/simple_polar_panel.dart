@@ -44,7 +44,9 @@ import 'simple_shell.dart'
         simpleRailScale,
         simpleStackText;
 import '../../state/simple_messages_state.dart';
+import '../../state/stop_state.dart';
 import '../../widgets/equipment/mount_home_question.dart';
+import '../../widgets/equipment/stops_mount.dart';
 
 Duration _exposure(PolarAlignSettings s) =>
     Duration(milliseconds: (s.exposureSeconds * 1000).round());
@@ -97,7 +99,7 @@ class SimplePolarShutter extends ConsumerWidget {
       if (failure != null) notify(failure!, error: true, snackBarRed: false);
     }
 
-    return SimpleShutterButton(
+    return StopsMount(now: active || goingHome, child: SimpleShutterButton(
       start: true,
       running: active || goingHome,
       label: active || goingHome ? l10n.polarStop : l10n.polarStart,
@@ -113,9 +115,9 @@ class SimplePolarShutter extends ConsumerWidget {
       onPressed: api == null
           ? null
           : active
-          ? () => run(l10n.polarActionStop, (api) => api.stop())
+          ? () => action.stop(ref.read(stopProvider.notifier).polarAlign)
           : goingHome
-          ? () => run(l10n.polarActionStopMount, (_) => polarStopGoingHome(ref))
+          ? () => polarStopGoingHome(ref)
           // It turns the mount: never under the main camera's frame.
           : startable && !busy && !ref.watch(mainCameraBusyProvider)
           ? () async {
@@ -125,7 +127,7 @@ class SimplePolarShutter extends ConsumerWidget {
               }
             }
           : null,
-    );
+    ));
   }
 }
 
@@ -238,7 +240,11 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             MountHomeAction.polarAlign,
             () => op(api),
           ),
-          describe: (e) => friendlyError(l10n, e, action: action),
+          describe: failureOfPanel(
+            context,
+            (e) => friendlyError(l10n, e, action: action),
+            origin: SimpleStatusOrigin.polar,
+          ),
         );
   }
 
@@ -697,7 +703,9 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
       PhoneLines(gap: AraSpace.s8, children: parts),
     ];
     // Never waits on another call: it halts a routine that moves the mount.
-    void stop() => _run(l10n.polarActionStop, (api) => api.stop());
+    void stop() => ref
+        .read(polarAlignActionProvider.notifier)
+        .stop(ref.read(stopProvider.notifier).polarAlign);
 
     switch (step) {
       case PolarFlowStep.ready:
@@ -776,7 +784,11 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         return RoutineBody(
           key: ValueKey(step),
                     fromTop: motorsFirst,
-          quiet: [quiet(const Key('simple-polar-stop'), l10n.polarStop, stop)],
+          quiet: [
+            StopsMount(
+              child: quiet(const Key('simple-polar-stop'), l10n.polarStop, stop),
+            ),
+          ],
           children: (_) => stacked([
             ...steps,
             if (motorsFirst) ?motorsHere,

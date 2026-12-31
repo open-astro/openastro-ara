@@ -23,6 +23,7 @@ import '../../state/imaging/exposure_state.dart';
 import '../../state/simple_live_stack_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/app_locale_state.dart';
+import '../../state/app_shell_state.dart';
 import '../../state/simple_mode_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../state/plate_solve/plate_solve_api_state.dart';
@@ -695,6 +696,7 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
   }
   final messages = ref.read(simpleMessagesProvider.notifier);
   final open = ref.read(simpleOpenModeProvider.notifier);
+  final container = ref.container;
   final l = l10nFor(ref.read(appLocaleProvider));
   // Pressed again: one question, not two.
   for (final m in ref.read(simpleMessagesProvider)) {
@@ -715,11 +717,21 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
     detail: l.planNotPolarAlignedDetail,
     origin: SimpleStatusOrigin.plan,
     urgent: true,
+    bothLooks: true,
     actions: [
       SimpleMessageAction(l.planCancel, () => answered(false)),
       SimpleMessageAction(l.planPolarAlignFirst, () {
         answered(false);
-        open.open(SimpleModeScreen.polarAlign);
+        if (container.read(simpleModeActiveProvider)) {
+          open.open(SimpleModeScreen.polarAlign);
+          return;
+        }
+        container
+            .read(setupStepProvider.notifier)
+            .select(SetupStep.polarAlign);
+        container
+            .read(selectedTabIndexProvider.notifier)
+            .select(kSetupTabIndex);
       }),
       SimpleMessageAction(l.planStartAnyway, () => answered(true)),
     ],

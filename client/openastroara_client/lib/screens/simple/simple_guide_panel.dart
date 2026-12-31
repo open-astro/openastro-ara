@@ -22,6 +22,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/equipment/guider_chip.dart' show guiderStatusLevel;
 import '../../state/simple_run_state.dart';
+import '../../state/stop_state.dart';
 import '../../widgets/guider/paused_run_notice.dart';
 import '../../widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
@@ -185,10 +186,15 @@ Future<void> simpleGuideRun(
   // mid-ask, and the pending state must still clear.
   final container = ProviderScope.containerOf(context, listen: false);
   final guider = container.read(guiderStatusProvider.notifier);
+  final stops = container.read(stopProvider.notifier);
   final pending = container.read(simpleGuiderPendingProvider.notifier);
   pending.set(start);
   try {
-    await (start ? guider.startGuidingTracked() : guider.stopGuiding());
+    if (start) {
+      await guider.startGuidingTracked();
+    } else if (!await stops.guiding()) {
+      return; // it has said so
+    }
     // The guider answers the ask at once and acts a moment later: read again
     // every half second until it shows, 10 s at most.
     for (var i = 0; i < 20; i++) {
@@ -203,11 +209,11 @@ Future<void> simpleGuideRun(
     // shutter just flips back to running.
     final g = container.read(guiderStatusProvider).value;
     if (!start && (g?.isBusy ?? false)) {
-      notify(
+      stops.failed(
+        StopOf.guiding,
+        guider.stopGuiding,
         // Lower case inside the sentence, as the guiding strip writes the phase.
-        l10n.guideStopRefused(guiderRuntimeText(l10n, g!.runtimeState).toLowerCase()),
-        error: true,
-        snackBarRed: false,
+        StateError(l10n.guideStopRefused(guiderRuntimeText(l10n, g!.runtimeState).toLowerCase())),
       );
     }
   } catch (e) {
@@ -215,7 +221,7 @@ Future<void> simpleGuideRun(
       friendlyError(
         l10n,
         e,
-        action: start ? l10n.guideActionStart : l10n.guideActionStop,
+        action: l10n.guideActionStart,
       ),
       error: true,
       snackBarRed: false,
@@ -1143,10 +1149,10 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
             semantics: measuring
                 ? l10n.guideStopAssistant
                 : l10n.guideRunAssistant,
-            onPressed: assistant.busy
-                ? null
-                : measuring
+            onPressed: measuring
                 ? notifier.stop
+                : assistant.busy
+                ? null
                 : canRun && !guiding && !_preparing && calibrated
                 ? _runAssistant
                 : null,

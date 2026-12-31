@@ -21,6 +21,7 @@ import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
 import '../../../util/typed_number.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/stop_state.dart';
 import '../../../widgets/adaptive_controls.dart';
 
 /// §37.4 Rotator panel. Shows the connected rotator's live sky/mechanical angle
@@ -291,20 +292,8 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
   }
 
   Future<void> _halt() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final l10n = context.l10n;
-    try {
-      await ref.read(rotatorProvider.notifier).halt();
-      if (mounted) ref.read(rotatorCommandProvider.notifier).stopped();
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '${l10n.deviceCouldntStopRotator}: ${failureReason(l10n, e)}',
-          ),
-          backgroundColor: AraColors.accentError,
-        ),
-      );
+    if (await ref.read(stopProvider.notifier).rotator() && mounted) {
+      ref.read(rotatorCommandProvider.notifier).stopped();
     }
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -262,7 +263,8 @@ void main() {
     // Drag the preview: the frame moves off the catalogue centre. Screen-down
     // is south, so dragging DOWN aims south (−north), and the goto follows.
     await tester.ensureVisible(find.byType(TargetPreview));
-    await tester.drag(find.byType(TargetPreview), const Offset(0, 40));
+    await tester.drag(find.byType(TargetPreview), const Offset(0, 40),
+        kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(find.textContaining('Aimed'), findsOneWidget);
     expect(find.textContaining('′ S'), findsOneWidget);

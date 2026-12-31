@@ -452,6 +452,19 @@ void main() {
       expect(container.read(sequenceRunStateProvider).value, isNull);
     });
 
+    test('a refresh asked for after the page is gone does nothing (#2500)',
+        () async {
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(_FakeSeqClient()),
+      ]);
+      addTearDown(container.dispose);
+      final page = container.listen(sequenceRunStateProvider, (_, _) {});
+      final notifier = container.read(sequenceRunStateProvider.notifier);
+      page.close();
+      await pumpEventQueue();
+      await expectLater(notifier.refresh(), completes);
+    });
+
     test('a refresh() failure does not freeze live WS tracking', () async {
       final (container, controller, fake) = await setup('seq-1');
       // A refresh fails (e.g. a network hiccup after pressing Pause). The last

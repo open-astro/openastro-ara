@@ -124,6 +124,8 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
 
   void _navigate(int delta) {
     if (_results.isEmpty) return;
+    // From a row that Tab reached: the marked row is the only one Enter runs.
+    _searchFocus.requestFocus();
     setState(() {
       _selectedIndex =
           (_selectedIndex + delta).clamp(0, _results.length - 1).toInt();
@@ -322,10 +324,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
           AraPageRoute<void>(builder: (_) => const StatsDashboardScreen()),
         );
       case 'action.backup':
-        showDialog<void>(
-          context: rootContext,
-          builder: (_) => const BackupRestoreModal(),
-        );
+        openBackupRestore(rootContext);
       case 'action.notifications':
         showNotificationCenter(rootContext);
       case 'action.wizard':
@@ -441,6 +440,8 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
                             itemBuilder: (_, i) => _ResultRow(
                               entry: _results[i],
                               selected: i == _selectedIndex,
+                              onFocused: () =>
+                                  setState(() => _selectedIndex = i),
                               onTap: () {
                                 setState(() => _selectedIndex = i);
                                 _activate();
@@ -554,10 +555,12 @@ class _EmptyHint extends StatelessWidget {
 class _ResultRow extends StatelessWidget {
   final SettingsSearchEntry entry;
   final bool selected;
+  final VoidCallback onFocused;
   final VoidCallback onTap;
   const _ResultRow({
     required this.entry,
     required this.selected,
+    required this.onFocused,
     required this.onTap,
   });
 
@@ -565,6 +568,9 @@ class _ResultRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
+      onFocusChange: (focused) {
+        if (focused) onFocused();
+      },
       child: Container(
         color:
             selected ? AraColors.selectionBg.withValues(alpha: 0.25) : null,
