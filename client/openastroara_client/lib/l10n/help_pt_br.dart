@@ -1025,6 +1025,17 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   ),
 
   // ── Planejamento ────────────────────────────────────────────────────────
+  'safety.policies.on_guider_lost': const HelpWords(
+    title: 'Quando o guia se perde',
+    body:
+        'O que fazer quando o guia perde a estrela. A causa costuma ser uma nuvem, uma estrela que saiu da câmera de '
+        'guiagem ou uma calibração ruim.\n\n'
+        '* **Pause + retry**: pausa o plano. Depois de uma estrela perdida, o plano continua quando o guia tem a '
+        'estrela de novo. Depois de uma conexão perdida, o Ara tenta se conectar de novo até acabar o tempo de '
+        '**Retry timeout**. Bom para noites claras com uma nuvem de vez em quando.\n'
+        '* **Skip target**: pula este alvo na hora e segue em frente.\n'
+        '* **Abort sequence**: para a sessão inteira.',
+  ),
   'safety.policies.guider_retry_timeout': const HelpWords(
     title: 'Tempo para reconectar o guia',
     body:
@@ -1054,11 +1065,47 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'entra, vai no campo abaixo.\n\n'
         'Deixe vazio para desligar o Pushover. O alerta sonoro funciona à parte.',
   ),
+  'session.notifications.on_sequence_paused': const HelpWords(
+    title: 'Problemas do plano',
+    body:
+        'Envia uma mensagem quando um plano tem um problema: uma etapa falha, um quadro não é salvo, um movimento até '
+        'o alvo é recusado, a câmera precisa ser girada à mão, o tempo máximo é atingido ou o plano terminou sem '
+        'aviso.\n\n'
+        'A maioria das pausas não é enviada aqui:\n\n'
+        '* Uma pausa sua, ou uma etapa que espera de propósito, não envia nada.\n'
+        '* Quando um plano não pode continuar, por exemplo depois que o foco automático falha 3 vezes ou a guiagem '
+        'não começa, ele espera por você. Isso é enviado em "Safety event", e só enquanto "Put the rig to bed if '
+        'nobody responds" está ligado.\n'
+        '* Uma pausa por causa do tempo é enviada em "Safety event", e uma por um dispositivo perdido em "Critical '
+        'diagnostic".',
+  ),
+  'session.notifications.on_critical_diagnostic': const HelpWords(
+    title: 'Falhas de dispositivos e do Ara',
+    body:
+        'Envia uma mensagem quando algo está errado com um dispositivo ou com o próprio Ara, mesmo que seja só um '
+        'aviso. Exemplos: o guia se perde, a câmera ou a montagem perde a conexão, a câmera não esfria, a montagem '
+        'para de acompanhar o céu. Uma falha crítica em um plano também é enviada.\n\n'
+        'Tempo inseguro e os limites da montagem são enviados em "Safety event".',
+  ),
+  'session.notifications.on_safety_event': const HelpWords(
+    title: 'Evento de segurança',
+    body:
+        'Envia uma mensagem quando o Ara age para manter o setup seguro, ou não consegue:\n\n'
+        '* **Tempo inseguro**: o monitor de segurança ou um limite de tempo diz que o céu não está seguro, ou a '
+        'cúpula não fecha\n'
+        '* **A montagem**: ela chega ao limite de folga ou ao meridiano, ou uma virada de meridiano precisa de você\n'
+        '* **Uma parada**: uma parada de emergência, um fim de noite com problemas ou que para antes da hora, ou um '
+        'desligamento enquanto ninguém está presente\n'
+        '* **Um plano que espera por você**, por exemplo depois que o foco automático falha 3 vezes: só enquanto '
+        '"Put the rig to bed if nobody responds" está ligado. A mensagem diz a hora do desligamento\n\n'
+        'Esta opção controla só a mensagem. O que o Ara faz é definido pelas políticas de segurança e não muda.',
+  ),
   'session.notifications.on_plate_solve_failed': const HelpWords(
     title: 'Falha do plate solve (×N)',
     body:
         'O Ara ainda não faz nada com isto: esta opção não envia nenhuma mensagem. Um plate solve que falha '
-        'aparece no app mesmo assim, e pode chegar ao seu celular por "Critical diagnostic" ou "Sequence paused".',
+        'aparece no app mesmo assim, e pode chegar ao seu celular por "Critical diagnostic", "Safety event" ou '
+        '"Sequence paused".',
   ),
   'session.filenames.date_separator': const HelpWords(
     title: 'Separador de data',

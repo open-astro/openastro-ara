@@ -16,11 +16,11 @@ import 'package:openastroara/state/settings/settings_search.dart';
 /// Still English: how many entries start with each of these. A number only goes
 /// down. Translate the entries, lower the number, and drop the line at 0.
 const _stillEnglish = {
-  'safety.policies.': 23,
+  'safety.policies.': 22,
   'session.storage.': 13,
   'session.filenames.': 12,
   'session.calibration.': 12,
-  'session.notifications.': 8,
+  'session.notifications.': 6,
   'img.platesolve.': 10,
   'imaging.defaults.': 8,
   'img.unguided.': 8,

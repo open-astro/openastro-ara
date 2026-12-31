@@ -111,6 +111,26 @@ void main() {
     expect(text, isNot(contains('user request')));
   });
 
+  test('help and search put a plan that waits for you under Safety event', () {
+    const bed = 'Put the rig to bed if nobody responds';
+    const safety = 'session.notifications.on_safety_event';
+    const paused = 'session.notifications.on_sequence_paused';
+    for (final text in [
+      helpRegistry[safety]!.body,
+      helpRegistry[paused]!.body,
+      _description(safety),
+      _description(paused),
+    ]) {
+      expect(text, contains('waits for you'));
+      expect(text, contains(bed));
+    }
+    for (final key in [safety, paused]) {
+      expect(helpPtBr[key]!.body, contains('espera por você'), reason: key);
+      expect(helpPtBr[key]!.body, contains(bed), reason: key);
+    }
+    expect(_description(paused), contains('Safety event'));
+  });
+
   test('search ties the low disk alert to your own limit', () {
     final text = _description('session.notifications.on_disk_space_low');
     expect(text, contains('your limit'));

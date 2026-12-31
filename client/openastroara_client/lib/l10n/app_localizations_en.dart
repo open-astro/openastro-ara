@@ -10596,7 +10596,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingSequencePausedHint =>
-      'Sends problems of a plan, for example a step that fails or a frame that is not saved. A pause of your own sends nothing.';
+      'Sends problems of a plan. A plan that waits for you, for example after failed autofocus, comes under \"Safety event\", only while \"Put the rig to bed if nobody responds\" is on.';
 
   @override
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
