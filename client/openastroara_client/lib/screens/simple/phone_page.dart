@@ -9,6 +9,7 @@ import '../../state/simple_preflight_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/scroll_from_beside.dart';
+import '../../widgets/stop_under_windows.dart' show KeepsFullSize;
 import 'companion_portrait_shell.dart';
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel, kSimpleInset, simpleRailScale;
@@ -63,7 +64,7 @@ class PhoneTool {
 /// menu, the page's own buttons ([PhonePageTools]) and STOP, each where the main
 /// screen's deck has it; in a window wider than high, beside a bar down the
 /// right. The page keeps its state when the window turns.
-class PhonePageFrame extends ConsumerStatefulWidget {
+class PhonePageFrame extends StatelessWidget {
   const PhonePageFrame({
     super.key,
     this.page,
@@ -85,10 +86,19 @@ class PhonePageFrame extends ConsumerStatefulWidget {
   final Widget child;
 
   @override
-  ConsumerState<PhonePageFrame> createState() => _PhonePageFrameState();
+  Widget build(BuildContext context) => KeepsFullSize(child: _PageFrame(this));
 }
 
-class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
+class _PageFrame extends ConsumerStatefulWidget {
+  const _PageFrame(this.frame);
+
+  final PhonePageFrame frame;
+
+  @override
+  ConsumerState<_PageFrame> createState() => _PageFrameState();
+}
+
+class _PageFrameState extends ConsumerState<_PageFrame> {
   final _tools = ValueNotifier<List<PhoneTool>>(const []);
 
   /// Whether a [PhonePageSheet] is open. Never disposed: one that closes with
@@ -115,12 +125,12 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
     final side = phoneIsSideways(context);
     // A page that is none of the app's own places (the wizard) is left by its
     // own way out, not by the menu.
-    final go = widget.page == null && widget.icon == null
+    final go = widget.frame.page == null && widget.frame.icon == null
         ? null
         : ref.watch(phoneNavProvider);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final open = _menu && go != null;
-    final page = widget.page;
+    final page = widget.frame.page;
     final margin = simpleColumnMargin(context);
     final bar = ValueListenableBuilder(
             valueListenable: _sheet,
@@ -139,8 +149,8 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
               valueListenable: _tools,
               builder: (context, tools, _) => _PageBar(
                 side: side,
-                icon: page?.icon ?? widget.icon ?? Icons.apps,
-                label: page?.labelOf(l10n) ?? widget.label ?? l10n.shellMenu,
+                icon: page?.icon ?? widget.frame.icon ?? Icons.apps,
+                label: page?.labelOf(l10n) ?? widget.frame.label ?? l10n.shellMenu,
                 tools: tools,
                 stop: CompanionStop(key: _stopKey),
                 menuOpen: open,
@@ -184,18 +194,18 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                             side: side,
                             // Not a form or the frame viewer, with sizes of
                             // their own.
-                            grows: page != null || widget.grows,
+                            grows: page != null || widget.frame.grows,
                             // Not a page of pictures.
                             column: switch (page) {
                               SimplePage.monitor ||
                               SimplePage.stats ||
                               SimplePage.best => true,
-                              _ => widget.grows,
+                              _ => widget.frame.grows,
                             },
                             // Tonight's Best has sheets, which stand by the bar.
-                            child: page == SimplePage.best || widget.grows
-                                ? widget.child
-                                : _PageColumn(child: widget.child),
+                            child: page == SimplePage.best || widget.frame.grows
+                                ? widget.frame.child
+                                : _PageColumn(child: widget.frame.child),
                           ),
                         ),
                         if (open) ...[

@@ -168,7 +168,8 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
 
   void _onPressed() {
     if (_touching.isNotEmpty) return;
-    if (widget.simple || widget.compact) {
+    // The flip alert would cover the question.
+    if (widget.simple || widget.compact || windowObserver.alertUp) {
       _pressAgain();
     } else {
       _confirmAndStop();

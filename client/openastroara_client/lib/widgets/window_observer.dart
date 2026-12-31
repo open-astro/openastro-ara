@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Knows whether a window is open: a route that dims the page under it (a
 /// dialog, a bottom sheet, a time picker). A menu dims nothing and is none.
+/// It also knows the Emergency Stop of the page under it.
 class WindowObserver extends NavigatorObserver with ChangeNotifier {
   final _routes = <Route<dynamic>>[];
 
@@ -18,10 +20,43 @@ class WindowObserver extends NavigatorObserver with ChangeNotifier {
     notifyListeners();
   }
 
+  /// The flip alert is up: above the Navigator, so it is no route, but a window
+  /// as any other.
+  bool get alertUp => _alertUp;
+  bool _alertUp = false;
+  set alertUp(bool up) {
+    _alertUp = up;
+    notifyListeners();
+  }
+
+  /// The STOPs of Simple Mode's pages, the newest last.
+  final _simpleStops = <BuildContext>[];
+
+  /// [stop], the STOP of a page in Simple Mode, came or went.
+  void simpleStop(BuildContext stop, {required bool here}) {
+    here ? _simpleStops.add(stop) : _simpleStops.remove(stop);
+    notifyListeners();
+  }
+
+  /// The STOP of the page on top in Simple Mode, while a window or a menu is
+  /// open over it; else null.
+  BuildContext? get simpleStopCovered {
+    if (!_alertUp && _fading.isEmpty && _routes.lastOrNull is! PopupRoute) {
+      return null;
+    }
+    final page = _routes.lastWhereOrNull((r) => r is! PopupRoute);
+    // The page under it may have a STOP too.
+    return _simpleStops.lastWhereOrNull(
+      (stop) => stop.mounted && ModalRoute.of(stop) == page,
+    );
+  }
+
   /// A window is the screen on top, over a page with an Emergency Stop bar.
-  bool get windowOverStop {
-    if (_stopBars == 0) return false;
-    if (_fading.isNotEmpty) return true;
+  bool get windowOverStop => _stopBars > 0 && windowOnTop;
+
+  /// A window is the screen on top.
+  bool get windowOnTop {
+    if (_alertUp || _fading.isNotEmpty) return true;
     for (final route in _routes.reversed) {
       if (_isWindow(route)) return true;
       // A menu can be open in the window; a page covers it.

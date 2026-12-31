@@ -1,0 +1,4 @@
+### Fixed
+- **STOP works while a window is open in Simple Mode** (#2464): the red STOP now stays lit in its place, on a computer, a tablet and a phone. One hold of 2 seconds sends the stop, and the window stays open. Before, the first hold only closed the window, or did nothing. This is so for the clocks of Imaging hours, the guide darks, the question before guiding starts, the pole star question, a Sky Album card, menus, and every other window that Simple Mode opens.
+- **The warning before a meridian flip leaves Emergency Stop free** (#2464): in both looks you can hold Emergency Stop while this warning is on the screen, and a hold in progress goes on when the warning comes.
+- **No old message covers STOP after you switch to Simple Mode** (#2464): a message that Standard Mode still showed lay over half of STOP for some seconds. It is now a normal message of Simple Mode, at the top.

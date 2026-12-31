@@ -52,8 +52,41 @@ class _SimpleScaffoldMessengerState extends ScaffoldMessengerState {
   final _times = <MessageTime>{};
   Object? _newest;
 
+  /// The bars that show or wait in Standard Mode, the oldest first.
+  final _bars = <SnackBar>[];
+  late final ProviderSubscription<bool> _look;
+
+  @override
+  void initState() {
+    super.initState();
+    _look = ProviderScope.containerOf(context, listen: false).listen(
+      simpleModeActiveProvider,
+      // The look can change while the tree builds.
+      (_, simple) => scheduleMicrotask(() {
+        if (simple && mounted) _toPills();
+      }),
+    );
+  }
+
+  /// Simple Mode has no snackbars, and one would lie over its STOP: what
+  /// Standard Mode still shows goes on there as messages.
+  void _toPills() {
+    final bars = [..._bars];
+    clearSnackBars();
+    removeCurrentSnackBar();
+    bars.forEach(showSnackBar);
+  }
+
+  @override
+  void clearSnackBars() {
+    // Those that wait go without a word.
+    if (_bars.length > 1) _bars.removeRange(1, _bars.length);
+    super.clearSnackBars();
+  }
+
   @override
   void dispose() {
+    _look.close();
     for (final time in _times) {
       time.stop();
     }
@@ -89,10 +122,12 @@ class _SimpleScaffoldMessengerState extends ScaffoldMessengerState {
     );
     _newest = shown;
     _times.add(time);
+    _bars.add(bar);
     unawaited(
       shown.closed.whenComplete(() {
         time.stop();
         _times.remove(time);
+        _bars.remove(bar);
       }),
     );
     return shown;

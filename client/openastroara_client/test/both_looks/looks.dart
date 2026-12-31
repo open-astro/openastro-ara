@@ -17,6 +17,8 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
+import 'package:openastroara/state/alarm/flip_alert_state.dart'
+    show flipAlertPlayerProvider;
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
@@ -277,6 +279,7 @@ Future<ProviderContainer> showLook(
       selectedTabIndexProvider.overrideWith(() => _StartOnTab(tab)),
       lastPlaceStoreProvider.overrideWithValue(_Places(places ?? {})),
       updateCheckLogProvider.overrideWithValue(_LookedToday()),
+      flipAlertPlayerProvider.overrideWithValue(_NoSound.new),
       if (clock != null) clockProvider.overrideWithValue(clock),
       if (!rigSetup)
         rigSetupDismissedPrefsProvider.overrideWith((ref, key) => _Prefs(true)),
