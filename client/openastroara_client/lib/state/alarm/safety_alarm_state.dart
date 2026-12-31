@@ -398,7 +398,8 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
         _answered = true;
         _onWeatherOver();
       case SafetyVerdictState.unsafe:
-        _answered = true;
+        // An older rig names no spell: the events it sends again tell more.
+        _answered = verdict.since != null;
         _onUnsafe(verdict.reasons, verdict.since, sound: _linkWasLost);
         // On the screen at once, before the rig has listed its plans.
         if (state.quiet && await _planOnRig() && current()) _startSound();

@@ -465,6 +465,27 @@ void main() {
     });
   });
 
+  test('an older rig, whose answer names no time, is still heard when it sends events again', () {
+    const unsafe = SafetyVerdict(SafetyVerdictState.unsafe);
+    run(verdict: null, (r) {
+      r.ringsLive(2);
+      r.verdict.answer = unsafe;
+      r.gap();
+      r.verdict.answer = null; // its monitor is safe, which says nothing of the rest
+      r.send('safety.safe', replayed: true);
+      expect(r.alarm.showing, isFalse, reason: 'it is over');
+
+      r.verdict.answer = unsafe;
+      r.ringsLive(3);
+      r.controller.silence();
+      r.gap();
+      expect(r.alarm.showing, isFalse);
+      r.send('safety.safe', replayed: true);
+      r.send('safety.unsafe', replayed: true);
+      expect(r.alarm.showing, isTrue, reason: 'a new spell');
+    });
+  });
+
   test('an event sent again that is older than the alarm neither ends nor renames it', () {
     run((r) {
       // The spell began after the 02:44 of the rig's events.
