@@ -8,13 +8,18 @@ Shaped 2026-11-02 (`/impeccable shape`). Paperclip: ALP-4825 (part of ALP-4810).
 - **Job:** learn what just happened (a result, a failure, a question) without a popup. Messages sit in the image, out of the way, and never block a control.
 - **Mode:** Operate. Precision and restraint; nothing decorative.
 
-## The three kinds
+## The kinds
 
 | Kind | Look | Lifetime |
 |---|---|---|
-| Result | green dot, title, optional detail | fades after 6 s |
-| Error | red outline, title, detail in `error-text` | stays until × |
+| Result | green dot, title, optional detail | fades after 10 s |
+| Refused (nothing went wrong) | amber dot and outline | fades after 10 s |
+| Error | red outline, title, detail in `error-text` | fades after 20 s on screen, or on ×; one that must be read (a failed step of Emergency Stop) stays until × |
+| Warning (done, but the rig needs a look) | amber dot and outline | stays until × |
 | Question | amber outline, title, its buttons | stays until answered |
+| News (a newer version of the app) | grey dot | stays until × |
+
+The outline shows only on a pill that stands free. In the status card the dot carries the colour, and a warning has an amber tint.
 
 ## Placement and stacking
 
@@ -28,7 +33,7 @@ Decided on the mock (2026-11-02, option A, one line): the corners are re-dealt.
 
 ## What switches in phase A
 
-Simple Mode only. One call (`userNotifier(context)`) shows a pill in Simple Mode and today's snackbar in the full UI, so the full UI is unchanged.
+Simple Mode only. One call (`userNotifier(context)`) shows a pill in Simple Mode and today's snackbar in Standard Mode, so Standard Mode is unchanged.
 
 - Focus: nudge errors.
 - Polar align: start, stop and take-frame errors.
@@ -36,7 +41,7 @@ Simple Mode only. One call (`userNotifier(context)`) shows a pill in Simple Mode
 - The Emergency Stop result.
 - The planetarium's "needs internet" note.
 - Target search without its dialog: a name the server resolves centres the sky; pasted coordinates give an error pill.
-- Emergency Stop from a keyboard or screen reader: press again within 3 s (the button reads PRESS AGAIN, and screen readers announce it) instead of the confirm dialog. The full UI keeps its dialog.
+- Emergency Stop from a keyboard or screen reader: press again within 3 s (the button reads PRESS AGAIN, and screen readers announce it) instead of the confirm dialog. Standard Mode keeps its dialog.
 
 ## Access and motion
 

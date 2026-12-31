@@ -104,9 +104,9 @@ _Avoid_: retry (for the whole attempt)
 
 ### Presentations
 
-**Standard**:
+**Standard Mode**:
 The NINA-like presentation of the app, with every option in view. It is the default. The code calls it `full`.
-_Avoid_: Full UI, Advanced Mode, NINA Mode, Classic Mode
+_Avoid_: Full UI, Full, Advanced Mode, NINA Mode, Classic Mode
 
 **Simple Mode**:
 The ASIAir-like presentation of the same app, which hides options without removing them or changing their values.
@@ -121,8 +121,8 @@ Simple Mode's ordered walk through the steps before imaging (plan, focus, polar 
 _Avoid_: Night Setup, Guided Run, Autopilot
 
 **Screen**:
-One of Simple Mode's five views (Preview, Focus, Polar align, Guide, Queue). Preflight is not a Screen; it chooses which Screen shows.
-_Avoid_: mode, panel, page
+One of Simple Mode's six views (Preview, Focus, Polar align, Guide, Calibration, Queue). The app shows Guide as Guider and Queue as Plan. Preflight is not a Screen; it chooses which Screen shows. The seven entries of the menu, Preflight included, are the modes.
+_Avoid_: panel, page
 
 **Monitor**:
 The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's menu or from Standard's bottom bar. Not a Screen.
