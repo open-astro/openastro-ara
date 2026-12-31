@@ -52,6 +52,7 @@ public sealed class FilterOffsetCalibrationService {
     private readonly IProfileStore _profiles;
     private readonly IProfileService _profile;
     private readonly RigOccupancy _occupancy;
+    private readonly Func<long>? _emergencyStops;
 
     private readonly object _gate = new();
     private Run? _run;
@@ -67,7 +68,9 @@ public sealed class FilterOffsetCalibrationService {
             IFilterWheelRole wheelRole,
             IProfileStore profiles,
             IProfileService profile,
-            RigOccupancy occupancy) {
+            RigOccupancy occupancy,
+            Func<long>? emergencyStops = null) {
+        _emergencyStops = emergencyStops;
         _autofocus = autofocus;
         _tracker = tracker;
         _jobs = jobs;
@@ -265,6 +268,7 @@ public sealed class FilterOffsetCalibrationService {
         Justification = "Job boundary: a filter-change fault of any kind ends the calibration as failed with its reason, after the end state is restored.")]
     private Func<Action<int>, CancellationToken, Task> Work(Run run) =>
         async (tick, ct) => {
+            var emergencyStops = _emergencyStops?.Invoke() ?? 0;
             // Published only at the end: the run is over when the wheel and the focuser rest again, not before.
             var ending = "failed";
             try {
@@ -310,7 +314,10 @@ public sealed class FilterOffsetCalibrationService {
                     run.Reason = ex.Message;
                 }
             } finally {
-                await ReturnToReferenceAsync(run).ConfigureAwait(false);
+                // #2500 — after an Emergency Stop nothing moves: the wheel and the focuser stay where they are.
+                if ((_emergencyStops?.Invoke() ?? 0) == emergencyStops) {
+                    await ReturnToReferenceAsync(run).ConfigureAwait(false);
+                }
                 lock (_gate) {
                     run.State = ending;
                     run.CurrentPosition = null;

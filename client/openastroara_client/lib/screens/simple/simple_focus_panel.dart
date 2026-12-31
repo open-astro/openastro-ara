@@ -299,10 +299,11 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
     running: running,
     label: running ? l10n.focusCancelAutofocus : l10n.focusAutofocus,
     hint: l10n.focusTapShutter,
-    onPressed: live.busy || !(running || connected) || (!running && cameraBusy)
-        ? null
-        : running
+    // Cancel is a stop: it waits for no other request.
+    onPressed: running
         ? notifier.cancel
+        : live.busy || !connected || cameraBusy
+        ? null
         : notifier.start,
     whyOff: live.busy
         ? null

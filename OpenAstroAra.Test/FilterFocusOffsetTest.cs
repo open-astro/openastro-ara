@@ -139,6 +139,27 @@ namespace OpenAstroAra.Test {
             Assert.That(_moves, Is.EqualTo(MinusOneTwenty));
         }
 
+        // #2500 — the next change moves by the offset that this one left out.
+        [Test]
+        public async Task A_wheel_that_lands_after_an_Emergency_Stop_moves_no_focuser() {
+            var stops = 0L;
+            await using var wheel = new Wheel("0", "[100,40,-20]", new FilterFocusOffset(() => _focuser.Object, _store, _log, () => Volatile.Read(ref stops)));
+            await ConnectedAsync(wheel);
+            await wheel.Service.ChangeFilterAsync(new FilterChangeRequestDto(1), null, CancellationToken.None);
+            wheel.Position = "-1";
+            await Task.Delay(300);
+
+            Volatile.Write(ref stops, 1);
+            wheel.Position = "1";
+            await Task.Delay(600);
+            Assert.That(_moves, Is.Empty);
+
+            await wheel.Service.ChangeFilterAsync(new FilterChangeRequestDto(2), null, CancellationToken.None);
+            wheel.Position = "2";
+            await WaitForAsync(() => !_moves.IsEmpty, "no focuser move");
+            Assert.That(_moves, Is.EqualTo(MinusOneTwenty));
+        }
+
         [Test]
         public async Task A_sequencer_change_on_an_Alpaca_wheel_moves_the_focuser_once_before_returning() {
             await using var wheel = new Wheel("0", "[100,40,-20]", Offsets());

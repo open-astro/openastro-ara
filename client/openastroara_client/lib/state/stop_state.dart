@@ -8,6 +8,9 @@ import '../models/server.dart';
 import '../services/last_rig_service.dart' show LastRig;
 import '../util/friendly_error.dart';
 import 'app_locale_state.dart';
+import 'equipment/flat_panel_command_state.dart';
+import 'equipment/flat_panel_state.dart';
+import 'equipment/focuser_state.dart';
 import 'equipment/mount_state.dart';
 import 'equipment/rotator_state.dart';
 import 'guider/guider_state.dart';
@@ -30,7 +33,10 @@ enum StopOf {
   guiding(SimpleStatusOrigin.guide),
   guidingStep(SimpleStatusOrigin.guide),
   guidingAssistant(SimpleStatusOrigin.guide),
-  rotator(SimpleStatusOrigin.rotator);
+  rotator(SimpleStatusOrigin.rotator),
+  focuser(SimpleStatusOrigin.focuser),
+  autofocus(SimpleStatusOrigin.focuser),
+  flatCover(SimpleStatusOrigin.flatPanel);
 
   const StopOf(this.origin);
 
@@ -46,6 +52,9 @@ enum StopOf {
     guidingStep => l.stopFailedGuidingStep,
     guidingAssistant => l.stopFailedGuidingAssistant,
     rotator => l.stopFailedRotator,
+    focuser => l.stopFailedFocuser,
+    autofocus => l.stopFailedAutofocus,
+    flatCover => l.stopFailedFlatCover,
   };
 }
 
@@ -141,6 +150,26 @@ class StopNotifier extends Notifier<void> {
 
   Future<bool> rotator() =>
       send(StopOf.rotator, () => ref.read(rotatorProvider.notifier).halt());
+
+  /// Stops the focuser only: a plan or an autofocus that moves it goes on.
+  Future<bool> focuser() =>
+      send(StopOf.focuser, () => ref.read(focuserProvider.notifier).halt());
+
+  Future<bool> autofocus() => send(
+    StopOf.autofocus,
+    () => _through(autofocusApiProvider, (api) => api.cancel()),
+  );
+
+  /// Stops the flat panel's cover. What the app waited for from the panel, a
+  /// light behind the cover too, does not come any more.
+  Future<bool> flatCover() => send(StopOf.flatCover, () async {
+    if (!await ref.read(flatPanelProvider.notifier).haltCover()) return false;
+    if (ref.mounted) {
+      ref.read(flatCoverCommandProvider.notifier).stopped();
+      ref.read(flatLightCommandProvider.notifier).stopped();
+    }
+    return true;
+  });
 
   /// [stop] through the client of [link], held open until the rig has answered:
   /// nobody else may be using it. False with no rig.

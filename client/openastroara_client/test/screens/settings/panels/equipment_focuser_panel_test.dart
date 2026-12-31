@@ -285,7 +285,7 @@ void main() {
     expect(zero.onPressed, isNull, reason: 'no zero while it calibrates');
     await tester.tap(find.byKey(const Key('focuser-calibrate-stop')));
     await tester.pumpAndSettle();
-    expect(api.calls, contains('command:calibrate/abort:null'));
+    expect(api.calls, contains('command:halt:null'));
   });
 
   testWidgets('Move sends the target position command', (tester) async {
@@ -372,11 +372,6 @@ void main() {
           'calibrate',
           'not_calibrated',
           find.byKey(const Key('focuser-calibrate')),
-        ),
-        (
-          'calibrate/abort',
-          'calibrating',
-          find.byKey(const Key('focuser-calibrate-stop')),
         ),
       ]) {
         await tester.pumpWidget(const SizedBox());

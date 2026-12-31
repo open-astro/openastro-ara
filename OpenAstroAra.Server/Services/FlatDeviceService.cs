@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using System;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,6 +49,16 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
     // Guarded by the lifecycle's gate, like the connection state.
     private int? _maxBrightness; // read once on connect (for brightness validation)
     private FlatDeviceStateDto _runtime = IdleRuntime;
+    // #2500 — counts the stops of the cover: a cover command, or a light that waits for the cover, does nothing after one.
+    private int _halts;
+    // Under the gate: a stop left the cover part way; the driver has said that it has no HaltCover.
+    private bool _coverStopped;
+    private bool _coverCannotStop;
+    // Under the gate: what is out to the cover, and when the last such call came back.
+    private int _coverCallsOut;
+    private long? _coverCallBackAt;
+    // A driver can report the old state for a moment after a command: for this long the command counts more (the dome's rule).
+    private static readonly TimeSpan CoverOrderCountsFor = TimeSpan.FromSeconds(5);
 
     public FlatDeviceService(ILogger<FlatDeviceService>? logger = null, EquipmentEventPublisher? events = null,
             IEquipmentFaultSink? faults = null) {
@@ -110,6 +121,99 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
     private void ResetSessionLocked() {
         _maxBrightness = null;  // re-read for the new device
         _runtime = IdleRuntime; // don't serve a prior device's runtime
+        _coverStopped = _coverCannotStop = false;
+        _coverCallBackAt = null;
+    }
+
+    // CancellationToken.None: an already-cancelled token would skip the stop.
+    public async Task<OperationAcceptedDto> HaltCoverAsync(string? idempotencyKey, CancellationToken ct) {
+        var client = _lifecycle.ConnectedDevice()
+            ?? throw new RefusalException(RefusalCatalog.FlatPanelNotConnected, "flat panel is not connected");
+        await Task.Run(() => HaltNow(client), CancellationToken.None).ConfigureAwait(false);
+        return Accepted("flat-device.halt", idempotencyKey);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Emergency stop: a driver that refuses the stop of a cover that stands still has not failed; every other fault is thrown on.")]
+    public bool StopCoverForEmergency() {
+        if (_lifecycle.ConnectedDevice() is not { } client) {
+            return false;
+        }
+        var cover = ReadCoverNow(client);
+        bool ordered;
+        lock (_gate) {
+            ordered = _coverCallsOut > 0 || (_coverCallBackAt is { } at && Stopwatch.GetElapsedTime(at) < CoverOrderCountsFor);
+        }
+        if (cover == CoverStatus.NotPresent || (!ordered && cover is CoverStatus.Open or CoverStatus.Closed)) {
+            Interlocked.Increment(ref _halts); // one that has not begun does not begin
+            return false;
+        }
+        try {
+            HaltNow(client);
+        } catch (RefusalException) {
+            return false; // no stop to send
+        } catch (Exception ex) {
+            if (ordered || ReadCoverNow(client) is null or CoverStatus.Moving) {
+                throw;
+            }
+            LogStopRefusedAtRest(ex);
+            return false;
+        }
+        return ordered || cover == CoverStatus.Moving;
+    }
+
+    // Blocking.
+    private void HaltNow(IFlatDeviceDevice client) {
+        Interlocked.Increment(ref _halts); // first: a cover command that is not sent yet stays unsent
+        try {
+            client.HaltCover();
+        } catch (ASCOM.NotImplementedException) {
+            lock (_gate) {
+                _coverCannotStop = true;
+                _runtime = _runtime with { CoverCanStop = false };
+            }
+            throw new RefusalException(RefusalCatalog.FlatCoverCannotStop, "the cover's driver has no stop");
+        }
+        lock (_gate) {
+            _coverStopped = true;
+        }
+        _lifecycle.RequestRefresh();
+    }
+
+    private void MoveCover(IFlatDeviceDevice client, bool open, int halts) {
+        lock (_gate) {
+            if (halts != Volatile.Read(ref _halts)) {
+                return; // a stop came first
+            }
+            _coverStopped = false;
+            _coverCallsOut++;
+        }
+        try {
+            if (open) {
+                client.OpenCover();
+            } else {
+                client.CloseCover();
+            }
+        } finally {
+            lock (_gate) {
+                _coverCallsOut--;
+                _coverCallBackAt = Stopwatch.GetTimestamp();
+            }
+        }
+        if (halts != Volatile.Read(ref _halts)) {
+            // The stop came while the call was out, and can have reached the driver before it.
+            try { HaltNow(client); } catch (RefusalException) { }
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A state that cannot be read is null, and such a cover gets the stop.")]
+    private static CoverStatus? ReadCoverNow(IFlatDeviceDevice client) {
+        try {
+            return client.CoverState;
+        } catch (Exception) {
+            return null;
+        }
     }
 
     public Task<OperationAcceptedDto> ApplyFlatPanelAsync(FlatPanelRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -128,21 +232,18 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
         if (client is null) {
             throw new RefusalException(RefusalCatalog.FlatPanelNotConnected, "flat panel is not connected");
         }
-        _ = Task.Run(() => ApplyInBackground(client, request, maxBrightness), CancellationToken.None);
+        var halts = Volatile.Read(ref _halts);
+        _ = Task.Run(() => ApplyInBackground(client, request, maxBrightness, halts), CancellationToken.None);
         return Task.FromResult(Accepted("flat-device.apply", idempotencyKey));
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Background apply boundary: the blocking ASCOM OpenCover/CloseCover/CalibratorOn/Off can throw arbitrary driver/HTTP exceptions, and a concurrent Disconnect/Dispose can dispose the captured client mid-apply; any escape must be contained and logged, never fault the fire-and-forget task or the daemon. CA1031's log-and-recover boundary applies.")]
-    private void ApplyInBackground(IFlatDeviceDevice client, FlatPanelRequestDto req, int? maxBrightness) {
+    private void ApplyInBackground(IFlatDeviceDevice client, FlatPanelRequestDto req, int? maxBrightness, int halts) {
         try {
             var changingLight = NeedsCoverSettle(req);
             if (req.OpenCover is bool open) {
-                if (open) {
-                    client.OpenCover();
-                } else {
-                    client.CloseCover();
-                }
+                MoveCover(client, open, halts);
                 // If the same request also changes the light, wait for the cover to stop moving
                 // first: some panels reject a calibrator change while the cover is in motion.
                 if (changingLight && !WaitForCoverSettle(client)) {
@@ -157,6 +258,10 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
                 if (!WaitForCoverSettle(client)) {
                     LogCoverNeverSettled();
                 }
+            }
+            if (halts != Volatile.Read(ref _halts) && (req.LightOn ?? req.Brightness > 0)) {
+                _lifecycle.RequestRefresh();
+                return; // #2500: the cover was stopped, so its light does not come on
             }
             if (req.LightOn is bool lit) {
                 if (lit) {
@@ -198,9 +303,12 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
             cachedMax = _maxBrightness;
         }
         int? max = cachedMax ?? ReadMaxBrightness(client);
-        var runtime = ReadRuntime(client, max, out var readError);
+        var runtime = ReadRuntime(client, max, out var cover, out var readError);
         return new DeviceRead(readError, CommitLocked: () => {
-            _runtime = runtime;
+            _runtime = runtime with {
+                CoverStopped = _coverStopped && cover is CoverStatus.Unknown or CoverStatus.Error,
+                CoverCanStop = !_coverCannotStop,
+            };
             if (max is int m) {
                 _maxBrightness = m;
             }
@@ -209,8 +317,7 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Per-field read boundary: an unsupported cover/calibrator property throws; that field falls back to a default rather than failing the whole runtime read. CA1031's log-and-recover boundary applies.")]
-    private static FlatDeviceStateDto ReadRuntime(IFlatDeviceDevice c, int? maxBrightness, out string? readError) {
-        CoverStatus cover;
+    private static FlatDeviceStateDto ReadRuntime(IFlatDeviceDevice c, int? maxBrightness, out CoverStatus cover, out string? readError) {
         readError = null;
         try {
             cover = c.CoverState;
@@ -318,6 +425,9 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "FlatDevice apply (cover/light) failed")]
     private partial void LogApplyFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Emergency stop: the cover refused the stop, and it stands still (#2500)")]
+    private partial void LogStopRefusedAtRest(Exception ex);
 
     // Distinct from LogApplyFailed: the light op is still attempted after the budget expires
     // (best effort), so without this line a jammed cover would look like a clean apply right up

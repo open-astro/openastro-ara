@@ -306,6 +306,8 @@ void main() {
     ('close_dome_shutter', 'DOME SHUTTER DID NOT START TO CLOSE AGAIN'),
     ('read_dome_shutter', 'DOME SHUTTER MAY BE OPEN'),
     ('roof_left_open', 'ROOF STOPPED PART WAY'),
+    ('halt_focuser', 'FOCUSER STOP FAILED'),
+    ('halt_flat_cover', 'FLAT PANEL COVER STOP FAILED'),
   ]) {
     testWidgets('a failed $rung is called out in words, not its wire token', (tester) async {
       await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true);
@@ -1097,6 +1099,28 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('dome stopped, dome shutter still closing'), findsOneWidget);
+    });
+
+    testWidgets('the confirm window and the summary say what happens to the focuser and the cover (#2500)', (
+      tester,
+    ) async {
+      await pumpButton(tester);
+      fake.result = EmergencyStopResult.fromJson(const {
+        'mount_stopped': true,
+        'focuser_stopped': true,
+        'flat_cover_stopped': true,
+        'failed_rungs': <String>[],
+      });
+
+      await activateWithoutPointer(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('stops the focuser and the flat panel cover where they are'), findsOneWidget);
+      await tester.tap(find.text('EMERGENCY STOP'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('focuser stopped, flat panel cover stopped'), findsOneWidget);
+      final pt = AppLocalizationsPtBr();
+      expect(pt.estopConfirmBody, contains('para o focalizador e a tampa do painel de flat onde eles estão'));
     });
 
     testWidgets('a rig without a dome hears nothing of one', (tester) async {

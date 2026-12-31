@@ -163,6 +163,10 @@ public static class RefusalCatalog {
     // #2366 — a command of the dome, or turning "follow the mount" on, with no dome connected.
     public static readonly RefusalCause DomeNotConnected = new("dome-not-connected", 409, "No dome is connected");
 
+    // #2500 — a stop that the driver does not offer (ASCOM: Halt and HaltCover may say NotImplemented).
+    public static readonly RefusalCause FocuserCannotStop = new("focuser-cannot-stop", 409, "This focuser cannot be stopped");
+    public static readonly RefusalCause FlatCoverCannotStop = new("flat-cover-cannot-stop", 409, "This cover cannot be stopped");
+
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
         EndNightInProgress, AnotherPlanRunning, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
@@ -178,5 +182,6 @@ public static class RefusalCatalog {
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
         DomeNotOpen, GuideBinningUnknown, MountFrameUnknown,
         RotatorNotConnected, FlatPanelNotConnected, DomeNotConnected,
+        FocuserCannotStop, FlatCoverCannotStop,
     ];
 }

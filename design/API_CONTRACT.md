@@ -4011,6 +4011,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-31 — A stop for the flat panel's cover, and Emergency Stop for the focuser and the cover (#2500)
+
+**Endpoint(s) or area:** the new `POST /api/v1/equipment/flatdevice/halt` (202), `GET /api/v1/equipment/focuser` (`FocuserCapabilitiesDto`), `GET /api/v1/equipment/flatdevice` (`FlatDeviceStateDto`), `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new event.
+
+**Decision:**
+- `flatdevice/halt` stops the cover where it is (ASCOM `HaltCover`). It waits for no other command. It answers 409 `flat-panel-not-connected`, or 409 `flat-cover-cannot-stop` when the driver has no stop. `focuser/halt` answers 409 `focuser-cannot-stop` in the same case, and it ends a travel calibration too.
+- `runtime.cover_stopped` (bool, default false): a stop left the cover part way. `cover_open` is false then, and the cover is not closed either. It ends when the cover is told to open or close.
+- `runtime.cover_can_stop` and `capabilities.can_halt` (bool, default true): false once the driver has said that it has no stop. ASCOM has no flag for this, so nothing tells it before a stop is tried.
+- `focuser_stopped` and `flat_cover_stopped` (bool, default false) in the result of Emergency Stop: it moved and took the stop.
+- New tokens in `failed_rungs`: `halt_focuser` and `halt_flat_cover`. A device that is not connected, stands still or has no stop is not a failed rung.
+
+**Reasoning:** Emergency Stop and the app had no way to stop a cover, and Emergency Stop sent nothing to a focuser that moved (PORT_PLAYBOOK §35.3 step 4b).
+
+**Compatibility:** additive. An older app ignores the fields and shows an unknown token as `{step} FAILED`; it reads a stopped cover as closed. A newer app on an older rig gets 404 for `flatdevice/halt`, and the message says that the stop failed.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1flatdevice~1halt`; `Services/EmergencyStopService.cs` (`HaltBesideAsync`), `Services/FlatDeviceService.cs`, `Services/FocuserService.cs`; client `lib/state/stop_state.dart`.
+
+**Related:** #2500, #1671, ADR 0011, ADR 0013, ADR 0022, ADR 0025; tests `FocuserAndCoverStopTest`, `failed_stop_test`.
+
+---
+
 ## 2026-12-31 — Emergency Stop and the dome: `dome_stopped`, `dome_shutter_closes` and four failed rungs (#2500)
 
 **Endpoint(s) or area:** `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new route, event or refusal.

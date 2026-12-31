@@ -88,6 +88,11 @@ class _Autofocus with _Commands implements AutofocusApi {
       state: rig.runs ? AutofocusRunStates.running : AutofocusRunStates.failed,
     ),
   );
+  @override
+  Future<AutofocusJob> start() async {
+    await rig.command();
+    return const AutofocusJob(jobId: 'run', state: 'running');
+  }
 }
 
 class _Offsets with _Commands implements FilterOffsetCalibrationApi {
@@ -202,7 +207,8 @@ final _tools = <_Tool>[
     on: (rig) => autofocusApiProvider.overrideWithValue(_Autofocus(rig)),
     error: autofocusLiveProvider.select((s) => s.error),
     check: (c) => c.read(autofocusLiveProvider.notifier).refresh(),
-    command: (c) => c.read(autofocusLiveProvider.notifier).cancel(),
+    // Its Cancel is a Stop: that one leaves a message instead (#2500).
+    command: (c) => c.read(autofocusLiveProvider.notifier).start(),
   ),
   (
     name: 'filter offsets',

@@ -7,6 +7,7 @@ import '../../models/autofocus_run.dart';
 import '../../models/collimation_verdict.dart';
 import '../../models/ws_event.dart';
 import '../equipment/focuser_state.dart';
+import '../stop_state.dart';
 import '../ws/ws_providers.dart';
 
 /// `autofocus.*` WS event tokens (mirror `WsEventCatalog` on the server).
@@ -252,20 +253,12 @@ class AutofocusLiveNotifier extends Notifier<AutofocusLive> {
     }
   }
 
-  /// Cancel the run in progress (whoever started it).
+  /// Cancel the run in progress (whoever started it), as every Stop does: also
+  /// while another request is out, and one that fails leaves its message (#2500).
   Future<void> cancel() async {
-    final api = ref.read(autofocusApiProvider);
-    if (api == null || state.busy) return;
-    state = state.copyWith(busy: true, clearActionError: true);
-    try {
-      await api.cancel();
-      if (!ref.mounted) return;
-      state = state.copyWith(busy: false);
-      await refresh();
-    } catch (e) {
-      if (!ref.mounted) return;
-      state = state.copyWith(busy: false, actionError: e);
-    }
+    state = state.copyWith(clearActionError: true);
+    if (!await ref.read(stopProvider.notifier).autofocus()) return;
+    if (ref.mounted) await refresh();
   }
 
   /// The user says the main telescope is already in focus (manual focus, or a

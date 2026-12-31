@@ -30,6 +30,7 @@ internal interface IFlatDeviceDevice : IDeviceAdapter {
     int MaxBrightness { get; }
     void OpenCover();
     void CloseCover();
+    void HaltCover();
     void CalibratorOn(int brightness);
     void CalibratorOff();
 }
@@ -43,7 +44,7 @@ internal sealed class AlpacaFlatDevice(AlpacaCoverCalibrator client) : IFlatDevi
 
     public void Connect() => AlpacaConnect.Connect(client);
     public bool Connected => client.Connected;
-    public void Stop() { } // a cover has no halt on this path: the teardown only disconnects
+    public void Stop() { } // the teardown only disconnects: a cover that moves finishes
     public void Disconnect() => client.Connected = false;
     public void Dispose() => client.Dispose();
     public CoverStatus CoverState => client.CoverState;
@@ -52,6 +53,7 @@ internal sealed class AlpacaFlatDevice(AlpacaCoverCalibrator client) : IFlatDevi
     public int MaxBrightness => client.MaxBrightness;
     public void OpenCover() => client.OpenCover();
     public void CloseCover() => client.CloseCover();
+    public void HaltCover() => client.HaltCover();
     public void CalibratorOn(int brightness) => client.CalibratorOn(brightness);
     public void CalibratorOff() => client.CalibratorOff();
 }

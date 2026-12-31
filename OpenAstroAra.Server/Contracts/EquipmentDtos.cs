@@ -385,12 +385,14 @@ public sealed record FocuserDto(
     bool WaitingForDevice = false);
 
 /// <summary><c>CanSetZero</c> / <c>CanCalibrate</c>: the driver lists the SetZero action (an absolute focuser
-/// only), or Calibrate with CalibrationStatus (it runs to both stops to find its travel).</summary>
+/// only), or Calibrate with CalibrationStatus (it runs to both stops to find its travel).
+/// <c>CanHalt</c> (#2500): false once the driver has said that it has no stop; nothing tells it before one is tried.</summary>
 public sealed record FocuserCapabilitiesDto(
     int MinPosition, int MaxPosition,
     double StepSizeUm,
     bool CanTempComp, bool AbsoluteFocuser,
-    bool CanSetZero = false, bool CanCalibrate = false);
+    bool CanSetZero = false, bool CanCalibrate = false,
+    bool CanHalt = true);
 
 public sealed record FocuserStateDto(
     string State,    // "idle" | "moving" | "settled" | "backlash_compensating" | "error"
@@ -583,7 +585,13 @@ public sealed record FlatDeviceStateDto(
     /// <summary><c>CalibratorStatus.NotReady</c> — the light is warming up or changing level
     /// (EL panels take a moment to reach the commanded brightness). Not yet on, but on its
     /// way: the client waits rather than reporting the command as failed.</summary>
-    bool LightWarming = false);
+    bool LightWarming = false,
+    /// <summary>#2500 — a stop left the cover part way: it is neither open nor closed, until it is told to
+    /// open or close again.</summary>
+    bool CoverStopped = false,
+    /// <summary>#2500 — false once the driver has said that this cover cannot be stopped; nothing tells it
+    /// before a stop is tried.</summary>
+    bool CoverCanStop = true);
 
 public sealed record FlatPanelRequestDto(
     bool? OpenCover = null,

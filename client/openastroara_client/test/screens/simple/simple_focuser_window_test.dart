@@ -57,8 +57,14 @@ class _Focuser extends FocuserNotifier {
   }
 
   @override
-  Future<bool> calibrate({bool abort = false}) async {
-    actions.add(abort ? 'calibrate/abort' : 'calibrate');
+  Future<bool> calibrate() async {
+    actions.add('calibrate');
+    return _answer();
+  }
+
+  @override
+  Future<bool> halt() async {
+    actions.add('halt');
     return _answer();
   }
 }
@@ -264,6 +270,46 @@ void main() {
   );
 
   testWidgets(
+    'Stop shows while the focuser moves or finds its travel, and nothing in the window shifts',
+    (tester) async {
+      final f = await _pump(
+        tester,
+        _withActions(_wire(), calibrate: true, calibration: 'not_calibrated'),
+      );
+      final stop = find.byKey(const Key('simple-focuser-stop'));
+      Rect autofocus() =>
+          tester.getRect(find.byKey(const Key('simple-focuser-autofocus')));
+      final before = autofocus();
+      expect(stop.hitTestable(), findsNothing);
+      for (final (state, calibration, shows) in [
+        ('moving', 'not_calibrated', true),
+        ('backlash_compensating', 'not_calibrated', true),
+        ('idle', 'calibrating', true),
+        ('idle', 'calibrated', false),
+      ]) {
+        f.state = AsyncData(
+          FocuserStatus.fromJson(
+            _withActions(
+              _wire(runtime: state),
+              calibrate: true,
+              calibration: calibration,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(
+          stop.hitTestable(),
+          shows ? findsOneWidget : findsNothing,
+          reason: '$state $calibration',
+        );
+        expect(autofocus(), before);
+        if (shows) await tester.tap(stop);
+      }
+      expect(f.actions, ['halt', 'halt', 'halt']);
+    },
+  );
+
+  testWidgets(
     'Settings: Calibrate travel starts it, and while it runs Stop ends it and Set zero waits',
     (tester) async {
       final f = await _pump(
@@ -308,7 +354,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('simple-focuser-calibrate-stop')));
       await tester.pump();
-      expect(f.actions, ['calibrate', 'calibrate/abort']);
+      expect(f.actions, ['calibrate', 'halt']);
     },
   );
 
@@ -337,7 +383,7 @@ void main() {
           () => tap(find.byKey(const Key('simple-focuser-calibrate'))),
         ),
         (
-          'calibrate/abort',
+          'halt',
           'calibrating',
           () => tap(find.byKey(const Key('simple-focuser-calibrate-stop'))),
         ),
