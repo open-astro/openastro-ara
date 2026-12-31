@@ -877,7 +877,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String deviceKeepSharpHint(String temp, String hfr, String hours) {
-    return 'Refocus after a filter change, when the temperature changes by $temp, when stars grow $hfr %, or every $hours h.';
+    return 'Refocus when the temperature changes by $temp, when stars grow $hfr %, or every $hours h.';
   }
 
   @override
@@ -915,7 +915,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceAfFilterHint =>
-      'Luminance is brightest, so autofocus finishes fastest.';
+      'Ara measures focus offsets against this filter. Autofocus does not switch to it.';
 
   @override
   String get devicePosition => 'Position';
@@ -10599,6 +10599,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
+
+  @override
+  String get settingInsteadFilterChange =>
+      'In a plan, the three triggers below refocus.';
 
   @override
   String get settingInsteadFocusFailure =>

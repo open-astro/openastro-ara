@@ -18,6 +18,7 @@ void main() {
       'session.notifications.on_autofocus_failed',
       'session.notifications.on_plate_solve_failed',
       'img.autofocus.method',
+      'img.autofocus.run_after_filter_change',
       'img.autofocus.abort_sequence_on_af_failure',
       'session.filenames.date_separator',
     ]) {
@@ -88,6 +89,21 @@ void main() {
     expect(helpPtBr[key]!.body, contains('pode girar a cúpula em seguida'));
     expect(_description('eq.dome.auto_connect'), contains('can then turn the dome'));
     expect(_description('eq.mount.auto_connect'), contains('your site and the time'));
+  });
+
+  test('help and search say that autofocus does not switch to the AF filter', () {
+    final help = helpRegistry['img.autofocus.filter']!.body;
+    expect(help, contains('focus offsets'));
+    expect(help, contains('does not switch to it'));
+    expect(helpPtBr['img.autofocus.filter']!.body, contains('não troca para ele'));
+    expect(_description('img.autofocus.af_filter'), contains('does not switch to it'));
+  });
+
+  test('search ties Keep focus sharp to the triggers that a plan has', () {
+    for (final id in ['img.autofocus.during_plans', 'img.autofocus.keep_focus_sharp']) {
+      expect(_description(id), contains('three refocus triggers'), reason: id);
+      expect(_description(id), isNot(contains('filter change')), reason: id);
+    }
   });
 
   test('search finds When something breaks by critical, pause and abort', () {

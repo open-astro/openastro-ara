@@ -1563,7 +1563,7 @@ abstract class AppLocalizations {
   /// Focuser window: what the picked Keep focus sharp preset does
   ///
   /// In en, this message translates to:
-  /// **'Refocus after a filter change, when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.'**
+  /// **'Refocus when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.'**
   String deviceKeepSharpHint(String temp, String hfr, String hours);
 
   /// Focuser window: under Keep focus sharp when the triggers match no preset
@@ -1608,7 +1608,7 @@ abstract class AppLocalizations {
   /// **'the stored first-sweep step'**
   String get autofocusStepSourceDefault;
 
-  /// Autofocus settings, under a trigger: the Keep focus sharp preset these four triggers currently match
+  /// Autofocus settings, under a trigger: the Keep focus sharp preset these three triggers currently match
   ///
   /// In en, this message translates to:
   /// **'Keep focus sharp: {preset}'**
@@ -1623,7 +1623,7 @@ abstract class AppLocalizations {
   /// Focuser window: under the AF filter chips
   ///
   /// In en, this message translates to:
-  /// **'Luminance is brightest, so autofocus finishes fastest.'**
+  /// **'Ara measures focus offsets against this filter. Autofocus does not switch to it.'**
   String get deviceAfFilterHint;
 
   /// Focuser window row: the focuser's position in steps
@@ -17186,6 +17186,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara picks the curve itself.'**
   String get settingInsteadFocusMethod;
+
+  /// Settings > Imaging > Autofocus, Triggers, After filter change: after settingNotActedOn. The three triggers are temperature, HFR drift and hours
+  ///
+  /// In en, this message translates to:
+  /// **'In a plan, the three triggers below refocus.'**
+  String get settingInsteadFilterChange;
 
   /// Settings > Imaging > Autofocus, Abort sequence if AF fails: after settingNotActedOn
   ///

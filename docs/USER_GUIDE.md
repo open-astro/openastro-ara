@@ -1141,9 +1141,15 @@ keeps what it holds.
 - **Sequence complete**, **Autofocus failed** and **Plate solve failed** (Your night → Notifications): these
   switches send no message.
 - **Method** (Imaging → Autofocus): Ara picks the curve itself.
+- **After filter change** (Imaging → Autofocus): in a plan, the triggers for temperature, HFR drift and hours
+  refocus, and **Keep focus sharp** sets those three. In the plan editor, the **Autofocus After Filter Change**
+  trigger does work: add it to a plan of your own.
 - **Abort sequence if AF fails** (Imaging → Autofocus): when autofocus fails again and again, Ara pauses the
   plan and waits for you.
 - **Date separator** (Your night → Files & headers): the file name template decides where the date goes.
+
+**Filter for AF** (**AF filter** in Simple Mode) is the filter that Ara measures focus offsets against. Autofocus
+does not switch to it: it focuses through the filter that is in place.
 
 To report a bug, open Settings → **Logs & bug report** (Settings → Rig → **Logs & bug report** in Simple Mode).
 **Prepare & download** makes a ZIP file with the logs and your profile. Your private details stay out unless you choose

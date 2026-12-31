@@ -82,6 +82,14 @@ const _stored = <_Stored>[
   ),
   (
     panel: ImagingAutofocusPanel(),
+    label: 'After filter change',
+    section: 'autofocus',
+    field: 'run_after_filter_change',
+    value: false,
+    instead: 'three triggers below',
+  ),
+  (
+    panel: ImagingAutofocusPanel(),
     label: 'Abort sequence if AF fails',
     section: 'autofocus',
     field: 'abort_sequence_on_af_failure',
@@ -286,7 +294,7 @@ void main() {
       const rows = [
         (SafetyPoliciesPanel(), 1),
         (SessionNotificationsPanel(), 3),
-        (ImagingAutofocusPanel(), 2),
+        (ImagingAutofocusPanel(), 3),
         (SessionFilenamesPanel(), 1),
         (DiagnosticsModePanel(), 2),
       ];

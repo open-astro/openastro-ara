@@ -1138,7 +1138,7 @@
   "@deviceKeepSharpCustom": {
     "description": "Focuser window, Keep focus sharp: the refocus triggers were changed in Advanced Mode and match no preset (shown picked, cannot be tapped)"
   },
-  "deviceKeepSharpHint": "Refocus after a filter change, when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.",
+  "deviceKeepSharpHint": "Refocus when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.",
   "@deviceKeepSharpHint": {
     "description": "Focuser window: what the picked Keep focus sharp preset does",
     "placeholders": {
@@ -1173,14 +1173,14 @@
   "@autofocusStepSourceDefault": {"description": "Where the derived autofocus step size comes from: no sweep yet and no focuser step size"},
   "autofocusTriggerSetBy": "Keep focus sharp: {preset}",
   "@autofocusTriggerSetBy": {
-    "description": "Autofocus settings, under a trigger: the Keep focus sharp preset these four triggers currently match",
+    "description": "Autofocus settings, under a trigger: the Keep focus sharp preset these three triggers currently match",
     "placeholders": {"preset": {"type": "String", "example": "Normal"}}
   },
   "deviceAfFilter": "AF filter",
   "@deviceAfFilter": {
     "description": "Focuser window row: the filter autofocus runs through, one chip per filter in the wheel"
   },
-  "deviceAfFilterHint": "Luminance is brightest, so autofocus finishes fastest.",
+  "deviceAfFilterHint": "Ara measures focus offsets against this filter. Autofocus does not switch to it.",
   "@deviceAfFilterHint": {
     "description": "Focuser window: under the AF filter chips"
   },
@@ -12496,6 +12496,8 @@
   "@settingInsteadNoMessage": {"description": "Settings > Your night > Notifications, Sequence complete, Autofocus failed and Plate solve failed: after settingNotActedOn"},
   "settingInsteadFocusMethod": "Ara picks the curve itself.",
   "@settingInsteadFocusMethod": {"description": "Settings > Imaging > Autofocus, Method: after settingNotActedOn"},
+  "settingInsteadFilterChange": "In a plan, the three triggers below refocus.",
+  "@settingInsteadFilterChange": {"description": "Settings > Imaging > Autofocus, Triggers, After filter change: after settingNotActedOn. The three triggers are temperature, HFR drift and hours"},
   "settingInsteadFocusFailure": "When autofocus fails again and again, Ara pauses the plan and waits for you.",
   "@settingInsteadFocusFailure": {"description": "Settings > Imaging > Autofocus, Abort sequence if AF fails: after settingNotActedOn"},
   "settingInsteadDateSeparator": "The file name template decides where the date goes.",

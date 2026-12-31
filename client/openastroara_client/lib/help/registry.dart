@@ -1876,9 +1876,9 @@ const Map<String, Help> helpRegistry = {
     key: 'img.autofocus.filter',
     title: 'Filter for AF',
     body:
-        'Which filter to autofocus through. Focusing through a bright broadband filter (typically L) is faster and more '
-        'reliable than through narrowband, and per-filter focus offsets then adjust for the others. '
-        'Leave empty to focus through whatever filter is currently in place.',
+        'The reference filter when Ara measures the focus offsets of your filters: the others are measured against it. '
+        'A bright broadband filter (typically L) is a good choice. When it is empty, Ara takes the filter named L or Lum. '
+        'Autofocus does not switch to it: it focuses through the filter that is in place.',
   ),
 
   // ── Imaging defaults additions (imaging.defaults) ───────────────────────

@@ -877,7 +877,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String deviceKeepSharpHint(String temp, String hfr, String hours) {
-    return 'Refocus after a filter change, when the temperature changes by $temp, when stars grow $hfr %, or every $hours h.';
+    return 'Refocus when the temperature changes by $temp, when stars grow $hfr %, or every $hours h.';
   }
 
   @override
@@ -915,7 +915,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get deviceAfFilterHint =>
-      'Luminance is brightest, so autofocus finishes fastest.';
+      'Ara measures focus offsets against this filter. Autofocus does not switch to it.';
 
   @override
   String get devicePosition => 'Position';
@@ -10601,6 +10601,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
 
   @override
+  String get settingInsteadFilterChange =>
+      'In a plan, the three triggers below refocus.';
+
+  @override
   String get settingInsteadFocusFailure =>
       'When autofocus fails again and again, Ara pauses the plan and waits for you.';
 
@@ -16093,7 +16097,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String deviceKeepSharpHint(String temp, String hfr, String hours) {
-    return 'Refocar após trocar de filtro, quando a temperatura varia $temp, quando as estrelas crescem $hfr % ou a cada $hours h.';
+    return 'Refocar quando a temperatura varia $temp, quando as estrelas crescem $hfr % ou a cada $hours h.';
   }
 
   @override
@@ -16132,7 +16136,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceAfFilterHint =>
-      'A luminância é a mais brilhante, então o autofoco termina mais rápido.';
+      'O Ara mede os offsets de foco em relação a este filtro. O autofoco não troca para ele.';
 
   @override
   String get devicePosition => 'Posição';
@@ -25916,6 +25920,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get settingInsteadFocusMethod => 'O Ara escolhe a curva sozinho.';
+
+  @override
+  String get settingInsteadFilterChange =>
+      'Em um plano, os três gatilhos abaixo refocam.';
 
   @override
   String get settingInsteadFocusFailure =>

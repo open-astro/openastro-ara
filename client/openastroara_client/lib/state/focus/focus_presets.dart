@@ -1,7 +1,9 @@
 import '../settings/autofocus_settings_state.dart';
 
-/// #1544 — "Keep focus sharp": one pick that sets all four of the profile's
-/// autofocus triggers (filter change, temperature, HFR drift, every N hours).
+/// #1544 — "Keep focus sharp": one pick that sets the three autofocus triggers
+/// that a plan gets from the profile (temperature, HFR drift, every N hours).
+/// The profile also stores "after filter change", which no plan reads (#2466):
+/// it is not looked at here, and keeps its value.
 /// [custom] is what the profile shows when its triggers match no preset; it is
 /// never applied.
 enum KeepFocusSharp {
@@ -25,22 +27,20 @@ enum KeepFocusSharp {
   static const KeepFocusSharp onDefault = normal;
 }
 
-/// Autofocus during plans is on while any of the four triggers can fire. Off
+/// Autofocus during plans is on while any of the three triggers can fire. Off
 /// means plans never refocus by themselves (the Autofocus button still works).
 bool autofocusDuringPlans(AutofocusSettings s) =>
-    s.runAfterFilterChange ||
     s.triggerTempDeltaC > 0 ||
     s.triggerHfrDriftPct > 0 ||
     s.everyNHours > 0;
 
-/// The preset the four triggers match, [KeepFocusSharp.custom] when they
+/// The preset the three triggers match, [KeepFocusSharp.custom] when they
 /// match none, and null while autofocus during plans is off.
 KeepFocusSharp? keepFocusSharpOf(AutofocusSettings s) {
   if (!autofocusDuringPlans(s)) return null;
   for (final p in KeepFocusSharp.values) {
     if (p == KeepFocusSharp.custom) continue;
-    if (s.runAfterFilterChange &&
-        s.triggerTempDeltaC == p.tempC &&
+    if (s.triggerTempDeltaC == p.tempC &&
         s.triggerHfrDriftPct == p.hfrPct &&
         s.everyNHours == p.hours) {
       return p;
@@ -49,12 +49,11 @@ KeepFocusSharp? keepFocusSharpOf(AutofocusSettings s) {
   return KeepFocusSharp.custom;
 }
 
-/// [s] with all four triggers set to [p] (a no-op for [KeepFocusSharp.custom]).
+/// [s] with all three triggers set to [p] (a no-op for [KeepFocusSharp.custom]).
 AutofocusSettings withKeepFocusSharp(AutofocusSettings s, KeepFocusSharp p) =>
     p == KeepFocusSharp.custom
     ? s
     : s.copyWith(
-        runAfterFilterChange: true,
         triggerTempDeltaC: p.tempC,
         triggerHfrDriftPct: p.hfrPct,
         everyNHours: p.hours,
@@ -72,7 +71,6 @@ AutofocusSettings withAutofocusDuringPlans(AutofocusSettings s, bool on) {
 /// [s] with every trigger off.
 AutofocusSettings withAutofocusDuringPlansOff(AutofocusSettings s) =>
     s.copyWith(
-      runAfterFilterChange: false,
       triggerTempDeltaC: 0,
       triggerHfrDriftPct: 0,
       everyNHours: 0,

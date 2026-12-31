@@ -2393,7 +2393,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
 
   /// #1544 — the Simple tier of focus: whether plans refocus by themselves,
   /// how sharp to keep focus, and the filter autofocus runs through. The
-  /// profile's four triggers, the exposure, binning and step size stay in
+  /// profile's three triggers, the exposure, binning and step size stay in
   /// Advanced Mode's Settings.
   List<Widget> _autofocusSettings() {
     final l10n = context.l10n;

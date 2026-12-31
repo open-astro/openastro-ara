@@ -157,7 +157,7 @@ class _ImagingAutofocusPanelState extends ConsumerState<ImagingAutofocusPanel>
         else ...[
           ?sectionConflict(),
           // Simple tier: what Simple Mode's Focuser window offers, kept in step
-          // with it (same four triggers, same profile).
+          // with it (same three triggers, same profile).
           ...section(null, {
             'img.autofocus.during_plans': SettingsSwitchRow(
               label: l10n.deviceAutofocusDuringPlans,
@@ -284,9 +284,9 @@ class _ImagingAutofocusPanelState extends ConsumerState<ImagingAutofocusPanel>
           ...section('Triggers', {
             'img.autofocus.run_after_filter_change': SettingsSwitchRow(
               label: 'After filter change',
-              hint: setBy,
+              hint: l10n.settingNotActedOn(l10n.settingInsteadFilterChange),
               value: s.runAfterFilterChange,
-              onChanged: n.setRunAfterFilterChange,
+              onChanged: null,
             ),
             'img.autofocus.trigger_temp_delta_c': EditableNumberRow(
               label: 'After temp delta (°C)',

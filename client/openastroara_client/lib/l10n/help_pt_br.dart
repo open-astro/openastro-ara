@@ -594,9 +594,9 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   'img.autofocus.filter': const HelpWords(
     title: 'Filtro do foco automático',
     body:
-        'Com qual filtro fazer o foco automático. Focar com um filtro claro de banda larga (em geral o L) é mais '
-        'rápido e confiável do que em banda estreita, e os offsets de foco de cada filtro corrigem os outros. '
-        'Deixe vazio para focar com o filtro que estiver colocado.',
+        'O filtro de referência quando o Ara mede os offsets de foco dos seus filtros: os outros são medidos em '
+        'relação a ele. Um filtro claro de banda larga (em geral o L) é uma boa escolha. Quando está vazio, o Ara usa '
+        'o filtro chamado L ou Lum. O foco automático não troca para ele: ele foca com o filtro que está colocado.',
   ),
   'img.autofocus.exposure': const HelpWords(
     title: 'Exposição do foco automático',

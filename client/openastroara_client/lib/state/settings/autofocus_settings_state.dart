@@ -184,12 +184,12 @@ class AutofocusSettingsNotifier extends SelfLoadingSection<AutofocusSettings> {
   void setTelescopeType(TelescopeType v) =>
       edit((c) => c.copyWith(telescopeType: v));
 
-  /// #1544 — Simple Mode's "Keep focus sharp": all four triggers at once.
+  /// #1544 — Simple Mode's "Keep focus sharp": all three triggers at once.
   void applyKeepFocusSharp(KeepFocusSharp p) =>
       edit((c) => withKeepFocusSharp(c, p));
 
   /// #1544 — Simple Mode's "Autofocus during plans". On from off applies the
-  /// Normal preset (today's defaults); off clears all four triggers.
+  /// Normal preset (today's defaults); off clears all three triggers.
   void setAutofocusDuringPlans(bool on) =>
       edit((c) => withAutofocusDuringPlans(c, on));
 

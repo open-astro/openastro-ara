@@ -2891,13 +2891,13 @@ const List<Setting> settingsRegistry = [
     defaultValue: null,
     profilePath: 'autofocus.binning',
   ),
-  // #1544 — the Simple tier's two views over the four triggers below; no
+  // #1544 — the Simple tier's two views over three of the triggers below; no
   // profile field of their own.
   Setting(
     id: 'img.autofocus.during_plans',
     tier: SettingTier.simple,
     label: 'Autofocus during plans',
-    description: 'Whether a running plan refocuses by itself. Off clears all four refocus triggers, so plans never refocus on their own (the Autofocus button still works); on again applies Keep focus sharp Normal.',
+    description: 'Whether a running plan refocuses by itself. Off clears the three refocus triggers, so plans never refocus on their own (the Autofocus button still works); on again applies Keep focus sharp Normal.',
     keywords: ['autofocus', 'refocus', 'plan', 'automatic', 'off', 'focus'],
     path: ['Settings', 'Imaging', 'Autofocus'],
     type: SettingType.bool(),
@@ -2907,7 +2907,7 @@ const List<Setting> settingsRegistry = [
     id: 'img.autofocus.keep_focus_sharp',
     tier: SettingTier.simple,
     label: 'Keep focus sharp',
-    description: 'How readily a plan refocuses: Relaxed, Normal or Tight, each setting all four refocus triggers (filter change, temperature change, HFR drift, every N hours). Custom shows when the triggers match no preset; picking a preset overwrites them.',
+    description: 'How readily a plan refocuses: Relaxed, Normal or Tight, each setting the three refocus triggers (temperature change, HFR drift, every N hours). Custom shows when the triggers match no preset; picking a preset overwrites them.',
     keywords: [
       'keep focus sharp',
       'preset',
@@ -2925,7 +2925,7 @@ const List<Setting> settingsRegistry = [
     id: 'img.autofocus.af_filter',
     tier: SettingTier.simple,
     label: 'AF filter',
-    description: 'Which filter to use during AF runs. L (luminance) is typical for mono setups — brightest signal, fastest convergence.',
+    description: 'The filter that Ara measures focus offsets against. Autofocus does not switch to it: it uses the filter that is in place.',
     keywords: ['filter', 'af', 'luminance', 'l', 'focus'],
     path: ['Settings', 'Imaging', 'Autofocus'],
     type: SettingType.string(),
@@ -2935,9 +2935,8 @@ const List<Setting> settingsRegistry = [
   Setting(
     id: 'img.autofocus.run_after_filter_change',
     tier: SettingTier.advanced,
-    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all four triggers)',
     label: 'Run AF after filter change',
-    description: 'Trigger an AF run automatically when the sequence changes filters. Compensates for filter-thickness focus offsets.',
+    description: 'Ara does not act on this yet. In a plan, the triggers for temperature, HFR drift and hours refocus.',
     keywords: ['filter change', 'trigger', 'auto', 'offset', 'focus'],
     path: ['Settings', 'Imaging', 'Autofocus'],
     type: SettingType.bool(),
@@ -2947,7 +2946,7 @@ const List<Setting> settingsRegistry = [
   Setting(
     id: 'img.autofocus.trigger_temp_delta_c',
     tier: SettingTier.advanced,
-    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all four triggers)',
+    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all three triggers)',
     label: 'Trigger temp delta (°C)',
     description: 'Run AF when the focuser temperature has drifted by this many °C since the last run. Compensates for thermal expansion of the focuser tube.',
     keywords: ['temperature', 'delta', 'trigger', 'thermal', 'drift', 'focus'],
@@ -2959,7 +2958,7 @@ const List<Setting> settingsRegistry = [
   Setting(
     id: 'img.autofocus.trigger_hfr_drift_pct',
     tier: SettingTier.advanced,
-    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all four triggers)',
+    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all three triggers)',
     label: 'Trigger HFR drift threshold (%)',
     description: 'Run AF when the median HFR of recent frames has worsened by this percentage. Catches focus drift between scheduled AF runs.',
     keywords: ['hfr', 'drift', 'trigger', 'percent', 'focus', 'quality'],
@@ -2971,7 +2970,7 @@ const List<Setting> settingsRegistry = [
   Setting(
     id: 'img.autofocus.every_n_hours',
     tier: SettingTier.advanced,
-    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all four triggers)',
+    derivedBy: 'Keep focus sharp preset in Simple Mode (sets all three triggers)',
     label: 'Every N hours (0 = off)',
     description: 'Force an AF run every N hours regardless of temp/HFR triggers. 0 disables the time-based trigger.',
     keywords: ['hours', 'interval', 'periodic', 'time', 'trigger', 'focus'],
