@@ -144,7 +144,8 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
 - **Mount** — slew/park/tracking controls plus a big Stop. Ara's meridian-flip handling is on the
   Sequencer side (see §7). **Pointing → Check** takes a short photo, solves it and says how far the
   telescope is from where the last GoTo aimed. It moves nothing. **Center** then slews and solves
-  until the target is in the middle, and **Sync** tells the mount where it points. Sync shows only
+  until the target is in the middle. Guiding that was on stops first, and starts again when the target is centered; after a
+  Center that failed, or that you stopped, start it yourself. **Sync** tells the mount where it points. Sync shows only
   while no plan runs, the guider does not guide and the mount is still; moving the mount drops the
   answer. Simple Mode has the same under Settings → Mount.
 - **Guider** — Ara drives a separate guiding daemon (openastro-guider, a PHD2 fork) over its own
@@ -263,8 +264,9 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   count as a turn. Ara needs a centering or a **Rotate camera** picture to see a turn. It may calibrate once more when it
   cannot know how the camera stood at the calibration: the first time it sees the camera's angle, or when you put the
   camera on at another angle than last night.
-  Guiding that was on stops while you turn the camera. It starts again before the next light frame, also after a Skip, or
-  after Pause and Resume. It stays off after a Stop.
+  Guiding that was on stops before each move of the mount to a target: a GoTo of the plan with or without centering, the
+  centering again after a drift, and the one after **Resume**. It stays off while you turn the camera. It starts again
+  before the next light frame, also after a Skip, or after Pause and Resume. It stays off after a Stop.
   A frame left at 0° does not ask, except for a mosaic: the target is then imaged at any camera angle.
   Plan (in Standard: the Run window) says before the start which targets need the camera turned.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,
