@@ -174,6 +174,7 @@ public partial class Program {
             opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<DiagnosticHealth>(policy));
             opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<DiagnosticsMode>(policy));
             opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<FilterKind>(policy));
+            opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<SafetyVerdictState>(policy));
             opts.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
         });
 
@@ -469,7 +470,8 @@ public partial class Program {
         builder.Services.AddSingleton(sp => new FilterFocusOffset(
             () => sp.GetService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
             sp.GetRequiredService<IProfileStore>(),
-            sp.GetRequiredService<ILogger<FilterFocusOffset>>()));
+            sp.GetRequiredService<ILogger<FilterFocusOffset>>(),
+            () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0));
         builder.Services.AddSingleton<FilterWheelService>();
         // #1298 — the router fronts the Alpaca wheel and the driverless manual wheel (registered
         // below, once the profile dir is known); it is THE IFilterWheelService and mediator.
@@ -1004,7 +1006,8 @@ public partial class Program {
                 notifications: sp.GetRequiredService<INotificationService>(),
                 travelRange: ct => AutofocusSweepService.FocuserTravelAsync(sp.GetRequiredService<IFocuserService>(), ct),
                 tracker: sp.GetRequiredService<AutofocusRunTracker>(),
-                focuserStepUm: ct => AutofocusSweepService.FocuserStepUmAsync(sp.GetRequiredService<IFocuserService>(), ct)));
+                focuserStepUm: ct => AutofocusSweepService.FocuserStepUmAsync(sp.GetRequiredService<IFocuserService>(), ct),
+                emergencyStops: () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0));
         // #1264 — the unguided tracking probe (ladder of analysis frames → eccentricity/FWHM → ceiling →
         // tracking_calibration) and the latest-frame-quality feed the exposure guard reads.
         builder.Services.AddSingleton<FrameQualityFeed>(sp =>
@@ -1231,7 +1234,8 @@ public partial class Program {
                 () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
                 () => sp.GetService<EndNightService>()?.IsRunning == true || sp.GetService<UnattendedShutdownService>()?.IsShuttingDown == true,
                 // A plan the weather paused waits for a device that was lost meanwhile too (Func<>: registered later in this file).
-                () => sp.GetService<FaultReactionService>()));
+                () => sp.GetService<FaultReactionService>(),
+                sp.GetService<IEquipmentSelectionStore>()));
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());
@@ -1301,7 +1305,8 @@ public partial class Program {
                 sp.GetService<RigOccupancy>(),
                 () => sp.GetService<DomeFollower>(),
                 sp.GetService<IPolarAlignerService>(),
-                sp.GetService<IDomePort>()));
+                sp.GetService<IDomePort>(),
+                sp.GetService<IFocuserService>()));
 
         // §29 — background disk-space monitor: warns (diagnostic + OnDiskSpaceLow notification) when the image
         // save volume runs low so an unattended session doesn't silently die on a full disk. Warn-only.
@@ -1508,7 +1513,8 @@ public partial class Program {
                 defaultExposure: () => sp.GetRequiredService<IProfileStore>().GetAutofocusSettings().ExposureSeconds));
         // #1675 — the per-filter focus offset calibration (POST /equipment/filterwheel/offsets/calibrate): a
         // background job of autofocus runs, refused while another focus routine or a plan runs.
-        builder.Services.AddSingleton<FilterOffsetCalibrationService>();
+        builder.Services.AddSingleton(sp => ActivatorUtilities.CreateInstance<FilterOffsetCalibrationService>(sp,
+            (Func<long>)(() => sp.GetService<EmergencyStopService>()?.StopCount ?? 0)));
         builder.Services.AddSingleton<SequenceBodyDeserializer>();
 
         overrideServices?.Invoke(builder.Services);
@@ -1588,6 +1594,7 @@ public partial class Program {
         app.MapFaultsEndpoints(); // §42.5 — persisted fault history
         app.MapPreflightEndpoints(); // §58.14 — pre-sleep checklist
         app.MapEndNightEndpoints(); // #1901 — End Night
+        app.MapSafetyEndpoints(); // #2467 — the safety verdict
         app.MapPlanningEndpoints(); // #1140 P2 — sky-model calibration store
 
         // Phase 9 endpoint groups (501 stubs except /api/v1/ws/catalog which is

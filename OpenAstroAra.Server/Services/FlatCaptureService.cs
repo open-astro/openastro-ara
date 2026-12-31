@@ -109,7 +109,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
         if (startBrightness is int sb && maxBrightness > 0) {
             startBrightness = Math.Clamp(sb, 1, maxBrightness);
         }
-        var closeCover = device?.Runtime is { HasCover: true, CoverOpen: true };
+        var closeCover = device?.Runtime is { HasCover: true } and ({ CoverOpen: true } or { CoverStopped: true });
         var panelLit = await TryLightPanelAsync(startBrightness ?? 0, closeCover, token).ConfigureAwait(false);
         try {
             var fullScale = _frames.MaxAdu is > 255 and <= ushort.MaxValue ? _frames.MaxAdu : ushort.MaxValue;
@@ -370,7 +370,7 @@ public sealed partial class FlatCaptureService : IFlatCaptureExecutor {
                 LogNoCoverToClose();
                 return false;
             }
-            if (!runtime.CoverOpen && !runtime.LightOn) {
+            if (!runtime.CoverOpen && !runtime.CoverStopped && !runtime.LightOn) {
                 return true;
             }
             _ = await _flatDevice.ApplyFlatPanelAsync(

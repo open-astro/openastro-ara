@@ -289,8 +289,15 @@ public interface IFocuserService {
     /// <summary>Move the focuser. Refused (ADR 0022) as <c>focuser-not-connected</c> when not connected, as every
     /// focuser command below is.</summary>
     Task<OperationAcceptedDto> MoveAsync(FocuserMoveRequestDto request, string? idempotencyKey, CancellationToken ct);
-    /// <summary>#1542: stop a focuser move now, the same panic-stop shape as the rotator.</summary>
+    /// <summary>#1542: stop a focuser move now, the same panic-stop shape as the rotator, and a run of the driver's
+    /// travel calibration. A move that has not reached the driver yet is not sent any more. Refused (ADR 0022) as
+    /// <c>focuser-cannot-stop</c> when the driver has no stop.</summary>
     Task<OperationAcceptedDto> HaltAsync(string? idempotencyKey, CancellationToken ct);
+
+    /// <summary>#2500 — the focuser's step of Emergency Stop: the same stop. True: it moved and took the stop. False: it
+    /// stands still, is not connected or its driver has no stop. Throws when it may still move. Blocks until the driver
+    /// has answered.</summary>
+    bool StopForEmergency();
 
     /// <summary>Make where the focuser is now 0; it doesn't move. Throws InvalidOperationException (→ 409)
     /// when moving or calibrating, or when the driver offers no SetZero.</summary>
@@ -402,6 +409,11 @@ public interface ISwitchService {
 
 public interface IObservingConditionsService {
     Task<ObservingConditionsDto?> GetAsync(CancellationToken ct);
+
+    /// <summary>The station said at the last read that it does not have this sensor (its Alpaca name). False for one that
+    /// fails, and before the first read: GetAsync gives no number for those either.</summary>
+    bool Lacks(string sensor);
+
     Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct);
 
@@ -440,6 +452,15 @@ public interface IFlatDeviceService {
     /// <summary>Change the cover, the light or the brightness. Refused (ADR 0022) as <c>flat-panel-not-connected</c> when
     /// not connected.</summary>
     Task<OperationAcceptedDto> ApplyFlatPanelAsync(FlatPanelRequestDto request, string? idempotencyKey, CancellationToken ct);
+    /// <summary>#2500 — stop the cover where it is (ASCOM <c>HaltCover</c>). Awaited, so the 202 means that the stop reached
+    /// the driver. A cover command that has not reached the driver yet is not sent any more, and a light that waited for
+    /// the cover stays off. Refused (ADR 0022) as <c>flat-panel-not-connected</c>, or as <c>flat-cover-cannot-stop</c>
+    /// when the driver has no stop.</summary>
+    Task<OperationAcceptedDto> HaltCoverAsync(string? idempotencyKey, CancellationToken ct);
+    /// <summary>#2500 — the cover's step of Emergency Stop: the same stop, for a cover that does not stand open or closed.
+    /// True: it took the stop. False: it stands still, there is none, it is not connected or cannot be stopped. Throws when
+    /// it may still move. Blocks until the driver has answered.</summary>
+    bool StopCoverForEmergency();
 }
 
 public interface IGuiderService {

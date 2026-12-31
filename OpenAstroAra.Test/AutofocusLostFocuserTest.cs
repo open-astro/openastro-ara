@@ -112,7 +112,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static AutofocusSweepService Sweep(DroppingFocuser focuser, List<string>? said = null, TimeSpan? timeout = null,
-                FocusCalibrationDto? calibration = null, Func<int, bool>? pictureFails = null) {
+                FocusCalibrationDto? calibration = null, Func<int, bool>? pictureFails = null, Func<long>? emergencyStops = null) {
             var store = new InMemoryProfileStore();
             store.PutAutofocusSettings(store.GetAutofocusSettings() with { Steps = 4, StepSize = 100, StepSizeAuto = false, RestorePositionOnFailure = true });
             if (calibration is not null) {
@@ -128,7 +128,7 @@ namespace OpenAstroAra.Test {
                 metric: (_, _) => {
                     var off = (focuser.Place - Best) / 100.0;
                     return new StarDetectionResult { AverageHFR = 1.5 + 0.2 * off * off, DetectedStars = 42 };
-                }) { FocuserBackPoll = TimeSpan.FromMilliseconds(5), FocuserBackTimeout = timeout ?? TimeSpan.FromSeconds(20) };
+                }, emergencyStops: emergencyStops) { FocuserBackPoll = TimeSpan.FromMilliseconds(5), FocuserBackTimeout = timeout ?? TimeSpan.FromSeconds(20) };
         }
 
         private sealed class Said(List<string> into) : IProgress<ApplicationStatus> {
@@ -171,6 +171,33 @@ namespace OpenAstroAra.Test {
             Assert.That(focuser.SinceBack[1], Is.EqualTo(Start), "back to the start, from above, before the next try");
             Assert.That(focuser.SinceBack[0], Is.GreaterThan(Start));
             Assert.That(said.Count(s => s.Contains("waiting for the focuser", StringComparison.Ordinal)), Is.EqualTo(1));
+        }
+
+        // #2500 — the abort that comes with the stop, or a picture that fails because of it.
+        [Test]
+        public async Task After_an_Emergency_Stop_the_focuser_does_not_go_back_to_the_start([Values] bool aborted) {
+            var focuser = new DroppingFocuser();
+            using var abort = new CancellationTokenSource();
+            var stops = 0L;
+            int[] before = [];
+            using var sweep = Sweep(focuser, emergencyStops: () => stops, pictureFails: picture => {
+                if (picture == 3) {
+                    stops++;
+                    before = focuser.Moves;
+                    if (aborted) {
+                        abort.Cancel();
+                    }
+                }
+                return picture >= 3;
+            });
+            var run = Task.Run(() => sweep.RunAutofocusAsync(new Said([]), abort.Token));
+            try {
+                await run.WaitAsync(TimeSpan.FromSeconds(15));
+            } catch (OperationCanceledException) {
+            }
+
+            Assert.That(focuser.Moves, Is.EqualTo(before), "not one move more");
+            Assert.That(before, Is.Not.Empty);
         }
 
         [Test]

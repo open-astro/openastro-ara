@@ -273,31 +273,31 @@ class _SimpleAlarmFace extends ConsumerWidget {
               ),
             ),
             Text(
-              alarm.reason.isEmpty
-                  ? context.l10n.safetyUnsafe
-                  : alarm.reason,
+              safetyAlarmText(context.l10n, alarm),
               textAlign: TextAlign.center,
               style: kSimpleText.copyWith(
                 fontSize: 16,
                 color: AraColors.errorText,
               ),
             ),
-            Text(
-              // Pending: the silent delay (or the tone is muted).
-              switch (ref.watch(alarmSilentReasonProvider)) {
-                final silent? => alarmSoundText(context.l10n, silent),
-                null when alarm.ringing => context.l10n.safetyRinging,
-                null => context.l10n.safetySilenceBefore,
-              },
-              textAlign: TextAlign.center,
-              style: kSimpleText.copyWith(
-                color: AraColors.textSecondary,
+            if (!alarm.quiet)
+              Text(
+                // Pending: the silent delay (or the tone is muted).
+                switch (ref.watch(alarmSilentReasonProvider)) {
+                  final silent? => alarmSoundText(context.l10n, silent),
+                  null when alarm.ringing => context.l10n.safetyRinging,
+                  null => context.l10n.safetySilenceBefore,
+                },
+                textAlign: TextAlign.center,
+                style: kSimpleText.copyWith(
+                  color: AraColors.textSecondary,
+                ),
               ),
-            ),
             // §41.1 — a phone: the sound and vibration note (not with Sound
             // alert off: muted, it neither rings nor vibrates; not loaded
             // from the rig, it rings).
-            if (ref.watch(companionModeProvider) &&
+            if (!alarm.quiet &&
+                ref.watch(companionModeProvider) &&
                 ref.watch(notificationsSettingsProvider).value?.soundAlert !=
                     false)
               Text(

@@ -42,6 +42,7 @@ namespace OpenAstroAra.Test {
         private static readonly string[] Stop = ["stop"];
         private static readonly string[] Close = ["close"];
         private static readonly string[] TurnThenStop = ["turn", "stop"];
+        private static readonly string[] TurnStopClose = ["turn", "stop", "close"];
         private static readonly string[] OpenThenStop = ["open", "stop"];
         private static readonly string[] StopThenClose = ["stop", "close"];
         private static readonly string[] CloseThenStop = ["close", "stop"];
@@ -323,6 +324,20 @@ namespace OpenAstroAra.Test {
             driver.Shutter = AscomShutter.Closed;
             await DomeRigForSafety.AWhileAsync();
             Assert.That(told.Select(n => n.Title), Has.None.EqualTo(EmergencyStopService.ShutterNotClosedTitle));
+        }
+
+        // A heavy dome needs a moment to begin its turn.
+        [Test]
+        public async Task A_dome_just_told_to_turn_that_has_not_moved_yet_is_stopped_while_its_shutter_closes_and_the_shutter_closes_again() {
+            await ConnectAsync(orderCountsMs: 60_000);
+            await dome.SlewAsync(new DomeSlewRequestDto(120), null, CancellationToken.None);
+            await UntilAsync(() => driver.Turns, "the dome to turn");
+            (driver.Turns, driver.Shutter) = (false, AscomShutter.Closing);
+
+            var result = await StopAsync();
+
+            Assert.That(driver.Commands, Is.EqualTo(TurnStopClose));
+            Assert.That((result.DomeStopped, result.DomeShutterCloses), Is.EqualTo((true, true)));
         }
 
         [Test]

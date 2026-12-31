@@ -518,7 +518,8 @@ public static partial class EquipmentEndpoints {
         focuser.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.HaltAsync(key, ct)))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
-            .RefusedWhenNotConnected(RefusalCatalog.FocuserNotConnected);
+            .RefusedWhenNotConnected(RefusalCatalog.FocuserNotConnected)
+            .WithDescription("The 409 problem carries the `reason` `focuser-not-connected`, or `focuser-cannot-stop` when the driver has no stop (ADR 0022).");
         focuser.MapPost("/setzero", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             await StateConflictAs409Async(async () => Results.Accepted(value: await svc.SetZeroAsync(key, ct))))
             .WithName("SetFocuserZero").WithSummary("Make where the focuser is now 0 (the driver's SetZero action); it doesn't move.")
@@ -753,6 +754,12 @@ public static partial class EquipmentEndpoints {
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .RefusedWhenNotConnected(RefusalCatalog.FlatPanelNotConnected);
+        flat.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFlatDeviceService svc, CancellationToken ct) =>
+            Results.Accepted(value: await svc.HaltCoverAsync(key, ct)))
+            .WithName("HaltFlatPanelCover").WithSummary("Stop the cover where it is.")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.FlatPanelNotConnected)
+            .WithDescription("The 409 problem carries the `reason` `flat-panel-not-connected`, or `flat-cover-cannot-stop` when the driver has no stop (ADR 0022).");
 
         // ─── Guider (PHD2) ───
         var guider = equipment.MapGroup("/guider");

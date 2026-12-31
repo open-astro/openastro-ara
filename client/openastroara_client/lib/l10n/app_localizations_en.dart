@@ -367,6 +367,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get flatPanelCoverClosed => 'Cover closed';
 
   @override
+  String get flatPanelCoverStopped => 'Cover stopped part way';
+
+  @override
   String get flatPanelOpen => 'Open';
 
   @override
@@ -998,6 +1001,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceStopRotator => 'Stop the rotator';
+
+  @override
+  String get deviceStopFocuser => 'Stop the focuser';
+
+  @override
+  String get deviceStopCover => 'Stop the cover';
+
+  @override
+  String get deviceCoverStopped => 'Stopped part way';
 
   @override
   String get devicePlanRunningRotate => 'A plan is running. Rotate anyway?';
@@ -2955,7 +2967,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get estopConfirmBody =>
-      'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.';
+      'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), stops the focuser and the flat panel cover where they are (one that has no stop finishes its move), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.';
 
   @override
   String get estopCancel => 'Cancel';
@@ -3021,6 +3033,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get estopDomeStopped => 'dome stopped';
 
   @override
+  String get estopFocuserStopped => 'focuser stopped';
+
+  @override
+  String get estopFlatCoverStopped => 'flat panel cover stopped';
+
+  @override
   String get estopDomeShutterCloses => 'dome shutter still closing';
 
   @override
@@ -3050,6 +3068,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get estopFailRotator =>
       'ROTATOR HALT FAILED — it may still be turning';
+
+  @override
+  String get estopFailFocuser => 'FOCUSER STOP FAILED — it may still be moving';
+
+  @override
+  String get estopFailFlatCover =>
+      'FLAT PANEL COVER STOP FAILED — it may still be moving';
 
   @override
   String get estopFailDome => 'DOME STOP FAILED — it may still be moving';
@@ -4483,6 +4508,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Polar alignment could be better: run Polar Align for steadier guiding.';
 
   @override
+  String guideTipPolarAlignMeasured(String measured) {
+    return 'Guiding measured a polar error of $measured: run Polar Align for steadier guiding.';
+  }
+
+  @override
+  String guideTipPolarAlignMuchMore(String measured, String align) {
+    return 'Guiding measured a polar error of $measured, but Polar Align said $align. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.';
+  }
+
+  @override
+  String guideTipPolarAtLeast(String value) {
+    return 'at least $value';
+  }
+
+  @override
+  String guideTipPolarAbout(String value) {
+    return 'about $value';
+  }
+
+  @override
   String get guideTipRecalibrate =>
       'The last guider calibration had a problem: recalibrate the guider.';
 
@@ -4536,9 +4581,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get focusMoveFailed => 'Couldn\'t move the focuser';
-
-  @override
-  String get focusStopFailed => 'Couldn\'t stop the focuser';
 
   @override
   String get focusCalibrationSection => 'Calibration';
@@ -9536,6 +9578,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.';
 
   @override
+  String get polarCameraMovesReadout =>
+      'The guide scope or the camera moves while the mount turns, so these numbers are only rough. Tighten both, and their cables, then start again.';
+
+  @override
+  String get polarVerdictNotRated => 'Not rated';
+
+  @override
+  String get polarVerdictNotRatedMeaning =>
+      'The guide scope or the camera moves while the mount turns, so this error is only rough. Tighten both, and their cables, then tap Adjust again.';
+
+  @override
   String get polarAlignerStopMountShifted =>
       'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.';
 
@@ -12936,6 +12989,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The results scatter more than each measurement said: trust the spread, not the single ±.';
 
   @override
+  String get paPrecisionCameraMoves =>
+      'The guide scope or the camera moved the same way each time, so results that agree do not prove that they are right.';
+
+  @override
   String paPrecisionPrevious(String date, String spread, String mean) {
     return 'Earlier test ($date): spread ± $spread, average $mean.';
   }
@@ -12964,8 +13021,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paDriftAgrees => 'It agrees with Polar Align.';
 
   @override
-  String get paDriftHigher =>
-      'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.';
+  String paDriftHigher(String align) {
+    return 'That is much more than the $align of Polar Align, so the mount may be further off the pole than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.';
+  }
+
+  @override
+  String get paDriftHigherNoAlign =>
+      'That is much more than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.';
 
   @override
   String get paDriftLower =>
@@ -14032,6 +14094,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'No flat panel is connected. Connect it, then try again.';
 
   @override
+  String get refusalFocuserCannotStop => 'This focuser cannot be stopped.';
+
+  @override
+  String get refusalFlatCoverCannotStop => 'This cover cannot be stopped.';
+
+  @override
   String get refusalDomeNotConnected =>
       'No dome is connected. Connect it, then try again.';
 
@@ -15065,6 +15133,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get stopFailedRotator =>
       'The stop failed. The rotator may still turn.';
+
+  @override
+  String get stopFailedFocuser =>
+      'The stop failed. The focuser may still move.';
+
+  @override
+  String get stopFailedAutofocus =>
+      'The stop failed. Autofocus may still move the focuser.';
+
+  @override
+  String get stopFailedFlatCover =>
+      'The stop failed. The cover may still move.';
 
   @override
   String get stopFailedGuidingAssistant =>

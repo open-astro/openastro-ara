@@ -482,6 +482,10 @@
   "@flatPanelCoverClosed": {
     "description": "Standard, the flat panel page: where the cover is"
   },
+  "flatPanelCoverStopped": "Cover stopped part way",
+  "@flatPanelCoverStopped": {
+    "description": "A Stop left the flat panel cover between open and closed."
+  },
   "flatPanelOpen": "Open",
   "@flatPanelOpen": {
     "description": "Standard, the flat panel page: button that opens the cover"
@@ -1297,6 +1301,18 @@
   "deviceStopRotator": "Stop the rotator",
   "@deviceStopRotator": {
     "description": "Screen-reader label of the red stop square in the middle of the rotator dial"
+  },
+  "deviceStopFocuser": "Stop the focuser",
+  "@deviceStopFocuser": {
+    "description": "What a screen reader hears for the Stop of the focuser."
+  },
+  "deviceStopCover": "Stop the cover",
+  "@deviceStopCover": {
+    "description": "What a screen reader hears for the Stop of the flat panel cover."
+  },
+  "deviceCoverStopped": "Stopped part way",
+  "@deviceCoverStopped": {
+    "description": "Beside the word Cover: a Stop left the flat panel cover between open and closed."
   },
   "devicePlanRunningRotate": "A plan is running. Rotate anyway?",
   "@devicePlanRunningRotate": {
@@ -3617,7 +3633,7 @@
   "@estopConfirmTitle": {
     "description": "Emergency Stop confirm dialog (keyboard/screen reader, full UI): title"
   },
-  "estopConfirmBody": "This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.",
+  "estopConfirmBody": "This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), stops the focuser and the flat panel cover where they are (one that has no stop finishes its move), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.",
   "@estopConfirmBody": {
     "description": "Emergency Stop confirm dialog: what the stop does"
   },
@@ -3704,6 +3720,14 @@
   "@estopDomeStopped": {
     "description": "Emergency Stop result list item"
   },
+  "estopFocuserStopped": "focuser stopped",
+  "@estopFocuserStopped": {
+    "description": "Part of the summary of an Emergency Stop."
+  },
+  "estopFlatCoverStopped": "flat panel cover stopped",
+  "@estopFlatCoverStopped": {
+    "description": "Part of the summary of an Emergency Stop."
+  },
   "estopDomeShutterCloses": "dome shutter still closing",
   "@estopDomeShutterCloses": {
     "description": "Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes"
@@ -3745,6 +3769,14 @@
   "estopFailRotator": "ROTATOR HALT FAILED — it may still be turning",
   "@estopFailRotator": {
     "description": "Emergency Stop failed step"
+  },
+  "estopFailFocuser": "FOCUSER STOP FAILED — it may still be moving",
+  "@estopFailFocuser": {
+    "description": "A failed step of an Emergency Stop."
+  },
+  "estopFailFlatCover": "FLAT PANEL COVER STOP FAILED — it may still be moving",
+  "@estopFailFlatCover": {
+    "description": "A failed step of an Emergency Stop."
   },
   "estopFailDome": "DOME STOP FAILED — it may still be moving",
   "@estopFailDome": {
@@ -5538,6 +5570,14 @@
   },
   "guideTipBrighterStar": "Guide star was faint: pick a brighter star or use a longer guide exposure.",
   "guideTipPolarAlign": "Polar alignment could be better: run Polar Align for steadier guiding.",
+  "guideTipPolarAlignMeasured": "Guiding measured a polar error of {measured}: run Polar Align for steadier guiding.",
+  "@guideTipPolarAlignMeasured": {"description": "Guiding Assistant tip; measured is guideTipPolarAtLeast or guideTipPolarAbout", "placeholders": {"measured": {"type": "String"}}},
+  "guideTipPolarAlignMuchMore": "Guiding measured a polar error of {measured}, but Polar Align said {align}. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.",
+  "@guideTipPolarAlignMuchMore": {"description": "Guiding Assistant tip (#2519) when guiding measured over twice what Polar Align did; measured is guideTipPolarAtLeast or guideTipPolarAbout", "placeholders": {"measured": {"type": "String"}, "align": {"type": "String"}}},
+  "guideTipPolarAtLeast": "at least {value}",
+  "@guideTipPolarAtLeast": {"description": "Goes into the two tips above, for an error the guider gives as a lower bound", "placeholders": {"value": {"type": "String"}}},
+  "guideTipPolarAbout": "about {value}",
+  "@guideTipPolarAbout": {"description": "Goes into the two tips above", "placeholders": {"value": {"type": "String"}}},
   "guideTipRecalibrate": "The last guider calibration had a problem: recalibrate the guider.",
   "guideTipBinGuideCamera": "Guide camera pixels are very small for this guide scope: try binning the guide camera.",
   "guideToolFailed": "Last run failed: {reason}",
@@ -5566,7 +5606,6 @@
     }
   },
   "focusMoveFailed": "Couldn't move the focuser",
-  "focusStopFailed": "Couldn't stop the focuser",
   "focusCalibrationSection": "Calibration",
   "focusCalibrationReset": "Reset focus calibration",
   "focusCalibrationResetHint": "The next autofocus runs a full sweep and calibrates again.",
@@ -11446,6 +11485,18 @@
   "@polarTurnNotClean": {
     "description": "Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain"
   },
+  "polarCameraMovesReadout": "The guide scope or the camera moves while the mount turns, so these numbers are only rough. Tighten both, and their cables, then start again.",
+  "@polarCameraMovesReadout": {
+    "description": "Polar align (#2519): caution under the live numbers while the bolts are turned, when the photos show that the camera bends in its mounting as the mount turns"
+  },
+  "polarVerdictNotRated": "Not rated",
+  "@polarVerdictNotRated": {
+    "description": "Polar align result (#2519): in place of Excellent, Good and so on, when the guide scope or the camera moved while the mount turned"
+  },
+  "polarVerdictNotRatedMeaning": "The guide scope or the camera moves while the mount turns, so this error is only rough. Tighten both, and their cables, then tap Adjust again.",
+  "@polarVerdictNotRatedMeaning": {
+    "description": "Polar align result: what Not rated means and what to do. Names the button polarAdjustAgain"
+  },
   "polarAlignerStopMountShifted": "The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.",
   "@polarAlignerStopMountShifted": {
     "description": "Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain"
@@ -14139,6 +14190,8 @@
   "@paPrecisionHonest": {"description": "Polar align repeat test: the spread is within what each measurement claimed"},
   "paPrecisionOverclaimed": "The results scatter more than each measurement said: trust the spread, not the single ±.",
   "@paPrecisionOverclaimed": {"description": "Polar align repeat test: the real spread is larger than the stated uncertainty"},
+  "paPrecisionCameraMoves": "The guide scope or the camera moved the same way each time, so results that agree do not prove that they are right.",
+  "@paPrecisionCameraMoves": {"description": "Polar align repeat test (#2519): the camera moved in its mounting while the mount turned; replaces the line on whether each measurement's uncertainty was honest"},
   "paPrecisionPrevious": "Earlier test ({date}): spread ± {spread}, average {mean}.",
   "@paPrecisionPrevious": {"description": "Polar align: the previous repeat test, for before/after comparison", "placeholders": {"date": {"type": "String"}, "spread": {"type": "String"}, "mean": {"type": "String"}}},
   "paPrecisionPreviousNoSpread": "Earlier test ({date}): average {mean}.",
@@ -14151,8 +14204,10 @@
   "@paDriftAtLeast": {"description": "Polar align: the drift polar error when the guider can only give a lower bound", "placeholders": {"value": {"type": "String"}}},
   "paDriftAgrees": "It agrees with Polar Align.",
   "@paDriftAgrees": {"description": "Polar align: drift and Polar Align agree"},
-  "paDriftHigher": "Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align's check measures the axis directly.",
-  "@paDriftHigher": {"description": "Polar align: the drift result is higher than Polar Align's"},
+  "paDriftHigher": "That is much more than the {align} of Polar Align, so the mount may be further off the pole than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.",
+  "@paDriftHigher": {"description": "Polar align: the drift result is higher than Polar Align's. Stands under the line with the drift's own number", "placeholders": {"align": {"type": "String"}}},
+  "paDriftHigherNoAlign": "That is much more than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.",
+  "@paDriftHigherNoAlign": {"description": "Polar align: paDriftHigher when Polar Align's own number is not known"},
   "paDriftLower": "Drift reads less than Polar Align. A drift test sees only part of the error where the mount pointed; Polar Align's check measures the whole axis.",
   "@paDriftLower": {"description": "Polar align: the drift result is lower than Polar Align's"},
   "paDriftOlder": "Measured before this alignment: run the Guiding step's assistant again to check it.",
@@ -14900,6 +14955,14 @@
   "refusalFlatPanelNotConnected": "No flat panel is connected. Connect it, then try again.",
   "@refusalFlatPanelNotConnected": {
     "description": "Refusal (flat-panel-not-connected, #2366): the cover, the light or the brightness was to change, with no flat panel connected"
+  },
+  "refusalFocuserCannotStop": "This focuser cannot be stopped.",
+  "@refusalFocuserCannotStop": {
+    "description": "The focuser driver has no stop: why a Stop failed, and in place of the Stop button from then on."
+  },
+  "refusalFlatCoverCannotStop": "This cover cannot be stopped.",
+  "@refusalFlatCoverCannotStop": {
+    "description": "The flat panel cover driver has no stop: why a Stop failed, and in place of the Stop button from then on."
   },
   "refusalDomeNotConnected": "No dome is connected. Connect it, then try again.",
   "@refusalDomeNotConnected": {
@@ -15670,6 +15733,18 @@
   "@stopFailedGuidingStep": {"description": "As stopFailedMount, for the Stop of the Guiding step (the check that slews, calibrates and measures)"},
   "stopFailedRotator": "The stop failed. The rotator may still turn.",
   "@stopFailedRotator": {"description": "As stopFailedMount, for the Stop of the rotator"},
+  "stopFailedFocuser": "The stop failed. The focuser may still move.",
+  "@stopFailedFocuser": {
+    "description": "A Stop of the focuser that failed; the message stays until a later one works."
+  },
+  "stopFailedAutofocus": "The stop failed. Autofocus may still move the focuser.",
+  "@stopFailedAutofocus": {
+    "description": "A Cancel of autofocus that failed; the message stays until a later one works."
+  },
+  "stopFailedFlatCover": "The stop failed. The cover may still move.",
+  "@stopFailedFlatCover": {
+    "description": "A Stop of the flat panel cover that failed; the message stays until a later one works."
+  },
   "stopFailedGuidingAssistant": "The stop failed. The Guiding Assistant may still move the mount.",
   "@stopFailedGuidingAssistant": {"description": "As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount"},
   "mountMovingPill": "The mount is moving",

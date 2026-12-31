@@ -4011,6 +4011,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-31 — A stop for the flat panel's cover, and Emergency Stop for the focuser and the cover (#2500)
+
+**Endpoint(s) or area:** the new `POST /api/v1/equipment/flatdevice/halt` (202), `GET /api/v1/equipment/focuser` (`FocuserCapabilitiesDto`), `GET /api/v1/equipment/flatdevice` (`FlatDeviceStateDto`), `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new event.
+
+**Decision:**
+- `flatdevice/halt` stops the cover where it is (ASCOM `HaltCover`). It waits for no other command. It answers 409 `flat-panel-not-connected`, or 409 `flat-cover-cannot-stop` when the driver has no stop. `focuser/halt` answers 409 `focuser-cannot-stop` in the same case, and it ends a travel calibration too.
+- `runtime.cover_stopped` (bool, default false): a stop left the cover part way. `cover_open` is false then, and the cover is not closed either. It ends when the cover is told to open or close.
+- `runtime.cover_can_stop` and `capabilities.can_halt` (bool, default true): false once the driver has said that it has no stop. ASCOM has no flag for this, so nothing tells it before a stop is tried.
+- `focuser_stopped` and `flat_cover_stopped` (bool, default false) in the result of Emergency Stop: it moved and took the stop.
+- New tokens in `failed_rungs`: `halt_focuser` and `halt_flat_cover`. A device that is not connected, stands still or has no stop is not a failed rung.
+
+**Reasoning:** Emergency Stop and the app had no way to stop a cover, and Emergency Stop sent nothing to a focuser that moved (PORT_PLAYBOOK §35.3 step 4b).
+
+**Compatibility:** additive. An older app ignores the fields and shows an unknown token as `{step} FAILED`; it reads a stopped cover as closed. A newer app on an older rig gets 404 for `flatdevice/halt`, and the message says that the stop failed.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1flatdevice~1halt`; `Services/EmergencyStopService.cs` (`HaltBesideAsync`), `Services/FlatDeviceService.cs`, `Services/FocuserService.cs`; client `lib/state/stop_state.dart`.
+
+**Related:** #2500, #1671, ADR 0011, ADR 0013, ADR 0022, ADR 0025; tests `FocuserAndCoverStopTest`, `failed_stop_test`.
+
+---
+
 ## 2026-12-31 — Emergency Stop and the dome: `dome_stopped`, `dome_shutter_closes` and four failed rungs (#2500)
 
 **Endpoint(s) or area:** `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new route, event or refusal.
@@ -4031,6 +4052,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-31 — Polar Align does not rate a measurement in which the camera moved: `not_rated`, `camera_moves` (#2519)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked`.
+
+**Decision:**
+- `check_result` gains `camera_moves` (bool) and its `verdict` gains `not_rated`. Both come together: the axis from where the photos point and the axis from how the photos turned are more than 2′ and three times their noise apart, or the axes of the single turns are that far from the one of the whole sweep. The error values are then the photo turn's, and `total_sigma_arcmin` is at least a quarter of the gap and at least the scatter of the single turns.
+- The status and `polar_align.progress` gain `measurement_camera_moves` (bool): the same of the run's latest measurement. While the run adjusts that is the `align` measurement behind the live numbers; the check and each repeat set it too.
+- `precision` gains `camera_moves` (bool): true when any of the repeats had it.
+- `last_result` gains `camera_moves` (bool): no checklist counts such a result as aligned.
+- The drift comparison also takes a repeat test as the latest measured alignment.
+
+**Reasoning:** a guide scope that bends the same way on each turn repeats its wrong answer, so neither the scatter nor a repeat test shows it. The roll of the same solves does, without more motion.
+
+**Compatibility:** additive. An older app does not know `not_rated` and rates the result itself, on the error plus twice the wide uncertainty. A newer app reads a missing flag from an older daemon as false.
+
+**Spec ref:** `Services/PolarAlignService.CameraBends.cs`, `Services/PolarAlignGeometry.cs` (`CameraTurnAxis`), `Contracts/EquipmentDtos.cs`; client `lib/widgets/imaging/polar_error_rating.dart`, `lib/widgets/imaging/polar_flow.dart`; tests `PolarAlignCameraBendsTest`, `PolarAlignServiceTest.CameraBends.cs`, `polar_camera_moves_test.dart`.
+
+**Related:** ADR 0024 rule 13.
+
+---
+
 ## 2026-12-31 — Center stops guiding first and starts it again before its job is complete (#2449)
 
 **Endpoint(s) or area:** `POST /api/v1/platesolve/center` and its job (`GET /api/v1/jobs/{id}`). No new field, event or refusal.
@@ -4044,6 +4086,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Endpoints/PlateSolveEndpoints.cs` (`CenterWork`), `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`RestartWithoutRun`).
 
 **Related:** #2449, #2362, #2423; tests `CenteringEndpointTest`, `CenterCancelledGuidingTest`.
+
+---
+
+## 2026-12-31 — The safety verdict: `GET /api/v1/safety/verdict`, and `since` in `safety.unsafe` (#2467)
+
+**Endpoint(s) or area:** the new read `GET /api/v1/safety/verdict` (`SafetyVerdictDto`), and the payload of the event `safety.unsafe`.
+
+**Decision:** the read gives the verdict of the last safety poll (every 10 s), over the safety monitor and the weather limits together. It only reports. The poll alone starts a reaction.
+- `state` is `unsafe`, `safe`, `notwatched` or `unknown`. `unsafe` is the verdict that the safety reaction acts on, so a source that is lost while it said "unsafe" counts. It stays `unsafe`, with the same `since`, while a reaction still runs, also when the sources read safe meanwhile: the reaction holds `safety.safe` back until it ends, and sends no second `safety.unsafe`. The read never runs ahead of the events.
+- `safe` needs every source that watches to read safe. This is stricter than the reaction, which takes one safe source when the other gives no reading. After a restart a station that is not back yet would end an alarm that it had started.
+- `notwatched` means that the person took the sources away: disconnected or removed them, or switched the weather limits off. A station also does not watch when it lacks every sensor that the limits need, such as a sky meter: it answered "not implemented" (Alpaca error 0x400) for each. When it lacks some of them, the others count alone. A source that is remembered and not connected since the restart is `unknown`, and so is one that does not answer. A station is also `unknown` while a sensor of a limit fails (every other error) or was not read yet, also when its other sensors read fine. A number over its limit is `unsafe` whatever the others do. This too is stricter than the reaction, which skips a sensor without a number.
+- `reasons` are the words of the event. A lost source adds that it gives no reading now. With `unknown` they name the sensors of the limits that give no reading; the list is empty for another cause.
+- `since` is the time of the change to unsafe. It stays over a lost reading, and a new change to unsafe has a new one. The event carries the same value, so a client knows the spell it silenced, and which of two is the newer. After a restart of the daemon the time is that of its first unsafe poll.
+
+**Reasoning:** the app heard of unsafe conditions only by the events. An app that was closed, or offline for longer than the replay, showed no alarm on an unsafe rig, and one that missed `safety.safe` rang on.
+
+**Compatibility:** additive. On an older daemon the route is a 404: the app then reads the safety monitor alone, which may start an alarm and never ends one.
+
+**Spec ref:** `Services/SafetyReactionService.Verdict.cs`, `Endpoints/SafetyEndpoints.cs`, `Contracts/SafetyVerdictDtos.cs`; client `lib/services/safety_verdict_api.dart`, `lib/state/alarm/safety_alarm_state.dart` (`readFromRig`).
+
+**Related:** #2467, #1901, ADR 0014, ADR 0027; tests `SafetyVerdictTest`, `safety_alarm_follows_rig_test`, `alarm_after_a_gap_test`.
 
 ---
 

@@ -281,6 +281,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(RotatorSyncRequestDto))]
 [JsonSerializable(typeof(RotatorStateDto))]
 [JsonSerializable(typeof(SafetyMonitorDto))]
+[JsonSerializable(typeof(SafetyVerdictDto))]
 [JsonSerializable(typeof(SafetyPoliciesDto))]
 [JsonSerializable(typeof(SequenceCreateRequestDto))]
 [JsonSerializable(typeof(SequenceDto))]

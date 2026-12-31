@@ -477,7 +477,8 @@ Future<void> _send(
 
 /// What Emergency Stop has stopped may no longer move: the message of an earlier
 /// Stop that failed goes (#2500). A device that is not connected is no failed
-/// rung, so the rotator's and the Polar Aligner's messages stay.
+/// rung, so the rotator's and the Polar Aligner's messages stay; the focuser's and
+/// the cover's go only when the rig says that it stopped them.
 void _tellFailedStops(
   StopNotifier stops,
   AraServer rig,
@@ -487,6 +488,12 @@ void _tellFailedStops(
   for (final (what, ended) in [
     (StopOf.mount, result.mountStopped),
     (StopOf.guiding, result.guidingStopped),
+    (StopOf.focuser, result.focuserStopped),
+    (StopOf.flatCover, result.flatCoverStopped),
+    (
+      StopOf.autofocus,
+      asked && !result.failedRungs.contains('cancel_autofocus'),
+    ),
     for (final run in [StopOf.plan, StopOf.calibration])
       (run, asked && !result.failedRungs.contains('abort_runs')),
     (
@@ -553,6 +560,8 @@ String _failurePhrase(AppLocalizations l, String rung) => switch (rung) {
   'stop_guiding' => l.estopFailStopGuiding,
   'stop_mount' => l.estopFailStopMount,
   'halt_rotator' => l.estopFailRotator,
+  'halt_focuser' => l.estopFailFocuser,
+  'halt_flat_cover' => l.estopFailFlatCover,
   'stop_dome' => l.estopFailDome,
   'close_dome_shutter' => l.estopFailDomeShutterClose,
   'read_dome_shutter' => l.estopFailDomeShutterUnknown,
@@ -579,6 +588,8 @@ String _summarize(
     if (r.mountStopped) l.estopMountStopped,
     if (r.domeStopped) l.estopDomeStopped,
     if (r.domeShutterCloses) l.estopDomeShutterCloses,
+    if (r.focuserStopped) l.estopFocuserStopped,
+    if (r.flatCoverStopped) l.estopFlatCoverStopped,
     if (r.flatPanelLightOff) l.estopFlatPanelOff,
     if (r.coolerOff) l.estopCoolerOff,
   ];

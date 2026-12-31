@@ -270,8 +270,8 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     // Night mode's red filter keeps only luminance, so the zone hues (and
     // their tints) would be the dimmest things on screen. Draw them at full
     // brightness instead; the words (Excellent, Raise, …) carry the meaning.
-    // Numbers that count no more have no zone.
-    final color = live.shifted
+    // Numbers that count no more, or are too rough to rate, have no zone.
+    final color = live.shifted || live.measurementCameraMoves
         ? AraColors.textSecondary
         : night
         ? AraColors.textPrimary
@@ -844,7 +844,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   Widget _readoutStrip(PolarAlignLive live, Color color) {
     final total = live.totalErrorArcmin;
     // #2072 rated on the error plus twice its 1σ.
-    final rating = total == null || live.shifted ? null : polarErrorRating(polarRatedArcmin(total, live.totalSigmaArcmin), context.l10n);
+    final rating = total == null || live.shifted || live.measurementCameraMoves ? null : polarErrorRating(polarRatedArcmin(total, live.totalSigmaArcmin), context.l10n);
     final row = Row(
         key: const Key('polar-align-readout'),
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -922,6 +922,13 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
           const SizedBox(height: 12),
           _callout(context.l10n.polarNoisyMeasurement, AraColors.accentBusy, Icons.grain,
               key: const Key('polar-align-noisy')),
+        ],
+        if (live.measurementCameraMoves &&
+            !live.shifted &&
+            (live.phase == PolarAlignStates.adjusting || live.phase == PolarAlignStates.paused)) ...[
+          const SizedBox(height: 12),
+          _callout(context.l10n.polarCameraMovesReadout, AraColors.accentBusy, Icons.warning_amber_outlined,
+              key: const Key('polar-align-camera-moves')),
         ],
       ];
 

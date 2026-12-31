@@ -45,12 +45,14 @@ public sealed partial class SequencerService {
         if (!run.IsTheDaemons || SkyWasSafeAllThePause(run)) {
             return SkyHold.None;
         }
-        return _safetyReactionResolver?.Invoke()?.BringsBack(id) == true ? SkyHold.GoesOnByItself : SkyHold.WaitsForThePerson;
+        return !run.OnlyAPersonEndsThePause && _safetyReactionResolver?.Invoke()?.BringsBack(id) == true ? SkyHold.GoesOnByItself : SkyHold.WaitsForThePerson;
     }
 
     public IReadOnlyList<Guid> RunsPausedForTheWeather() => _safetyReactionResolver?.Invoke() is { } safety
         ? [.. _runs.Where(kv => kv.Value.IsTheDaemons && PauseStands(kv.Value) && safety.Has(kv.Key)).Select(kv => kv.Key)]
         : [];
+
+    public bool OnlyAPersonEndsThePause(Guid id) => _runs.TryGetValue(id, out var run) && run.OnlyAPersonEndsThePause;
 
     public void LeaveToThePersonWithoutADevice(IReadOnlyCollection<Guid> ids) {
         ArgumentNullException.ThrowIfNull(ids);

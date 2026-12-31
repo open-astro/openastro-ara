@@ -708,6 +708,12 @@ abstract class AppLocalizations {
   /// **'Cover closed'**
   String get flatPanelCoverClosed;
 
+  /// A Stop left the flat panel cover between open and closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover stopped part way'**
+  String get flatPanelCoverStopped;
+
   /// Standard, the flat panel page: button that opens the cover
   ///
   /// In en, this message translates to:
@@ -1781,6 +1787,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop the rotator'**
   String get deviceStopRotator;
+
+  /// What a screen reader hears for the Stop of the focuser.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the focuser'**
+  String get deviceStopFocuser;
+
+  /// What a screen reader hears for the Stop of the flat panel cover.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the cover'**
+  String get deviceStopCover;
+
+  /// Beside the word Cover: a Stop left the flat panel cover between open and closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped part way'**
+  String get deviceCoverStopped;
 
   /// Rotator window: asked before a move while a plan runs
   ///
@@ -5043,7 +5067,7 @@ abstract class AppLocalizations {
   /// Emergency Stop confirm dialog: what the stop does
   ///
   /// In en, this message translates to:
-  /// **'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.'**
+  /// **'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), stops the focuser and the flat panel cover where they are (one that has no stop finishes its move), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.'**
   String get estopConfirmBody;
 
   /// Emergency Stop confirm dialog: cancel button
@@ -5148,6 +5172,18 @@ abstract class AppLocalizations {
   /// **'dome stopped'**
   String get estopDomeStopped;
 
+  /// Part of the summary of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'focuser stopped'**
+  String get estopFocuserStopped;
+
+  /// Part of the summary of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'flat panel cover stopped'**
+  String get estopFlatCoverStopped;
+
   /// Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes
   ///
   /// In en, this message translates to:
@@ -5195,6 +5231,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ROTATOR HALT FAILED — it may still be turning'**
   String get estopFailRotator;
+
+  /// A failed step of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'FOCUSER STOP FAILED — it may still be moving'**
+  String get estopFailFocuser;
+
+  /// A failed step of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'FLAT PANEL COVER STOP FAILED — it may still be moving'**
+  String get estopFailFlatCover;
 
   /// Emergency Stop failed step: the dome was turning or its shutter was opening
   ///
@@ -7584,6 +7632,30 @@ abstract class AppLocalizations {
   /// **'Polar alignment could be better: run Polar Align for steadier guiding.'**
   String get guideTipPolarAlign;
 
+  /// Guiding Assistant tip; measured is guideTipPolarAtLeast or guideTipPolarAbout
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding measured a polar error of {measured}: run Polar Align for steadier guiding.'**
+  String guideTipPolarAlignMeasured(String measured);
+
+  /// Guiding Assistant tip (#2519) when guiding measured over twice what Polar Align did; measured is guideTipPolarAtLeast or guideTipPolarAbout
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding measured a polar error of {measured}, but Polar Align said {align}. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.'**
+  String guideTipPolarAlignMuchMore(String measured, String align);
+
+  /// Goes into the two tips above, for an error the guider gives as a lower bound
+  ///
+  /// In en, this message translates to:
+  /// **'at least {value}'**
+  String guideTipPolarAtLeast(String value);
+
+  /// Goes into the two tips above
+  ///
+  /// In en, this message translates to:
+  /// **'about {value}'**
+  String guideTipPolarAbout(String value);
+
   /// No description provided for @guideTipRecalibrate.
   ///
   /// In en, this message translates to:
@@ -7667,12 +7739,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t move the focuser'**
   String get focusMoveFailed;
-
-  /// No description provided for @focusStopFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t stop the focuser'**
-  String get focusStopFailed;
 
   /// No description provided for @focusCalibrationSection.
   ///
@@ -15636,6 +15702,24 @@ abstract class AppLocalizations {
   /// **'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.'**
   String get polarTurnNotClean;
 
+  /// Polar align (#2519): caution under the live numbers while the bolts are turned, when the photos show that the camera bends in its mounting as the mount turns
+  ///
+  /// In en, this message translates to:
+  /// **'The guide scope or the camera moves while the mount turns, so these numbers are only rough. Tighten both, and their cables, then start again.'**
+  String get polarCameraMovesReadout;
+
+  /// Polar align result (#2519): in place of Excellent, Good and so on, when the guide scope or the camera moved while the mount turned
+  ///
+  /// In en, this message translates to:
+  /// **'Not rated'**
+  String get polarVerdictNotRated;
+
+  /// Polar align result: what Not rated means and what to do. Names the button polarAdjustAgain
+  ///
+  /// In en, this message translates to:
+  /// **'The guide scope or the camera moves while the mount turns, so this error is only rough. Tighten both, and their cables, then tap Adjust again.'**
+  String get polarVerdictNotRatedMeaning;
+
   /// Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain
   ///
   /// In en, this message translates to:
@@ -20777,6 +20861,12 @@ abstract class AppLocalizations {
   /// **'The results scatter more than each measurement said: trust the spread, not the single ±.'**
   String get paPrecisionOverclaimed;
 
+  /// Polar align repeat test (#2519): the camera moved in its mounting while the mount turned; replaces the line on whether each measurement's uncertainty was honest
+  ///
+  /// In en, this message translates to:
+  /// **'The guide scope or the camera moved the same way each time, so results that agree do not prove that they are right.'**
+  String get paPrecisionCameraMoves;
+
   /// Polar align: the previous repeat test, for before/after comparison
   ///
   /// In en, this message translates to:
@@ -20813,11 +20903,17 @@ abstract class AppLocalizations {
   /// **'It agrees with Polar Align.'**
   String get paDriftAgrees;
 
-  /// Polar align: the drift result is higher than Polar Align's
+  /// Polar align: the drift result is higher than Polar Align's. Stands under the line with the drift's own number
   ///
   /// In en, this message translates to:
-  /// **'Drift reads more than Polar Align. Drift also picks up backlash creep, flexure and refraction, so it often reads higher; Polar Align\'s check measures the axis directly.'**
-  String get paDriftHigher;
+  /// **'That is much more than the {align} of Polar Align, so the mount may be further off the pole than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.'**
+  String paDriftHigher(String align);
+
+  /// Polar align: paDriftHigher when Polar Align's own number is not known
+  ///
+  /// In en, this message translates to:
+  /// **'That is much more than Polar Align says. Check that the guide scope, the camera and their cables are tight, then run Polar Align again.'**
+  String get paDriftHigherNoAlign;
 
   /// Polar align: the drift result is lower than Polar Align's
   ///
@@ -22517,6 +22613,18 @@ abstract class AppLocalizations {
   /// **'No flat panel is connected. Connect it, then try again.'**
   String get refusalFlatPanelNotConnected;
 
+  /// The focuser driver has no stop: why a Stop failed, and in place of the Stop button from then on.
+  ///
+  /// In en, this message translates to:
+  /// **'This focuser cannot be stopped.'**
+  String get refusalFocuserCannotStop;
+
+  /// The flat panel cover driver has no stop: why a Stop failed, and in place of the Stop button from then on.
+  ///
+  /// In en, this message translates to:
+  /// **'This cover cannot be stopped.'**
+  String get refusalFlatCoverCannotStop;
+
   /// Refusal (dome-not-connected, #2366): the dome was to move, stop, sync, store its park position or start to follow the mount, with no dome connected
   ///
   /// In en, this message translates to:
@@ -24184,6 +24292,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The stop failed. The rotator may still turn.'**
   String get stopFailedRotator;
+
+  /// A Stop of the focuser that failed; the message stays until a later one works.
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The focuser may still move.'**
+  String get stopFailedFocuser;
+
+  /// A Cancel of autofocus that failed; the message stays until a later one works.
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. Autofocus may still move the focuser.'**
+  String get stopFailedAutofocus;
+
+  /// A Stop of the flat panel cover that failed; the message stays until a later one works.
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The cover may still move.'**
+  String get stopFailedFlatCover;
 
   /// As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount
   ///

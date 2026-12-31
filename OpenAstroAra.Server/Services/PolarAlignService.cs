@@ -258,6 +258,7 @@ namespace OpenAstroAra.Server.Services {
                     ReadoutCaution: live || _mountShifted ? _readoutCaution : null,
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
+                    MeasurementCameraMoves: _measurementCameraMoves,
                     // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it: the fit's, with
                     // the live readings' noise in the live loop.
                     CurrentSigmaArcmin: total is null ? null : RoundedSigma(sigma?.TotalSigmaArcmin),
@@ -281,7 +282,7 @@ namespace OpenAstroAra.Server.Services {
         // A readout that something besides the knobs has spoiled (_mountShifted) is no result.
         private void RecordLastResultLocked() {
             if (!_mountShifted && _altErrorArcmin is double alt && _azErrorArcmin is double az) {
-                _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow);
+                _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow, _measurementCameraMoves);
             }
         }
 
@@ -557,6 +558,7 @@ namespace OpenAstroAra.Server.Services {
                         _camera = camera;
                         _startMode = startMode;
                         _measurementNoisy = false;
+                        _measurementCameraMoves = false;
                         _checkSolvesDone = 0;
                         _checkSolvesTotal = 3;
                         _checkResult = null;
@@ -2070,6 +2072,7 @@ namespace OpenAstroAra.Server.Services {
             string? stage;
             string? caution;
             bool noisy;
+            bool cameraMoves;
             FitUncertainty? sigma;
             int liveSamples;
             double? liveSigma;
@@ -2079,6 +2082,7 @@ namespace OpenAstroAra.Server.Services {
                 stage = _stage;
                 caution = _readoutCaution;
                 noisy = _measurementNoisy;
+                cameraMoves = _measurementCameraMoves;
                 sigma = ReadoutSigmaLocked();
                 liveSamples = _liveSamples;
                 liveSigma = LiveSigmaLocked();
@@ -2089,6 +2093,7 @@ namespace OpenAstroAra.Server.Services {
                 ["stage"] = stage,
                 ["readout_caution"] = caution,
                 ["measurement_noisy"] = noisy,
+                ["measurement_camera_moves"] = cameraMoves,
                 ["iteration"] = iteration,
                 ["altitude_error_arcmin"] = Math.Round(altErrArcmin, 2),
                 ["azimuth_error_arcmin"] = Math.Round(azErrArcmin, 2),

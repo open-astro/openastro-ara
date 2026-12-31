@@ -59,8 +59,8 @@ public sealed partial class SequencerService {
     public void LeaveToThePerson(IReadOnlyCollection<Guid> ids, bool alsoAdoptable) {
         ArgumentNullException.ThrowIfNull(ids);
         foreach (var id in ids) {
-            if (_runs.TryGetValue(id, out var run) && run.DaemonPaused && (alsoAdoptable || !run.AdoptablePause)) {
-                run.OnlyAPersonEndsThePause = true;
+            if (_runs.TryGetValue(id, out var run)) {
+                run.LeaveToThePerson(alsoAdoptable);
             }
         }
     }

@@ -143,8 +143,9 @@ public sealed partial class DomeService {
                 LogShutterFinishes(false);
                 return new DomeEmergencyStop(ShutterCloses: true);
             }
-        } else if (shutter == DomeShutter.Closing && turns != false) {
-            // ASCOM: Slewing is true while ANY part of the dome moves, so a closing shutter alone sets it too.
+        } else if (shutter == DomeShutter.Closing && turns != false && !turnOrdered) {
+            // ASCOM: Slewing is true while ANY part of the dome moves, so a closing shutter alone sets it too. A dome just told to
+            // turn is not watched: a heavy one may stand still for longer than the watch, and turn on after it.
             turns = await AzimuthMovesAsync(client).ConfigureAwait(false);
             shutter = await ReadShutterForStopAsync(client).ConfigureAwait(false);
         }

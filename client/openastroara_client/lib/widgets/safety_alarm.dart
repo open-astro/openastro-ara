@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
@@ -10,6 +13,17 @@ import 'alarm_sound_text.dart';
 import 'emergency_stop_button.dart'
     show EmergencyStopButton, emergencyStopInFlightProvider;
 import 'keyboard_keeper.dart';
+
+/// What the alarm is for, and since when the conditions are unsafe.
+String safetyAlarmText(AppLocalizations l10n, SafetyAlarmState alarm) {
+  final reason = alarm.reason.isEmpty ? l10n.safetyUnsafe : alarm.reason;
+  final since = alarm.since?.toLocal();
+  if (since == null) return reason;
+  final time = DateUtils.isSameDay(since, DateTime.now())
+      ? DateFormat.Hm(l10n.localeName)
+      : DateFormat.MMMd(l10n.localeName).add_Hm();
+  return '$reason\n${l10n.deviceUnsafeSince(time.format(since))}';
+}
 
 /// §35.5 — the safety alarm over every page, in either look. It goes into the
 /// layer above the Navigator (`SafetyAlarmLayer`), not into a route or a
@@ -29,7 +43,8 @@ class SafetyAlarm extends ConsumerStatefulWidget {
   ConsumerState<SafetyAlarm> createState() => _SafetyAlarmState();
 }
 
-class _SafetyAlarmState extends ConsumerState<SafetyAlarm> {
+class _SafetyAlarmState extends ConsumerState<SafetyAlarm>
+    with WidgetsBindingObserver {
   // The shell already holds the focus, so autofocus wouldn't move it: the
   // alarm takes it when it shows. No button has it: a space or Enter that was
   // meant for the page must not silence an alarm nobody has seen.
@@ -47,8 +62,7 @@ class _SafetyAlarmState extends ConsumerState<SafetyAlarm> {
     if (mounted) setState(() => _touches += change);
   }
 
-  static bool _active(SafetyAlarmState? alarm) =>
-      alarm != null && (alarm.pending || alarm.ringing);
+  static bool _active(SafetyAlarmState? alarm) => alarm?.showing ?? false;
 
   @override
   void initState() {
@@ -57,15 +71,24 @@ class _SafetyAlarmState extends ConsumerState<SafetyAlarm> {
       _scope,
       up: () => ref.read(safetyAlarmShowingProvider),
     );
+    WidgetsBinding.instance.addObserver(this);
     // Already up when the look changed.
     if (_active(ref.read(safetyAlarmProvider))) _takeFocus();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _keyboard.dispose();
     _scope.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // Its link may have slept, and missed what happened.
+    unawaited(ref.read(safetyAlarmProvider.notifier).readFromRig());
   }
 
   void _takeFocus() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,7 +175,7 @@ class FullSafetyAlarm extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: AraSpace.s12,
         children: [
-          Text(alarm.reason.isEmpty ? context.l10n.safetyUnsafe : alarm.reason),
+          Text(safetyAlarmText(context.l10n, alarm)),
           if (ref.watch(alarmSilentReasonProvider) case final silent?)
             Text(alarmSoundText(context.l10n, silent)),
         ],

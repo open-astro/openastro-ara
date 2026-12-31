@@ -5,6 +5,7 @@ import 'package:openastroara/models/polar_align.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/state/polar_align/polar_align_flow_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
+import 'package:openastroara/widgets/imaging/polar_error_rating.dart';
 
 WsEvent _event(String type, [Map<String, dynamic> payload = const {}]) =>
     WsEvent(type: type, ts: DateTime.utc(2026, 7, 30, 4), seq: 1, payload: payload);
@@ -545,6 +546,23 @@ void main() {
           reason: 'an older rig');
       expect(PolarAlignCheckResult.fromJson(const {...result, 'turn_not_clean': true}).turnNotClean, isTrue);
       expect(PolarAlignCheckResult.fromJson(result).turnNotClean, isFalse);
+    });
+
+    test('a camera that moved in its mounting is on each reading, on the result and on the status (#2519)', () {
+      final reading = foldPolarAlignEvent(
+        const PolarAlignLive(phase: PolarAlignStates.seeding, stage: 'align'),
+        _event(PolarAlignWsEvents.progress, {'iteration': 0, 'total_error_arcmin': 6.0, 'measurement_camera_moves': true}),
+      )!;
+      expect((reading.measurementCameraMoves, reading.rough), (true, true));
+      final next = foldPolarAlignEvent(reading, _event(PolarAlignWsEvents.progress, {'iteration': 0, 'total_error_arcmin': 6.0}))!;
+      expect(next.measurementCameraMoves, isFalse, reason: 'each reading says it afresh');
+      final fromStatus = liveFromStatus(PolarAlignStatus.fromJson(const {'state': 'adjusting', 'measurement_camera_moves': true}));
+      expect(fromStatus.measurementCameraMoves, isTrue);
+      const result = {'altitude_error_arcmin': 1.0, 'azimuth_error_arcmin': 2.0, 'total_error_arcmin': 2.2, 'total_sigma_arcmin': 0.1};
+      final moved = PolarAlignCheckResult.fromJson(const {...result, 'camera_moves': true});
+      expect(polarCheckVerdict(moved), polarNotRated);
+      expect(PolarAlignLive(phase: PolarAlignStates.checked, checkResult: moved).rough, isTrue);
+      expect(polarCheckVerdict(PolarAlignCheckResult.fromJson(result)), 'very_good');
     });
 
     test('the status snapshot hydrates stage, solves and the check result', () {

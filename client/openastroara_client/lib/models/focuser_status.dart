@@ -15,6 +15,9 @@ class FocuserCapabilities {
   final bool canSetZero;
   final bool canCalibrate;
 
+  /// False once the driver has said that it has no stop (#2500).
+  final bool canHalt;
+
   const FocuserCapabilities({
     required this.minPosition,
     required this.maxPosition,
@@ -23,6 +26,7 @@ class FocuserCapabilities {
     required this.absoluteFocuser,
     this.canSetZero = false,
     this.canCalibrate = false,
+    this.canHalt = true,
   });
 
   factory FocuserCapabilities.fromJson(Map<String, dynamic> json) =>
@@ -34,6 +38,7 @@ class FocuserCapabilities {
         absoluteFocuser: json['absolute_focuser'] as bool? ?? true,
         canSetZero: json['can_set_zero'] as bool? ?? false,
         canCalibrate: json['can_calibrate'] as bool? ?? false,
+        canHalt: json['can_halt'] as bool? ?? true,
       );
 
   @override
@@ -46,11 +51,12 @@ class FocuserCapabilities {
           other.canTempComp == canTempComp &&
           other.absoluteFocuser == absoluteFocuser &&
           other.canSetZero == canSetZero &&
-          other.canCalibrate == canCalibrate);
+          other.canCalibrate == canCalibrate &&
+          other.canHalt == canHalt);
 
   @override
   int get hashCode => Object.hash(minPosition, maxPosition, stepSizeUm,
-      canTempComp, absoluteFocuser, canSetZero, canCalibrate);
+      canTempComp, absoluteFocuser, canSetZero, canCalibrate, canHalt);
 }
 
 /// Live status of the connected ASCOM Focuser
@@ -92,6 +98,9 @@ class FocuserStatus extends EquipmentDeviceStatus {
 
   @override
   bool get isBusy => isMoving;
+
+  /// False only when the driver has said so; it says so at the first try.
+  bool get canHalt => capabilities?.canHalt ?? true;
 
   factory FocuserStatus.fromJson(Map<String, dynamic> json) {
     final caps = json['capabilities'];

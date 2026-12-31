@@ -92,20 +92,29 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         while (true) {
             var state = (await _flat.GetAsync(ct).ConfigureAwait(false))?.Runtime;
             if (state?.State != "cover_moving" || DateTimeOffset.UtcNow >= until) {
-                return state?.CoverOpen == true;
+                return state is { CoverOpen: true } or { CoverStopped: true }; // one that a stop left part way covers nothing
             }
             await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
         }
     }
 
     public async Task<bool> SetCoverAsync(bool open, CancellationToken ct) {
+        // #2500: a cover that was stopped while the darks were built stays where it is; the person is told that it is not open.
+        if (open && (await _flat.GetAsync(ct).ConfigureAwait(false))?.Runtime.CoverStopped == true) {
+            return false;
+        }
         await _flat.ApplyFlatPanelAsync(new FlatPanelRequestDto(OpenCover: open, LightOn: open ? null : false), idempotencyKey: null, ct)
             .ConfigureAwait(false);
         var until = DateTimeOffset.UtcNow + CoverTimeout;
+        var moved = false;
         while (DateTimeOffset.UtcNow < until) {
             await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
             var state = (await _flat.GetAsync(ct).ConfigureAwait(false))?.Runtime;
-            if (state is not null && state.State != "cover_moving" && state.CoverOpen == open && !(open is false && state.LightOn)) {
+            if (state?.CoverStopped == true && moved) {
+                return false;
+            }
+            moved |= state?.CoverStopped == false; // until the command shows, an earlier stop still does
+            if (state is { CoverStopped: false } && state.State != "cover_moving" && state.CoverOpen == open && !(open is false && state.LightOn)) {
                 return true;
             }
         }
