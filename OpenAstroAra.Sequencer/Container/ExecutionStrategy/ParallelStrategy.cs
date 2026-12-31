@@ -53,10 +53,20 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
                         p.Source = item.Name;
                         progress?.Report(p);
                     });
-                    tasks.Add(item.Run(itemProgress, token));
+                    tasks.Add(RunWhenReady(item, itemProgress, token));
                 }
             }
             await Task.WhenAll(tasks);
+        }
+
+        /// <summary>An item that has to wait first (<see cref="IStartsWhenReady"/>) waits here, also when it finds that out at its start.</summary>
+        private static async Task RunWhenReady(ISequenceItem item, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            do {
+                while (item is SequenceItem.SequenceItem waits && !await waits.BecomeReady(progress, token)) {
+                    token.ThrowIfCancellationRequested();
+                }
+                await item.Run(progress, token);
+            } while (item is IStartsWhenReady && item.Status == Core.Enums.SequenceEntityStatus.CREATED);
         }
     }
 }

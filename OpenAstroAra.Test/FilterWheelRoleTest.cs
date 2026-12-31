@@ -56,6 +56,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_wheel_may_come_back_when_it_was_lost_but_not_when_the_person_let_it_go() {
+            using var device = new FakeFilterWheelDevice();
+            using var wheel = await ConnectAsync(device);
+            await wheel.DisconnectAsync(null, CancellationToken.None);
+            Assert.That(wheel.GetReading(), Is.EqualTo(default(FilterWheelReading)));
+
+            using var lost = new FilterWheelService { DeviceFactory = _ => throw new InvalidOperationException("not there") };
+            await lost.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => lost.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Error, "the failed connect");
+            Assert.That(lost.GetReading(), Is.EqualTo(new FilterWheelReading(false, null, MayComeBack: true)));
+        }
+
+        [Test]
         public async Task A_wheel_that_turns_is_connected_and_has_no_filter() {
             using var device = new FakeFilterWheelDevice();
             using var wheel = await ConnectAsync(device);

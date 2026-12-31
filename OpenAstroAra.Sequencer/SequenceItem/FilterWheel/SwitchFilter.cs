@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -33,17 +34,24 @@ using System.Windows;
 
 namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
 
+    /// <summary>
+    /// Changes the filter before the frames that need it. When the filter does not change, those frames would go through the old
+    /// one (#2450), so the step waits for a wheel that was lost and may come back, and then pauses the run and tries again on
+    /// Resume. A step that is set to stop or to skip on an error does that instead, and on a rig with no filter wheel the step
+    /// fails and the plan goes on.
+    /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public class SwitchFilter : SequenceItem, IValidatable {
+    public class SwitchFilter : SequenceItem, IValidatable, IStartsWhenReady {
 
         [OnDeserialized]
         public void OnDeserialized(StreamingContext context) {
             MatchFilter();
         }
 
-        public SwitchFilter(IProfileService profileservice, IFilterWheelRole filterWheel) {
+        public SwitchFilter(IProfileService profileservice, IFilterWheelRole filterWheel, IEquipmentConnections connections) {
             this.profileService = profileservice;
             this.filterWheel = filterWheel;
+            this.connections = connections;
 
             // WeakEventManager dropped per playbook line 1533 — direct event
             // subscription. In the headless server SwitchFilter instances are
@@ -55,11 +63,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             Justification = "Profile-changed event boundary: re-resolving the selected filter against the freshly-loaded profile may transiently fault while the profile is being swapped. The failure is logged and ignored so a profile change cannot crash; the filter is simply left unresolved. CA1031 sanctions general catches at such event-driven defensive boundaries.")]
         private void MatchFilter() {
             try {
-                var idx = this.Filter?.Position ?? -1;
-                this.Filter = this.profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters?.FirstOrDefault(x => x.Name == this.Filter?.Name);
-                if (this.Filter == null && idx >= 0) {
-                    this.Filter = this.profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters?.FirstOrDefault(x => x.Position == idx);
+                if (asked is null) {
+                    return;
                 }
+                var filters = this.profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
+                var match = filters?.FirstOrDefault(x => x.Name == asked.Name)
+                    ?? (asked.Position >= 0 ? filters?.FirstOrDefault(x => x.Position == asked.Position) : null);
+                filter = match;
+                asked = match ?? asked;
+                RaisePropertyChanged(nameof(Filter));
             } catch (Exception ex) {
                 Logger.Error(ex);
             }
@@ -69,18 +81,23 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             MatchFilter();
         }
 
-        private SwitchFilter(SwitchFilter cloneMe) : this(cloneMe.profileService, cloneMe.filterWheel) {
+        private SwitchFilter(SwitchFilter cloneMe) : this(cloneMe.profileService, cloneMe.filterWheel, cloneMe.connections) {
             CopyMetaData(cloneMe);
+            filter = cloneMe.filter;
+            asked = cloneMe.asked;
         }
 
         public override object Clone() {
-            return new SwitchFilter(this) {
-                Filter = Filter
-            };
+            return new SwitchFilter(this);
         }
 
         private IProfileService profileService;
         private readonly IFilterWheelRole filterWheel;
+        private readonly IEquipmentConnections connections;
+
+        /// <summary>The wait for a lost wheel. It goes on until the filter has changed: a wheel that is lost at each change does not
+        /// start it again.</summary>
+        public LostDeviceWait LostWheel { get; set; } = new();
 
         private IList<string> issues = new List<string>();
 
@@ -94,20 +111,97 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
 
         private FilterInfo? filter;
 
+        // The filter that the plan names. It stays when the profile has no such filter, and Filter is null then.
+        private FilterInfo? asked;
+
         [JsonProperty]
         public FilterInfo? Filter {
             get => filter;
             set {
                 filter = value;
+                asked = value;
                 RaisePropertyChanged();
             }
         }
 
-        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            return Filter == null
-                ? throw new SequenceItemSkippedException("Skipping SwitchFilter - No Filter was selected")
-                : filterWheel.ChangeFilter(Filter, progress, token);
+        private bool RigHasWheel => connections.IsKnown(EquipmentRole.FilterWheel);
+
+        /// <summary>The gate that a filter that did not change pauses. Null: the step fails, and its error behavior applies.</summary>
+        private PauseGate? FailureGate =>
+            ErrorBehavior == InstructionErrorBehavior.ContinueOnError && RigHasWheel ? ItemUtility.GetPauseGate(Parent) : null;
+
+        public async Task<bool> WaitUntilReady(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            var wheel = filterWheel.GetReading();
+            if (asked is null || wheel.Connected) {
+                return true;
+            }
+            if (wheel.MayComeBack && await LookAgainAsync(progress, token)) {
+                return false;
+            }
+            if (FailureGate is not { } gate) {
+                return true; // the check before the start fails the step
+            }
+            await PauseAsync(gate, NotChanged(wheel.MayComeBack
+                ? "the filter wheel was lost and did not come back — check its cable and its power"
+                : "the filter wheel is not connected"), progress, token);
+            return false;
         }
+
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "Whatever kept the filter from changing, the run must not image through the old one: it pauses with the reason. The run's own cancellation is rethrown.")]
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (asked is null || (Filter is null && !RigHasWheel)) {
+                throw new SequenceItemSkippedException("Skipping SwitchFilter - No Filter was selected");
+            }
+            for (var attempt = 1; ; attempt++) {
+                try {
+                    await ChangeAsync(progress, token);
+                    LostWheel.End();
+                    return;
+                } catch (Exception ex) {
+                    var stopped = token.IsCancellationRequested;
+                    if (!stopped && filterWheel.GetReading() is { Connected: false, MayComeBack: true } && await LookAgainAsync(progress, token)) {
+                        throw new SequenceItemNotReadyException("the filter wheel was lost during the change", ex);
+                    }
+                    if (stopped || FailureGate is not { } gate) {
+                        LostWheel.End();
+                        throw;
+                    }
+                    Logger.Error($"{this} - attempt {attempt} of {Attempts}", ex);
+                    if (attempt >= Attempts) {
+                        // A refusal of the wheel names the filter already.
+                        await PauseAsync(gate, ex is EquipmentRefusedException ? ex.Message : NotChanged(ex.Message.TrimEnd('.')), progress, token);
+                        throw new SequenceItemNotReadyException("the run was paused", ex);
+                    }
+                }
+            }
+        }
+
+        private Task ChangeAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (Filter is null) {
+                MatchFilter(); // the wheel can have told its filters since the plan was opened
+            }
+            if (Filter is null) {
+                throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, NotChanged("the filter wheel has no such filter"));
+            }
+            progress?.Report(new ApplicationStatus { Status = $"Switching to the {AskedName} filter" }); // no longer that it waits
+            return filterWheel.ChangeFilter(Filter, progress, token);
+        }
+
+        private Task<bool> LookAgainAsync(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+            LostWheel.LookAgainAsync(() => {
+                Logger.Warning($"{this} - The filter wheel is away. Waiting for it to come back");
+                progress?.Report(new ApplicationStatus { Status = $"Waiting for the filter wheel to come back, to change to the {AskedName} filter" });
+            }, token);
+
+        private Task PauseAsync(PauseGate gate, string why, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            LostWheel.End();
+            return UserFixablePause.WaitAsync(gate, "Switch filter", why, $"{why} Press Resume to try again", progress, token);
+        }
+
+        private string NotChanged(string why) => $"The filter did not change to {AskedName}: {why}.";
+
+        private string AskedName => string.IsNullOrWhiteSpace(asked?.Name) ? $"position {asked?.Position + 1}" : asked.Name;
 
         public bool Validate() {
             var i = new List<string>();

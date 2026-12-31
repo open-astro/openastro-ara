@@ -363,7 +363,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                         Status = SequenceEntityStatus.FAILED;
                         root?.RaiseFailureEvent(this, ex);
                     } catch (SequenceItemNotReadyException ex) {
-                        // Neither run nor failed: SequentialStrategy asks the triggers again, then this item.
+                        // Neither run nor failed: the strategy asks this item again, in a sequential block after the triggers.
                         Logger.Info($"Not started: {this} - {ex.Message}");
                         Status = SequenceEntityStatus.CREATED;
                     } catch (SequenceItemSkippedException) {
@@ -388,7 +388,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
             }
         }
 
-        /// <summary>Asked by SequentialStrategy right before <see cref="Run"/>: may the item start now
+        /// <summary>Asked by the strategy of the block right before <see cref="Run"/>: may the item start now
         /// (<see cref="IStartsWhenReady"/>)? While it waits it is the running item, for the live status, Skip and live
         /// edits; after that it is as if it had not started. True after a Skip, so that the plan goes on past it.</summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",

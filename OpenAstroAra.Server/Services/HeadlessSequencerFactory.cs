@@ -352,8 +352,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // DomeFollower (#1689), the factory default is the headless stub.
             [typeof(SynchronizeDome)] = () => new SynchronizeDome(dome, domeFollower, telescopeMediator),
             // §38k-22 — filter-wheel instruction. SwitchFilter needs
-            // IProfileService (filter list) + IFilterWheelRole.
-            [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheel),
+            // IProfileService (filter list) + IFilterWheelRole + the connections port (does the rig have a wheel).
+            [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheel, equipmentConnections),
             // §38 NINA import fidelity — autofocus + center-and-rotate steps (one per target in
             // real plans). Execution goes through the §59 AutofocusSweepService and the §28
             // CenteringService (Program.cs wires both); a null executor keeps the prototype

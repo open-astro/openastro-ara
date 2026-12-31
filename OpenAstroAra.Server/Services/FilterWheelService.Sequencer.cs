@@ -79,7 +79,8 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         var profileSnapshot = SnapshotProfileFilters();
         lock (_gate) {
             return _lifecycle.Live is null
-                ? default
+                ? new FilterWheelReading(Connected: false, Filter: null,
+                    MayComeBack: _lifecycle.State is EquipmentConnectionState.Connecting or EquipmentConnectionState.Error)
                 : new FilterWheelReading(Connected: true,
                     _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, _slots, position) : null);
         }

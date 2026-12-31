@@ -23,7 +23,9 @@ namespace OpenAstroAra.Sequencer.Connections;
 /// <summary>What the filter wheel says now. <see cref="Filter"/> is null when the wheel is not connected, when it turns and when
 /// it does not say which filter it is on. While a person is asked to change it by hand it is the filter from before. The default
 /// value is not connected.</summary>
-public readonly record struct FilterWheelReading(bool Connected, FilterInfo? Filter);
+/// <param name="MayComeBack">#2450 — the wheel is not connected, but it is being connected, or it was lost and Ara tries to get it
+/// back. False when nobody connected one, or the person disconnected it.</param>
+public readonly record struct FilterWheelReading(bool Connected, FilterInfo? Filter, bool MayComeBack = false);
 
 /// <summary>
 /// The Sequencer's one view of the rig's filter wheel (#1545, ADR 0023), motorised or changed by hand; the Server's

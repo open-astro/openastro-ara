@@ -20,8 +20,8 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.SequenceItem {
 
     /// <summary>
-    /// An item that can have to wait before it starts (a light for a cold sensor). SequentialStrategy asks it
-    /// right before it runs. The mount tracks on meanwhile, so the wait is cut in short pieces: after each one the
+    /// An item that can have to wait before it starts (a light for a cold sensor, a filter change for a lost wheel).
+    /// The strategy of its block asks it right before it runs. In a sequential block the mount tracks on meanwhile, so the wait is cut in short pieces: after each one the
     /// pause gate, the triggers (a meridian flip) and the block's conditions have their turn before it is asked again.
     /// </summary>
     public interface IStartsWhenReady {

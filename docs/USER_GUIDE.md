@@ -327,6 +327,21 @@ The **Sequence** tab is where the night gets defined.
 - **Calibration frames** — the Calibration screen generates flats/darks plans as sequences and
   tracks your library's coverage against what your lights need.
 
+### When the filter does not change
+
+A plan never goes on with the old filter in place of the one it asked for. This is the same for lights and for flats.
+
+- When the filter wheel was lost (its USB cable, its power), the plan waits up to 2 minutes for it and then
+  changes the filter. The status line says that it waits.
+- When the filter still does not change, the plan **pauses**. The status line says which filter did not change and
+  why, for example that the wheel did not come back, is disconnected, or has no filter of that name. Correct
+  that, then press **Resume**: Ara tries the change again. If nobody answers, the countdown to the shutdown
+  runs as for each pause that needs you (section 7).
+- A step that you set to stop, or to skip its block, on an error does that instead of the pause.
+- A **Manual filter wheel** waits for you to change the filter, with no time limit. If you cancel that
+  question, the plan pauses.
+- On a rig with no filter wheel, a **Switch Filter** step fails and the plan goes on.
+
 ### Automatic refocusing (autofocus triggers)
 
 Add autofocus **triggers** to a sequence container and ARA refocuses on its own when it matters:
