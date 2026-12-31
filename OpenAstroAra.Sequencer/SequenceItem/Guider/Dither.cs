@@ -168,7 +168,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
             if (gap < restartRecenter.LongGap) {
                 return;
             }
-            var target = ItemUtility.RetrieveContextCoordinates(this.Parent)?.Coordinates;
+            var target = ItemUtility.RetrieveTargetCoordinates(this.Parent);
             if (target is null) {
                 return;
             }

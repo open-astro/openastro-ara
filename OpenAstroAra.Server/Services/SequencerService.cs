@@ -1170,7 +1170,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return Task.FromResult<OpenAstroAra.Astrometry.Coordinates?>(null);
         }
         var target = FindActiveTarget(root);
-        return Task.FromResult(target is null ? null : TargetCoordinates(target));
+        return Task.FromResult(target is null ? null : OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target));
     }
 
     /// <summary>#1890 — the active target in either plan shape: a deep-sky container, else a Simple
@@ -1203,10 +1203,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
         }
     }
-
-    /// <summary>The coordinates of a target found by <see cref="FindActiveTarget"/>.</summary>
-    internal static OpenAstroAra.Astrometry.Coordinates? TargetCoordinates(ISequenceContainer target) =>
-        OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
 
     /// <summary>Prefer the RUNNING target container (the one a pause interrupted) over the
     /// plan's first, so a multi-target plan re-centers the right target. Reads the live plan

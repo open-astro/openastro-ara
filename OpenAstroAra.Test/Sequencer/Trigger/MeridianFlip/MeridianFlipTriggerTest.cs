@@ -752,17 +752,10 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 () => sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None));
         }
 
-        private static Mock<IDeepSkyObjectContainer> TargetContext(Coordinates coords) {
-            // A real context chain: RetrieveContextCoordinates needs Target.InputCoordinates
-            // AND Target.DeepSkyObject non-null before it yields the coordinates.
-            var target = new InputTarget(Angle.ByDegree(45), Angle.ByDegree(0), null) {
-                InputCoordinates = new InputCoordinates(coords),
-                DeepSkyObject = new DeepSkyObject("test-target", coords, null),
-            };
-            var container = new Mock<IDeepSkyObjectContainer>();
-            container.Setup(x => x.GetItemsSnapshot()).Returns([]);
-            container.SetupGet(x => x.Target).Returns(target);
-            return container;
+        private Task FlipBeforeAGoTo(Coordinates target) {
+            var sut = CreateSUT();
+            sut.FlipDueBefore(new SlewScopeToRaDec(telescopeMediatorMock.Object, Mock.Of<IGuiderRole>()) { Coordinates = new InputCoordinates(target) });
+            return sut.Execute(new SequentialContainer(), new Progress<ApplicationStatus>(), CancellationToken.None);
         }
 
         [Test]
@@ -779,9 +772,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 .Callback<Coordinates, TimeSpan, IProgress<ApplicationStatus>, CancellationToken>((c, _, _, _) => flipped = c)
                 .ReturnsAsync(true);
 
-            var sut = CreateSUT();
-            sut.FlipDueBefore(new SlewScopeToRaDec(telescopeMediatorMock.Object, Mock.Of<IGuiderRole>()) { Coordinates = new InputCoordinates(equinox) });
-            await sut.Execute(new SequentialContainer(), new Progress<ApplicationStatus>(), CancellationToken.None);
+            await FlipBeforeAGoTo(equinox);
 
             Assert.That(flipped, Is.Not.Null);
             Assert.That(flipped!.RA, Is.EqualTo(0));
@@ -802,7 +793,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 .Callback<Coordinates, TimeSpan, IProgress<ApplicationStatus>, CancellationToken>((c, _, _, _) => flipped = c)
                 .ReturnsAsync(true);
 
-            await CreateSUT().Execute(TargetContext(zero).Object, new Progress<ApplicationStatus>(), CancellationToken.None);
+            await FlipBeforeAGoTo(zero);
 
             Assert.That(flipped, Is.Not.Null);
             Assert.That(flipped!.RA, Is.EqualTo(5).Within(1e-9));

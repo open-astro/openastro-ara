@@ -102,8 +102,9 @@ namespace OpenAstroAra.Sequencer.Utility {
                 : GoToTarget(item) is not null && item is { Status: SequenceEntityStatus.RUNNING }
                     or SequenceItem.SequenceItem { Status: SequenceEntityStatus.CREATED, LastRunFinished: false });
 
-        /// <summary>The coordinates a go-to step goes to; null for every other step.</summary>
-        public static Coordinates? GoToTarget(ISequenceItem item) => (item as ISkyTargetStep)?.Coordinates?.Coordinates;
+        /// <summary>The coordinates a go-to step goes to (0h/0° for one without a target); null for every other step.</summary>
+        public static Coordinates? GoToTarget(ISequenceItem item) =>
+            item is ISkyTargetStep step ? BlockTarget.Find(step) ?? step.Coordinates?.Coordinates : null;
 
         /// <summary>A container's target, with <paramref name="goTo"/> the go-to found in it. The go-to first (one in a deep-sky
         /// container has that one's target, or its own: <see cref="BlockTarget"/>), then the deep-sky container's target, then
@@ -117,8 +118,10 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// <summary>0h/0° is a target nobody filled in: no deep-sky object is there.</summary>
         internal static bool IsUnset(Coordinates target) => target.RA == 0 && target.Dec == 0;
 
+        /// <summary>The target that a horizon condition of the block names. Not in a deep-sky container with a target: the condition
+        /// has a copy of that one, also when a go-to in it has coordinates of its own (#2501).</summary>
         private static Coordinates? HorizonTarget(ISequenceContainer block) {
-            if (block is IConditionable conditionable) {
+            if (block is IConditionable conditionable && RetrieveContextCoordinates(block) is null) {
                 foreach (var condition in conditionable.GetConditionsSnapshot()) {
                     if (condition is AboveHorizonCondition { Data.Coordinates.Coordinates: { } target } && !IsUnset(target)) {
                         return target;

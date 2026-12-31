@@ -16,9 +16,11 @@ using Moq;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
@@ -28,6 +30,7 @@ using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Sequencer.Trigger.Platesolving;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
@@ -200,8 +203,8 @@ namespace OpenAstroAra.Test {
             var plan = rig.Load(Block("New block", null, GoTo("slew", null, inherited: false)));
             var block = (ISequenceContainer)plan.Items[0];
 
-            Assert.That(SequencerService.TargetCoordinates(block), Is.Null);
-            Assert.That(OpenAstroAra.Sequencer.Utility.ItemUtility.RetrieveContextCoordinates(block), Is.Null);
+            Assert.That(ItemUtility.BlockTargetCoordinates(block), Is.Null);
+            Assert.That(ItemUtility.RetrieveContextCoordinates(block), Is.Null);
         }
 
         [Test]
@@ -209,7 +212,51 @@ namespace OpenAstroAra.Test {
             var rig = new Rig();
             var plan = rig.Load(Block("M31", At(M31Ra, M31Dec), GoTo("slew", At(HelixRa, HelixDec), inherited: false)));
 
-            Assert.That(SequencerService.TargetCoordinates((ISequenceContainer)plan.Items[0])?.RA, Is.EqualTo(HelixRa).Within(1e-3));
+            Assert.That(ItemUtility.BlockTargetCoordinates((ISequenceContainer)plan.Items[0])?.RA, Is.EqualTo(HelixRa).Within(1e-3));
+        }
+
+        // The loop of the lights has the usual "while above the horizon", which holds the target of the block.
+        [Test]
+        public async Task Center_after_drift_stays_where_the_step_with_its_own_coordinates_went([Values] bool inALoop) {
+            var goTo = GoTo("slew", At(HelixRa, HelixDec), inherited: false);
+            var block = Block("M31", At(M31Ra, M31Dec), goTo);
+            ISequenceContainer lights = block;
+            if (inALoop) {
+                var loop = new SequentialContainer { Name = "Lights" };
+                block.Add(loop);
+                loop.Add(new AboveHorizonCondition(new HeadlessProfileService()));
+                lights = loop;
+            }
+            var light = new TakeExposure(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "LIGHT" };
+            lights.Add(light);
+            goTo.Status = SequenceEntityStatus.FINISHED;
+            var frames = 0L;
+            var solvedAt = At(HelixRa, HelixDec).Coordinates;
+            var feed = new Mock<IFrameSolveFeed>();
+            feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => solvedAt);
+            feed.SetupGet(f => f.LatestLight).Returns(() => new SavedLight(Guid.NewGuid(), frames, DateTimeOffset.UtcNow));
+            Coordinates? centeredOn = null;
+            var centering = new Mock<ICenteringExecutor>();
+            centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<Coordinates, IProgress<ApplicationStatus>, CancellationToken>((c, _, _) => centeredOn = c).ReturnsAsync(CenteringResult.Ok);
+            var drift = new CenterAfterDriftTrigger(feed.Object, centering.Object);
+            block.Add(drift);
+            drift.SequenceBlockInitialize();
+
+            async Task<bool> NextLightAsync() {
+                frames++;
+                drift.ShouldTrigger(light, light);
+                for (var i = 0; i < 500 && drift.SolveInFlight; i++) {
+                    await Task.Delay(5);
+                }
+                return drift.ShouldTrigger(null, light);
+            }
+            Assert.That(await NextLightAsync(), Is.False, "the mount is where the step sent it");
+            solvedAt = At(HelixRa, HelixDec + 1).Coordinates;
+            Assert.That(await NextLightAsync(), Is.True, "one degree off");
+            await drift.Execute(lights, NoProgress, CancellationToken.None);
+
+            Assert.That(centeredOn?.RA, Is.EqualTo(HelixRa).Within(1e-3));
         }
 
         [Test]

@@ -95,7 +95,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         /// <summary>Not a NINA field: false on a target that Simple Mode framed without touching the angle, so that a
-        /// <see cref="PositionAngle"/> of 0° is where the dial stands and not what somebody asked for. Null = chosen.</summary>
+        /// <see cref="PositionAngle"/> of 0° is where the dial stands and not what somebody asked for. True = chosen. Null:
+        /// the plan does not say, see <see cref="HasFramingAngle"/>.</summary>
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public bool? AngleChosen { get; set; }
 
@@ -125,8 +126,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         /// <summary>NINA writes 0° on every Center and Rotate that takes the angle of its target, and its target has 0° until
-        /// somebody turns the frame. So an inherited 0° is an angle nobody chose, as is one that Simple Mode marks so.</summary>
-        private bool HasFramingAngle => PositionAngle != 0 || !(Inherited || AngleChosen == false);
+        /// somebody turns the frame. So a 0° on a step that takes over the target is an angle nobody chose, unless
+        /// <see cref="AngleChosen"/> says it.</summary>
+        private bool HasFramingAngle => PositionAngle != 0 || (AngleChosen ?? !BlockTarget.IsTakenBy(this));
 
         private bool RotatorIsConnected => rotator?.IsConnected == true;
 
@@ -171,8 +173,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
             return centred.Camera;
         }
-
-        public override void AfterParentChanged() => BlockTarget.TakeOver(this);
 
         public override object Clone() {
             return new CenterAndRotate(centeringExecutor, rotator, autofocusExecutor, connections, guider) {

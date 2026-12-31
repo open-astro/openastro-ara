@@ -302,6 +302,31 @@ namespace OpenAstroAra.Test {
             Assert.That((night.Frames[0].Ran, night.Camera.CenteredOn.Count), Is.EqualTo((1, asks ? 2 : 1)));
         }
 
+        /// <summary>#2501 — whether a step takes the target of its block says nothing about an angle somebody chose.</summary>
+        [TestCase(false, null, false, "a new step, as the app adds it")]
+        [TestCase(true, true, true, "0° was chosen, then the step went back to the target of the block")]
+        public async Task A_step_that_goes_to_the_blocks_target_keeps_what_its_angle_means(bool inherited, bool? chosen, bool asks, string why) {
+            var night = new Night();
+            night.Camera.Angle = 62;
+            var step = night.Target("M 31", 0);
+            step.Coordinates = new InputCoordinates();
+            step.Inherited = inherited;
+            step.AngleChosen = chosen;
+            step.AfterParentChanged();
+
+            night.Start();
+            if (asks) {
+                await night.UntilAsked();
+                night.Gate.CameraTurns.KeepAngle();
+                night.Gate.Resume();
+            }
+            await night.UntilEnd();
+
+            Assert.That(night.Camera.CenteredOn, Has.Count.EqualTo(asks ? 2 : 1), why);
+            Assert.That(night.Camera.CenteredOn[0].RA, Is.EqualTo(0.71).Within(1e-3));
+            Assert.That(step.Inherited, Is.EqualTo(inherited), "the plan says the same after the run");
+        }
+
         [TestCase(0, false, "Ara's own plan framed at 0°")]
         [TestCase(35, true, "imported, and framed in NINA")]
         public async Task An_angle_somebody_set_is_checked(double angle, bool inherited, string why) {

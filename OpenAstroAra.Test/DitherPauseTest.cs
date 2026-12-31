@@ -15,6 +15,7 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
@@ -23,6 +24,7 @@ using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Guider;
+using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.Trigger.Guider;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Services;
@@ -415,6 +417,26 @@ namespace OpenAstroAra.Test {
             var item = new Dither(guider.Object, Mock.Of<IProfileService>(), recenter.Object);
             item.AttachNewParent(dso);
             return (item, gate, calls);
+        }
+
+        // #2501 — a go-to in the block can have coordinates of its own.
+        [Test]
+        public async Task A_restart_re_centers_where_the_step_with_its_own_coordinates_went() {
+            var (guider, _) = Guider(connected: true, "refused", null);
+            guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, DateTimeOffset.UtcNow.AddMinutes(-20)));
+            var block = TargetRig(guider).Item.Parent!;
+            var own = new Coordinates(ra: 337.4, dec: -20.8, Epoch.J2000, Coordinates.RAType.Degrees);
+            block.Items.Add(new CenterAndRotate { Coordinates = new InputCoordinates(own), Status = SequenceEntityStatus.FINISHED });
+            Coordinates? centeredOn = null;
+            var recenter = new Mock<IGuidingRestartRecenter>();
+            recenter.Setup(r => r.RecenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                .Callback<Coordinates, IProgress<ApplicationStatus>?, CancellationToken>((c, _, _) => centeredOn = c).ReturnsAsync(true);
+            var item = new Dither(guider.Object, Mock.Of<IProfileService>(), recenter.Object);
+            item.AttachNewParent(block);
+
+            await item.Execute(NoProgress, CancellationToken.None);
+
+            Assert.That(centeredOn?.RADegrees, Is.EqualTo(own.RADegrees).Within(0.01));
         }
 
         // #2067 — a failed re-center still restarts guiding; a stopped mount does not: the guider would push a mount somebody stopped.

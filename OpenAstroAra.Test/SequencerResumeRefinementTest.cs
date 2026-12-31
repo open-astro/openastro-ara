@@ -352,7 +352,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(b).And.Not.SameAs(paused),
                 "the resume's ReferenceEquals guard sees the plan moved on");
-            Assert.That(SequencerService.TargetCoordinates(b)!.Dec, Is.EqualTo(20).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(b)!.Dec, Is.EqualTo(20).Within(1e-6));
         }
 
         [Test]
@@ -406,7 +406,7 @@ namespace OpenAstroAra.Test {
             var found = SequencerService.FindActiveTarget(root);
 
             Assert.That(found, Is.SameAs(block));
-            Assert.That(SequencerService.TargetCoordinates(found!)!.Dec, Is.EqualTo(-12).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(found!)!.Dec, Is.EqualTo(-12).Within(1e-6));
         }
 
         private static OpenAstroAra.Sequencer.Conditions.AboveHorizonCondition HorizonOf(double raHours, double decDeg) {
@@ -423,9 +423,9 @@ namespace OpenAstroAra.Test {
             var block = SimpleBlock("edited", 2, 61);
             block.Conditions.Add(HorizonOf(1.3, 58));
 
-            Assert.That(SequencerService.TargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6), "before it ran");
+            Assert.That(ItemUtility.BlockTargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6), "before it ran");
             block.Items[0].Status = SequenceEntityStatus.FINISHED;
-            Assert.That(SequencerService.TargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6));
         }
 
         [Test]
@@ -444,7 +444,7 @@ namespace OpenAstroAra.Test {
             second.Items[0].Status = SequenceEntityStatus.FINISHED;
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(second));
-            Assert.That(SequencerService.TargetCoordinates(second)!.RA, Is.EqualTo(2).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(second)!.RA, Is.EqualTo(2).Within(1e-6));
         }
 
         [Test]
@@ -464,7 +464,7 @@ namespace OpenAstroAra.Test {
             root.Items.Add(SimpleBlock("next", 3, 30));
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(block), "not the next target");
-            Assert.That(SequencerService.TargetCoordinates(block), Is.Null);
+            Assert.That(ItemUtility.BlockTargetCoordinates(block), Is.Null);
         }
 
         private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<SequencerService> {
