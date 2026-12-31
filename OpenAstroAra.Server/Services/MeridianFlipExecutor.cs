@@ -319,7 +319,6 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, stop, token);
             // A side that did not change, is unknown or is not used says nothing about what a flip does to Dec.
             calibrationToLearnFrom = pierSide == PierSideCheck.Changed ? measuredBeforeFlip : null;
-            await LookAtOneWayDecMode();
 
             if (settings.Recenter) {
                 stop.ThrowIfStopped();
@@ -723,6 +722,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // possibly-still-on-the-wrong-side mount risks an OTA collision (§58.9 Layer 2 intent).
             throw new InvalidOperationException("Meridian flip aborted: the mount reported the flip slew did not succeed.");
         }
+        // #2518 — before anything that a stop can cut short: no second flip is due then, and Resume starts the guider.
+        await LookAtOneWayDecMode();
 
         // §58.5 (#1589) — check the pier side as soon as the slew returns (the mediator refreshes its
         // cache before it returns), before anything re-centres, re-focuses or guides the mount.
@@ -761,21 +762,22 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         Justification = "The flip worked: a profile-store or guider fault here must not fail it. It is logged, and the person is told when the guider did not take the mode.")]
     private async Task LookAtOneWayDecMode() {
         try {
-            if (profileStore?.GetPhd2Settings() is not { } phd2 || !GuiderService.IsOneWay(phd2.DecGuideMode)) {
+            if (profileStore is null) {
                 return;
             }
-            var way = phd2.DecGuideMode.Trim().Equals("north", StringComparison.OrdinalIgnoreCase) ? "North" : "South";
-            if (phd2.DecGuideModeSetBy != SettingSetBy.Ara) {
-                Logger.Warning($"Meridian Flip - Dec guide mode {way} stays after the flip: Ara did not set it.");
-                await Notify(NotificationSeverity.Warning, DecModeOneWayTitle,
-                    $"The guider's Dec guide mode is {way}, and Ara left it so. After a meridian flip the same drift can need the other direction. "
-                    + "If Dec drifts away now, set Dec guide mode to Auto in Guider settings.");
+            static string Way(string mode) => GuiderService.DecGuideModeFromGuider(mode) == "north" ? "North" : "South";
+            if (OneWayDecMode.TakeBack(profileStore) is not { } was) {
+                if (profileStore.GetPhd2Settings()?.DecGuideMode is { } kept && OneWayDecMode.Is(kept)) {
+                    Logger.Warning($"Meridian Flip - Dec guide mode {Way(kept)} stays after the flip: Ara did not set it.");
+                    await Notify(NotificationSeverity.Warning, DecModeOneWayTitle,
+                        $"The guider's Dec guide mode is {Way(kept)}, and Ara left it so. After a meridian flip the same drift can need the other direction. "
+                        + "If Dec drifts away now, set Dec guide mode to Auto in Guider settings.");
+                }
                 return;
             }
-            profileStore.UpdatePhd2Settings(now => now.DecGuideMode == phd2.DecGuideMode && now.DecGuideModeSetBy == SettingSetBy.Ara
-                ? now with { DecGuideMode = "auto" } : null);
+            var way = Way(was);
             var taken = true;
-            if (guider.GetReading().Connected) { // else its next connect brings the profile's
+            if (guider.GetReading().Connected) { // else its connect brings the profile's, also one that is under way
                 try {
                     await guider.SetDecGuideModeAsync("auto", CancellationToken.None);
                 } catch (Exception ex) {

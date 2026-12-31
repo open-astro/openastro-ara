@@ -56,7 +56,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     private readonly INotificationService? _notifications;
     private readonly Func<IGuiderLiveService?>? _guiderLive;
     private readonly Func<CancellationToken, Task>? _guideCameraReconcile;
-    private readonly Func<CancellationToken, Task>? _pushGuiderTuning;
+    private readonly Func<CancellationToken, Task<string?>>? _pushGuiderTuning;
     private readonly EquipmentEventPublisher? _events;
     private readonly ILogger<EquipmentIdentityReconciler> _logger;
     private readonly Func<DateTimeOffset> _clock;
@@ -69,12 +69,13 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     /// calibration after a mount or guide-camera swap.</param>
     /// <param name="guideCameraReconcile">The guider's own connect-time reconcile, re-run by
     /// <see cref="ReconcileConnectedAsync"/> when the guider is connected.</param>
-    /// <param name="pushGuiderTuning">Sends the profile's guider tuning to a connected guider after a mount swap reset it (#2518).</param>
+    /// <param name="pushGuiderTuning">Sends the guider its tuning after a mount swap reset it (#2518). Answers what to
+    /// tell the person when the guider does not have it now, or null.</param>
     public EquipmentIdentityReconciler(IProfileStore store, IAlpacaManagementClient alpaca,
             Func<DeviceType, DiscoveredDeviceDto?> retained, INotificationService? notifications = null,
             Func<IGuiderLiveService?>? guiderLive = null, Func<CancellationToken, Task>? guideCameraReconcile = null,
             EquipmentEventPublisher? events = null, ILogger<EquipmentIdentityReconciler>? logger = null,
-            Func<DateTimeOffset>? clock = null, Func<CancellationToken, Task>? pushGuiderTuning = null) {
+            Func<DateTimeOffset>? clock = null, Func<CancellationToken, Task<string?>>? pushGuiderTuning = null) {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _alpaca = alpaca ?? throw new ArgumentNullException(nameof(alpaca));
         _retained = retained ?? throw new ArgumentNullException(nameof(retained));
@@ -206,7 +207,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
         // guider's clear is one RPC); a disposed guider or store still just logs.
         await ClearGuiderCalibrationAsync(slot, CancellationToken.None).ConfigureAwait(false);
         if (dec.Length > 0) {
-            await PushGuiderTuningAsync().ConfigureAwait(false);
+            dec += await PushGuiderTuningAsync().ConfigureAwait(false);
         }
         await NotifyAsync(slot, oldName, newName, dec, CancellationToken.None).ConfigureAwait(false);
         return outcome;
@@ -217,23 +218,16 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     /// have set them. Off stays: Ara never sets it. Returns what to tell the user, or nothing. Under the write gate.</summary>
     private string ResetDecGuiding() {
         var told = string.Empty;
-        var phd2 = _store.GetPhd2Settings();
-        if (GuiderService.IsOneWay(phd2.DecGuideMode)) {
-            if (phd2.DecGuideModeSetBy == SettingSetBy.Person) {
-                told += $" You chose the Dec guide mode {phd2.DecGuideMode}, so it stays: check that it suits this mount.";
-            } else {
-                _store.UpdatePhd2Settings(now => now with { DecGuideMode = "auto", DecGuideModeSetBy = SettingSetBy.Ara });
-                told += $" The guider's Dec guide mode went from {phd2.DecGuideMode} to auto.";
-            }
+        if (OneWayDecMode.TakeBack(_store, alsoUnknown: true) is { } was) {
+            told += $" The guider's Dec guide mode went from {was} to auto.";
+        } else if (_store.GetPhd2Settings().DecGuideMode is var kept && OneWayDecMode.Is(kept)) {
+            told += $" You chose the Dec guide mode {kept}, so it stays: check that it suits this mount.";
         }
         var advanced = _store.GetGuiderAdvancedSettings();
-        var next = advanced;
-        if (advanced is not { BacklashEnabled: null, BacklashPulseMs: null, BacklashFloorMs: null, BacklashCeilingMs: null }) {
-            // Off, not null: null would leave the guider's own, which is the old mount's too.
-            next = next with { BacklashEnabled = false, BacklashPulseMs = null, BacklashFloorMs = null, BacklashCeilingMs = null };
-            if (advanced.BacklashEnabled == true) {
-                told += " The Dec backlash compensation is off.";
-            }
+        // Off, not null: null would leave the guider's own, which is the old mount's too.
+        var next = advanced with { BacklashEnabled = false, BacklashPulseMs = null, BacklashFloorMs = null, BacklashCeilingMs = null };
+        if (advanced.BacklashEnabled != false) {
+            told += " The Dec backlash compensation is off" + (advanced.BacklashPulseMs is { } pulse ? $" (its pulse was {pulse} ms)." : ".");
         }
         if (advanced.DitherRaOnly == true && advanced.DitherRaOnlySetBy != SettingSetBy.Person) {
             next = next with { DitherRaOnly = false, DitherRaOnlySetBy = SettingSetBy.Ara };
@@ -293,16 +287,17 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "A guider that is not connected gets the profile on its next connect; any other fault is logged and the notice still goes out.")]
-    private async Task PushGuiderTuningAsync() {
+        Justification = "The settings are in the profile: a fault here is logged, and the notice says that the guider does not have them.")]
+    private async Task<string?> PushGuiderTuningAsync() {
         if (_pushGuiderTuning is null) {
-            return;
+            return null;
         }
         try {
             using var cts = new CancellationTokenSource(GuiderClearTimeout);
-            await _pushGuiderTuning(cts.Token).ConfigureAwait(false);
+            return await _pushGuiderTuning(cts.Token).ConfigureAwait(false);
         } catch (Exception ex) {
             LogGuiderPushFailed(ex);
+            return GuiderService.DecTuningNotTaken;
         }
     }
 
@@ -351,7 +346,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not clear the guider's calibration after a gear change (#1362)")]
     private partial void LogGuiderClearFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not send the guider the settings reset for another mount (#2518)")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not send the guider the settings reset for another mount (#2518)")]
     private partial void LogGuiderPushFailed(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not post the gear-change notice (#1362)")]

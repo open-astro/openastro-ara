@@ -479,7 +479,8 @@ public static partial class ProfileEndpoints {
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSection(ProfileSections.GuiderAdvanced)
             .WithName("PutGuiderAdvancedSettings")
-            .WithSummary("Replace the active profile's guider-advanced settings.");
+            .WithSummary("Replace the active profile's guider-advanced settings.")
+            .WithDescription("`dither_ra_only_set_by` is ignored here: the daemon keeps it. It is `ara`, `person` or null (not known), and becomes `person` when the request changes `dither_ra_only`.");
 
         profile.MapGet("/plate-solve", (IProfileStore store) =>
                 Results.Ok(store.GetPlateSolveSettings()))
@@ -543,7 +544,8 @@ public static partial class ProfileEndpoints {
             .Produces<Phd2SettingsDto>(StatusCodes.Status200OK)
             .WithSection(ProfileSections.Phd2)
             .WithName("PutPhd2Settings")
-            .WithSummary("Replace the active profile's PHD2 settings.");
+            .WithSummary("Replace the active profile's PHD2 settings.")
+            .WithDescription("`dec_guide_mode_set_by` is ignored here: the daemon keeps it. It is `ara`, `person` or null (not known), and becomes `person` when the request changes `dec_guide_mode`.");
 
         profile.MapGet("/optics", (IProfileStore store) =>
                 Results.Ok(store.GetOpticsSettings()))

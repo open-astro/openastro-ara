@@ -55,6 +55,15 @@ namespace OpenAstroAra.Test {
             Assert.That(other.DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Ara), "the mode was not ticked");
         }
 
+        [TestCase("auto", null, SettingSetBy.Ara, SettingSetBy.Ara)]
+        [TestCase("north", SettingSetBy.Person, SettingSetBy.Ara, SettingSetBy.Person)] // Ara agrees with the person
+        [TestCase("north", SettingSetBy.Ara, SettingSetBy.Person, SettingSetBy.Person)] // the person ticks what Ara had set
+        public void An_applied_Dec_mode_belongs_to_who_applied_it_unless_Ara_changed_nothing(string before, string? setBy, string who, string expected) {
+            var applied = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideMode = before, DecGuideModeSetBy = setBy },
+                new GuidingAssistantAppliedValues { DecGuideMode = "North" }, who);
+            Assert.That(applied.DecGuideModeSetBy, Is.EqualTo(expected));
+        }
+
         [Test]
         public void Without_a_store_the_active_profile_takes_the_tuning_values() {
             // A headless service (no profile store) writes the live guider settings; the advanced block has

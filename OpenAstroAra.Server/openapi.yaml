@@ -8091,6 +8091,7 @@ paths:
       tags:
         - Profile
       summary: Replace the active profile's guider-advanced settings.
+      description: '`dither_ra_only_set_by` is ignored here: the daemon keeps it. It is `ara`, `person` or null (not known), and becomes `person` when the request changes `dither_ra_only`.'
       operationId: PutGuiderAdvancedSettings
       parameters:
         - name: If-Match
@@ -8253,6 +8254,7 @@ paths:
       tags:
         - Profile
       summary: Replace the active profile's PHD2 settings.
+      description: '`dec_guide_mode_set_by` is ignored here: the daemon keeps it. It is `ara`, `person` or null (not known), and becomes `person` when the request changes `dec_guide_mode`.'
       operationId: PutPhd2Settings
       parameters:
         - name: If-Match

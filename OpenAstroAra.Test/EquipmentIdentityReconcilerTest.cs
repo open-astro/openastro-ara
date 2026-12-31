@@ -93,6 +93,7 @@ namespace OpenAstroAra.Test {
             public Dictionary<DeviceType, DiscoveredDeviceDto?> Retained = new();
             public List<NotificationDto> Posted = new();
             public int GuiderPushes;
+            public Func<Task<string?>> GuiderAnswer = () => Task.FromResult<string?>(null);
             public int GuideCameraRuns;
             public EquipmentIdentityReconciler Svc = null!;
 
@@ -107,7 +108,7 @@ namespace OpenAstroAra.Test {
                     rig.Notifications.Object, withGuider ? () => rig.GuiderLive.Object : null,
                     ct => { Interlocked.Increment(ref rig.GuideCameraRuns); return Task.CompletedTask; },
                     rig.Publisher, clock: () => Now,
-                    pushGuiderTuning: _ => { Interlocked.Increment(ref rig.GuiderPushes); return Task.CompletedTask; });
+                    pushGuiderTuning: _ => { Interlocked.Increment(ref rig.GuiderPushes); return rig.GuiderAnswer(); });
                 return rig;
             }
 
@@ -270,7 +271,26 @@ namespace OpenAstroAra.Test {
             Assert.That((a.BacklashEnabled, a.BacklashPulseMs, a.BacklashFloorMs, a.BacklashCeilingMs), Is.EqualTo(((bool?)false, (int?)null, (int?)null, (int?)null)));
             Assert.That(a.DitherRaOnly, Is.False);
             Assert.That(rig.GuiderPushes, Is.EqualTo(1), "a connected guider gets them too");
-            Assert.That(rig.Posted.Single().Message, Does.Contain("Dec guide mode went from north to auto").And.Contain("backlash compensation is off").And.Contain("both axes"));
+            Assert.That(rig.Posted.Single().Message, Does.Contain("Dec guide mode went from north to auto").And.Contain("backlash compensation is off (its pulse was 420 ms)").And.Contain("both axes"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_mount_notice_says_when_the_guider_does_not_have_the_reset_settings(bool throws) {
+            using var rig = Rig.Start();
+            rig.GuiderAnswer = throws ? () => Task.FromException<string?>(new TimeoutException()) : () => Task.FromResult<string?>(GuiderService.DecTuningOnConnect);
+            await ChangeTheMountAsync(rig, "north", SettingSetBy.Ara).ConfigureAwait(false);
+            Assert.That(rig.Posted.Single().Message, Does.EndWith(throws ? GuiderService.DecTuningNotTaken : GuiderService.DecTuningOnConnect));
+        }
+
+        [Test]
+        public async Task Another_mount_turns_off_a_backlash_compensation_that_only_the_guider_holds() {
+            using var rig = Rig.Start();
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().BacklashEnabled, Is.Null, "precondition: left to the guider");
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().BacklashEnabled, Is.False);
+            Assert.That(rig.GuiderPushes, Is.EqualTo(1));
         }
 
         [TestCase("north")]

@@ -620,6 +620,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             if (!reachable && EndBootTry(generation)) {
                 return; // nothing listens: the next try looks again, and a dial would only log its stack trace
             }
+            var tuningAtStart = TuningInProfile();
             var ok = await guider.Connect(CancellationToken.None).ConfigureAwait(false);
             lock (_gate) {
                 if (generation != _connectGeneration) {
@@ -637,6 +638,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 }
             }
             if (ok) {
+                await SendTuningChangedWhileConnectingAsync(guider, tuningAtStart, ct).ConfigureAwait(false);
                 await TakeLinkFailureBackAsync().ConfigureAwait(false);
                 await EndLiveViewOfRestartedGuiderAsync(guider).ConfigureAwait(false);
                 // #1362 — after the state is Connected and outside this try's failure path: the reconcile

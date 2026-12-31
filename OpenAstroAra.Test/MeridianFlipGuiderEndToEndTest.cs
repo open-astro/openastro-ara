@@ -180,10 +180,11 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Not.Null, "the completed flip is on record");
         }
 
-        /// <summary>#2518 — the drift Ara measured on the East side at 04:35:03 on 2026-12-31 (6.632″/min over 144 s in 75 frames, at
-        /// 3.9″/px), guided in a Dec mode as the guider does it: a one-way mode drops every pulse the other way. On the West side the
-        /// drift needed North (451 North pulses). The mount keeps the Dec direction, so on the East side it needs South.</summary>
-        private static (int Pulses, double FarthestPx) Replay(string decMode, PierSide side) {
+        /// <summary>#2518 — a formula, not a recording: 75 guide frames of a constant Dec drift, corrected in full by each pulse that
+        /// the Dec mode lets through. Only the size of the drift is from the rig night of 2026-12-31 (6.632″/min, 144 s,
+        /// 3.9″/px). That the drift needs North on the West side and South on the East side is assumed here, for a mount
+        /// that keeps its Dec direction over a flip.</summary>
+        private static (int Pulses, double FarthestPx) ModelOfAConstantDecDrift(string decMode, PierSide side) {
             const double DriftPxPerFrame = 6.632 / 60 * 144 / 75 / 3.9, MinimumMovePx = 0.15;
             var needed = side == PierSide.pierWest ? "North" : "South";
             var (pulses, error, farthest) = (0, 0.0, 0.0);
@@ -200,7 +201,7 @@ namespace OpenAstroAra.Test {
 
         [TestCase(SettingSetBy.Ara, "Auto")]
         [TestCase(SettingSetBy.Person, "North")]
-        public async Task The_night_of_2026_12_31_replayed_with_a_pier_change_corrects_Dec_again_when_Ara_chose_North(string setBy, string expectedMode) {
+        public async Task After_a_real_flip_the_mode_in_the_guider_corrects_a_modelled_Dec_drift_again_when_Ara_chose_North(string setBy, string expectedMode) {
             await using var night = await FlipNightRig.ConnectAsync(AGuidedNight());
             night.Store.PutPhd2Settings(night.Store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = setBy });
             var mode = "North"; // what the guider holds
@@ -208,13 +209,13 @@ namespace OpenAstroAra.Test {
                 mode = request["params"]!["mode"]!.GetValue<string>();
                 return JsonValue.Create(0);
             });
-            Assert.That(Replay(mode, PierSide.pierWest).Pulses, Is.GreaterThan(0), "before the flip North is the way that is needed");
+            Assert.That(ModelOfAConstantDecDrift(mode, PierSide.pierWest).Pulses, Is.GreaterThan(0), "before the flip North is the way that is needed");
 
             await RunToTheEndAsync(night);
 
             Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast));
             Assert.That(mode, Is.EqualTo(expectedMode), night.TimelineText);
-            var (pulses, farthest) = Replay(mode, night.Mount.SideOfPier);
+            var (pulses, farthest) = ModelOfAConstantDecDrift(mode, night.Mount.SideOfPier);
             if (setBy == SettingSetBy.Ara) {
                 Assert.That(pulses, Is.GreaterThan(0), "the corrections are sent again");
                 Assert.That(farthest, Is.LessThan(0.3));
@@ -222,7 +223,7 @@ namespace OpenAstroAra.Test {
                     "before guiding starts: " + night.TimelineText);
                 Assert.That(night.Notifications.Select(n => n.Title), Does.Contain(MeridianFlipExecutor.DecModeBackToAutoTitle));
             } else {
-                Assert.That((pulses, farthest > 4), Is.EqualTo((0, true)), "as on that night; it was picked by hand, so the person is warned");
+                Assert.That((pulses, farthest > 4), Is.EqualTo((0, true)), "nothing corrects it; it was picked by hand, so the person is warned");
                 Assert.That(night.Notifications.Select(n => n.Title), Does.Contain(MeridianFlipExecutor.DecModeOneWayTitle));
             }
         }

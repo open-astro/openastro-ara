@@ -614,6 +614,11 @@ public static class SettingSetBy {
     /// <summary>Who set the value after a client's save: the person when the save changed it, else who it was. Pure.</summary>
     public static string? AfterSave<T>(T before, T saved, string? setBy) =>
         EqualityComparer<T>.Default.Equals(before, saved) ? setBy : Person;
+
+    /// <summary>Who set the value after the Guiding Assistant's results were applied: the person who ticked it, also when it was
+    /// so already; Ara only when it changed the value. Pure.</summary>
+    public static string? AfterApply<T>(T before, T applied, string? setBy, string who) =>
+        who == Person || !EqualityComparer<T>.Default.Equals(before, applied) ? who : setBy;
 }
 
 /// <summary>

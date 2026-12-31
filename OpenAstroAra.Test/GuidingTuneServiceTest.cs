@@ -11,6 +11,7 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -116,24 +117,26 @@ namespace OpenAstroAra.Test {
             public Task<double?> ReadStarSnrAsync(CancellationToken ct) => Task.FromResult(LiveSnr);
             public Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct) => Task.FromResult(GuiderAdvanced);
 
-            /// <summary>As the daemon's apply path: the guider takes the values, and they are written back into the profile.</summary>
+            /// <summary>As the daemon's apply path: the guider takes the values, and they are written back into the profile, by Ara.</summary>
             public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
                 Note("apply");
                 AppliedWhich = which;
                 if (Store is { } store) {
                     var p = store.GetPhd2Settings();
-                    store.PutPhd2Settings(p with {
-                        GuideExposureMs = which.Contains("exposure") ? 1000 : p.GuideExposureMs,
-                        MinimumMove = which.Contains("min_move_ra") ? 0.2 : p.MinimumMove,
-                        DecMinimumMove = which.Contains("min_move_dec") ? 0.3 : p.DecMinimumMove,
-                        DecGuideMode = which.Contains("dec_guide_mode") ? "north" : p.DecGuideMode,
-                    });
+                    store.PutPhd2Settings(GuiderService.WithGuidingAssistantApplied(p, new GuidingAssistantAppliedValues {
+                        ExposureMs = which.Contains("exposure") ? 1000 : null,
+                        MinMoveRaPx = which.Contains("min_move_ra") ? 0.2 : null,
+                        MinMoveDecPx = which.Contains("min_move_dec") ? 0.3 : null,
+                        DecGuideMode = which.Contains("dec_guide_mode") ? "North" : null,
+                    }, SettingSetBy.Ara));
                     var a = store.GetGuiderAdvancedSettings();
                     store.PutGuiderAdvancedSettings(a with {
                         BacklashEnabled = which.Contains("dec_backlash") ? true : a.BacklashEnabled,
                         BacklashPulseMs = which.Contains("dec_backlash") ? 420 : a.BacklashPulseMs,
                         DecAlgorithm = which.Contains("dec_algorithm") ? "Lowpass2" : a.DecAlgorithm,
                         DitherRaOnly = which.Contains("dither_ra_only") ? true : a.DitherRaOnly,
+                        DitherRaOnlySetBy = which.Contains("dither_ra_only")
+                            ? SettingSetBy.AfterApply(a.DitherRaOnly, true, a.DitherRaOnlySetBy, SettingSetBy.Ara) : a.DitherRaOnlySetBy,
                     });
                 }
                 return Task.FromResult(which);
@@ -522,6 +525,48 @@ namespace OpenAstroAra.Test {
                 await RunAsync(svc).ConfigureAwait(false);
 
                 Assert.That(Guided(store), Is.EqualTo(("north", "person", (bool?)true, "ara")));
+            }
+        }
+
+        private static void SetMount(InMemoryProfileStore store, string id) =>
+            store.PutEquipmentIdentity(new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["telescope"] = new(id, id, Now) }));
+
+        // The CGX's North, dither and backlash must not come back on the AM5, nor in another profile.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Undo_is_gone_once_the_mount_or_the_active_profile_is_another_one(bool otherMount) {
+            var (_, rig, store) = Make();
+            var profile = Guid.NewGuid();
+            using var svc = new GuidingTuneService(rig, store, () => Now, activeProfileId: () => profile) { PollInterval = TimeSpan.FromMilliseconds(1) };
+            SetMount(store, "CGX_1");
+            Guide(store, "south", null, null, null);
+            Assert.That((await RunAsync(svc).ConfigureAwait(false)).Applied!.CanUndo, Is.True, "precondition");
+            if (otherMount) {
+                SetMount(store, "AM5_1");
+            } else {
+                profile = Guid.NewGuid();
+            }
+            var phd2 = store.GetPhd2Settings();
+            var advanced = store.GetGuiderAdvancedSettings();
+
+            Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).Applied!.CanUndo, Is.False, "not offered");
+            Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException);
+            Assert.That((store.GetPhd2Settings(), store.GetGuiderAdvancedSettings()), Is.EqualTo((phd2, advanced)));
+        }
+
+        [Test]
+        public async Task Undo_leaves_a_Dec_mode_and_dither_that_changed_since_the_step_applied_them() {
+            var (svc, _, store) = Make();
+            using (svc) {
+                Guide(store, "south", SettingSetBy.Ara, null, null);
+                var exposure = store.GetPhd2Settings().GuideExposureMs;
+                await RunAsync(svc).ConfigureAwait(false);
+                Guide(store, "auto", SettingSetBy.Ara, false, SettingSetBy.Person); // a flip, and the person
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "person")));
+                Assert.That(store.GetPhd2Settings().GuideExposureMs, Is.EqualTo(exposure), "the rest is put back");
             }
         }
 
