@@ -114,6 +114,7 @@ const renamedFeatures = <String, String>{
   'Switch between Simple and Full': 'Switch between Simple and Standard',
   'STOP MOUNT banner, then resume, skip, end or verify position':
       'After a stop of the mount: resume, skip, end or verify position',
+  'Extra logging': 'When something breaks',
 };
 
 /// One the app no longer has goes here as name: reason.
