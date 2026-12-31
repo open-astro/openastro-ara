@@ -15,10 +15,12 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -165,6 +167,36 @@ namespace OpenAstroAra.Test {
             var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
             Assert.That(ex!.Message, Is.EqualTo("filter change to position 0 failed: driver says no"));
             Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.OpError));
+        }
+
+        [Test]
+        public async Task A_wheel_that_does_not_answer_after_a_failed_change_is_lost_at_once() {
+            using var wheel = new FakeFilterWheelDevice();
+            using var svc = await ConnectedAsync(wheel, Policy());
+            wheel.OnSetPosition = _ => { wheel.Answers = false; throw new InvalidOperationException("gone"); };
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
+            Assert.That(svc.GetReading(), Is.EqualTo(new FilterWheelReading(false, null, MayComeBack: true)));
+            Assert.That(_faults.Faults.Select(f => f.Kind), Is.EqualTo(new[] { EquipmentFaultKind.OpError, EquipmentFaultKind.Disconnected }));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_wheel_that_keeps_the_question_open_is_lost_at_the_limit_and_a_cancel_ends_the_question(bool cancel) {
+            using var never = new SemaphoreSlim(0);
+            using var wheel = new FakeFilterWheelDevice { ProbePermits = never };
+            using var svc = await ConnectedAsync(wheel, Policy());
+            svc.AnswerLimit = cancel ? TimeSpan.FromMinutes(1) : TimeSpan.FromMilliseconds(100);
+            wheel.OnSetPosition = _ => { wheel.Answers = false; throw new InvalidOperationException("gone"); };
+            var began = Stopwatch.StartNew();
+            if (cancel) {
+                using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+                await Assert.ThrowsAsync<TaskCanceledException>(() => Run(svc, stop.Token));
+            } else {
+                await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
+            }
+            Assert.That(began.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the wheel itself answers after 10 s");
+            Assert.That(svc.GetReading().Connected, Is.EqualTo(cancel));
+            never.Release(10);
         }
 
         [Test]

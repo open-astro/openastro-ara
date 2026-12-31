@@ -62,6 +62,8 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         get => CommandPolicy.MaxPolls;
         set => CommandPolicy = CommandPolicy with { MaxPolls = value };
     }
+    // How long a wheel that failed a change may take to say that it is still there. A field of its own for the tests.
+    internal TimeSpan AnswerLimit { get; set; } = TimeSpan.FromSeconds(5);
     private DeviceCommand Command => new(CommandPolicy, _faults, _logger);
     // Guards every access to the active profile's FilterWheelFilters collection within the daemon:
     // ObservableCollection is not safe for concurrent read+write, the import-on-connect mutates it
@@ -79,8 +81,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         var profileSnapshot = SnapshotProfileFilters();
         lock (_gate) {
             return _lifecycle.Live is null
-                ? new FilterWheelReading(Connected: false, Filter: null,
-                    MayComeBack: _lifecycle.State is EquipmentConnectionState.Connecting or EquipmentConnectionState.Error)
+                ? new FilterWheelReading(Connected: false, Filter: null, _lifecycle.MayComeBack)
                 : new FilterWheelReading(Connected: true,
                     _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, _slots, position) : null);
         }
@@ -135,7 +136,13 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
         // Safe to retry: re-issuing the same target against a wheel that DID land settles immediately.
-        await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
+        try {
+            await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
+        } catch (SequenceEntityFailedException) {
+            // #2450 — a wheel that dropped off a moment ago still reads as connected. The step waits only for one that is lost.
+            await _lifecycle.TripIfSilentAsync(client, "stopped answering during a filter change", AnswerLimit, token).ConfigureAwait(false);
+            throw;
+        }
         await ApplyFocusOffsetAsync(target, token).ConfigureAwait(false); // before the run's next exposure
     }
 

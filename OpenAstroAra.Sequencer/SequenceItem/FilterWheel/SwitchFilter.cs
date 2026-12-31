@@ -95,8 +95,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
         private readonly IFilterWheelRole filterWheel;
         private readonly IEquipmentConnections connections;
 
-        /// <summary>The wait for a lost wheel. It goes on until the filter has changed: a wheel that is lost at each change does not
-        /// start it again.</summary>
+        /// <summary>The wait for a lost wheel. It goes on until the filter has changed, the run paused or the step is reset: a wheel
+        /// that is lost at each change does not start it again.</summary>
         public LostDeviceWait LostWheel { get; set; } = new();
 
         private IList<string> issues = new List<string>();
@@ -126,26 +126,18 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
 
         private bool RigHasWheel => connections.IsKnown(EquipmentRole.FilterWheel);
 
+        private bool IsLost => filterWheel.GetReading() is { Connected: false, MayComeBack: true };
+
         /// <summary>The gate that a filter that did not change pauses. Null: the step fails, and its error behavior applies.</summary>
         private PauseGate? FailureGate =>
-            ErrorBehavior == InstructionErrorBehavior.ContinueOnError && RigHasWheel ? ItemUtility.GetPauseGate(Parent) : null;
+            ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
 
-        public async Task<bool> WaitUntilReady(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            var wheel = filterWheel.GetReading();
-            if (asked is null || wheel.Connected) {
-                return true;
-            }
-            if (wheel.MayComeBack && await LookAgainAsync(progress, token)) {
-                return false;
-            }
-            if (FailureGate is not { } gate) {
-                return true; // the check before the start fails the step
-            }
-            await PauseAsync(gate, NotChanged(wheel.MayComeBack
-                ? "the filter wheel was lost and did not come back — check its cable and its power"
-                : "the filter wheel is not connected"), progress, token);
-            return false;
-        }
+        /// <summary>Only waits. A wheel that stays away is one more reason why the change fails, and <see cref="Execute"/> answers them all.</summary>
+        public async Task<bool> WaitUntilReady(IProgress<ApplicationStatus> progress, CancellationToken token) =>
+            asked is null || !IsLost || !await LookAgainAsync(progress, token);
+
+        /// <summary>A wheel can be lost at any moment, so the change itself finds out. Only a rig with no wheel fails here.</summary>
+        protected override bool MayStart() => RigHasWheel || base.MayStart();
 
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Whatever kept the filter from changing, the run must not image through the old one: it pauses with the reason. The run's own cancellation is rethrown.")]
@@ -158,19 +150,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
                     await ChangeAsync(progress, token);
                     LostWheel.End();
                     return;
-                } catch (Exception ex) {
-                    var stopped = token.IsCancellationRequested;
-                    if (!stopped && filterWheel.GetReading() is { Connected: false, MayComeBack: true } && await LookAgainAsync(progress, token)) {
+                } catch (Exception ex) when (!token.IsCancellationRequested) {
+                    var lost = IsLost;
+                    if (lost && await LookAgainAsync(progress, token)) {
                         throw new SequenceItemNotReadyException("the filter wheel was lost during the change", ex);
                     }
-                    if (stopped || FailureGate is not { } gate) {
-                        LostWheel.End();
-                        throw;
+                    if (FailureGate is not { } gate) {
+                        throw; // the wait stays over: another attempt does not begin a new one
                     }
                     Logger.Error($"{this} - attempt {attempt} of {Attempts}", ex);
                     if (attempt >= Attempts) {
-                        // A refusal of the wheel names the filter already.
-                        await PauseAsync(gate, ex is EquipmentRefusedException ? ex.Message : NotChanged(ex.Message.TrimEnd('.')), progress, token);
+                        await PauseAsync(gate, lost ? NotChanged("the filter wheel was lost and did not come back — check its cable and its power")
+                            : ex is EquipmentRefusedException ? ex.Message // it names the filter already
+                            : NotChanged(ex.Message.TrimEnd('.')), progress, token);
                         throw new SequenceItemNotReadyException("the run was paused", ex);
                     }
                 }
@@ -219,6 +211,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
                 profileService.ProfileChanged -= ProfileService_ProfileChanged;
             }
             Validate();
+        }
+
+        public override void ResetProgress() {
+            LostWheel.End();
+            base.ResetProgress();
         }
 
         public override void Teardown() {

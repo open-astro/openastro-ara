@@ -52,6 +52,7 @@ namespace OpenAstroAra.Test {
             private readonly object _lock = new();
             private int _looksUntilBack;
             private bool _away;
+            private bool _goesAfterNextLook;
 
             public string In { get; private set; } = "none";
             public int Changes { get; private set; }
@@ -66,12 +67,21 @@ namespace OpenAstroAra.Test {
                 }
             }
 
+            /// <summary>One more look finds it connected.</summary>
+            public void LoseAfterNextLook() {
+                lock (_lock) { _goesAfterNextLook = true; }
+            }
+
             public void ComeBack() {
                 lock (_lock) { _away = false; }
             }
 
             public FilterWheelReading GetReading() {
                 lock (_lock) {
+                    if (_goesAfterNextLook) {
+                        (_goesAfterNextLook, _away, _looksUntilBack) = (false, true, int.MaxValue);
+                        return new FilterWheelReading(true, null);
+                    }
                     if (_away && --_looksUntilBack <= 0) {
                         _away = false;
                     }
@@ -90,6 +100,12 @@ namespace OpenAstroAra.Test {
                 In = filter.Name;
                 return Task.CompletedTask;
             }
+        }
+
+        /// <summary>Lets its block go on while <paramref name="open"/> says so.</summary>
+        private sealed class While(Func<bool> open) : SequenceCondition {
+            public override bool Check(ISequenceItem? previousItem, ISequenceItem? nextItem) => open();
+            public override object Clone() => new While(open);
         }
 
         /// <summary>Notes how often the plan asks it before the step that waits.</summary>
@@ -117,6 +133,8 @@ namespace OpenAstroAra.Test {
             public HeadlessProfileService Profile { get; } = new();
             /// <summary>Runs after the last L frame: what happens to the wheel before the change to Ha.</summary>
             public Action? AfterL { get; init; }
+            /// <summary>Runs at the end of each frame and each flat set.</summary>
+            public Func<Task>? AfterEachFrame { get; set; }
             public bool HasWheel { get; init; } = true;
             public LostDeviceWait Wait { get; init; } = new(Soon, TimeSpan.FromMilliseconds(5));
             public string Frames { get { lock (_frames) { return string.Join(", ", _frames); } } }
@@ -143,7 +161,7 @@ namespace OpenAstroAra.Test {
                     profileService: Profile, equipmentConnections: connections.Object, flatCaptureExecutor: flats.Object);
             }
 
-            private Task Take(string what) {
+            private async Task Take(string what) {
                 int frames;
                 lock (_frames) {
                     _frames.Add($"{what} through {_filterIn()}");
@@ -152,7 +170,9 @@ namespace OpenAstroAra.Test {
                 if (frames == 2) {
                     AfterL?.Invoke();
                 }
-                return Task.CompletedTask;
+                if (AfterEachFrame is { } after) {
+                    await after();
+                }
             }
 
             public SwitchFilter SwitchTo(string filter, short slot) {
@@ -460,6 +480,105 @@ namespace OpenAstroAra.Test {
             await stop.CancelAsync();
             await run.WaitAsync(Soon);
             Assert.That(night.Frames, Is.EqualTo(LightsOfL), "a Stop ends the wait at once and nothing follows it");
+        }
+
+        [Test]
+        public async Task A_wheel_that_is_lost_right_after_the_last_look_pauses_the_plan_after_one_wait() {
+            var wheel = new FakeWheel();
+            var night = NightWith(wheel, afterL: wheel.LoseAfterNextLook, wait: ShortWait());
+            night.Add("Ha", 1);
+
+            var run = night.Start();
+            await night.PausedAsync(run);
+
+            Assert.That(night.Frames, Is.EqualTo(LightsOfL));
+            Assert.That(night.Said.Count(SaysItWaits), Is.EqualTo(1));
+            Assert.That(night.Said[^1], Does.Contain("was lost and did not come back"));
+            wheel.ComeBack();
+            night.Gate.Resume();
+            await run.WaitAsync(Soon);
+            Assert.That(night.Frames, Is.EqualTo(AllLights));
+        }
+
+        [Test]
+        public async Task A_step_with_more_attempts_that_skips_on_an_error_does_not_wait_for_ever_for_a_wheel_that_is_lost_at_every_change() {
+            var wheel = new FakeWheel();
+            var night = NightWith(wheel, afterL: () => wheel.AtChange = () => wheel.Lose(looksUntilBack: 3), wait: ShortWait());
+            var step = night.Add("Ha", 1);
+            (step.Attempts, step.ErrorBehavior) = (3, InstructionErrorBehavior.SkipInstructionSetOnError);
+            using var stop = new CancellationTokenSource();
+
+            var run = night.Start(stop.Token);
+            await Task.WhenAny(run, Task.Delay(Soon, CancellationToken.None));
+            var ended = run.IsCompleted;
+            await stop.CancelAsync();
+            await run.WaitAsync(Soon, CancellationToken.None);
+
+            Assert.That(ended, Is.True, "the step still waits");
+            Assert.That(night.Frames, Is.EqualTo(LightsOfL));
+            Assert.That(night.Said.Count(SaysItWaits), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_wait_that_the_end_of_its_block_cut_short_has_its_full_time_in_the_next_round() {
+            var wheel = new FakeWheel();
+            var night = new Night(wheel, () => wheel.In) { Wait = new(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(5)) };
+            var open = true;
+            var block = new SequentialContainer();
+            block.Add(new While(() => open));
+            block.Add(night.SwitchTo("Ha", 1));
+            var rounds = new SequentialContainer();
+            rounds.Add(new LoopCondition { Iterations = 2 });
+            rounds.Add(block);
+            rounds.Add(night.Flats()); // the first round's end: the block is open again, after longer than the wait lasts
+            night.Root.Add(rounds);
+            night.AfterEachFrame = async () => {
+                await Task.Delay(500);
+                open = true;
+            };
+            wheel.Lose();
+            using var stop = new CancellationTokenSource();
+
+            var run = night.Start(stop.Token);
+            await UntilAsync(() => night.Said.Any(SaysItWaits), "the first wait");
+            open = false;
+            await night.PausedAsync(run);
+
+            Assert.That(night.Said.Count(SaysItWaits), Is.EqualTo(2));
+            await stop.CancelAsync();
+            await run.WaitAsync(Soon, CancellationToken.None);
+        }
+
+        [Test]
+        public async Task A_wheel_that_drops_off_just_before_the_change_is_waited_for_although_no_reading_shows_it_yet() {
+            short slot = 0;
+            FakeFilterWheelDevice Plugged() => new() { PositionScript = () => slot, OnSetPosition = p => slot = p };
+            using var first = Plugged();
+            using var second = Plugged();
+            var device = first;
+            using var wheel = new FilterWheelService { DeviceFactory = _ => device };
+            var connect = new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false));
+            await wheel.ConnectAsync(connect, null, CancellationToken.None);
+            await UntilAsync(() => wheel.GetInstalledFilter() == "L", "the wheel's filter");
+            var night = new Night(wheel, () => wheel.GetInstalledFilter() ?? "?") {
+                AfterL = () => {
+                    first.OnSetPosition = _ => throw new InvalidOperationException("not connected");
+                    first.ReadFails = true;
+                    first.Answers = false;
+                },
+            };
+            night.Add("L", 0);
+            night.Add("R", 1);
+
+            var run = night.Start();
+            await UntilAsync(() => night.Gate.IsPauseRequested || night.Said.Any(s => s.StartsWith("Waiting for the filter wheel to come back", StringComparison.Ordinal)), "the wait");
+            Assert.That(night.Gate.IsPauseRequested, Is.False, night.Said[^1]);
+            device = second; // the wheel is plugged in again, and the daemon connects it
+            await wheel.ConnectAsync(connect, null, CancellationToken.None);
+            await run.WaitAsync(Soon);
+
+            Assert.That(night.Frames, Is.EqualTo(LightsOfL + ", R through R, R through R"));
+            Assert.That(night.Gate.Pauses, Is.Zero);
         }
     }
 }

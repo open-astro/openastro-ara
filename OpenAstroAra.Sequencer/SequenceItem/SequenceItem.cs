@@ -205,6 +205,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
             this.Parent?.ResetProgressCascaded();
         }
 
+        /// <summary>The check of <see cref="Run"/> right before the item starts. False fails the item with its
+        /// <see cref="IValidatable.Issues"/>. An item that answers a missing device while it runs leaves that to its execution.</summary>
+        protected virtual bool MayStart() => this is not IValidatable validatable || this is ISequenceContainer || validatable.Validate();
+
         private CancellationTokenSource? localCts;
 
         private void RunErrorBehavior(ISequenceRootContainer? root) {
@@ -250,11 +254,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
 
                     try {
                         Logger.Info($"Starting {this}");
-                        if (this is IValidatable validatable && !(this is ISequenceContainer)) {
-                            if (!validatable.Validate()) {
-                                RunErrorBehavior(root);
-                                throw new SequenceEntityFailedValidationException(string.Join(", ", validatable.Issues));
-                            }
+                        if (!MayStart()) {
+                            RunErrorBehavior(root);
+                            throw new SequenceEntityFailedValidationException(string.Join(", ", (this as IValidatable)?.Issues ?? []));
                         }
 
                         if (root != null && !(this is ISequenceContainer)) {
