@@ -126,8 +126,10 @@ with a status dot that blinks green while the device is working. Tap one to open
 where you connect/disconnect it and use its controls. Everything speaks **ASCOM Alpaca**;
 devices are discovered on the LAN. **Auto-connect on boot** is on by default for every device: when Ara
 starts on the rig it connects each device that was connected before, and the guider at the address in
-your profile. It only connects. For a dome it sends no shutter command. Turn it off on the page of a
-device that you want to connect by hand.
+your profile. Some devices can move after that. The filter wheel goes to slot 0 on its first connect, unless **Park on
+slot 0 on first connect** is off. A dome gets no shutter command, but if **Follow the mount** is on, Ara
+can then turn the dome. The mount gets your site and the time; Ara does not move it or turn tracking on.
+Turn auto-connect off on the page of a device that you want to connect by hand.
 
 A device that does not answer yet when the rig's computer starts has a blue ring and reads **Waiting
 for the mount** (or whatever it is): a mount often joins the rig's Wi-Fi a minute or two late. Ara
@@ -1139,6 +1141,8 @@ keeps what it holds.
 - **Sequence complete**, **Autofocus failed** and **Plate solve failed** (Your night → Notifications): these
   switches send no message.
 - **Method** (Imaging → Autofocus): Ara picks the curve itself.
+- **Abort sequence if AF fails** (Imaging → Autofocus): when autofocus fails again and again, Ara pauses the
+  plan and waits for you.
 - **Date separator** (Your night → Files & headers): the file name template decides where the date goes.
 
 To report a bug, open Settings → **Logs & bug report** (Settings → Rig → **Logs & bug report** in Simple Mode).

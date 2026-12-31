@@ -18,6 +18,7 @@ void main() {
       'session.notifications.on_autofocus_failed',
       'session.notifications.on_plate_solve_failed',
       'img.autofocus.method',
+      'img.autofocus.abort_sequence_on_af_failure',
       'session.filenames.date_separator',
     ]) {
       expect(_description(id), contains('Ara does not act on'), reason: id);
@@ -79,6 +80,14 @@ void main() {
       expect(s.description.toLowerCase(), isNot(contains('defaults off')), reason: s.id);
       expect(s.description, isNot(contains('tracking comes on')), reason: s.id);
     }
+  });
+
+  test('help and search name the dome turn that can follow a connect', () {
+    const key = 'eq.auto_connect_on_boot';
+    expect(helpRegistry[key]!.body, contains('can then turn the dome'));
+    expect(helpPtBr[key]!.body, contains('pode girar a cúpula em seguida'));
+    expect(_description('eq.dome.auto_connect'), contains('can then turn the dome'));
+    expect(_description('eq.mount.auto_connect'), contains('your site and the time'));
   });
 
   test('search finds When something breaks by critical, pause and abort', () {

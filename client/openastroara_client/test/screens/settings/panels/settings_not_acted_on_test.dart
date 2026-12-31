@@ -81,6 +81,14 @@ const _stored = <_Stored>[
     instead: 'picks the curve itself',
   ),
   (
+    panel: ImagingAutofocusPanel(),
+    label: 'Abort sequence if AF fails',
+    section: 'autofocus',
+    field: 'abort_sequence_on_af_failure',
+    value: false,
+    instead: 'pauses the plan',
+  ),
+  (
     panel: SessionFilenamesPanel(),
     label: 'Date separator',
     section: 'filenames',
@@ -148,6 +156,26 @@ Finder _control(String label) => find.byWidgetPredicate(
   (w) => w is Semantics && w.properties.label == label,
 );
 
+/// The names of the controls where Tab stops, until it is back at the first.
+Future<Set<String>> _tabStops(WidgetTester tester) async {
+  final seen = <FocusNode>{};
+  final names = <String>{};
+  while (true) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final node = primaryFocus!;
+    if (!seen.add(node)) return names;
+    node.context!.visitAncestorElements((e) {
+      final label = switch (e.widget) {
+        Semantics(:final properties) => properties.label,
+        _ => null,
+      };
+      if (label != null) names.add(label);
+      return true;
+    });
+  }
+}
+
 Future<void> _save(WidgetTester tester, ProviderContainer container) async {
   await tester.runAsync(container.read(panelSaveActionProvider)!);
   await tester.pumpAndSettle();
@@ -166,15 +194,10 @@ void main() {
       expect(node.hint, contains(s.instead));
       expect(find.text(node.hint), findsWidgets, reason: 'the line is shown');
 
-      final reachable = find.descendant(
-        of: _control(s.label),
-        matching: find.byWidgetPredicate(
-          (w) => w is Focus && (w.focusNode?.canRequestFocus ?? false),
-        ),
-      );
-      expect(reachable, findsNothing, reason: 'Tab passes it by');
+      final stops = await _tabStops(tester);
+      expect(stops, contains(_works[s.section]!.$1), reason: 'Tab goes round');
+      expect(stops, isNot(contains(s.label)), reason: 'Tab passes it by');
       await tester.tap(_control(s.label), warnIfMissed: false);
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
       await _save(tester, container);
       final saved = rig.puts.singleWhere((p) => p.section == s.section);
@@ -263,7 +286,7 @@ void main() {
       const rows = [
         (SafetyPoliciesPanel(), 1),
         (SessionNotificationsPanel(), 3),
-        (ImagingAutofocusPanel(), 1),
+        (ImagingAutofocusPanel(), 2),
         (SessionFilenamesPanel(), 1),
         (DiagnosticsModePanel(), 2),
       ];
@@ -286,7 +309,7 @@ void main() {
   }
 
   for (final (panel, line) in const [
-    (EquipmentDomePanel(), 'sends no shutter command'),
+    (EquipmentDomePanel(), 'Ara can then turn the dome'),
     (EquipmentGuiderPanel(), 'On by default'),
   ]) {
     testWidgets('$panel says that auto-connect is on by default (#2466)', (

@@ -329,8 +329,8 @@ class _ImagingAutofocusPanelState extends ConsumerState<ImagingAutofocusPanel>
             'img.autofocus.abort_sequence_on_af_failure': SettingsSwitchRow(
               label: 'Abort sequence if AF fails',
               value: s.abortSequenceOnAfFailure,
-              onChanged: n.setAbortSequenceOnAfFailure,
-              hint: 'Safety rules can override this',
+              onChanged: null,
+              hint: l10n.settingNotActedOn(l10n.settingInsteadFocusFailure),
             ),
             'img.autofocus.restore_position_on_failure': SettingsSwitchRow(
               label: 'Restore position on failure',

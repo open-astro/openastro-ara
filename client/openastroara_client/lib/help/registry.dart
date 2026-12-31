@@ -1118,12 +1118,12 @@ const Map<String, Help> helpRegistry = {
         'Whether Ara connects to this device by itself when it starts. On by default for every device. Ara only tries a device that was connected before; for the guider it uses the address in the profile. A device that does not answer yet, such as a mount that joins the Wi-Fi late, is tried again until it does.\n\n'
         '**What happens on connect:**\n\n'
         '* Camera — only the connection opens\n'
-        '* Mount — Ara moves nothing and does not turn tracking on\n'
+        '* Mount — Ara writes your site and the time to it; it does not move the mount or turn tracking on\n'
         '* Focuser, rotator — position read on connect, no movement\n'
         '* Filter wheel — the first time the wheel connects after Ara starts up on the rig (auto or manual) Ara itself parks it on slot 0, conventionally L, unless a filter change is requested first or "Park on slot 0 on first connect" is off; a later reconnect leaves the wheel where it is. Drivers may also reposition on connect (driver-dependent).\n'
         '* Flat panel (CoverCalibrator) — does not change cover position\n'
         '* Guider — Ara connects to the guider program\n'
-        '* Dome — Ara sends no shutter command\n'
+        '* Dome — no shutter command; if "Follow the mount" is on, Ara can then turn the dome\n'
         '* Weather station, safety monitor — Ara starts to read them\n\n'
         'Turn it off for a device that you want to connect by hand.',
   ),

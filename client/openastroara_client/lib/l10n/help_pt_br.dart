@@ -61,7 +61,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'de novo até responder.\n\n'
         '**O que acontece ao conectar:**\n\n'
         '* Câmera — só a conexão é aberta\n'
-        '* Montagem — o Ara não move nada e não liga o rastreamento\n'
+        '* Montagem — o Ara grava nela o seu local e a hora; não move a montagem e não liga o rastreamento\n'
         '* Focalizador e rotador — a posição é lida ao conectar, sem movimento\n'
         '* Roda de filtros — na primeira vez que a roda se conecta depois que o Ara inicia no setup (sozinha ou à '
         'mão), o próprio Ara a leva à posição 0, por convenção o L, a não ser que alguém peça outro filtro antes '
@@ -69,7 +69,8 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'está. Alguns drivers também movem a roda ao conectar.\n'
         '* Painel de flat (CoverCalibrator) — a tampa não muda de posição\n'
         '* Guia — o Ara se conecta ao programa do guia\n'
-        '* Cúpula — o Ara não manda nenhum comando para a janela\n'
+        '* Cúpula — nenhum comando para a janela; se "${w.domePanelFollowMount}" estiver ligado, o Ara pode girar a '
+        'cúpula em seguida\n'
         '* Estação meteorológica e monitor de segurança — o Ara começa a ler os dados deles\n\n'
         'Desligue em um dispositivo que você quer conectar à mão.',
   ),

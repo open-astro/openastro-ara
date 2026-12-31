@@ -1011,7 +1011,7 @@ abstract class AppLocalizations {
   /// Standard, the dome page: under equipmentAutoConnect
   ///
   /// In en, this message translates to:
-  /// **'On by default, for a dome that was connected before. Ara only connects: it sends no shutter command.'**
+  /// **'On by default, for a dome that was connected before. Connecting sends no shutter command. If \"Follow the mount\" is on, Ara can then turn the dome.'**
   String get domePanelAutoConnectHint;
 
   /// Standard, the dome page: button
@@ -17186,6 +17186,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara picks the curve itself.'**
   String get settingInsteadFocusMethod;
+
+  /// Settings > Imaging > Autofocus, Abort sequence if AF fails: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'When autofocus fails again and again, Ara pauses the plan and waits for you.'**
+  String get settingInsteadFocusFailure;
 
   /// Settings > Your night > Files & headers, Date separator: after settingNotActedOn
   ///

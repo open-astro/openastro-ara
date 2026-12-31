@@ -11,7 +11,7 @@ lib/screens/settings/panels/about_panel.dart 15
 lib/screens/settings/panels/camera_electronics_panel.dart 16
 lib/screens/settings/panels/equipment_guider_panel.dart 48
 lib/screens/settings/panels/filter_set_panel.dart 15
-lib/screens/settings/panels/imaging_autofocus_panel.dart 18
+lib/screens/settings/panels/imaging_autofocus_panel.dart 17
 lib/screens/settings/panels/imaging_defaults_panel.dart 26
 lib/screens/settings/panels/imaging_plate_solve_panel.dart 19
 lib/screens/settings/panels/imaging_unguided_panel.dart 26

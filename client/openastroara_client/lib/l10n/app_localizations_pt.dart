@@ -530,7 +530,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get domePanelAutoConnectHint =>
-      'On by default, for a dome that was connected before. Ara only connects: it sends no shutter command.';
+      'On by default, for a dome that was connected before. Connecting sends no shutter command. If \"Follow the mount\" is on, Ara can then turn the dome.';
 
   @override
   String get domePanelOpenShutter => 'Open shutter';
@@ -10601,6 +10601,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
 
   @override
+  String get settingInsteadFocusFailure =>
+      'When autofocus fails again and again, Ara pauses the plan and waits for you.';
+
+  @override
   String get settingInsteadDateSeparator =>
       'The file name template decides where the date goes.';
 
@@ -15738,7 +15742,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get domePanelAutoConnectHint =>
-      'Ligado por padrão, para uma cúpula que já foi conectada antes. O Ara só conecta: ele não manda nenhum comando para a janela.';
+      'Ligado por padrão, para uma cúpula que já foi conectada antes. Conectar não manda nenhum comando para a janela. Se \"Seguir a montagem\" estiver ligado, o Ara pode girar a cúpula em seguida.';
 
   @override
   String get domePanelOpenShutter => 'Abrir a janela';
@@ -25912,6 +25916,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get settingInsteadFocusMethod => 'O Ara escolhe a curva sozinho.';
+
+  @override
+  String get settingInsteadFocusFailure =>
+      'Quando o foco automático falha várias vezes, o Ara pausa o plano e espera por você.';
 
   @override
   String get settingInsteadDateSeparator =>

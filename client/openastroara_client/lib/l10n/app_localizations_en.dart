@@ -530,7 +530,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get domePanelAutoConnectHint =>
-      'On by default, for a dome that was connected before. Ara only connects: it sends no shutter command.';
+      'On by default, for a dome that was connected before. Connecting sends no shutter command. If \"Follow the mount\" is on, Ara can then turn the dome.';
 
   @override
   String get domePanelOpenShutter => 'Open shutter';
@@ -10599,6 +10599,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
+
+  @override
+  String get settingInsteadFocusFailure =>
+      'When autofocus fails again and again, Ara pauses the plan and waits for you.';
 
   @override
   String get settingInsteadDateSeparator =>
