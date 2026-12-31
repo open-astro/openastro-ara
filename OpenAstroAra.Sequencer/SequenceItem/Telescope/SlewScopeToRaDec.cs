@@ -35,7 +35,7 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
     [JsonObject(MemberSerialization.OptIn)]
-    public class SlewScopeToRaDec : SequenceItem, IValidatable, IGoToTargetStep {
+    public class SlewScopeToRaDec : SequenceItem, IValidatable, ISkyTargetStep {
 
         public SlewScopeToRaDec(ITelescopeMediator telescopeMediator, IGuiderRole guider,
                 IProfileService? profileService = null, ICenteringExecutor? centeringExecutor = null, IAutofocusExecutor? autofocusExecutor = null) {
@@ -55,6 +55,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         public override object Clone() {
             return new SlewScopeToRaDec(this) {
                 Coordinates = Coordinates.Clone(),
+                Inherited = Inherited,
                 Center = Center
             };
         }
@@ -100,12 +101,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (Inherited) {
-                var contextCoordinates = ItemUtility.RetrieveContextCoordinates(this.Parent);
-                if (contextCoordinates != null) {
-                    Coordinates.Coordinates = contextCoordinates.Coordinates;
-                }
-            }
+            Coordinates.Coordinates = BlockTarget.Of(this);
 
             var stoppedGuiding = false;
             await GoToOrPause.RunAsync(this, async atTarget => {
@@ -136,13 +132,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override void AfterParentChanged() {
-            var coordinates = ItemUtility.RetrieveContextCoordinates(this.Parent);
-            if (coordinates != null) {
-                Coordinates.Coordinates = coordinates.Coordinates;
-                Inherited = true;
-            } else {
-                Inherited = false;
-            }
+            BlockTarget.TakeOver(this);
             Validate();
         }
 

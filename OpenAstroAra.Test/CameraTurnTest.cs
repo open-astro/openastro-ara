@@ -100,6 +100,7 @@ namespace OpenAstroAra.Test {
                 };
                 var target = new DeepSkyObjectContainer(new OpenAstroAra.Server.Services.HeadlessProfileService()) { Name = name };
                 target.Target.TargetName = name;
+                target.Target.InputCoordinates = At(raHours, decDeg);
                 target.Add(goTo);
                 var frame = new Exposure();
                 Frames.Add(frame);

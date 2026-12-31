@@ -136,7 +136,9 @@ namespace OpenAstroAra.Test {
                 HeldStep.Reset();
                 var factory = HeadlessSequencerFactory.WithDefaults(profileService: new HeadlessProfileService());
                 factory.Items.Add(new HeldStep());
-                SequentialContainer block = withTarget ? new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" } : new SequentialContainer { Name = "Setup" };
+                var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
+                target.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByHours(0.71), Angle.ByDegree(41.3), Epoch.J2000));
+                SequentialContainer block = withTarget ? target : new SequentialContainer { Name = "Setup" };
                 if (inParallel) {
                     var sideBySide = new ParallelContainer { Name = "Side by side" };
                     sideBySide.Items.Add(new HeldStep());

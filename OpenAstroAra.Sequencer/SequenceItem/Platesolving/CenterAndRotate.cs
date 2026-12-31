@@ -43,7 +43,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     /// first frame (<see cref="CameraTurns"/>). Resume centres and looks again.
     /// </summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public class CenterAndRotate : SequenceItem, IGoToTargetStep {
+    public class CenterAndRotate : SequenceItem, ISkyTargetStep {
 
         public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorRole? rotator = null, IAutofocusExecutor? autofocusExecutor = null,
                 IEquipmentConnections? connections = null, IGuiderRole? guider = null) {
@@ -108,8 +108,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             var gate = ItemUtility.GetPauseGate(Parent);
             var stoppedGuiding = false;
             while (true) {
-                var target = Coordinates?.Coordinates
-                    ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
+                var target = BlockTarget.Of(this);
                 CameraAngle? camera = null;
                 await GoToOrPause.RunAsync(this, async atTarget => {
                     stoppedGuiding |= await OwedGuiding.StopForAsync(this, guider, token);
@@ -172,6 +171,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
             return centred.Camera;
         }
+
+        public override void AfterParentChanged() => BlockTarget.TakeOver(this);
 
         public override object Clone() {
             return new CenterAndRotate(centeringExecutor, rotator, autofocusExecutor, connections, guider) {

@@ -51,12 +51,19 @@ namespace OpenAstroAra.Test {
 
         private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
 
+        /// <summary>A target on the celestial equator: see <see cref="PolarSite"/>.</summary>
+        private static DeepSkyObjectContainer DsoTarget() {
+            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            dso.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByHours(5.5), Angle.Zero, Epoch.J2000));
+            return dso;
+        }
+
         /// <summary>Root holding one DSO target block with two slow leaves — pause
         /// during the first, and the boundary suspension leaves the DSO RUNNING.</summary>
         private static JsonElement DsoBody(HeadlessSequencerFactory factory) {
             var converter = new SequenceJsonConverter(factory);
             var root = new SequentialContainer { Name = "resume-test root" };
-            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            var dso = DsoTarget();
             dso.Items.Add(new WaitForTimeSpan { Time = 1 });
             dso.Items.Add(new WaitForTimeSpan { Time = 1 });
             root.Items.Add(dso);
@@ -64,7 +71,7 @@ namespace OpenAstroAra.Test {
             return doc.RootElement.Clone();
         }
 
-        /// <summary>A near-pole site (89.9°N): the default dec-0° target hugs the
+        /// <summary>A near-pole site (89.9°N): the dec-0° target hugs the
         /// horizon (altitude ≈ ±0.1° regardless of time), so the guard's verdict
         /// is decided purely by the flat [floorDeg] horizon floor: +20° → too
         /// low, −20° → clears it. No custom horizon, no NOVAS involved.</summary>
@@ -929,7 +936,7 @@ namespace OpenAstroAra.Test {
 
         private static JsonElement ParallelBody(HeadlessSequencerFactory factory, bool asksAgain) {
             var root = new SequentialContainer { Name = "resume-test root" };
-            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            var dso = DsoTarget();
             var both = new ParallelContainer { Name = "side by side" };
             var prompted = new SequentialContainer { Name = "prompted" };
             prompted.Items.Add(new WaitForUser { Text = "Switch to the Ha filter" });

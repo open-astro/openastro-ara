@@ -1,0 +1,237 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Moq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
+using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.Interfaces;
+using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.Imaging;
+using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Sequencer.Trigger.Platesolving;
+using OpenAstroAra.Server.Services;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>#2501 — a Deep Sky Object block without a target never sends the mount to RA 0h / Dec 0°, and a step with
+    /// coordinates of its own keeps them. The plans go through the stored JSON, as on the rig.</summary>
+    [TestFixture]
+    public class BlockTargetTest {
+
+        private const double M31Ra = 0.7123, M31Dec = 41.269, HelixRa = 22.494, HelixDec = -20.837;
+
+        private static readonly IProgress<ApplicationStatus> NoProgress = new Progress<ApplicationStatus>();
+
+        private static InputCoordinates At(double raHours, double decDeg) =>
+            new(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(decDeg), Epoch.J2000));
+
+        /// <summary>A rig that notes every place the mount is sent to.</summary>
+        private sealed class Rig {
+            public List<Coordinates> WentTo { get; } = [];
+            public List<string> Failures { get; } = [];
+            private readonly HeadlessSequencerFactory _factory;
+
+            public Rig() {
+                var mount = new Mock<ITelescopeMediator>();
+                mount.Setup(m => m.GetInfo()).Returns(new TelescopeInfo { Connected = true });
+                mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                    .Callback<Coordinates, MoveAsker, CancellationToken>((c, _, _) => WentTo.Add(c)).ReturnsAsync(true);
+                var centering = new Mock<ICenteringExecutor>();
+                centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .Callback<Coordinates, IProgress<ApplicationStatus>, CancellationToken>((c, _, _) => WentTo.Add(c)).ReturnsAsync(CenteringResult.Ok);
+                _factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: mount.Object, guider: new Mock<IGuiderRole>().Object,
+                    profileService: new HeadlessProfileService(), centeringExecutor: centering.Object);
+            }
+
+            /// <summary>The plan as the rig loads it from its stored JSON.</summary>
+            public SequenceRootContainer Load(params DeepSkyObjectContainer[] blocks) => Load(json => json, blocks);
+
+            public SequenceRootContainer Load(Func<string, string> stored, params DeepSkyObjectContainer[] blocks) {
+                var root = new SequenceRootContainer { Name = "Night" };
+                foreach (var block in blocks) {
+                    root.Items.Add(block);
+                }
+                var json = new SequenceJsonConverter(_factory);
+                var loaded = (SequenceRootContainer)json.Deserialize(stored(json.Serialize(root)))!;
+                loaded.FailureEvent += (_, e) => {
+                    if (!Failures.Contains(e.Exception.Message)) { // the engine tells one failure more than once
+                        Failures.Add(e.Exception.Message);
+                    }
+                    return Task.CompletedTask;
+                };
+                return loaded;
+            }
+        }
+
+        private static ISequenceItem GoTo(string kind, InputCoordinates? own, bool inherited) => kind == "slew"
+            ? new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(m => m.GetInfo() == new TelescopeInfo()), Mock.Of<IGuiderRole>()) { Coordinates = own ?? new(), Inherited = inherited }
+            : new CenterAndRotate() { Coordinates = own ?? new(), Inherited = inherited };
+
+        private static DeepSkyObjectContainer Block(string name, InputCoordinates? target, params ISequenceItem[] steps) {
+            var block = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = name };
+            foreach (var step in steps) {
+                block.Items.Add(step); // not Add: the step must reach the JSON as the app wrote it
+            }
+            if (target is not null) {
+                block.Target.InputCoordinates = target;
+            }
+            return block;
+        }
+
+        private static SequentialContainer Set(params ISequenceItem[] steps) {
+            var set = new SequentialContainer { Name = "Set" };
+            foreach (var step in steps) {
+                set.Items.Add(step);
+            }
+            return set;
+        }
+
+        private static void AssertWentTo(Rig rig, params (double Ra, double Dec)[] places) {
+            Assert.That(rig.WentTo.Select(c => (Math.Round(c.RA, 3), Math.Round(c.Dec, 3))),
+                Is.EqualTo(places.Select(p => (Math.Round(p.Ra, 3), Math.Round(p.Dec, 3)))));
+        }
+
+        [TestCase("slew", false)]
+        [TestCase("slew", true)]
+        [TestCase("center", false)]
+        [TestCase("center", true)]
+        public async Task A_block_without_a_target_sends_no_move_and_the_plan_goes_on(string kind, bool inherited) {
+            var rig = new Rig();
+            var plan = rig.Load(
+                Block("New block", null, GoTo(kind, null, inherited)),
+                Block("M31", At(M31Ra, M31Dec), GoTo(kind, null, inherited)));
+
+            await plan.Run(NoProgress, CancellationToken.None);
+
+            AssertWentTo(rig, (M31Ra, M31Dec));
+            Assert.That(rig.Failures, Has.Count.EqualTo(1));
+            Assert.That(rig.Failures[0], Does.Contain("New block").And.Contain("no target"));
+        }
+
+        // An older plan has no Target at all, and the app writes this one in a new block (instruction_catalog.dart).
+        [TestCase(null)]
+        [TestCase("null")]
+        [TestCase("""
+            {"$type":"OpenAstroAra.Astrometry.InputTarget, OpenAstroAra.Astrometry","Expanded":true,"TargetName":"","PositionAngle":0.0,"InputCoordinates":
+            {"$type":"OpenAstroAra.Astrometry.InputCoordinates, OpenAstroAra.Astrometry","RAHours":0,"RAMinutes":0,"RASeconds":0.0,"NegativeDec":false,"DecDegrees":0,"DecMinutes":0,"DecSeconds":0.0}}
+            """)]
+        public async Task A_stored_block_that_never_had_a_target_sends_no_move(string? target) {
+            var rig = new Rig();
+            var plan = rig.Load(json => {
+                var root = JObject.Parse(json);
+                var block = (JObject)root.SelectToken("Items.$values[0]")!;
+                block.Remove("Target");
+                if (target is not null) {
+                    block["Target"] = JToken.Parse(target);
+                }
+                return root.ToString();
+            }, Block("Old block", null, GoTo("slew", null, inherited: false)));
+
+            await plan.Run(NoProgress, CancellationToken.None);
+
+            AssertWentTo(rig);
+            Assert.That(rig.Failures.Single(), Does.Contain("Old block"));
+        }
+
+        [Test]
+        public async Task The_failure_names_a_target_that_has_a_name_and_no_coordinates() {
+            var rig = new Rig();
+            var block = Block("Deep Sky Object", null, GoTo("slew", null, inherited: false));
+            block.Target.TargetName = "M 31";
+
+            await rig.Load(block).Run(NoProgress, CancellationToken.None);
+
+            Assert.That(rig.Failures.Single(), Does.Contain("\"M 31\""));
+        }
+
+        [TestCase("slew")]
+        [TestCase("center")]
+        public async Task A_step_with_its_own_coordinates_keeps_them(string kind) {
+            var rig = new Rig();
+            var plan = rig.Load(
+                Block("New block", null, GoTo(kind, At(HelixRa, HelixDec), inherited: false)),
+                Block("M31", At(M31Ra, M31Dec), Set(GoTo(kind, At(HelixRa, HelixDec), inherited: false))));
+
+            await plan.Run(NoProgress, CancellationToken.None);
+
+            AssertWentTo(rig, (HelixRa, HelixDec), (HelixRa, HelixDec));
+        }
+
+        [TestCase("slew")]
+        [TestCase("center")]
+        public async Task A_step_that_takes_the_blocks_target_follows_it_when_it_was_changed(string kind) {
+            var rig = new Rig();
+            // Inside another set: the step is attached to that set before the block around it is known.
+            var plan = rig.Load(
+                Block("M31", At(M31Ra, M31Dec), Set(GoTo(kind, At(HelixRa, HelixDec), inherited: true))),
+                Block("New block", null, Set(GoTo(kind, At(HelixRa, HelixDec), inherited: true))));
+
+            await plan.Run(NoProgress, CancellationToken.None);
+
+            AssertWentTo(rig, (M31Ra, M31Dec));
+            Assert.That(rig.Failures, Has.Count.EqualTo(1), "a block whose target is gone does not go to the copy on the step");
+        }
+
+        [Test]
+        public void A_block_without_a_target_gives_a_resume_and_a_dither_no_place_to_center() {
+            var rig = new Rig();
+            var plan = rig.Load(Block("New block", null, GoTo("slew", null, inherited: false)));
+            var block = (ISequenceContainer)plan.Items[0];
+
+            Assert.That(SequencerService.TargetCoordinates(block), Is.Null);
+            Assert.That(OpenAstroAra.Sequencer.Utility.ItemUtility.RetrieveContextCoordinates(block), Is.Null);
+        }
+
+        [Test]
+        public void A_resume_centers_where_the_blocks_own_go_to_points() {
+            var rig = new Rig();
+            var plan = rig.Load(Block("M31", At(M31Ra, M31Dec), GoTo("slew", At(HelixRa, HelixDec), inherited: false)));
+
+            Assert.That(SequencerService.TargetCoordinates((ISequenceContainer)plan.Items[0])?.RA, Is.EqualTo(HelixRa).Within(1e-3));
+        }
+
+        [Test]
+        public async Task Center_after_drift_measures_nothing_in_a_block_without_a_target() {
+            var frame = new SavedLight(Guid.NewGuid(), 1, DateTimeOffset.UtcNow);
+            var feed = new Mock<IFrameSolveFeed>();
+            feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(At(HelixRa, HelixDec).Coordinates);
+            var drift = new CenterAfterDriftTrigger(feed.Object);
+            var block = Block("New block", null);
+            block.Add(drift);
+            drift.SequenceBlockInitialize();
+            feed.SetupGet(f => f.LatestLight).Returns(frame);
+            var light = new TakeExposure(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "LIGHT" };
+
+            drift.ShouldTrigger(light, light);
+            for (var i = 0; i < 500 && drift.SolveInFlight; i++) {
+                await Task.Delay(5);
+            }
+
+            Assert.That(drift.ShouldTrigger(null, light), Is.False);
+        }
+    }
+}

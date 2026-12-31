@@ -175,7 +175,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Rain_closes_the_dome_on_the_parked_mount_and_the_person_opens_it_and_resumes_the_plan() {
-            await StartAsync();
+            await StartAsync(aimed: true);
             await ItRainsAsync();
             Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedOnTheParkedMount));
             Assert.That(gear.Reads, Is.EqualTo(DomeShutter.Closed));
@@ -313,7 +313,7 @@ namespace OpenAstroAra.Test {
         // The person resumed the plan that was left to them, and a full disk pauses it: the next weather does not own that pause.
         [Test]
         public async Task A_plan_the_person_took_on_and_something_else_paused_is_not_resumed_after_the_next_bad_weather() {
-            await StartAsync(withDome: false);
+            await StartAsync(withDome: false, aimed: true);
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
             await PausedAsync();

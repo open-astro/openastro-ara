@@ -110,6 +110,9 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             }
         }
 
+        /// <summary>The place to stay on; null while nobody filled it in (#2501), so there is no drift from it.</summary>
+        private Coordinates? Target => Coordinates?.Coordinates is { } set && !ItemUtility.IsUnset(set) ? set : null;
+
         private double distanceArcMinutes;
 
         /// <summary>Drift (arc minutes) at or beyond which the next light is preceded by a re-centre.</summary>
@@ -251,8 +254,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                     }
                     return;
                 }
-                var target = Coordinates?.Coordinates;
-                if (target is null) {
+                if (Target is not { } target) {
                     return;
                 }
                 var separation = solved.Transform(Epoch.J2000) - target.Transform(Epoch.J2000);
@@ -271,7 +273,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 // Prototype-only construction — fail loudly rather than silently skipping the re-centre.
                 throw new SequenceEntityFailedException("Center-after-drift is not wired for sequence execution on this daemon.");
             }
-            var target = Coordinates?.Coordinates
+            var target = Target
                 ?? ItemUtility.RetrieveContextCoordinates(context)?.Coordinates
                 ?? throw new SequenceEntityFailedException("Center-after-drift has no target coordinates.");
             var drift = LastDistanceArcMinutes;
@@ -329,7 +331,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         public bool Validate() {
             var i = new List<string>();
-            if (Coordinates?.Coordinates is null) {
+            if (Target is null) {
                 i.Add("Center after drift: no target coordinates");
             }
             if (camera?.GetReading() is { Connected: false }) {

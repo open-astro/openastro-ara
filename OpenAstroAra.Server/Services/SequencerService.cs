@@ -1206,8 +1206,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     /// <summary>The coordinates of a target found by <see cref="FindActiveTarget"/>.</summary>
     internal static OpenAstroAra.Astrometry.Coordinates? TargetCoordinates(ISequenceContainer target) =>
-        target is IDeepSkyObjectContainer dso ? dso.Target?.InputCoordinates?.Coordinates
-            : OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
+        OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
 
     /// <summary>Prefer the RUNNING target container (the one a pause interrupted) over the
     /// plan's first, so a multi-target plan re-centers the right target. Reads the live plan
