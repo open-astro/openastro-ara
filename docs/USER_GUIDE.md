@@ -432,6 +432,12 @@ framing/focus loop when you need to point or focus by eye.
   dialog is reopened. **Start** waits while the guider is guiding (a run's or your own): stop guiding
   first, because the assistant needs the star to drift uncorrected. Run it on a calm night after polar alignment, and again after you change the
   guide camera, scope or mount.
+- **Dec one way only.** When the backlash is too large to compensate, **Get guiding ready** sets the Dec guide mode to North or
+  South and dithers in RA only. It takes both back when a later run finds a backlash that it can work with, and **Undo** covers that too.
+  After a meridian flip the same drift can need the other direction, so Ara then sets a mode it chose back to **Auto** and tells
+  you. A mode you picked, or accepted in the Guiding Assistant, stays, and Ara warns you after each flip. With another mount, also
+  in a copy of a profile, Ara sets a one-way mode and RA-only dither back unless you picked them, and turns the Dec backlash
+  compensation off.
 - **Starting Polar Align.** Send the mount **Home** first (tube at the pole, counterweights down),
   then start. From Home its two RA turns are safe on any equatorial mount. With no view of the
   pole, point the scope at clear sky and start from there: Ara checks the whole turn first. A mount that can find Home by itself and is not there is refused ("The mount is

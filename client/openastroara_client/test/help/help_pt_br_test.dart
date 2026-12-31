@@ -464,6 +464,9 @@ const _otherPages = <String, List<String>>{
     'lib/widgets/rig_prompts_listener.dart',
     'lib/screens/simple/simple_rig_prompts.dart',
   ],
+  'eq.guider.dec_guide_mode': [
+    'lib/widgets/guider/guiding_step_card.dart',
+  ],
   'setup.focusing.bahtinov': [
     'lib/screens/simple/simple_focus_panel.dart',
   ],
@@ -551,6 +554,7 @@ const _named = <String, List<String>>{
     'polarKnobEastDirectionWest', //
   ],
   'setup.focusing.main': ['planCancel', 'focusHfrAtFocus'],
+  'eq.guider.dec_guide_mode': ['gsCardTitle'],
   'setup.focusing.bahtinov': [
     'gsStart', 'bahtinovWholeFrame', 'bahtinovKeepGoing', 'bahtinovGoBack', //
     'bahtinovInFocus', 'bahtinovFinish', 'bahtinovExposure',
