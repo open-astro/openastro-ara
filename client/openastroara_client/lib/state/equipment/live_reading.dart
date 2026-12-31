@@ -41,10 +41,20 @@ class LiveReading<T extends Object> {
   /// [current], or [last] while [held]: a control in somebody's hand stays under
   /// it, so that a reading that gets old ends no move.
   T? currentOrHeld(bool held) => held ? last : current;
+
+  /// [last] is there and old: Monitor shows it as "Last known".
+  bool get lastKnown => last != null && old != null;
 }
 
 extension WatchReading on WidgetRef {
   /// [device] as a screen may show it.
+  LiveReading<T> watchReading<T extends Object>(
+    ProviderListenable<AsyncValue<T?>> device,
+  ) => LiveReading(watch(device), linkUp: watch(serverLinkUpProvider));
+}
+
+extension WatchReadingInState on Ref {
+  /// [device] as a provider that a screen shows may give it on.
   LiveReading<T> watchReading<T extends Object>(
     ProviderListenable<AsyncValue<T?>> device,
   ) => LiveReading(watch(device), linkUp: watch(serverLinkUpProvider));

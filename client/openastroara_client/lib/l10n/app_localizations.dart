@@ -10452,6 +10452,18 @@ abstract class AppLocalizations {
   /// **'Reconnect it from its window. Tap its tile to open it.'**
   String get monitorDeviceDroppedReason;
 
+  /// Monitor top line: the reads of a device in the profile fail, so its tile says Last known
+  ///
+  /// In en, this message translates to:
+  /// **'{device} does not answer'**
+  String monitorDeviceSilent(String device);
+
+  /// Monitor top line reason: the reads of a device fail
+  ///
+  /// In en, this message translates to:
+  /// **'Its tile shows the last known reading. Check the device.'**
+  String get monitorDeviceSilentReason;
+
   /// Monitor top line reason while Unsafe
   ///
   /// In en, this message translates to:

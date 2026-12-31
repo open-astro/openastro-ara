@@ -7342,6 +7342,19 @@
   "@monitorDeviceDroppedReason": {
     "description": "Monitor top line reason: a device dropped"
   },
+  "monitorDeviceSilent": "{device} does not answer",
+  "@monitorDeviceSilent": {
+    "description": "Monitor top line: the reads of a device in the profile fail, so its tile says Last known",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "monitorDeviceSilentReason": "Its tile shows the last known reading. Check the device.",
+  "@monitorDeviceSilentReason": {
+    "description": "Monitor top line reason: the reads of a device fail"
+  },
   "monitorUnsafeReason": "The rig reacts as your safety settings say.",
   "@monitorUnsafeReason": {
     "description": "Monitor top line reason while Unsafe"

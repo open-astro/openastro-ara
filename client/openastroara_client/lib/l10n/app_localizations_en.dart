@@ -6287,6 +6287,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Reconnect it from its window. Tap its tile to open it.';
 
   @override
+  String monitorDeviceSilent(String device) {
+    return '$device does not answer';
+  }
+
+  @override
+  String get monitorDeviceSilentReason =>
+      'Its tile shows the last known reading. Check the device.';
+
+  @override
   String get monitorUnsafeReason =>
       'The rig reacts as your safety settings say.';
 

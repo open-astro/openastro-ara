@@ -1299,12 +1299,16 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       const _WindowTop(),
     ];
     if (m == null || !m.isConnected) {
+      final stop = _stopFor(reading.last);
       children.add(
-        SimpleNoReading(
-          EquipmentDeviceType.mount,
-          old: reading.old,
-          state: m?.connectionState,
-          onStop: _stopFor(reading.last),
+        StopsMount(
+          now: stop != null,
+          child: SimpleNoReading(
+            EquipmentDeviceType.mount,
+            old: reading.old,
+            state: m?.connectionState,
+            onStop: stop,
+          ),
         ),
       );
     } else {

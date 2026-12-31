@@ -4,10 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/equipment/mount_moving_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/theme/ara_colors.dart';
-import 'package:openastroara/widgets/status_indicator.dart' 
+import 'package:openastroara/widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
 
 import 'fake_rig.dart';
@@ -227,6 +228,36 @@ void main() {
     });
   }
 
+  for (final (name, look, size) in [
+    ('Full', Look.full, null),
+    ('Simple', Look.phone, null),
+    ('Simple, sideways', Look.phone, _sideways),
+  ]) {
+    testWidgets('$name: after four failed reads Monitor says Last known, never Safe or Guiding', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      final shell = await showLook(tester, look, rig, size: size, socket: link.call);
+      if (look == Look.full) {
+        expect(await follow(tester, look, const Way(['Monitor'], shows: '#simple-monitor')), isNull);
+      } else {
+        await tapInPhoneMenu(tester, 'companion-section-monitor');
+      }
+      await settle(tester);
+      Finder said(String word) => find.descendant(of: _key('simple-monitor'), matching: find.text(word));
+      expect(said('Safe'), findsOneWidget);
+      expect(said('Last known'), findsNothing);
+      rig.silent.addAll([_path('safety'), _path('guider'), _path('mount')]);
+      await _wait(tester, link, const Duration(seconds: 70));
+      for (final word in ['Safe', 'Guiding', 'Tracking', 'RA solid · Dec dashed']) {
+        expect(said(word), findsNothing, reason: word);
+      }
+      expect(said('Last known'), findsWidgets);
+      expect(said('Safety monitor does not answer'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets('one guider read that fails leaves the Guiding line up, four take it away', (tester) async {
     final link = RigLink();
     final rig = FakeRig();
@@ -293,6 +324,20 @@ void main() {
       }
     });
   }
+
+  testWidgets("Simple: the mount window's Stop on an old reading is the only one", (tester) async {
+    final link = RigLink();
+    final rig = FakeRig(_with({'mount': {'state': 'slewing'}}));
+    final shell = await showLook(tester, Look.phone, rig, socket: link.call);
+    await _open(tester, shell, 'mount');
+    rig.silent.add(_path('mount'));
+    link.send('telescope.slew_started');
+    await _wait(tester, link, const Duration(seconds: 70));
+    expect(shell.read(mountMovingProvider), isTrue);
+    expect(_key('simple-old-reading-stop').hitTestable(), findsOneWidget);
+    expect(find.text('Stop mount').hitTestable(), findsNothing);
+    await closeLook(tester, shell);
+  });
 
   testWidgets('Simple: a device that stood still has no Stop on an old reading', (tester) async {
     final link = RigLink();
