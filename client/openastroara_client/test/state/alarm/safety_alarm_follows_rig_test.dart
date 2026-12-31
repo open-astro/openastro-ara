@@ -1,0 +1,350 @@
+import 'dart:async';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/safety_verdict.dart';
+import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/services/safety_verdict_api.dart';
+import 'package:openastroara/state/alarm/safety_alarm_state.dart';
+
+import '../../support/flip_alert_rig.dart';
+
+class _Verdict implements SafetyVerdictClient {
+  SafetyVerdict? answer = const SafetyVerdict(SafetyVerdictState.safe);
+  Object? error;
+  int reads = 0;
+
+  /// The next answer is held until this completes, when set.
+  Completer<void>? gate;
+
+  @override
+  Future<SafetyVerdict?> read() async {
+    reads++;
+    final (now, fails) = (answer, error);
+    await gate?.future;
+    if (fails != null) throw fails;
+    return now;
+  }
+
+  @override
+  void close() {}
+}
+
+const _safe = SafetyVerdict(SafetyVerdictState.safe);
+const _unknown = SafetyVerdict(SafetyVerdictState.unknown);
+SafetyVerdict _unsafe([int hour = 2]) => SafetyVerdict(
+  SafetyVerdictState.unsafe,
+  reasons: const ['wind 54 km/h over the 36 km/h limit'],
+  since: DateTime.utc(2026, 12, 15, hour),
+);
+
+typedef _Rig = ({
+  FakeAsync async,
+  FlipRig rig,
+  _Verdict verdict,
+  ProviderContainer c,
+});
+
+extension on _Rig {
+  SafetyAlarmState get alarm => c.read(safetyAlarmProvider);
+  SafetyAlarmController get controller => c.read(safetyAlarmProvider.notifier);
+
+  void settle() {
+    for (var i = 0; i < 4; i++) {
+      async.elapse(Duration.zero);
+    }
+  }
+
+  void send(
+    String type, {
+    Map<String, dynamic> payload = const {},
+    bool replayed = false,
+  }) {
+    rig.send(type, payload, replayed);
+    settle();
+  }
+
+  /// A live `safety.unsafe` that began at [hour], ringing.
+  void ringsLive([int hour = 2]) {
+    send(
+      'safety.unsafe',
+      payload: {
+        'reasons': ['rain'],
+        'since': DateTime.utc(2026, 12, 15, hour).toIso8601String(),
+      },
+    );
+    async.elapse(const Duration(seconds: 5));
+    expect(alarm.ringing, isTrue);
+  }
+
+  void drop() {
+    rig.link(c, false);
+    settle();
+  }
+
+  void comeBack() {
+    rig.link(c, true);
+    settle();
+  }
+
+  void gap() {
+    drop();
+    comeBack();
+  }
+}
+
+/// #2467 — events are missed while the app is away. The alarm then follows the
+/// rig's own verdict, and no answer changes nothing.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  void run(
+    void Function(_Rig r) body, {
+    SafetyVerdict? verdict = _safe,
+    void Function(FlipRig rig)? before,
+  }) => fakeAsync((async) {
+    final rig = FlipRig();
+    before?.call(rig);
+    final api = _Verdict()..answer = verdict;
+    final c = ProviderContainer(
+      overrides: [
+        ...rig.overrides,
+        safetyVerdictApiProvider.overrideWithValue(api),
+      ],
+    );
+    c.listen(safetyAlarmProvider, (_, _) {});
+    c.read(safetyAlarmProvider.notifier).playerFactory = () => rig.player;
+    final r = (async: async, rig: rig, verdict: api, c: c);
+    r.settle();
+    body(r);
+    c.dispose();
+    r.settle();
+  });
+
+  for (final (what, state, rings) in [
+    ('a paused plan rings', SequenceRunState.paused, true),
+    ('a finished plan stays silent', SequenceRunState.completed, false),
+  ]) {
+    test(
+      'a start on an unsafe rig shows the alarm at once, and with $what',
+      () {
+        run(
+          verdict: _unsafe(),
+          before: (rig) => rig.sequences.items = [
+            SequenceListItem(id: 's1', currentRunState: state),
+          ],
+          (r) {
+            expect(r.alarm.pending, isTrue);
+            expect(r.alarm.reason, contains('wind'));
+            expect(r.alarm.since, DateTime.utc(2026, 12, 15, 2));
+            r.async.elapse(const Duration(seconds: 4));
+            expect(r.rig.player.calls, isEmpty, reason: 'the usual delay');
+            r.async.elapse(const Duration(minutes: 1));
+            expect(r.alarm.ringing, rings);
+            expect(r.rig.player.calls, hasLength(rings ? 1 : 0));
+            expect(r.alarm.showing, isTrue);
+          },
+        );
+      },
+    );
+  }
+
+  test('the alarm shows before the rig has listed its plans', () {
+    late final Completer<void> gate;
+    run(
+      verdict: _unsafe(),
+      before: (rig) => rig.sequences
+        ..items = const [
+          SequenceListItem(id: 's1', currentRunState: SequenceRunState.running),
+        ]
+        ..listGate = gate = Completer<void>(),
+      (r) {
+        expect((r.alarm.pending, r.alarm.quiet), (true, true));
+        gate.complete();
+        r.settle();
+        expect((r.alarm.pending, r.alarm.quiet), (true, false));
+      },
+    );
+  });
+
+  test('a silent alarm gets its tone from a gap, and from a stop on another device', () {
+    for (final louder in [
+      (_Rig r) => r.gap(),
+      (_Rig r) => r.send('safety.emergency_stop'),
+    ]) {
+      run(verdict: _unsafe(), (r) {
+        r.async.elapse(const Duration(minutes: 1));
+        expect(r.alarm.ringing, isFalse);
+        louder(r);
+        r.async.elapse(const Duration(seconds: 5));
+        expect(r.alarm.ringing, isTrue);
+      });
+    }
+  });
+
+  test('a gap rings for unsafe weather that began in it, with no plan too', () {
+    run((r) {
+      r.drop();
+      r.verdict.answer = _unsafe();
+      r.comeBack();
+      r.async.elapse(const Duration(seconds: 5));
+      expect(r.alarm.ringing, isTrue);
+    });
+  });
+
+  for (final state in [
+    SafetyVerdictState.safe,
+    SafetyVerdictState.notWatched,
+  ]) {
+    test('a gap ends a weather alarm when the rig reads ${state.name}', () {
+      run((r) {
+        r.ringsLive();
+        r.drop();
+        r.verdict.answer = SafetyVerdict(state);
+        expect(r.alarm.ringing, isTrue, reason: 'no answer yet');
+        r.comeBack();
+        expect(r.alarm.showing, isFalse);
+        expect(r.rig.player.ringing, isFalse);
+      });
+    });
+  }
+
+  test('a read that fails or is not known silences nothing, and is asked again until it is', () {
+    run((r) {
+      r.ringsLive();
+      r.drop();
+      r.verdict.error = StateError('no answer');
+      r.comeBack();
+      r.async.elapse(const Duration(minutes: 5));
+      expect(r.alarm.ringing, isTrue);
+      r.verdict
+        ..error = null
+        ..answer = _unknown;
+      r.async.elapse(const Duration(minutes: 5));
+      expect(r.alarm.ringing, isTrue);
+      r.verdict.answer = _safe;
+      r.async.elapse(kSafetyVerdictRetry);
+      r.settle();
+      expect(r.alarm.showing, isFalse);
+      final reads = r.verdict.reads;
+      r.async.elapse(const Duration(minutes: 5));
+      expect(r.verdict.reads, reads, reason: 'answered');
+    });
+  });
+
+  test('a start whose first read fails still raises the alarm', () {
+    run((r) {
+      r.drop();
+      r.verdict.error = StateError('no answer');
+      r.comeBack();
+      r.verdict
+        ..error = null
+        ..answer = _unsafe();
+      r.async.elapse(kSafetyVerdictRetry);
+      r.settle();
+      expect(r.alarm.showing, isTrue);
+    });
+  });
+
+  test(
+    'a rig that is not known is not asked on while no weather alarm stands',
+    () {
+      run(verdict: _unknown, (r) {
+        r.async.elapse(const Duration(minutes: 5));
+        expect(r.verdict.reads, 1);
+      });
+    },
+  );
+
+  test('an older rig that cannot say ends no alarm', () {
+    run(verdict: null, (r) {
+      r.ringsLive();
+      r.gap();
+      expect(r.alarm.ringing, isTrue);
+    });
+  });
+
+  test('silenced weather stays silent over a gap in the same spell, and a new spell rings', () {
+    run((r) {
+      r.ringsLive(2);
+      r.controller.silence();
+      r.verdict.answer = _unsafe(2);
+      r.gap();
+      r.async.elapse(const Duration(minutes: 1));
+      expect(r.alarm.showing, isFalse);
+      r.verdict.answer = _unsafe(4);
+      r.gap();
+      r.async.elapse(const Duration(seconds: 5));
+      expect(r.alarm.ringing, isTrue);
+    });
+  });
+
+  test('safe weather ends neither an emergency stop nor a tracking stop', () {
+    for (final (type, payload) in [
+      ('safety.emergency_stop', const <String, dynamic>{}),
+      (
+        'sequence.paused',
+        const {'sequence_id': 's1', 'reason_code': 'tracking_lost'},
+      ),
+    ]) {
+      run((r) {
+        r.ringsLive();
+        r.send(type, payload: payload);
+        r.gap();
+        expect(r.alarm.ringing, isTrue, reason: type);
+      });
+    }
+  });
+
+  test('a live event is newer than a read on its way', () {
+    run((r) {
+      r.drop();
+      final gate = r.verdict.gate = Completer<void>();
+      r.comeBack();
+      r.ringsLive();
+      gate.complete();
+      r.settle();
+      expect(r.alarm.ringing, isTrue, reason: 'the read said safe before that');
+    });
+  });
+
+  test('the answer of an earlier link is dropped', () {
+    run((r) {
+      r.ringsLive();
+      r.drop();
+      final gate = r.verdict.gate = Completer<void>();
+      r.comeBack();
+      r.drop();
+      r.verdict
+        ..gate = null
+        ..answer = _unsafe();
+      r.comeBack();
+      gate.complete();
+      r.settle();
+      expect(r.alarm.ringing, isTrue);
+    });
+  });
+
+  test('events sent again count until the rig has answered, and not after', () {
+    run((r) {
+      r.drop();
+      final gate = r.verdict.gate = Completer<void>();
+      r.comeBack();
+      r.send('safety.unsafe', replayed: true);
+      expect(r.alarm.showing, isTrue, reason: 'nobody knows better yet');
+      gate.complete();
+      r.settle();
+      expect(r.alarm.showing, isFalse, reason: 'it is safe again');
+      r.send('safety.unsafe', replayed: true);
+      expect(r.alarm.showing, isFalse);
+
+      r.verdict.answer = _unsafe();
+      r.gap();
+      r.send('safety.safe', replayed: true);
+      expect(r.alarm.showing, isTrue);
+      r.send('safety.safe');
+      expect(r.alarm.showing, isFalse, reason: 'live');
+    });
+  });
+}
