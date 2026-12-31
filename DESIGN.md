@@ -549,7 +549,7 @@ Companion Mode is Simple Mode on an iPhone or Android phone (shortest side under
 - **Simple Mode alone:** no Switch look button, no Experimental toggle, no path to Standard.
 - **Stop on first run:** before any rig has ever been connected STOP is drawn disabled, in the same place, next to the "Rig not connected" bar (board pick, 2026-11-12). After a dropped link, or while planning offline, it stays enabled and answers a press as under "No rig connected" above.
 - **Location pill:** with no recent time sync on the rig, a question pill (Not now, Send) offers the phone's location and time; Not now holds until the next session. It is a pill, never a dialog.
-- **Safety alarm:** the existing full-screen alarm adds sound and vibration on a phone. Emergency Abort on it is a 2 s hold with the same filling ring as STOP, not a tap (board pick, 2026-11-12); Override is a tap. In every look the alarm carries Emergency Stop (see Attention Banner).
+- **Safety alarm:** the existing full-screen alarm adds sound and vibration on a phone. Emergency Abort on it is a 2 s hold with the same filling ring as STOP, not a tap (board pick, 2026-11-12). There is no Override (maintainer, 2026-12-31). In every look the alarm carries Emergency Stop (see Attention Banner).
 - **No popups, targets of at least 44 px, text from 1x to 2x:** unchanged from Simple Mode.
 - **No plate-solve or autofocus settings in the panels** (the mock dropped them with #1779); the profile's settings are used. They are behind All settings, as on every device (2026-12-16).
 - **Screen awake:** only while Monitor shows, as on every device (board pick, 2026-11-12). It does not stay awake for the rest of a run.
