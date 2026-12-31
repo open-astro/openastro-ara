@@ -50,7 +50,7 @@ public sealed partial class SequencerService {
             if (ids.Contains(id)) {
                 run.PausedBehindDome = true;
             }
-            if (run.PausedBehindDome) {
+            if (run.PausedBehindDome && !run.OnlyAPersonEndsThePause) {
                 waiting.Add(id);
             }
         }

@@ -77,5 +77,22 @@ namespace OpenAstroAra.Test {
             await svc.AbortAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }
+
+        // A lost camera and then a full disk pause the run: the camera that is back does not free the disk.
+        [Test]
+        public async Task No_daemon_resume_releases_a_pause_that_only_a_person_ends([Values] bool bySafety) {
+            var (svc, id, _) = await LongWaitRunAsync();
+            var paused = await svc.PauseActiveRunsAsync(CancellationToken.None);
+            svc.LeaveToThePerson(paused, alsoAdoptable: false);
+            await WaitForStateAsync(svc, id, SequenceRunState.Paused);
+
+            Assert.That(await svc.ResumeRunsAsync(paused, bySafety, CancellationToken.None), Is.Zero);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Paused));
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
     }
 }

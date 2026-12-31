@@ -595,13 +595,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             var stopsBefore = _telescope?.AbortEpoch; // #2067 — a person's stop from here on ends this resume
             var stoppedByPerson = ids.RemoveAll(WaitsAfterMountStop) > 0;
             ids = [.. await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)];
+            ids.RemoveAll(id => _sequencerResolver?.Invoke()?.OnlyAPersonEndsThePause(id) == true);
             var withoutADevice = ids.RemoveAll(WaitsWithoutADevice) > 0;
             if (ids.Count == 0) {
                 if (stoppedByPerson) {
                     await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);
                 } else if (withoutADevice) {
                     await TellThatThePlanWaitsWithoutADeviceAsync().ConfigureAwait(false);
-                } else {
+                } else if (!await TellThatAPlanWaitsForThePersonAsync().ConfigureAwait(false)) {
                     LogResumeNothingLeft();
                 }
                 return;

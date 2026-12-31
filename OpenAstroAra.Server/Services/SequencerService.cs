@@ -959,6 +959,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // never releases a pause it does not own.
                 continue;
             }
+            // Whoever put the run in the list. An adoptable pause that carries the mark is the guider's, after guiding ran away: guiding
+            // that works again still ends it, good weather does not.
+            if (run.OnlyAPersonEndsThePause && (bySafety || !run.AdoptablePause)) {
+                continue;
+            }
             if (!bySafety && !SkyWasSafeAllThePause(run)) {
                 KeepPausedForTheSky(id, run);
                 continue;
@@ -2271,9 +2276,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     return false;
                 }
                 Gate.Resume();
-                OnlyAPersonEndsThePause = false; // the mark goes with the pause: the next one is Ara's again
+                EndTheMarks();
                 return true;
             }
+        }
+
+        // The gate is open: the marks go with the pause, and the next one is Ara's again.
+        private void EndTheMarks() {
+            OnlyAPersonEndsThePause = false;
+            LeftToThePersonByTheSky = false;
         }
 
         /// <summary>The daemon's pause that stands is the person's to end from now on.</summary>
@@ -2319,9 +2330,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         private SequenceResumeRequestDto? _lastResume;
 
-        /// <summary>#1901 — the weather paused this run, and only the person's Resume or a dome that is open takes it on: on a rig
-        /// with a dome, or when nothing watches the weather any more. Or the weather parked the mount while a pause that only a person
-        /// ends was on its way (#2459), with a dome or without. Nobody has released it since.</summary>
+        /// <summary>#1901 — the weather parked the mount for this run, so a Resume asks the dome and brings the mount out of that park,
+        /// and Ara's own release waits for an open dome. It says where the mount stands, not who may end the pause. Set on a rig with
+        /// a dome, when nothing watches the weather any more, and for a pause that only a person ends and that was still on its way
+        /// (#2459), with a dome or without. Nobody has released the run since.</summary>
         public volatile bool PausedBehindDome;
 
         /// <summary>#1901 — a Resume that came while the last frame still runs holds the claim, and waits for the pause to land
@@ -2612,7 +2624,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 if (!Gate.TryResume()) {
                     return PauseForPendingKind(target);
                 }
-                OnlyAPersonEndsThePause = false; // as in OpenGateUnlessMountStopped
+                EndTheMarks();
                 return null;
             }
         }

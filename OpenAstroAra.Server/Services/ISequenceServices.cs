@@ -244,7 +244,7 @@ public interface ISequencerService {
     /// more. From now on, until somebody releases it, such a run goes on only when the dome is not in the way
     /// (<see cref="SafetyReactionService.DomeInTheWay"/>): a person's Resume is refused with <c>dome-not-open</c>, and a
     /// daemon's resume leaves it paused. Only a run the daemon paused is marked. Returns every run that waits like that now,
-    /// earlier ones too.
+    /// earlier ones too, but none that only a person takes on.
     /// </summary>
     Task<IReadOnlyList<Guid>> MarkPausedBehindDomeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Guid>>([]);
@@ -279,6 +279,10 @@ public interface ISequencerService {
     /// (a full disk, a device that did not come back). An adoptable pause is the star-lost watch's, which may still end it, so it
     /// stays Ara's; <paramref name="alsoAdoptable"/>: the caller made it and knows that nothing in Ara does.</summary>
     void LeaveToThePerson(IReadOnlyCollection<Guid> ids, bool alsoAdoptable) { }
+
+    /// <summary>#2459 — whether run <paramref name="id"/> is paused by the person, or since <see cref="LeaveToThePerson"/>: the good
+    /// weather does not take it on.</summary>
+    bool OnlyAPersonEndsThePause(Guid id) => false;
 
     /// <summary>#2355 — a run waits for a person because nobody can say on which side the mount is, with its target past the
     /// meridian.</summary>

@@ -53,7 +53,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_run_paused_for_a_full_disk_whose_frame_still_runs_is_not_brought_back_by_good_weather() {
             await StartAsync(withFrame: true, withDome: false);
-            sequencer.LeaveToThePerson(await sequencer.PauseActiveRunsAsync(CancellationToken.None), alsoAdoptable: false);
+            await TheDiskIsFullAsync();
             await ItIsUnsafeAndTheMountIsParkedAsync();
             FrameInHand.Ends.SetResult();
             await PausedAsync();
@@ -154,6 +154,54 @@ namespace OpenAstroAra.Test {
             await rig.WeatherAsync(safe: true);
             await CompletedAsync();
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        private async Task TheDiskIsFullAsync() =>
+            sequencer.LeaveToThePerson(await sequencer.PauseActiveRunsAsync(CancellationToken.None), alsoAdoptable: false);
+
+        // The run waits behind the dome too, and that makes it no run of the weather's.
+        [Test]
+        public async Task With_a_dome_a_run_that_waits_for_a_person_is_not_brought_back_by_good_weather(
+                [Values("guiding ran away", "full disk")] string why, [Values] bool safeBeforeTheShutterCloses) {
+            await StartAsync(withFrame: true);
+            await (why == "full disk" ? TheDiskIsFullAsync() : GuidingRanAwayAsync());
+            if (safeBeforeTheShutterCloses) {
+                gear.Mount.Fake.AtParkScript = () => false; // the closing waits for the park
+                await rig.WeatherAsync(safe: false);
+            } else {
+                await rig.CloseForTheWeatherAsync();
+                await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
+            }
+            Assert.That(sequencer.RunsPausedForTheWeather(), Is.Empty);
+            Assert.That(rig.Notices[0].Message, Does.Contain("The plan stays paused until you press Resume"));
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+
+            await rig.WeatherAsync(safe: true);
+            await StaysPausedAsync(why);
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+
+            gear.Mount.Fake.AtParkScript = () => gear.Driver.Parked;
+            await ResumeAsync();
+            await CompletedAsync();
+        }
+
+        // The weather has the run already when the disk fills up.
+        [Test]
+        public async Task A_run_the_weather_paused_first_waits_for_the_person_when_the_disk_is_full_too([Values] bool withDome) {
+            await StartAsync(withFrame: true, withDome: withDome);
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            await TheDiskIsFullAsync();
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+            if (withDome) {
+                await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+                await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
+            }
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+            await StaysPausedAsync("the disk is still full");
         }
     }
 }
