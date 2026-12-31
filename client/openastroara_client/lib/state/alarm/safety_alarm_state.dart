@@ -235,7 +235,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   Timer? _readAgain;
   // The last read asked for; a live event makes it old too.
   int _read = 0;
-  // The rig answered on this link: an event it sends again is older than that.
+  // The rig answered on this link: an event it sends again only has it asked again.
   bool _answered = false;
   // The link was up and went down since the app started.
   bool _linkWasLost = false;
