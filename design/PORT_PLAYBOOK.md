@@ -1751,7 +1751,7 @@ Historical. The protocol resumed from `design/PORT_PROGRESS.md` + `design/PORT_T
 
 NINA's languages are gone; the client has its own texts (§18.E). The English `Locale.resx` is preserved for remaining `Locale.Instance[...]` references in non-UI code. All other language files were deleted in §4.3.
 
-When porting NINA logic into ASP.NET Core endpoints, replace `Loc.Instance[...]` in API responses with hard-coded English strings — the API does not localize. Client-side localization is deferred (ROADMAP).
+When porting NINA logic into ASP.NET Core endpoints, replace `Loc.Instance[...]` in API responses with hard-coded English strings — the API does not localize. The client does: it has English and Brazilian Portuguese (#1484).
 
 ---
 
