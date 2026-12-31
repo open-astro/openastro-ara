@@ -13,6 +13,8 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/emergency_stop_button.dart';
 import '../../widgets/sky_atlas/over_sky.dart';
+import '../../widgets/stop_under_windows.dart' show StopUnderWindows;
+import '../../widgets/window_observer.dart';
 import 'phone_sheet.dart' show phoneIsSideways;
 import 'simple_calibration.dart' show SimpleCalibrationShutter;
 import 'simple_screen.dart';
@@ -370,11 +372,36 @@ const double _kBarTall = 420;
 /// The phone's square STOP. Disabled only on first run: no link and no rig ever
 /// connected, on an earlier start either. After a dropped link, or offline, it
 /// stays live and says that the stop did not reach the rig.
-class CompanionStop extends ConsumerWidget {
-  const CompanionStop({super.key});
+///
+/// While a window or a menu is open over the page, [StopUnderWindows] draws one
+/// in the same place, above it.
+class CompanionStop extends ConsumerStatefulWidget {
+  const CompanionStop({super.key}) : _overWindows = false;
+
+  /// The one of [StopUnderWindows].
+  const CompanionStop.overWindows({super.key}) : _overWindows = true;
+
+  final bool _overWindows;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SizedBox.square(
+  ConsumerState<CompanionStop> createState() => _CompanionStopState();
+}
+
+class _CompanionStopState extends ConsumerState<CompanionStop> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget._overWindows) windowObserver.simpleStop(context, here: true);
+  }
+
+  @override
+  void dispose() {
+    if (!widget._overWindows) windowObserver.simpleStop(context, here: false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
     dimension: kSimpleStopSize * simpleRailScale(context),
     child: EmergencyStopButton(
       compact: true,

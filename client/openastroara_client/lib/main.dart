@@ -145,10 +145,10 @@ class OpenAstroAraApp extends StatelessWidget {
               // pills, over every screen; every snackbar there is a pill.
               child: SimpleScaffoldMessenger(
                 child: SafetyAlarmLayer(
-                  // Under the safety alarm, in both shells.
-                  child: FlipAlertLayer(
-                    // Under both alarms, over the Navigator.
-                    child: StopUnderWindows(
+                  // Under the safety alarm, which has an Emergency Stop itself.
+                  child: StopUnderWindows(
+                    // Over the Navigator, in both shells.
+                    child: FlipAlertLayer(
                       child: child ?? const SizedBox.shrink(),
                     ),
                   ),
@@ -158,7 +158,9 @@ class OpenAstroAraApp extends StatelessWidget {
           ),
         ),
       ),
-      home: NightHotkey(child: home ?? const _RootRouter()),
+      home: KeepsFullSize(
+        child: NightHotkey(child: home ?? const _RootRouter()),
+      ),
     );
     return ShutdownSystemEvents(child: app);
   }

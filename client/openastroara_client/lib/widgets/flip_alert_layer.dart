@@ -17,6 +17,7 @@ import '../util/friendly_error.dart';
 import 'alarm_sound_text.dart';
 import 'imaging/flip_timer_banner.dart' show formatFlipClock;
 import 'keyboard_keeper.dart';
+import 'window_observer.dart';
 
 /// #1589 — shows the [flipAlertProvider] Prompt over every screen of both
 /// shells. MaterialApp's builder puts it above the Navigator, so a pushed page
@@ -83,6 +84,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
           !ref.read(shutdownProvider).open,
     );
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    windowObserver.alertUp = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
@@ -90,6 +92,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
 
   @override
   void dispose() {
+    windowObserver.alertUp = false;
     _tick.cancel();
     _keyboard.dispose();
     _focus.dispose();

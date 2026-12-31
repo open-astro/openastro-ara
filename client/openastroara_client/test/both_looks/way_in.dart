@@ -219,18 +219,15 @@ Future<String?> follow(WidgetTester tester, Look look, Way way) async {
   return found ? null : '${after()}, "${way.shows}" is not on the screen.';
 }
 
-/// Emergency Stop can be pressed now. In Standard Mode also under a window,
-/// though a menu, which dims nothing, still covers it. In Simple Mode a window
-/// does too (#2464): a press beside it or Escape brings Stop back.
-bool stopInReach() {
-  bool covered(bool Function(ModalBarrier) by) => find
-      .byWidgetPredicate((w) => w is ModalBarrier && w.dismissible && by(w))
-      .evaluate()
-      .isNotEmpty;
-  if (find.byType(EmergencyStopButton).hitTestable().evaluate().isNotEmpty) {
-    return true;
-  }
-  return find.byType(StopStatusBar, skipOffstage: false).evaluate().isNotEmpty
-      ? covered((barrier) => barrier.color == null)
-      : find.byType(Dialog).evaluate().isNotEmpty || covered((_) => true);
-}
+/// Emergency Stop can be pressed now: nothing over it takes the press. One
+/// exception: a menu of Standard Mode, which dims nothing, still covers it, and
+/// a press beside the menu brings it back.
+bool stopInReach() =>
+    find.byType(EmergencyStopButton).hitTestable().evaluate().isNotEmpty ||
+    find.byType(StopStatusBar, skipOffstage: false).evaluate().isNotEmpty &&
+        find
+            .byWidgetPredicate(
+              (w) => w is ModalBarrier && w.dismissible && w.color == null,
+            )
+            .evaluate()
+            .isNotEmpty;
