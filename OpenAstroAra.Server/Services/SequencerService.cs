@@ -1205,7 +1205,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     }
 
     /// <summary>Prefer the RUNNING target container (the one a pause interrupted), and of two inside each other
-    /// the inner one (#2501: the mount is on its target, unless it names none), over the plan's first, so a multi-target plan re-centers the right target. Reads the live plan
+    /// the inner one (#2501: the mount is on its target, unless it names none), over the plan's first, so a
+    /// multi-target plan re-centers the right target. Reads the live plan
     /// tree via <see cref="ISequenceContainer.GetItemsSnapshot"/> — sibling parallel branches
     /// only observe a pause at their next gate check, so parts of the tree can still be
     /// mutating while this walk runs.</summary>
