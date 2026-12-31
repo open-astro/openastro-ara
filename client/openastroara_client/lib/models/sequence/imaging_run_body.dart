@@ -1052,22 +1052,24 @@ bool _isFlatsOrCalibration(Map<String, dynamic> block) =>
 bool _closesTheNight(Map<String, dynamic> block) {
   if (!isContainer(block)) return false;
   if (_isFlatsOrCalibration(block)) return true;
-  final steps = _stepsIn(block).toList();
-  return steps.any(_isSessionEndStep) && !steps.any(_isTargetStep);
+  final steps = stepsIn(block).toList();
+  return steps.any(_isSessionEndStep) && !steps.any(isTargetStep);
 }
 
 /// A step only a target has: a light frame, or a go-to on the sky. A slew by
 /// altitude and azimuth is not one: it turns the scope to a flat panel.
-bool _isTargetStep(Map<String, dynamic> step) =>
-    isLightFrame(step) ||
-    isType(step, slewScopeToRaDecType) ||
-    isType(step, centerAndRotateType);
+bool isTargetStep(Map<String, dynamic> step) =>
+    isLightFrame(step) || isGoTo(step);
+
+/// Whether [step] sends the mount to a target on the sky.
+bool isGoTo(Map<String, dynamic> step) =>
+    isType(step, slewScopeToRaDecType) || isType(step, centerAndRotateType);
 
 /// Every node under [node], at any depth.
-Iterable<Map<String, dynamic>> _stepsIn(Map<String, dynamic> node) sync* {
+Iterable<Map<String, dynamic>> stepsIn(Map<String, dynamic> node) sync* {
   for (final c in childrenOf(node)) {
     yield c;
-    yield* _stepsIn(c);
+    yield* stepsIn(c);
   }
 }
 

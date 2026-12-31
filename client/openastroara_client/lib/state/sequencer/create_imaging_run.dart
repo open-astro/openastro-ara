@@ -187,7 +187,7 @@ Future<ImagingRunResult?> createImagingRun(
   // profile's default.
   int? gain,
   // #1560 — Simple Mode: every target block ends at this dawn (a
-  // [timeProviders] label) and a fresh run parks at the end. Off = the body
+  // [timeProviders] label) and a fresh run can park at the end. Off = the body
   // the Full UI has always built.
   String? stopAtDawn,
   bool parkAtEnd = false,

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/help/registry.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/screens/settings/panels/safety_policies_panel.dart';
 import 'package:openastroara/screens/settings/panels/session_calibration_panel.dart';
 import 'package:openastroara/state/profile_management_state.dart';
@@ -23,6 +25,7 @@ void main() {
     WidgetTester tester,
     Widget panel, {
     bool loaded = true,
+    Locale? locale,
     SafetyPolicies rig = const TestSafetyPolicies(
       meridianPauseMin: 15,
       flatFramesPerFilter: 40,
@@ -41,7 +44,12 @@ void main() {
           profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
           safetyPoliciesProvider.overrideWith(() => section),
         ],
-        child: MaterialApp(home: Scaffold(body: panel)),
+        child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: panel),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -75,6 +83,29 @@ void main() {
       );
     },
   );
+
+  for (final (locale, header, label) in const [
+    (Locale('en'), 'At the end of a plan', 'Park the mount at the end'),
+    (Locale('pt', 'BR'), 'No fim de um plano', 'Estacionar a montagem no fim'),
+  ]) {
+    testWidgets('${locale.toLanguageTag()} the park switch has the words of the box in the Run window, and saves', (
+      tester,
+    ) async {
+      final section = await pumpOnRig(
+        tester,
+        const SafetyPoliciesPanel(),
+        locale: locale,
+      );
+      expect(find.text(header), findsOneWidget);
+      final row = find.widgetWithText(SettingsSwitchRow, label);
+      expect(tester.widget<SettingsSwitchRow>(row).value, isTrue);
+      expect(find.descendant(of: row, matching: find.byType(HelpIcon)), findsOneWidget);
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pump();
+      await save(tester, SafetyPoliciesPanel);
+      expect(section.puts.single.parkIfNoMoreTargets, isFalse);
+    });
+  }
 
   testWidgets('Auto-resume says that the person opens a dome', (tester) async {
     await pumpOnRig(tester, const SafetyPoliciesPanel());

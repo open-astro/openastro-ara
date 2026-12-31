@@ -172,7 +172,7 @@ class _Sessions extends LiveLibrarySessionsNotifier {
 /// A queue of two, so the plan squares draw.
 class _Queue extends SimpleRunNotifier {
   @override
-  SimpleRun build() => const SimpleRun(sequenceId: 'seq-1', targets: [
+  SimpleRun build() => const SimpleRun(sequenceId: 'seq-1', parks: true, targets: [
         SimpleTarget(name: 'M 31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
         SimpleTarget(name: 'NGC 7000', steps: [FilterPlanStep(filterName: 'Ha', exposureSeconds: 300, frameCount: 12)]),
       ]);

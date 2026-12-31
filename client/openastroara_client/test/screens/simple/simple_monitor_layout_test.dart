@@ -60,6 +60,7 @@ MonitorSnapshot _snap({
   MonitorConditions? conditions,
   List<MonitorFrame> frames = const [],
   bool frozen = false,
+  bool parks = true,
   List<MonitorUpNext>? upNext,
   MonitorVerdict? verdict,
 }) => MonitorSnapshot(
@@ -149,7 +150,7 @@ MonitorSnapshot _snap({
     darkStart: DateTime(2026, 11, 14, 21, 50),
     darkEnd: DateTime(2026, 11, 15, 4, 20),
     flipAt: DateTime(2026, 11, 15, 0, 58),
-    parkAt: DateTime(2026, 11, 15, 1, 58),
+    parkAt: parks ? DateTime(2026, 11, 15, 1, 58) : null,
   ),
 );
 
@@ -268,6 +269,22 @@ void main() {
     }
     expect(_k('title'), findsOneWidget);
   });
+
+  for (final size in const [Size(1288, 780), Size(844, 390)]) {
+    testWidgets('a plan that does not park at its end: Monitor says nothing of a park at $size', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final word = RegExp('park', caseSensitive: false);
+      List<String> said() => [
+        for (final e in find.bySemanticsLabel(word).evaluate()) '${e.widget}',
+        for (final e in find.textContaining(word, findRichText: true).evaluate()) '${e.widget}',
+      ];
+      await _pump(tester, _snap(), size: size);
+      expect(said(), isNotEmpty, reason: 'the plan parks: Monitor says so');
+      await _pump(tester, _snap(parks: false), size: size);
+      expect(said(), isEmpty);
+      semantics.dispose();
+    });
+  }
 
   testWidgets(
     'no Safety and no weather: their tiles are not built and the grid reflows',

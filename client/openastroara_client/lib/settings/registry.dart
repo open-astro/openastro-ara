@@ -704,9 +704,9 @@ const List<Setting> settingsRegistry = [
   Setting(
     id: 'safety.policies.park_if_no_more_targets',
     tier: SettingTier.advanced,
-    label: 'Park when no more targets',
-    description: 'Park the mount when the sequence runs out of remaining targets (e.g. all targets dropped below altitude floor). Otherwise the mount stays tracking until session end.',
-    keywords: ['park', 'no targets', 'sequence end', 'idle'],
+    label: 'Park the mount at the end',
+    description: 'Park the mount after the last step of a plan with targets. Simple Mode always does what this says. In Standard Mode it ticks the box in the Run window, and you can change the box for one run. A mount that is not parked keeps tracking after the plan ends: stop or park it yourself before it can reach the pier.',
+    keywords: ['park', 'no targets', 'no more targets', 'targets run out', 'sequence end', 'plan end', 'idle'],
     path: ['Settings', 'Unattended running', 'When to stop'],
     type: SettingType.bool(),
     defaultValue: null,

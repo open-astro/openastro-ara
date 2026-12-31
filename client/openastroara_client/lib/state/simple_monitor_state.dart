@@ -949,7 +949,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final flipInfo = active ? info?.meridianFlip : null;
     final flipAt = flipInfo?.state == 'due_at' ? flipInfo?.expectedUtc?.toLocal() : null;
     final runLeft = info?.estimatedRemainingSeconds;
-    final parkAt = active && ours && runLeft != null ? now.add(Duration(seconds: runLeft.round())) : null;
+    final parkAt = active && ours && run.parks && runLeft != null ? now.add(Duration(seconds: runLeft.round())) : null;
     final upNext = <MonitorUpNext>[];
     if (active && target != null) {
       final nextFrame = done.fold<int>(0, (a, b) => a + b) + 2;
@@ -968,7 +968,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         upNext.add(MonitorUpNext(MonitorUpKind.nextTarget,
             name: next.tag ?? next.name, at: now.add(Duration(seconds: leftOn(cur).round()))));
       }
-      if (ours) upNext.add(MonitorUpNext(MonitorUpKind.park, at: parkAt));
+      if (ours && run.parks) upNext.add(MonitorUpNext(MonitorUpKind.park, at: parkAt));
       // Known times in order; a "then" row stays right after the row before it.
       final timed = upNext.where((u) => u.at != null).toList()..sort((a, b) => a.at!.compareTo(b.at!));
       for (var i = 0; i < upNext.length; i++) {

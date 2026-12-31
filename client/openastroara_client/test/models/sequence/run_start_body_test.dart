@@ -123,6 +123,41 @@ void main() {
     expect(withParkAtEnd(parked, false), plan);
   });
 
+  Map<String, dynamic> raw(String type) =>
+      {r'$type': 'OpenAstroAra.Sequencer.SequenceItem.$type, OpenAstroAra.Sequencer'};
+  final m31 = block('M31', [light()]);
+
+  test("a loose park after the last target is the plan's end, whatever step follows it (#2456)", () {
+    for (final last in [
+      raw('Switch.SetSwitchValue'),
+      raw('Connect.DisconnectAllEquipment'),
+      block('Darks', [step(takeExposureType, {'ImageType': 'DARK'})]),
+    ]) {
+      final plan = block('Night', [step(unparkScopeType), m31, step(parkScopeType), last]);
+      expect(parksAtEnd(plan), isTrue);
+      expect(withParkAtEnd(plan, true), plan, reason: 'no second park');
+      expect(withParkAtEnd(plan, false), block('Night', [step(unparkScopeType), m31, last]));
+    }
+    for (final again in [step(unparkScopeType), m31]) {
+      expect(parksAtEnd(block('Night', [m31, step(parkScopeType), again])), isFalse,
+          reason: 'the mount does not stay parked');
+    }
+  });
+
+  test('the park goes in before the steps that put the rig away (#2456)', () {
+    for (final away in [
+      raw('Switch.SetSwitchValue'),
+      raw('Connect.DisconnectEquipment'),
+      raw('Connect.DisconnectAllEquipment'),
+      raw('Dome.CloseDomeShutter'),
+      // The End area of an imported NINA plan.
+      block('End', [step(warmCameraType), raw('Connect.DisconnectAllEquipment')]),
+    ]) {
+      expect(withParkAtEnd(block('Night', [m31, away, step(warmCameraType)]), true),
+          block('Night', [m31, step(parkScopeType), away, step(warmCameraType)]));
+    }
+  });
+
   test("a park inside a block is the plan's own", () {
     final plan = block('Night', [block('End', [step(parkScopeType)])]);
     expect(parksAtEnd(plan), isFalse);

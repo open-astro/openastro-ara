@@ -426,7 +426,7 @@ const _englishOnItsPage = <String, List<String>>{
   ],
   'lib/screens/tabs/setup_tab.dart': ['Smart Focus'],
   'lib/widgets/settings/time_sync_section.dart': ['no fix yet'],
-  'lib/models/sequence/instruction_catalog.dart': ['Center and Rotate'],
+  'lib/models/sequence/instruction_catalog.dart': ['Center and Rotate', 'Unpark Scope'],
   'assets/stellarium/index.html': ['Framing'],
 };
 

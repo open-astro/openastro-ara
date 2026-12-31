@@ -2,10 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/mount_status.dart';
 import '../../models/sequence/camera_turns.dart';
 import '../../models/sequence/imaging_run_body.dart';
+import '../../models/sequence/nina_dom.dart' show conditionsOf;
 import '../../models/sequence/run_start_body.dart';
+import '../../state/equipment/mount_state.dart';
 import '../../state/profile_management_state.dart' show profileApiProvider;
+import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../../state/turns_by_hand_state.dart';
@@ -71,9 +75,9 @@ class StopAt extends DawnStop {
 enum _When { now, dark, time }
 
 /// The full UI's questions at Run: the choices Simple Mode's Plan has. Start now, at dark or at a time; stop at dawn, on
-/// unless it is turned off; park the mount at the end, off unless the plan
-/// already does, because Ara moves no mount unasked. [body] is the plan that
-/// would run.
+/// unless it is turned off; park the mount at the end, on when the plan already
+/// does or the profile's setting says so, and the person sees the box before
+/// Start. [body] is the plan that would run.
 class RunStartDialog extends ConsumerStatefulWidget {
   const RunStartDialog({
     super.key,
@@ -121,7 +125,21 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
   }();
   late _When _when = _picked == null ? _When.now : _When.time;
   bool _stopAtDawn = true;
-  late bool _park = parksAtEnd(widget.body);
+
+  /// What the person chose at the park box; null until a click.
+  bool? _park;
+
+  /// Whether the setting may tick the box: the park must not make a plan fail
+  /// that runs without it. A plan that repeats as a whole would go on with a
+  /// parked mount after its first pass, and one that never unparks it would
+  /// begin its next run so. A plan with no go-to starts today while the
+  /// position is not verified; with a park in it the rig refuses.
+  bool _canPark(MountStatus? mount) =>
+      mount != null &&
+      mount.capabilities?.canPark != false &&
+      conditionsOf(widget.body).isEmpty &&
+      unparksFirst(widget.body) &&
+      (goesToATarget(widget.body) || !mount.positionUnverified);
 
   static String _hhmm(DateTime t) =>
       '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}';
@@ -180,6 +198,25 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     final own = dawnStopsIn(widget.body);
     final stopAtDawn = dawn != null && _stopAtDawn;
     final parkInPlan = parksInABlock(widget.body);
+    final ownPark = parkInPlan || parksAtEnd(widget.body);
+    // The setting is about targets: it adds no park to darks or flats.
+    final policies = ref.watch(safetyPoliciesProvider);
+    final setting = ref
+        .read(safetyPoliciesProvider.notifier)
+        .saved
+        ?.parkIfNoMoreTargets;
+    final mount = ref.watch(mountProvider);
+    final park =
+        _park ??
+        (ownPark || lights && setting == true && _canPark(mount.value));
+    final parkLoading =
+        _park == null &&
+        !ownPark &&
+        lights &&
+        (setting == null
+            ? policies.lastFailure == null &&
+                  ref.watch(profileApiProvider) != null
+            : setting && !mount.hasValue && !mount.hasError);
 
     // #2344 — where the run will ask for the camera to be turned by hand.
     final turns = ref.watch(turnsByHandProvider)
@@ -268,7 +305,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
-              value: _park || parkInPlan,
+              value: park,
               onChanged: parkInPlan
                   ? null
                   : (v) => setState(() => _park = v ?? false),
@@ -297,9 +334,9 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
           child: Text(l.planCancel),
         ),
         FilledButton(
-          // Not before the site is read: a quick Start would leave the dawn
-          // stop out.
-          onPressed: siteLoading && lights
+          // Not before the site and the park setting are read: a quick Start
+          // would leave the dawn stop or the park out.
+          onPressed: siteLoading && lights || parkLoading
               ? null
               : () => Navigator.of(context).pop(
                   RunStart(
@@ -309,7 +346,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                         : stopAtDawn
                         ? StopAt(dawn)
                         : const NoDawn(),
-                    park: parkInPlan ? null : _park,
+                    park: parkInPlan ? null : park,
                   ),
                 ),
           child: Text(at == null ? l.runStartGo : l.planStartAt(_hhmm(at))),

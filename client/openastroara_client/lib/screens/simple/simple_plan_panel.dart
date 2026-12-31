@@ -31,6 +31,7 @@ import '../../util/friendly_error.dart';
 import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 export '../../state/simple_run_state.dart';
 import '../../state/settings/imaging_defaults_state.dart';
+import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../services/dso_catalog_service.dart'
@@ -408,10 +409,21 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
       done: frames == 0 ? null : ref.watch(simplePlanFramesProvider).value,
     );
     final now = DateTime.now();
-    // #1560 — Simple Mode's queue parks the mount after its last target.
-    final parks = phase == SimpleRunPhase.done
+    // #2456: whether the mount parks after the last target. Start writes the
+    // setting into a queue with targets, so until then the setting says it.
+    ref.watch(safetyPoliciesProvider);
+    final setting = run.started
         ? null
-        : context.l10n.planSquareParks;
+        : ref
+              .read(safetyPoliciesProvider.notifier)
+              .saved
+              ?.parkIfNoMoreTargets;
+    final willPark = setting == null
+        ? run.parks
+        : setting && run.targets.any((t) => !t.calibration);
+    final parks = phase != SimpleRunPhase.done && willPark
+        ? context.l10n.planSquareParks
+        : null;
     Widget square(int i, {String? foot}) {
       final t = run.targets[i];
       final done = progress[i];

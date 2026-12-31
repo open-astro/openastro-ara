@@ -11,6 +11,8 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/time_sync_state.dart';
 
+import '../support/safety_section.dart';
+
 // The daemon's GET carries no clock_set flag: a clock the daemon could not set
 // stays off by its tracked offset (positive = the daemon clock is slow).
 
@@ -72,6 +74,8 @@ class _Queued extends SimpleRunNotifier {
       timeSyncApiFactoryProvider.overrideWithValue((_) => _Clock(offset)),
       sequenceApiProvider.overrideWithValue(seq),
       simpleRunProvider.overrideWith(_Queued.new),
+      // Start reads the park setting.
+      safetyFromRig(),
     ],
   );
   addTearDown(c.dispose);

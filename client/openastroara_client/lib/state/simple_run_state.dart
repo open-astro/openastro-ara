@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/sequence/imaging_run_body.dart';
 import '../models/sequence/nina_dom.dart' show childrenOf, withChildren;
 import '../models/sequence/queued_targets.dart';
+import '../models/sequence/run_start_body.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/server.dart';
 import '../services/mount_pose_reason.dart' show MountHomeAsk;
@@ -24,6 +25,7 @@ import 'simple_messages_state.dart';
 import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
 import 'settings/phd2_settings_state.dart' show phd2SettingsProvider;
+import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
 import '../services/dso_catalog_service.dart'
     show
@@ -842,6 +844,7 @@ class SimpleRun {
     this.noStorage = false,
     this.startAt,
     this.dawnStop,
+    this.parks = false,
   });
 
   final String? sequenceId;
@@ -870,6 +873,10 @@ class SimpleRun {
   /// targets added to it.
   final String? dawnStop;
 
+  /// Whether the queue on the rig parks the mount at its end. The setting
+  /// decides when the queue is made and again when it starts (#2456).
+  final bool parks;
+
   /// The target of this name, one at most (record 0010), or null.
   SimpleTarget? targetNamed(String? name) =>
       targets.where((t) => t.name == name).firstOrNull;
@@ -893,6 +900,7 @@ class SimpleRun {
     // The dawn stop the queue starts with; null with [settleDawn] = none.
     String? dawnStop,
     bool settleDawn = false,
+    bool? parks,
   }) => SimpleRun(
     sequenceId: sequenceId,
     targets: targets ?? this.targets,
@@ -904,6 +912,7 @@ class SimpleRun {
     noStorage: noStorage,
     startAt: startNow ? null : startAt ?? this.startAt,
     dawnStop: settleDawn ? dawnStop : this.dawnStop,
+    parks: parks ?? this.parks,
   );
 }
 
@@ -1197,6 +1206,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
                       ? before.startAt
                       : null),
         dawnStop: dawnStopOf(body),
+        parks: _parks(body),
       ));
       // Opened, so the run is followed and Full shows the same plan; not over
       // a sequence the user picked, nor while the rig runs something else.
@@ -1454,6 +1464,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     state = state.copyWith(busy: true);
     try {
       if (queue != null) _openList(queue);
+      // Only a new queue takes it. A setting that cannot be read: park.
+      final parks = queue != null || (await _parkSetting() ?? true);
       final r = await createImagingRun(
         null,
         container: ref.container,
@@ -1473,7 +1485,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         gain: gain,
         stopAtDawn: dawn,
         recalibrateGuider: true,
-        parkAtEnd: true,
+        parkAtEnd: parks,
         pauseForFilterSwap: false,
         flatsAfterTarget: flats == SimpleTargetFlats.afterTarget,
         flatsAtNightEnd: flats == SimpleTargetFlats.endOfNight,
@@ -1504,6 +1516,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           sequenceId: r.sequenceId,
           targets: [target],
           dawnStop: dawn,
+          parks: parks,
         );
       } else if (first && state.targets.isNotEmpty) {
         await _moveBefore(queue, target.name, state.targets.first.name);
@@ -1583,6 +1596,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     state = state.copyWith(busy: true);
     try {
       if (queue != null) _openList(queue);
+      // Only a new queue takes it. A setting that cannot be read: park.
+      final parks = queue != null || (await _parkSetting() ?? true);
       final r = await createImagingRun(
         null,
         container: ref.container,
@@ -1603,7 +1618,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         gain: gain,
         stopAtDawn: dawn,
         recalibrateGuider: true,
-        parkAtEnd: true,
+        parkAtEnd: parks,
         pauseForFilterSwap: false,
         flatsAfterTarget: flats == SimpleTargetFlats.afterTarget,
         flatsAtNightEnd: flats == SimpleTargetFlats.endOfNight,
@@ -1636,6 +1651,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           sequenceId: r.sequenceId,
           targets: panels,
           dawnStop: dawn,
+          parks: parks,
         );
       } else if (state.targets.indexWhere((t) => t.calibration)
           case final trailing when trailing >= 0) {
@@ -2270,6 +2286,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// A target queued before the rig had a guider has no Start Guiding step,
   /// and Preflight starts none (user, 2026-12-22): with a guider there now it
   /// gets one, in the same write, so a start that breaks off loses nothing.
+  ///
+  /// #2456: the park at the end is the setting's, as it is now, and only for a
+  /// queue with targets: calibration frames alone get none. A setting that
+  /// cannot be read changes nothing.
   Future<bool> _settlePlan() async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
@@ -2297,10 +2317,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final newDawn = dawn != state.dawnStop;
       if (newDawn) settled = withDawnStop(settled, dawn);
       settled = await _withGuiding(settled);
+      final park = await _parkSetting();
+      if (park != null) {
+        settled = withParkAtEnd(settled, park && takesLights(settled));
+      }
       if (!identical(settled, body)) {
         await _save(api, id, settled);
       }
-      if (newDawn) state = state.copyWith(dawnStop: dawn, settleDawn: true);
+      final parks = _parks(settled);
+      if (newDawn || parks != state.parks) {
+        state = state.copyWith(dawnStop: dawn, settleDawn: true, parks: parks);
+      }
       return true;
     } catch (e) {
       _fail(
@@ -2312,6 +2339,16 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
   }
+
+  /// The saved setting "Park the mount at the end", loaded when it is not in
+  /// yet; null when the rig does not answer.
+  Future<bool?> _parkSetting() async {
+    final saved = await ref.read(safetyPoliciesProvider.notifier).rigCopy();
+    return saved?.parkIfNoMoreTargets;
+  }
+
+  static bool _parks(Map<String, dynamic> body) =>
+      parksAtEnd(body) || parksInABlock(body);
 
   Future<Map<String, dynamic>> _withGuiding(Map<String, dynamic> body) async {
     final names = {

@@ -161,7 +161,7 @@ void main() {
   });
 
   /// A plan of 30 frames on M31, made in Simple on another device.
-  Map<String, Object?> planOnRig({bool running = true}) {
+  Map<String, Object?> planOnRig({bool running = true, bool parks = false}) {
     final now = DateTime.now().toUtc().toIso8601String();
     final item = {
       'id': 'night',
@@ -184,6 +184,7 @@ void main() {
           targetName: 'M31',
           exposureSeconds: 120,
           frameCount: 30,
+          parkAtEnd: parks,
         ),
       },
       if (running) '/api/v1/sequences/night/state': {
@@ -216,6 +217,26 @@ void main() {
     expect(shell.read(simpleRunProvider).targets.map((t) => t.name), ['M31']);
     await closeLook(tester, shell);
   });
+
+  // #2456: the park of the first run was unticked in the Run window of Standard.
+  for (final look in Look.values) {
+    testWidgets('${look.title}: the second run of a plan says for itself whether the mount parks', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig(planOnRig(parks: true));
+      final shell = await showLook(tester, look, rig, socket: link.call);
+      await settle(tester);
+      final first = shell.read(simpleRunProvider);
+      expect((first.started, first.parks), (true, true));
+      link.send('sequence.stopped', {'sequence_id': 'night', 'state': 'stopped'});
+      await settle(tester);
+      rig.answers.addAll(planOnRig());
+      link.send('sequence.started', {'sequence_id': 'night', 'state': 'running'});
+      await settle(tester);
+      await settle(tester);
+      expect(shell.read(simpleRunProvider).parks, isFalse);
+      await closeLook(tester, shell);
+    });
+  }
 
   // Create Run adds its target to the plan that is open.
   testWidgets('Full: a plan that waits on the rig is opened only when it is started', (tester) async {

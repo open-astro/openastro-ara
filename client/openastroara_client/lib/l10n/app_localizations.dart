@@ -4560,7 +4560,7 @@ abstract class AppLocalizations {
   /// **'Starts at dark ({time})'**
   String planStartsAtDark(String time);
 
-  /// Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition) and the mount parks
+  /// Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition)
   ///
   /// In en, this message translates to:
   /// **'Stops at dawn · {time}'**
@@ -17085,6 +17085,12 @@ abstract class AppLocalizations {
   /// **'Highest safe altitude (°)'**
   String get safetyClearanceMaxAltitudeLabel;
 
+  /// Settings > Unattended running > When to stop: the heading over the switch Park the mount at the end (runStartPark), #2456
+  ///
+  /// In en, this message translates to:
+  /// **'At the end of a plan'**
+  String get safetyPlanEndHeader;
+
   /// Settings > Unattended running > When to stop, On meridian flip: the switch that makes Ara trust the pier side the mount reports (NINA's Use Telescope Side Of Pier, #1589)
   ///
   /// In en, this message translates to:
@@ -18738,7 +18744,7 @@ abstract class AppLocalizations {
   /// **'Light frames outside a block go on after dawn.'**
   String get runStartLooseLights;
 
-  /// Run dialog, tick box: the mount parks after the last step
+  /// Run dialog, tick box, and the setting it starts from: the mount parks after the last step
   ///
   /// In en, this message translates to:
   /// **'Park the mount at the end'**

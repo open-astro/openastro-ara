@@ -22,8 +22,11 @@ bool _isEndOfNight(Map<String, dynamic> step) =>
       skyFlatsType,
       closeFlatPanelCoverType,
     ].any((type) => isType(step, type)) ||
-    '${step[r'$type']}'.contains('.SequenceItem.Dome.') ||
+    _isDome(step) ||
     (_isExposure(step) && !isLightFrame(step));
+
+bool _isDome(Map<String, dynamic> step) =>
+    '${step[r'$type']}'.contains('.SequenceItem.Dome.');
 
 bool _any(Map<String, dynamic> node, bool Function(Map<String, dynamic>) test) =>
     childrenOf(node).any((c) => test(c) || _any(c, test));
@@ -31,6 +34,15 @@ bool _any(Map<String, dynamic> node, bool Function(Map<String, dynamic>) test) =
 /// Whether [root] takes light frames: without, there is nothing to stop at
 /// dawn.
 bool takesLights(Map<String, dynamic> root) => _any(root, isLightFrame);
+
+/// Whether [root] sends the mount to a target.
+bool goesToATarget(Map<String, dynamic> root) => _any(root, isGoTo);
+
+/// Whether [root] unparks the mount before its first target, so it can run
+/// again after it parked.
+bool unparksFirst(Map<String, dynamic> root) => stepsIn(
+  root,
+).takeWhile((step) => !isTargetStep(step)).any(_isUnpark);
 
 /// The dawn labels of the dawn stops in [root].
 Set<String> dawnStopsIn(Map<String, dynamic> root) => {
@@ -113,9 +125,18 @@ bool waitsForTheNight(Map<String, dynamic> root) {
 const _waitForSunType =
     'OpenAstroAra.Sequencer.SequenceItem.Utility.WaitForSunAltitude, OpenAstroAra.Sequencer';
 
-/// Whether [root] parks the mount as one of its last steps.
+/// Whether a loose step of [root] parks the mount after its last target, and
+/// nothing unparks it again.
 bool parksAtEnd(Map<String, dynamic> root) =>
-    childrenOf(root).skip(liveAppendIndex(root)).any(_isPark);
+    childrenOf(root).skip(_endOf(root)).any(_isPark);
+
+/// The index in [root] after the last child that images a target or unparks
+/// the mount.
+int _endOf(Map<String, dynamic> root) {
+  bool goesOn(Map<String, dynamic> n) => isTargetStep(n) || _isUnpark(n);
+  return childrenOf(root).lastIndexWhere((c) => goesOn(c) || _any(c, goesOn)) +
+      1;
+}
 
 /// Whether a step inside a block parks the mount: that one is the plan's, not
 /// the box's to take out.
@@ -124,20 +145,35 @@ bool parksInABlock(Map<String, dynamic> root) =>
 
 bool _isPark(Map<String, dynamic> step) => isType(step, parkScopeType);
 
-/// [root] parking the mount after its last block, before the camera warms up,
-/// or without that step.
+bool _isUnpark(Map<String, dynamic> step) => isType(step, unparkScopeType);
+
+/// A step that puts the rig away, or a block of nothing else: after it the
+/// mount can be without power or connection, or under a closed roof.
+bool _putsAway(Map<String, dynamic> step) =>
+    isContainer(step) && childrenOf(step).every(_putsAway) ||
+    const [
+      warmCameraType,
+      'SetSwitchValue',
+      'DisconnectEquipment',
+      'DisconnectAllEquipment',
+    ].any((type) => isType(step, type)) ||
+    _isDome(step);
+
+/// [root] parking the mount at its end, before the steps that put the rig
+/// away, or without that step.
 Map<String, dynamic> withParkAtEnd(Map<String, dynamic> root, bool park) {
   if (park == parksAtEnd(root)) return root;
-  final at = liveAppendIndex(root);
   final kids = childrenOf(root);
   if (park) {
+    final at = kids.lastIndexWhere((c) => !_putsAway(c)) + 1;
     return withChildren(
       root,
       kids..insert(at, instructionForType(parkScopeType)!.build()),
     );
   }
+  final end = _endOf(root);
   return withChildren(root, [
     for (final (i, c) in kids.indexed)
-      if (i < at || !_isPark(c)) c,
+      if (i < end || !_isPark(c)) c,
   ]);
 }

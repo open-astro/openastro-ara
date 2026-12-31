@@ -429,9 +429,10 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         ),
         // #1589 — the old "On altitude limit" action had no daemon behind it
         // and is gone; the park switch stays.
-        const SettingsSectionHeader('When targets run out'),
+        SettingsSectionHeader(context.l10n.safetyPlanEndHeader),
         SettingsSwitchRow(
-          label: 'Park if no more targets',
+          label: context.l10n.runStartPark,
+          helpKey: 'safety.policies.park_if_no_more_targets',
           value: s.parkIfNoMoreTargets,
           onChanged: n.setParkIfNoMoreTargets,
         ),

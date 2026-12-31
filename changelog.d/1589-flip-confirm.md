@@ -7,4 +7,4 @@
 - **The user guide describes flips as they run** (#1589): which checks depend on flip safety and on Re-center after flip, how to confirm a flip, how to set the meridian pause per rig, and what to change if Dec runs away after a flip.
 
 ### Removed (settings)
-- **The "On altitude limit" action is gone from Settings** (#1589): no part of the rig acted on it. The heading over "Park if no more targets" is now "When targets run out". The `on_altitude_limit` field stays in the profile so older apps keep working.
+- **The "On altitude limit" action is gone from Settings** (#1589): no part of the rig acted on it. The `on_altitude_limit` field stays in the profile so older apps keep working.

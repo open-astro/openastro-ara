@@ -10535,6 +10535,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get safetyClearanceMaxAltitudeLabel => 'Highest safe altitude (°)';
 
   @override
+  String get safetyPlanEndHeader => 'At the end of a plan';
+
+  @override
   String get safetyUseSideOfPierLabel => 'Use telescope side of pier';
 
   @override
@@ -25667,6 +25670,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get safetyClearanceMaxAltitudeLabel => 'Altitude máxima segura (°)';
+
+  @override
+  String get safetyPlanEndHeader => 'No fim de um plano';
 
   @override
   String get safetyUseSideOfPierLabel => 'Usar lado do pilar do telescópio';
