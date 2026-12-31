@@ -29,17 +29,16 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     [Category("IO")] // loopback HTTP to the fake mount
     [Category("bench")] // loopback-only, runs in the default job too
+    [Parallelizable(ParallelScope.All)] // every case owns its night, and the real guider client waits in real seconds
     public class FlipAfterResumeGuidingTest {
 
         private const string NoStart = "stop";
         private const string FlipsStart = "stop, select star, start";
-        private const string FlipsStartCalibrating = "stop, select star, start (new calibration)";
 
         /// <summary>One-minute frames from 3.5 minutes past the meridian, and a pause during the first one. Resume centers 4.5
-        /// minutes past it, on the same side, and the focus after that takes a minute: then the flip is due. The Dither trigger
-        /// never fires: with it the rig notes which start calibrates.</summary>
+        /// minutes past it, on the same side, and the focus after that takes a minute: then the flip is due.</summary>
         private static FlipNightPlan Night(string? guidingAfterFlip) => new(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(3.5)) {
-            TargetBlock = true, FirstFlipConfirmed = true, PauseDuringFrame = 1, Frames = 4, DitherEvery = 100, GuiderRecal = guidingAfterFlip,
+            TargetBlock = true, FirstFlipConfirmed = true, PauseDuringFrame = 1, Frames = 4, GuiderRecal = guidingAfterFlip,
             MountOwnFlipLimit = TimeSpan.FromMinutes(5),
         };
 
@@ -69,11 +68,12 @@ namespace OpenAstroAra.Test {
         private static string Guider(FlipNightRig night) =>
             string.Join(", ", night.Timeline.SkipWhile(e => e != "frame").Where(e => e.StartsWith("guider ", StringComparison.Ordinal)).Select(e => e["guider ".Length..]));
 
-        [TestCase(null, true, FlipsStart)]
-        [TestCase("full", true, FlipsStartCalibrating)]
-        [TestCase("skip", false, NoStart)]
+        // With the real guider client: what the guider program receives.
+        [TestCase(null, true, "stop_capture, loop, find_star, guide recalibrate=false")]
+        [TestCase("full", true, "stop_capture, loop, find_star, guide recalibrate=true")]
+        [TestCase("skip", false, "stop_capture")]
         public async Task A_flip_right_after_the_re_center_of_a_Resume_brings_guiding_back_as_the_profile_says(string? mode, bool guided, string toTheGuider) {
-            await using var night = await ResumedAsync(Night(mode));
+            await using var night = await ResumedAsync(Night(mode) with { RealGuider = true });
 
             await night.WaitForStateAsync(SequenceRunState.Completed);
 

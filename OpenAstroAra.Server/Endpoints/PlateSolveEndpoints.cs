@@ -220,8 +220,9 @@ public static class PlateSolveEndpoints {
     private static readonly TimeSpan GuiderStopLimit = TimeSpan.FromSeconds(3);
 
     /// <summary>Starts guiding after a person's Center. When the job is cancelled or the mount is stopped meanwhile, the guider is
-    /// stopped again before the job ends: the guider program goes on with a start that is cancelled, and its client can then
-    /// even return as if it guided.</summary>
+    /// stopped again: the guider program goes on with a start that is cancelled, and its client can then even return as if it
+    /// guided. The job waits for that stop for <see cref="GuiderStopLimit"/> at the most, and not at all while the guider still
+    /// looks for its star.</summary>
     private static async Task GuideAgainAsync(IGuiderPort guider, MountStopWatch stop) {
         stop.ThrowIfStopped();
         try {

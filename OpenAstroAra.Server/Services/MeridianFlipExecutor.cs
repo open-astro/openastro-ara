@@ -236,7 +236,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         var guiderAtStart = guider.GetStatus();
         var wasGuiding = guiderAtStart.Guiding == true;
         GuidingLeftStopped = false;
-        measuredBeforeFlip = null;
+        calibrationToLearnFrom = null;
         guiderLine = GuiderStopped;
 
         Logger.Info(
@@ -302,7 +302,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             }
             // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
             // Also when it does not guide: a guider that was stopped for a move before the flip guides again after it (RestoreGuiding).
-            measuredBeforeFlip = guiderAtStart.Connected ? await ReadMeasuredBeforeFlip(stop.Token) : null;
+            var measuredBeforeFlip = guiderAtStart.Connected ? await ReadMeasuredBeforeFlip(stop.Token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
@@ -317,6 +317,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
             stop.ThrowIfStopped();
             var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, stop, token);
+            // A side that did not change, is unknown or is not used says nothing about what a flip does to Dec.
+            calibrationToLearnFrom = pierSide == PierSideCheck.Changed ? measuredBeforeFlip : null;
 
             if (settings.Recenter) {
                 stop.ThrowIfStopped();
@@ -490,8 +492,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
     public bool GuidingLeftStopped { get; private set; }
 
-    // The calibration that Ara saw measured on the side of the last flip's start; null = none.
-    private MeasuredGuiderCalibration? measuredBeforeFlip;
+    // Only between a flip that saw the pier side change and the first start of guiding after it: the calibration that Ara saw
+    // measured on the old side. Null = that start teaches nothing.
+    private MeasuredGuiderCalibration? calibrationToLearnFrom;
 
     internal const string GuidingNotRestartedTitle = "Guiding did not start again";
     internal const string StoppedByAraAfterFlipTitle = "The plan waits after the meridian flip";
@@ -808,15 +811,14 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// is never changed. Both have to be calibrations Ara saw being measured.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The flip worked and guiding is back: failing to keep the answer only means the next flip calibrates again. A Stop is rethrown.")]
-    private async Task LearnDecDirection(CancellationToken token) {
-        var measuredBefore = measuredBeforeFlip;
+    private async Task LearnDecDirection(MeasuredGuiderCalibration? measuredBefore, CancellationToken token) {
         try {
             if (profileStore?.GetGuiderAdvancedSettings() is not { CalFlipRequiresDecFlip: null }) {
                 return;
             }
             var measuredAfter = await ReadMeasured(token);
             if (measuredBefore is null || measuredAfter is null || ReferenceEquals(measuredBefore, measuredAfter) || measuredBefore.MountSide == measuredAfter.MountSide) {
-                Logger.Info("Meridian Flip - Ara did not see a calibration being measured on each side of the pier, so it does not learn whether a flip reverses Dec; the next flip calibrates again.");
+                Logger.Info("Meridian Flip - Ara did not see the pier side change and a calibration being measured on each side, so it does not learn whether a flip reverses Dec; the next flip calibrates again.");
                 return;
             }
             var (before, after) = (measuredBefore.Data, measuredAfter.Data);
@@ -1004,9 +1006,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 await (recalibrate
                     ? RecalibrateAutoguider(progress, token)
                     : ResumeAutoguider(forceCalibration, progress, token));
+                (var before, calibrationToLearnFrom) = (calibrationToLearnFrom, null);
                 if (forceCalibration && !recalibrate) {
                     // Not after RecalibrateAndGuide: that may have put the earlier calibration back.
-                    await LearnDecDirection(token);
+                    await LearnDecDirection(before, token);
                 }
                 return null;
             } catch (OperationCanceledException) when (token.IsCancellationRequested) {
