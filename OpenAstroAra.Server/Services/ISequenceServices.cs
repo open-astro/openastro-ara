@@ -277,7 +277,8 @@ public interface ISequencerService {
 
     /// <summary>#2406 — the caller paused <paramref name="ids"/> and will not resume them: only a person's Resume ends the pause
     /// (a full disk, a device that did not come back). An adoptable pause is the star-lost watch's, which may still end it, so it
-    /// stays Ara's; <paramref name="alsoAdoptable"/>: the caller made it and knows that nothing in Ara does.</summary>
+    /// stays Ara's; <paramref name="alsoAdoptable"/>: the caller made it. The good
+    /// weather does not end it then, and the caller still can (guiding that ran away and works again).</summary>
     void LeaveToThePerson(IReadOnlyCollection<Guid> ids, bool alsoAdoptable) { }
 
     /// <summary>#2459 — whether run <paramref name="id"/> is paused by the person, or since <see cref="LeaveToThePerson"/>: the good

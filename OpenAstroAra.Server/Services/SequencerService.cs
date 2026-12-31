@@ -2245,7 +2245,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// <summary>§35/§42.2 custody of the current pause. DaemonPaused: a daemon reaction armed it
         /// (PauseActiveRunsAsync), so a daemon resume may release it; the user's Pause and Resume clear
         /// it, and a daemon resume never releases a pause the user owns. AdoptablePause: that daemon pause
-        /// may also be reported by a later daemon pause (the star-lost watch's). Both clear on release.</summary>
+        /// may also be reported by a later daemon pause (the star-lost watch's), and its
+        /// owner can end it after <see cref="LeaveToThePerson"/>. Both clear on release.</summary>
         public volatile bool DaemonPaused;
         public volatile bool AdoptablePause;
 
@@ -2291,6 +2292,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public void LeaveToThePerson(bool alsoAdoptable) {
             lock (_refinementEnd) {
                 if (DaemonPaused && (alsoAdoptable || !AdoptablePause)) {
+                    AdoptablePause |= alsoAdoptable && !OnlyAPersonEndsThePause; // the caller can still end it, unless it was a person's before
                     OnlyAPersonEndsThePause = true;
                 }
             }

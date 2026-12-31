@@ -596,7 +596,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             var stoppedByPerson = ids.RemoveAll(WaitsAfterMountStop) > 0;
             ids = [.. await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)];
             var withoutADevice = ids.RemoveAll(WaitsWithoutADevice) > 0;
-            ids.RemoveAll(id => _sequencerResolver?.Invoke()?.OnlyAPersonEndsThePause(id) == true);
+            await MarkBehindTheDomeAsync(ids.FindAll(OnlyAPersonEndsThePause)).ConfigureAwait(false); // their Resume brings the mount out of its park
+            ids.RemoveAll(OnlyAPersonEndsThePause);
             if (ids.Count == 0) {
                 if (stoppedByPerson) {
                     await TellThatThePlanWaitsAfterAMountStopAsync().ConfigureAwait(false);

@@ -11,10 +11,13 @@
 #endregion "copyright"
 
 
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
+using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using AscomShutter = ASCOM.Common.DeviceInterfaces.ShutterState;
@@ -202,6 +205,69 @@ namespace OpenAstroAra.Test {
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
             await StaysPausedAsync("the disk is still full");
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "their Resume brings the mount out of the weather's park");
+        }
+
+        [Test]
+        public async Task A_run_that_waits_for_a_person_is_not_promised_to_go_on_when_the_lost_camera_is_back() {
+            await StartAsync(withFrame: true, withDome: false);
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            await TheDiskIsFullAsync();
+            Lose(DeviceType.Camera);
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+            Assert.That(rig.Titles, Has.None.EqualTo(SafetyReactionService.WaitsForADeviceTitle));
+
+            await IsBackAsync(DeviceType.Camera);
+            await StaysPausedAsync("the disk is still full");
+        }
+
+        // The restart of guiding after a lost link runs away, and then guiding works again. That ends the guider's own pause, and no other.
+        [Test]
+        public async Task Guiding_that_ran_away_after_a_lost_link_ends_only_its_own_pause([Values("nobody", "the person", "a full disk", "the weather")] string whoElse) {
+            guider.Setup(g => g.GuidedWhenLost(It.IsAny<EquipmentFaultEvent>())).Returns((EquipmentFaultEvent f) => f.Kind == EquipmentFaultKind.Disconnected);
+            var restarts = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            guider.Setup(g => g.RestoreGuidingAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (IReadOnlyList<Guid> _, CancellationToken ct) => {
+                    restarts.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                    return true;
+                });
+            var ranAway = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            guider.Setup(g => g.Paused(It.Is<EquipmentFaultEvent>(f => f.Details == "dec_runaway"), It.IsAny<IReadOnlyList<Guid>>())).Callback(() => ranAway.TrySetResult());
+            await StartAsync(withFrame: true, withDome: false);
+            var link = Lose(DeviceType.Guider, "link_down");
+            await DomeRigForSafety.UntilAsync(() => sequencer.DaemonPausedRunsAsync([id], CancellationToken.None).Result.Count == 1, "the pause for the link");
+            faults.OnRecovered(link);
+            await restarts.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            await (whoElse switch {
+                "the person" => sequencer.PauseAsync(id, true, null, CancellationToken.None),
+                "a full disk" => TheDiskIsFullAsync(),
+                "the weather" => ItIsUnsafeAndTheMountIsParkedAsync(),
+                _ => Task.CompletedTask,
+            });
+            var runaway = Lose(DeviceType.Guider, "dec_runaway", EquipmentFaultKind.TrackingLost);
+            await ranAway.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+
+            await GuiderIsBackAsync(runaway);
+            if (whoElse == "nobody") {
+                await CompletedAsync();
+                return;
+            }
+            await DomeRigForSafety.AWhileAsync();
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused), whoElse);
+            if (whoElse == "the weather") {
+                await rig.WeatherAsync(safe: true);
+                await StaysPausedAsync("guiding ran away under this pause");
+            }
         }
     }
 }

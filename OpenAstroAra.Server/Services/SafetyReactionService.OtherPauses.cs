@@ -90,8 +90,8 @@ public sealed partial class SafetyReactionService {
             if (LostDevices is not { } faults || faults.DeviceAwayFor(ids) is null) {
                 return;
             }
-            // A run the person took on, or that Ara gave the device up for, is not waited for.
-            ids = [.. (await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)).Where(id => !WaitsWithoutADevice(id))];
+            // A run the person took on or has to, or that Ara gave the device up for, is not waited for.
+            ids = [.. (await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false)).Where(id => !WaitsWithoutADevice(id) && !OnlyAPersonEndsThePause(id))];
             if (faults.DeviceAwayFor(ids) is not { } device) {
                 return;
             }
@@ -113,6 +113,8 @@ public sealed partial class SafetyReactionService {
     };
 
     private bool WaitsWithoutADevice(Guid id) => _sequencerResolver?.Invoke()?.WaitsWithoutADevice(id) == true;
+
+    private bool OnlyAPersonEndsThePause(Guid id) => _sequencerResolver?.Invoke()?.OnlyAPersonEndsThePause(id) == true;
 
     private Task TellThatThePlanWaitsWithoutADeviceAsync() {
         LogResumeWithoutADevice();
