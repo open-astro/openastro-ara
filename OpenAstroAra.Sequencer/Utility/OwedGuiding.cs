@@ -24,29 +24,37 @@ using System.Threading.Tasks;
 
 namespace OpenAstroAra.Sequencer.Utility {
 
-    /// <summary>#2362 — a step stopped guiding that was on, and the run has to start it again. It hangs off the run's
-    /// <see cref="PauseGate"/>, because a Pause or a Skip can end the step before it does so. That step pays it when it runs
-    /// again, otherwise the next light frame does. Nothing else pays it, so a Stop never starts guiding.</summary>
+    /// <summary>#2362 — guiding that was on was stopped for a move of the mount, and the run has to start it again. It hangs off
+    /// the run's <see cref="PauseGate"/>, because a Pause or a Skip can end a step before it does so. That step pays it when it
+    /// runs again, otherwise the next light frame does. Nothing else pays it, so a Stop never starts guiding.</summary>
     /// <param name="guider">The guider that was stopped just now.</param>
-    /// <param name="stoppedBy">The step that stopped it.</param>
-    public sealed class OwedGuiding(IGuiderRole guider, ISequenceItem stoppedBy) {
+    /// <param name="stoppedBy">The step that stopped it; null when no step did (a trigger, a Resume): only a light pays it then.</param>
+    public sealed class OwedGuiding(IGuiderRole guider, ISequenceItem? stoppedBy) {
 
         /// <summary>The guider's word of the stop that Ara asked for can come a little after the stop itself.</summary>
         private static readonly TimeSpan ReportOfTheStop = TimeSpan.FromSeconds(5);
 
         private readonly IGuiderRole _guider = guider;
-        private readonly ISequenceItem _stoppedBy = stoppedBy;
+        private readonly ISequenceItem? _stoppedBy = stoppedBy;
         private readonly DateTimeOffset _stoppedUtc = DateTimeOffset.UtcNow;
 
-        // Guiding that stopped later was started by somebody meanwhile, and that stop was not this step's.
+        // Guiding that stopped later was started by somebody meanwhile, and that stop was not the run's.
         private bool IsOver => _guider.GetReading().GuidingStoppedUtc > _stoppedUtc + ReportOfTheStop;
 
         private bool IsPaidBy(ISequenceItem step) =>
             ReferenceEquals(step, _stoppedBy) || (step is IExposureItem exposure && UnguidedExposureWriter.IsLight(exposure));
 
-        /// <summary>Stops guiding for <paramref name="step"/>, and the run owes it from then on. True: it guided and is
-        /// stopped.</summary>
-        internal static async Task<bool> StopForAsync(ISequenceItem step, IGuiderRole guider, CancellationToken token) {
+        /// <summary>Stops guiding for a move of <paramref name="step"/>, and the run around it owes it from then on. True: it
+        /// guided and is stopped.</summary>
+        internal static Task<bool> StopForAsync(ISequenceItem step, IGuiderRole? guider, CancellationToken token) =>
+            StopForAsync(ItemUtility.GetPauseGate(step.Parent), step, guider, token);
+
+        /// <summary>The same for a move that no step of the plan makes (#2449): a trigger's or a Resume's, with no
+        /// <paramref name="step"/>. Without a <paramref name="gate"/> there is no run to owe it.</summary>
+        public static async Task<bool> StopForAsync(PauseGate? gate, ISequenceItem? step, IGuiderRole? guider, CancellationToken token) {
+            if (guider is null) {
+                return false;
+            }
             var guided = guider.GetReading() is { Connected: true, GuidingStoppedUtc: null };
             try {
                 if (!await StopGuiding.BeforeMountMoveAsync(guider, token)) {
@@ -60,7 +68,7 @@ namespace OpenAstroAra.Sequencer.Utility {
             return true;
 
             void Owe() {
-                if (ItemUtility.GetPauseGate(step.Parent) is { } gate) {
+                if (gate is not null) {
                     gate.GuidingOwed = new OwedGuiding(guider, step);
                 }
             }

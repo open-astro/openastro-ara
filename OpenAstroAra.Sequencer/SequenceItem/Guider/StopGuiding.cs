@@ -63,7 +63,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Guider {
         /// <summary>Guiding ends before the mount moves, or a person turns the camera. That goes on also when the guider did not
         /// stop: it always did, and the log says why. True: it guided and is stopped, so the caller starts it again after the
         /// move.</summary>
-        internal static async Task<bool> BeforeMountMoveAsync(IGuiderRole guider, CancellationToken token) {
+        public static async Task<bool> BeforeMountMoveAsync(IGuiderRole guider, CancellationToken token) {
             try {
                 return await guider.StopGuidingAsync(token);
             } catch (EquipmentRefusedException ex) when (ex.Cause is EquipmentRefusalCause.NotConnected or EquipmentRefusalCause.NotSupported) {

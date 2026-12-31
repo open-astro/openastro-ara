@@ -19,6 +19,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
@@ -295,6 +296,134 @@ namespace OpenAstroAra.Test {
 
             release.TrySetResult();
             await WaitForTerminalAsync(jobs, job.JobId);
+        }
+
+        // ─── guiding around the centering (#2449) ───
+
+        /// <summary>A person's Center on a rig that writes down what it does: "stop center start".</summary>
+        private sealed class GuidedCenter {
+            private readonly System.Collections.Concurrent.ConcurrentQueue<string> _record = new();
+            private readonly InMemoryBatchJobService _jobs = new(null);
+            private long _mountStops;
+
+            public bool Guiding { get; init; } = true;
+            public Func<CancellationToken, Task> AtTheStop { get; init; } = _ => Task.CompletedTask;
+            public Func<CancellationToken, Task> AtTheStart { get; init; } = _ => Task.CompletedTask;
+            public Func<CancellationToken, Task<PlateSolveResult>> Center { get; init; } = _ => Task.FromResult(new PlateSolveResult());
+            public string Record => string.Join(' ', _record);
+
+            public void StopTheMount() => Interlocked.Increment(ref _mountStops);
+
+            public void Cancel(Guid job) => _jobs.TryCancel(job);
+
+            public async Task<Guid> StartAsync() {
+                var guiding = Guiding;
+                var guider = new Mock<IGuiderPort>();
+                guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) => {
+                    if (!guiding) {
+                        return false;
+                    }
+                    _record.Enqueue("stop");
+                    guiding = false;
+                    await AtTheStop(token);
+                    return true;
+                });
+                guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .Returns(async (bool _, IProgress<ApplicationStatus> _, CancellationToken token) => {
+                        await AtTheStart(token);
+                        _record.Enqueue("start");
+                    });
+                var mount = new Mock<ITelescopeService>();
+                mount.SetupGet(m => m.AbortEpoch).Returns(() => Interlocked.Read(ref _mountStops));
+                mount.Setup(m => m.AbortReasonsSince(It.IsAny<long>())).Returns([MountStopReasons.UserRequest]);
+                var centering = Centering(token => {
+                    _record.Enqueue("center");
+                    return Center(token);
+                });
+                var accepted = (Accepted<BatchJobDto>)await PlateSolveEndpoints.CenterAsync(new CenterRequestDto(5.5, 20.0),
+                    centering.Object, _jobs, Profile(attempts: 3).Object, telescope: mount.Object, guider: guider.Object);
+                return accepted.Value!.JobId;
+            }
+
+            public Task<BatchJobDto> UntilEnd(Guid job) => WaitForTerminalAsync(_jobs, job);
+        }
+
+        [TestCase(true, "stop center start")]
+        [TestCase(false, "center")]
+        public async Task A_persons_center_moves_the_mount_without_guiding_and_brings_back_only_what_was_on(bool guiding, string record) {
+            var rig = new GuidedCenter { Guiding = guiding };
+
+            var final = await rig.UntilEnd(await rig.StartAsync());
+
+            Assert.That((final.State, final.Done, rig.Record), Is.EqualTo(("complete", 3, record)));
+        }
+
+        [Test]
+        public async Task After_a_center_that_failed_guiding_stays_off() {
+            var rig = new GuidedCenter { Center = _ => Task.FromResult(new PlateSolveResult { Success = false }) };
+
+            var final = await rig.UntilEnd(await rig.StartAsync());
+
+            Assert.That((final.State, rig.Record), Is.EqualTo(("failed", "stop center")));
+        }
+
+        [Test]
+        public async Task After_a_center_that_was_cancelled_guiding_stays_off() {
+            var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var rig = new GuidedCenter {
+                Center = async token => {
+                    began.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, token);
+                    return new PlateSolveResult();
+                },
+            };
+            var job = await rig.StartAsync();
+            await began.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            rig.Cancel(job);
+
+            var final = await rig.UntilEnd(job);
+
+            Assert.That((final.State, rig.Record), Is.EqualTo(("cancelled", "stop center")));
+        }
+
+        // The guider can take seconds to stop, and only the centering itself looks for a stop of the mount from its own start on.
+        [Test]
+        public async Task A_stop_of_the_mount_while_the_guider_stops_ends_the_center_before_it_moves() {
+            GuidedCenter rig = null!;
+            rig = new GuidedCenter { AtTheStop = _ => { rig.StopTheMount(); return Task.CompletedTask; } };
+
+            var final = await rig.UntilEnd(await rig.StartAsync());
+
+            Assert.That((final.State, final.ErrorMessage, rig.Record), Is.EqualTo(("failed", "The mount was stopped.", "stop")));
+        }
+
+        [Test]
+        public async Task A_stop_of_the_mount_at_the_end_of_a_center_leaves_guiding_off() {
+            GuidedCenter rig = null!;
+            rig = new GuidedCenter { Center = _ => { rig.StopTheMount(); return Task.FromResult(new PlateSolveResult()); } };
+
+            var final = await rig.UntilEnd(await rig.StartAsync());
+
+            Assert.That((final.State, rig.Record), Is.EqualTo(("failed", "stop center")));
+        }
+
+        [Test]
+        public async Task A_stop_of_the_mount_ends_the_start_of_guiding_after_a_center() {
+            GuidedCenter rig = null!;
+            rig = new GuidedCenter { AtTheStart = token => { rig.StopTheMount(); return Task.Delay(Timeout.Infinite, token); } };
+
+            var final = await rig.UntilEnd(await rig.StartAsync());
+
+            Assert.That((final.State, rig.Record), Is.EqualTo(("cancelled", "stop center")));
+        }
+
+        [Test]
+        public async Task A_guider_that_does_not_start_again_does_not_fail_the_center() {
+            var rig = new GuidedCenter { AtTheStart = _ => throw new EquipmentRefusedException(EquipmentRefusalCause.Busy, "the guider is out of step") };
+
+            var final = await rig.UntilEnd(await rig.StartAsync());
+
+            Assert.That((final.State, rig.Record), Is.EqualTo(("complete", "stop center")));
         }
     }
 }

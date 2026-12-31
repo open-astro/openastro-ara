@@ -354,7 +354,13 @@ namespace OpenAstroAra.Test {
             night.Camera.Angle = 2;
             var calls = new List<string>();
             night.Guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true));
-            night.Guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true).Callback(() => calls.Add("stop"));
+            night.Guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                if (calls.Contains("stop")) {
+                    return false; // stopped already: each go-to of the step asks
+                }
+                calls.Add("stop");
+                return true;
+            });
             night.Guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask).Callback(() => calls.Add("start"));
             night.Target("M 31", 35);

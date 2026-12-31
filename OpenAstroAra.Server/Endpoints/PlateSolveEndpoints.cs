@@ -15,6 +15,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Sequencer.SequenceItem.Guider;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -116,7 +118,8 @@ public static class PlateSolveEndpoints {
     public static async Task<IResult> CenterAsync(CenterRequestDto? request, ICenteringService centering, IBatchJobService jobs,
             OpenAstroAra.Profile.Interfaces.IProfileService profileService,
             [Microsoft.AspNetCore.Mvc.FromServices] IMountClockGate? mountClock = null,
-            [Microsoft.AspNetCore.Mvc.FromServices] ITelescopeService? telescope = null, CancellationToken ct = default) {
+            [Microsoft.AspNetCore.Mvc.FromServices] ITelescopeService? telescope = null,
+            [Microsoft.AspNetCore.Mvc.FromServices] IGuiderPort? guider = null, CancellationToken ct = default) {
         // Doubles reject NaN too: NaN fails every range comparison, so `is not` catches it.
         if (request is null
                 || request.RaHours is not (>= 0 and < 24)
@@ -153,7 +156,7 @@ public static class PlateSolveEndpoints {
         }
         BatchJobDto job;
         try {
-            job = jobs.Enqueue("center", totalSteps: attempts, CenterWork(centering, target, attempts), identity);
+            job = jobs.Enqueue("center", totalSteps: attempts, CenterWork(centering, target, attempts, guider, telescope), identity);
         } catch (BatchJobConflictException ex) {
             // BatchJobConflictException stays (filter-offset calibration shares it); here it becomes the refusal.
             throw new RefusalException(RefusalCatalog.CenterInProgress,
@@ -170,12 +173,13 @@ public static class PlateSolveEndpoints {
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"center:{raHours:F6}h,{decDegrees:F6}d");
 
     /// <summary>The job body <see cref="CenterAsync"/> enqueues: one tick per completed solve
-    /// attempt, then converge-or-fail. Public so tests run the real body against a mocked
+    /// attempt, then converge-or-fail. Guiding that was on stops first and is on again after a center that worked; after any
+    /// other end it stays off, as after a person's GoTo. Public so tests run the real body against a mocked
     /// centering service instead of a copy kept in lockstep.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The job runner only records failures from a narrow exception allow-list; anything else (solver configuration, equipment/mediator faults) would fault the worker task and strand the job in 'running', so foreign exceptions are re-thrown as InvalidOperationException with the original preserved as the inner exception.")]
     public static Func<Action<int>, CancellationToken, Task> CenterWork(ICenteringService centering,
-            OpenAstroAra.Astrometry.Coordinates target, int attempts) =>
+            OpenAstroAra.Astrometry.Coordinates target, int attempts, IGuiderPort? guider = null, IMountMotionControl? mount = null) =>
         async (tick, ct) => {
             var solved = 0;
             var solveProgress = new Progress<OpenAstroAra.PlateSolving.PlateSolveProgress>(p => {
@@ -184,8 +188,17 @@ public static class PlateSolveEndpoints {
                 }
             });
             OpenAstroAra.PlateSolving.PlateSolveResult result;
+            // #2449 — the watch covers the guider's stop and start too: the centering looks for a stop of the mount only during itself.
+            await using var stop = new MountStopWatch(mount, ct);
+            using var held = stop.HoldGoTos();
             try {
+                var stopped = guider is not null && await StopGuiding.BeforeMountMoveAsync(guider, ct) ? guider : null;
+                stop.ThrowIfStopped();
                 result = await centering.CenterOnTarget(target, new CenterOptions(RefocusWhenBlurred: true), solveProgress, progress: null, ct);
+                if (stopped is not null && result?.Success == true) {
+                    stop.ThrowIfStopped();
+                    await StartGuiding.RestartWithoutRun(stopped, new Progress<ApplicationStatus>(), stop.Token);
+                }
             } catch (OperationCanceledException) {
                 throw; // a cancelled job must record "cancelled", not "failed"
             } catch (System.IO.FileNotFoundException ex) {
