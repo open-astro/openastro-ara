@@ -238,7 +238,11 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             MountHomeAction.polarAlign,
             () => op(api),
           ),
-          describe: (e) => friendlyError(l10n, e, action: action),
+          describe: failureOfPanel(
+            context,
+            (e) => friendlyError(l10n, e, action: action),
+            origin: SimpleStatusOrigin.polar,
+          ),
         );
   }
 

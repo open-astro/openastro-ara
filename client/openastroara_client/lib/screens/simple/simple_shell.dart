@@ -2,6 +2,7 @@ import 'package:lat_lng_to_timezone/lat_lng_to_timezone.dart' as tz_map;
 
 import 'simple_best_screen.dart';
 import 'simple_monitor_screen.dart';
+import 'simple_mount_home.dart' show SimpleMountHomePill;
 import 'simple_queue_screen.dart' show simpleQueueSheetProvider;
 import 'simple_calibration.dart'
     show
@@ -597,6 +598,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
             ? screen.phoneSteps(context, ref)
             : null,
         columns: columns,
+        asks: switch (mode) {
+          SimpleModeScreen.polarAlign => const {
+            MountHomeAction.polarAlign,
+            MountHomeAction.repeatTest,
+          },
+          SimpleModeScreen.guide => const {MountHomeAction.guiding},
+          SimpleModeScreen.plan => const {MountHomeAction.plan},
+          _ => const {},
+        },
         onClose: () => setState(() => _popover = _Popover.none),
         child: screen.panel(host),
       ),
@@ -2319,6 +2329,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
               onCamera: () => _openFromPill(SimpleStatusOrigin.camera),
               onDevices: _showDevices,
             ),
+            const SimpleMountHomePill(),
             ShellListeners(
               quiet: true,
               child: CallbackShortcuts(
@@ -2756,6 +2767,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           ? const SimplePlanAbout()
                                           : null,
                                       columns: 3,
+                                      asks: const {MountHomeAction.plan},
                                       onClose: () => setState(() {
                                         _popover = _Popover.none;
                                         _closeSheet();
@@ -2895,6 +2907,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           : 1,
                                       title: _deviceTitle(context, _device!),
                                       about: _DeviceAbout(_device!),
+                                      asks: _device == 'eq.mount'
+                                          ? _mountAsks
+                                          : const {},
                                       onClose: () =>
                                           setState(() => _device = null),
                                       child: PhoneSheetBody(
@@ -4692,6 +4707,13 @@ ThemeData simpleTheme(ThemeData base) {
   );
 }
 
+/// What the Mount window sends that may need "Is the mount at Home?" first.
+const _mountAsks = {
+  MountHomeAction.park,
+  MountHomeAction.home,
+  MountHomeAction.center,
+};
+
 /// Simple Mode's Settings (design/briefs/simple-mode-settings.md): upright a
 /// list of its sections with a page deeper each one, sideways the sections on
 /// the left and the picked one on the right.
@@ -4830,6 +4852,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
         child: PhoneSheet(
           key: const Key('simple-menu'),
           title: title,
+          asks: !_list && _section == 'Mount' ? _mountAsks : const {},
           onBack: _list || panes ? null : () => setState(() => _list = true),
           onClose: widget.onClose,
           child: panes

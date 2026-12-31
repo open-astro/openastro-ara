@@ -1,0 +1,2 @@
+### Fixed
+- **The mount can be stopped while "Send it Home" moves it** (#2464): the question "Is the mount at Home?" now shows "Stop the mount" while the mount goes Home, and says so when the stop did not work. Cancel only closes the question. After a stop, what you asked for before does not start by itself. In Simple Mode the question is no longer a window on top: it shows in the panel you used, or as a message when no panel is open, so Emergency Stop stays in reach.

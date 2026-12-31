@@ -5,6 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../models/polar_align.dart';
 import '../../state/polar_align/polar_align_routine_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
+import '../../state/simple_messages_state.dart' show SimpleStatusOrigin;
 import '../../state/settings/polar_align_settings_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -255,7 +256,11 @@ class PolarMeasurePrecisionButton extends ConsumerWidget {
                     MountHomeAction.repeatTest,
                     api.measurePrecision,
                   ),
-                  describe: (e) => friendlyError(l, e, action: l.paActionPrecision),
+                  describe: failureOfPanel(
+                    context,
+                    (e) => friendlyError(l, e, action: l.paActionPrecision),
+                    origin: SimpleStatusOrigin.polar,
+                  ),
                 ),
       ),
     );

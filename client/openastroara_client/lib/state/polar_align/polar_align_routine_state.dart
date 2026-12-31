@@ -119,6 +119,9 @@ class PolarAlignActionNotifier extends Notifier<PolarAlignAction> {
   }) async {
     final api = ref.read(polarAlignApiProvider);
     if (api == null) return false;
+    // A call may wait for "Is the mount at Home?" while its panel is closed, and
+    // its failure is still worded.
+    final alive = ref.keepAlive();
     _inFlight++;
     state = (busy: true, error: null);
     try {
@@ -129,6 +132,7 @@ class PolarAlignActionNotifier extends Notifier<PolarAlignAction> {
       return false;
     } finally {
       _inFlight--;
+      alive.close();
       if (ref.mounted) state = (busy: _inFlight > 0, error: state.error);
     }
   }

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
+import 'package:openastroara/services/refusal.dart';
+import 'package:openastroara/state/equipment/mount_home_ask_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/widgets/equipment/mount_home_connect_banner.dart';
@@ -109,6 +111,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(prompts.confirmed, isEmpty);
     expect(find.byKey(const Key('home-connect-banner')), findsNothing);
+  });
+
+  testWidgets('the banner waits while a refused move asks the same question', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.text('page')),
+    );
+    final ask = container.read(mountHomeAskProvider.notifier);
+    final answer = ask.ask(
+      const Refusal(
+        cause: RefusalCause.mountPositionUnverified,
+        reason: 'mount-position-unverified',
+        detail: 'Mount position unverified.',
+      ),
+      MountHomeAction.park,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home-connect-banner')), findsNothing);
+    ask.cancel();
+    await tester.pumpAndSettle();
+    expect(await answer, isFalse);
+    expect(find.byKey(const Key('home-connect-banner')), findsOneWidget);
   });
 
   testWidgets('on a phone the banner fits with 44 px buttons', (tester) async {

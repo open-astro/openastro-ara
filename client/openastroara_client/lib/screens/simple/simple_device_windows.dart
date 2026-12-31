@@ -1899,26 +1899,31 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   }
 
   // Item L — a park or Home refused for an unverified mount asks "Is the
-  // mount at Home?" here, then goes again after a yes.
-  void _park(BuildContext context, bool park, {bool thenTrack = false}) => _run(
-    context,
-    () => retryAfterHomeQuestion(
+  // mount at Home?" here, then goes again after a yes. The notifiers are read
+  // first: the window may be closed, or turned, before the answer.
+  void _park(BuildContext context, bool park, {bool thenTrack = false}) {
+    final motion = ref.read(simpleMountMotionProvider.notifier);
+    _run(
       context,
-      MountHomeAction.park,
-      () => ref
-          .read(simpleMountMotionProvider.notifier)
-          .park(park, thenTrack: thenTrack),
-    ),
-  );
+      () => retryAfterHomeQuestion(
+        context,
+        MountHomeAction.park,
+        () => motion.park(park, thenTrack: thenTrack),
+      ),
+    );
+  }
 
-  void _home(BuildContext context) => _run(
-    context,
-    () => retryAfterHomeQuestion(
+  void _home(BuildContext context) {
+    final mountHome = ref.read(mountHomeProvider.notifier);
+    _run(
       context,
-      MountHomeAction.home,
-      () => ref.read(mountHomeProvider.notifier).home(),
-    ),
-  );
+      () => retryAfterHomeQuestion(
+        context,
+        MountHomeAction.home,
+        mountHome.home,
+      ),
+    );
+  }
 
   /// Set once: the profile keeps it. Applied to the rig's copy (loaded once
   /// more first when it isn't in) and saved whole; not loaded, refused or
@@ -2031,7 +2036,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     final l10n = context.l10n;
     try {
       final performed = await action();
-      if (!performed) _sayBusy(ref, l10n);
+      if (!performed && mounted) _sayBusy(ref, l10n);
       return performed;
     } catch (e) {
       notify(

@@ -11,6 +11,7 @@ import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/site_settings_state.dart';
 import '../../simple/simple_mount_controls.dart' show simplePointingProvider;
+import '../../simple/simple_mount_home.dart' show SimpleMountHomeSwap;
 import '../../../theme/ara_colors.dart';
 import '../../../util/slew_rates.dart';
 import '../../../util/tracking_rate_words.dart';
@@ -49,7 +50,7 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
       orElse: () => null,
     );
 
-    return ListView(
+    final page = ListView(
       padding: const EdgeInsets.all(24),
       children: [
         SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
@@ -84,6 +85,18 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           _ManualControl(status: mount),
         ],
       ],
+    );
+    // Opened from Simple Mode, the page asks "Is the mount at Home?" itself, and
+    // its bar keeps Emergency Stop; Standard has a dialog for it.
+    return MountHomePlace(
+      actions: const {
+        MountHomeAction.park,
+        MountHomeAction.home,
+        MountHomeAction.goTo,
+        MountHomeAction.center,
+      },
+      builder: (_, asked) =>
+          SimpleMountHomeSwap(asked: asked, titled: true, child: page),
     );
   }
 }
@@ -235,7 +248,7 @@ class _MountBody extends ConsumerWidget {
                         ref,
                         GearMove.parkMount,
                         l10n.actionParkIt,
-                        () => ref.read(mountProvider.notifier).park(),
+                        ref.read(mountProvider.notifier).park,
                       ),
                 child: Text(l10n.devicePark),
               ),
@@ -267,7 +280,7 @@ class _MountBody extends ConsumerWidget {
                         ref,
                         GearMove.homeMount,
                         l10n.actionHomeIt,
-                        () => ref.read(mountProvider.notifier).findHome(),
+                        ref.read(mountProvider.notifier).findHome,
                       ),
                 child: Text(l10n.deviceHome),
               ),
@@ -559,12 +572,13 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
       return;
     }
     final l10n = context.l10n;
+    final mount = ref.read(mountProvider.notifier);
     try {
       // Item L — refused for an unverified mount: ask here, then go again.
       final performed = await retryAfterHomeQuestion(
         context,
         MountHomeAction.goTo,
-        () => _slew(ra, dec),
+        () => _slew(mount, ra, dec),
       );
       if (!performed) {
         messenger.showSnackBar(
@@ -586,8 +600,7 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
   /// A slew the daemon refuses because a run is in progress is put to the
   /// user: slewing now stops guiding and parks the run. Yes repeats it forced;
   /// No leaves the run alone (and counts as performed: nothing else is wrong).
-  Future<bool> _slew(double ra, double dec) async {
-    final mount = ref.read(mountProvider.notifier);
+  Future<bool> _slew(MountNotifier mount, double ra, double dec) async {
     try {
       return await mount.slewTo(ra, dec);
     } catch (e) {

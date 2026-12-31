@@ -13,6 +13,7 @@ import 'package:openastroara/state/equipment/pose_solve_check_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
+import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/widgets/equipment/mount_home_question.dart';
 import 'package:openastroara/widgets/equipment/mount_pointing_readout.dart';
 
@@ -182,6 +183,9 @@ Future<(_Mount, ProviderContainer)> _pump(
         poseSolveCheckApiProvider.overrideWithValue(photo),
         sequenceApiProvider.overrideWithValue(null),
         planOnRigProvider.overrideWithValue(false),
+        // Standard, however small the window: a phone always has Simple Mode,
+        // which asks in place (test/both_looks/mount_home_ask_test.dart).
+        companionPlatformProvider.overrideWithValue(TargetPlatform.linux),
       ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,

@@ -851,6 +851,21 @@ const features = <Feature>[
     covers: ['eq.mount', 'EquipmentMountPanel', 'SimpleMountWindow'],
   ),
   Feature(
+    'Be asked if the mount is at Home, and stop it while it goes there',
+    simple: ByItself(
+      'you move the mount while Ara is not sure where it points',
+      provenBy: 'test/both_looks/mount_home_ask_test.dart',
+      test:
+          r'${look.title}: Stop stops the mount that ${ask.name} sent Home, and Cancel only closes the question',
+    ),
+    full: ByItself(
+      'you move the mount while Ara is not sure where it points',
+      provenBy: 'test/both_looks/mount_home_ask_test.dart',
+      test:
+          r'${look.title}: Stop stops the mount that ${ask.name} sent Home, and Cancel only closes the question',
+    ),
+  ),
+  Feature(
     'Move the mount by hand',
     simple: Way([
       'tip:Settings',

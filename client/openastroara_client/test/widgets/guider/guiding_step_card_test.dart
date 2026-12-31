@@ -460,4 +460,58 @@ void main() {
     expect(mount.confirms, 1);
     expect(api.starts, 2, reason: 'started again after the yes');
   });
+
+  testWidgets('a yes starts it again after the card that asked is gone', (
+    tester,
+  ) async {
+    final api = _Api(
+      const GuidingTune(state: 'idle', spot: GuidingTuneSpot(5.5, 3, 58, 170)),
+    )..refusals = 1;
+    final card = ValueNotifier(true);
+    addTearDown(card.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          guidingTuneApiProvider.overrideWithValue(api),
+          guiderStatusProvider.overrideWith(_Guider.new),
+          mountProvider.overrideWith(_Mount.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: card,
+              builder: (_, shown, _) => !shown
+                  ? const SizedBox()
+                  : Consumer(
+                      builder: (context, ref, _) {
+                        ref.watch(guidingTuneProvider);
+                        return TextButton(
+                          key: const Key('go'),
+                          onPressed: () => GuidingStepCard.askThenStart(
+                            context,
+                            ref,
+                            assistant: 'auto',
+                          ),
+                          child: const Text('go'),
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('go')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guiding-step-ask-move')));
+    await tester.pumpAndSettle();
+    card.value = false;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('home-ask-yes')));
+    await tester.pumpAndSettle();
+    expect(api.starts, 2);
+  });
 }
