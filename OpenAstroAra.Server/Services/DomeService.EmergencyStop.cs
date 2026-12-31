@@ -156,7 +156,7 @@ public sealed partial class DomeService {
         if (shutter is DomeShutter.Unknown or DomeShutter.Error) {
             failed.Add(DomeEmergencyStop.ShutterNotKnown);
         }
-        if (turns == false && shutter is not (DomeShutter.Opening or DomeShutter.Unknown)) {
+        if (!roofCloses && turns == false && shutter is not (DomeShutter.Opening or DomeShutter.Unknown)) {
             return new DomeEmergencyStop(Failed: failed); // nothing moves
         }
         var stopped = false;

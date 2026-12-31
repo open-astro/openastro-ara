@@ -403,9 +403,9 @@ namespace OpenAstroAra.Test {
 
         // ─── a roof ───
 
-        private async Task ConnectClosingRoofAsync(double readLimitMs = 5_000) {
+        private async Task ConnectClosingRoofAsync(double readLimitMs = 5_000, bool slewingCountsTheRoof = true) {
             driver.CanTurn = false;
-            driver.SlewingCountsTheShutter = true;
+            driver.SlewingCountsTheShutter = slewingCountsTheRoof;
             await ConnectAsync(readLimitMs);
             driver.Shutter = AscomShutter.Closing;
         }
@@ -423,12 +423,11 @@ namespace OpenAstroAra.Test {
             Assert.That(result.FailedRungs, Is.Empty);
         }
 
-        [TestCase("not parked")]
-        [TestCase("not known")]
-        [TestCase("no answer")]
-        [TestCase("a fault")]
-        public async Task A_closing_roof_stops_when_the_mount_is_not_known_to_be_parked(string mount) {
-            await ConnectClosingRoofAsync(readLimitMs: mount == "no answer" ? 300 : 5_000);
+        // Some drivers do not count the roof in Slewing: it moves although they say that nothing does.
+        [Test]
+        public async Task A_closing_roof_stops_when_the_mount_is_not_known_to_be_parked(
+                [Values("not parked", "not known", "no answer", "a fault")] string mount, [Values] bool slewingCountsTheRoof) {
+            await ConnectClosingRoofAsync(readLimitMs: mount == "no answer" ? 300 : 5_000, slewingCountsTheRoof);
             var never = new TaskCompletionSource<bool?>();
             mountParked = () => mount switch {
                 "not parked" => Task.FromResult<bool?>(false),
