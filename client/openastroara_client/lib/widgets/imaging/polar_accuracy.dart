@@ -90,11 +90,14 @@ String? polarPrecisionResultText(AppLocalizations l, PolarAlignPrecision p) {
 
 /// P4 whether the stated ± held up: the real spread over half again the
 /// stated one says the measurements claimed too much. Null without both.
+/// #2519 when the camera moved, that the results agree proves nothing.
 /// Pure — unit-tested.
 String? polarPrecisionVerdictText(AppLocalizations l, PolarAlignPrecision p) {
   final spread = p.spreadTotalArcmin;
   final stated = p.statedSigmaArcmin;
-  if (spread == null || stated == null || !p.finished) return null;
+  if (!p.finished) return null;
+  if (p.cameraMoves) return l.paPrecisionCameraMoves;
+  if (spread == null || stated == null) return null;
   return spread > 1.5 * stated ? l.paPrecisionOverclaimed : l.paPrecisionHonest;
 }
 
@@ -123,7 +126,10 @@ String polarDriftText(AppLocalizations l, PolarAlignDriftCheck d) {
 String? polarDriftExplainText(AppLocalizations l, PolarAlignDriftCheck d) {
   if (d.afterAlignment == false) return l.paDriftOlder;
   return switch (d.agreement) {
-    PolarAlignDriftAgreement.driftHigher => l.paDriftHigher,
+    PolarAlignDriftAgreement.driftHigher => switch (d.comparedErrorArcmin) {
+      final align? => l.paDriftHigher('${l.decimal(align.abs(), 1)}′'),
+      null => l.paDriftHigherNoAlign,
+    },
     PolarAlignDriftAgreement.driftLower => l.paDriftLower,
     PolarAlignDriftAgreement.agrees => l.paDriftAgrees,
     _ => null,

@@ -309,7 +309,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         ? null
         : polarUnconfirmedText(l10n, total, live.totalSigmaArcmin, settings?.targetToleranceArcmin);
     // Numbers that count no more have no zone.
-    final color = shifted ? AraColors.textSecondary : zoneColor(total);
+    final color = shifted || live.measurementCameraMoves ? AraColors.textSecondary : zoneColor(total);
     // #1971 while the Polar Aligner's motors work, the arrows dim and Done
     // steps aside (user, 2026-11-16).
     final motorsBusy = polarAlignerMotorsBusy(live);
@@ -437,6 +437,8 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         // readout rests on noisy solves.
         if (live.measurementNoisy && !shifted)
           caution(l10n.polarNoisyMeasurement, const Key('simple-polar-noisy')),
+        if (live.measurementCameraMoves && !shifted)
+          caution(l10n.polarCameraMovesReadout, const Key('simple-polar-camera-moves')),
         if (total != null)
           PhoneLoose(
             child: Column(
@@ -616,7 +618,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           bullseyeRangeArcmin(total),
           southern: southern,
         ),
-        zoneColor: live.shifted ? AraColors.textSecondary : zoneColor(total),
+        zoneColor: live.shifted || live.measurementCameraMoves ? AraColors.textSecondary : zoneColor(total),
         reticle: nearPoleReticle(total),
       ),
     ),
@@ -892,6 +894,8 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                 ('readout-caution', l10n.polarReadoutCautionAltitudeWeak),
               if (live.measurementNoisy && !live.shifted)
                 ('noisy', l10n.polarNoisyMeasurement),
+              if (live.measurementCameraMoves && !live.shifted)
+                ('camera-moves', l10n.polarCameraMovesReadout),
               if (unconfirmed != null) ('unconfirmed', unconfirmed),
             ])
               PhoneNote(
@@ -924,7 +928,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                 child: Icon(
                   Icons.circle,
                   size: 10,
-                  color: live.shifted
+                  color: live.shifted || live.measurementCameraMoves
                       ? AraColors.textSecondary
                       : zoneColor(total),
                 ),

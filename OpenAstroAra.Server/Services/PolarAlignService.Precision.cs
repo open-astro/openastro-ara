@@ -103,7 +103,7 @@ namespace OpenAstroAra.Server.Services {
                 }
             }
             return new PolarAlignPrecisionDto(count, n, measurements, meanAlt, meanAz, meanTotal, sdAlt, sdAz, sdTotal, stated,
-                finishedUtc, previous);
+                finishedUtc, previous, CameraMoves: results.Any(r => r.CameraMoves));
             static double R(double v) => Math.Round(v, 2);
             static double Sq(double v) => v * v;
         }
@@ -181,7 +181,7 @@ namespace OpenAstroAra.Server.Services {
                 last = _checkResult;
                 startedAt = _startedAt;
                 if (result.MeanTotalArcmin is double mean && result.FinishedUtc is DateTimeOffset finished) {
-                    _lastResult = new PolarAlignLastResultDto(mean, finished);
+                    _lastResult = new PolarAlignLastResultDto(mean, finished, result.CameraMoves);
                     _lastPrecision = new PolarAlignPrecisionSummaryDto(finished, result.Done, mean, result.SpreadTotalArcmin, result.StatedSigmaArcmin);
                 }
             }

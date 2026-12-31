@@ -168,6 +168,19 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_repeat_test_counts_as_the_latest_measured_polar_alignment() {
+            var log = new SqlitePolarAlignmentLog(db);
+            var t0 = new DateTimeOffset(2026, 12, 31, 1, 0, 0, TimeSpan.Zero);
+            await log.InsertAsync(new PolarAlignmentRecord(t0, t0.AddMinutes(4), 19.4, 1.6, 19.3, 1, "checked", FinalSigmaArcmin: 13.0), CancellationToken.None);
+            await log.InsertAsync(new PolarAlignmentRecord(t0.AddMinutes(5), t0.AddMinutes(8), 4.5, 4.1, 2.0, 3, PolarAlignService.PrecisionOutcome,
+                FinalSigmaArcmin: 0.1, PrecisionCount: 3, PrecisionSpreadArcmin: 0.05), CancellationToken.None);
+
+            var latest = await log.GetLatestMeasuredAsync(t0.AddHours(-1), CancellationToken.None);
+
+            Assert.That((latest?.FinalErrorArcmin, latest?.FinalSigmaArcmin), Is.EqualTo(((double?)4.5, (double?)0.1)));
+        }
+
+        [Test]
         public async Task The_polar_alignment_row_keeps_the_Polar_Aligners_move_count() {
             var log = new SqlitePolarAlignmentLog(db);
             var t0 = new DateTimeOffset(2026, 11, 16, 20, 0, 0, TimeSpan.Zero);

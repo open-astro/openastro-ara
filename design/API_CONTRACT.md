@@ -4031,6 +4031,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-31 — Polar Align does not rate a measurement in which the camera moved: `not_rated`, `camera_moves` (#2519)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked`.
+
+**Decision:**
+- `check_result` gains `camera_moves` (bool) and its `verdict` gains `not_rated`. Both come together: the axis from where the photos point and the axis from how the photos turned are more than 2′ and three times their noise apart, or the axes of the single turns are that far from the one of the whole sweep. The error values are then the photo turn's, and `total_sigma_arcmin` is at least a quarter of the gap and at least the scatter of the single turns.
+- The status and `polar_align.progress` gain `measurement_camera_moves` (bool): the same of the run's latest measurement. While the run adjusts that is the `align` measurement behind the live numbers; the check and each repeat set it too.
+- `precision` gains `camera_moves` (bool): true when any of the repeats had it.
+- `last_result` gains `camera_moves` (bool): no checklist counts such a result as aligned.
+- The drift comparison also takes a repeat test as the latest measured alignment.
+
+**Reasoning:** a guide scope that bends the same way on each turn repeats its wrong answer, so neither the scatter nor a repeat test shows it. The roll of the same solves does, without more motion.
+
+**Compatibility:** additive. An older app does not know `not_rated` and rates the result itself, on the error plus twice the wide uncertainty. A newer app reads a missing flag from an older daemon as false.
+
+**Spec ref:** `Services/PolarAlignService.CameraBends.cs`, `Services/PolarAlignGeometry.cs` (`CameraTurnAxis`), `Contracts/EquipmentDtos.cs`; client `lib/widgets/imaging/polar_error_rating.dart`, `lib/widgets/imaging/polar_flow.dart`; tests `PolarAlignCameraBendsTest`, `PolarAlignServiceTest.CameraBends.cs`, `polar_camera_moves_test.dart`.
+
+**Related:** ADR 0024 rule 13.
+
+---
+
 ## 2026-12-31 — Center stops guiding first and starts it again before its job is complete (#2449)
 
 **Endpoint(s) or area:** `POST /api/v1/platesolve/center` and its job (`GET /api/v1/jobs/{id}`). No new field, event or refusal.

@@ -1108,7 +1108,7 @@ void main() {
     expect(find.text('Altitude −0.2′ ± 0.3′ · Azimuth +1.5′ ± 0.8′'), findsOneWidget);
     expect(find.text('The results spread ± 0.4′; each measurement said ± 0.8′.'), findsOneWidget);
     expect(find.textContaining('about 2.4′ ± 0.7′ (rough)'), findsOneWidget);
-    expect(find.textContaining('backlash creep'), findsOneWidget);
+    expect(find.textContaining('much more than'), findsOneWidget);
     final button = find.byKey(const Key('polar-measure-precision'));
     await tester.ensureVisible(button);
     expect(tester.getSize(button).height, greaterThanOrEqualTo(44));

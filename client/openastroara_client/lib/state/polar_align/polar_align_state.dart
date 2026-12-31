@@ -115,6 +115,10 @@ class PolarAlignLive {
   /// retake (from each progress event and the status).
   final bool measurementNoisy;
 
+  /// #2519 the guide scope or the camera moved while the measurement turned the
+  /// mount: the numbers are rough and get no rating and no zone colour.
+  final bool measurementCameraMoves;
+
   /// #2083 this stage's first readout (the seed's), for NINA's large- and
   /// huge-error warnings; null before it and after a hydrate into another phase.
   final double? initialErrorArcmin;
@@ -185,6 +189,7 @@ class PolarAlignLive {
     this.readoutCaution,
     this.camera,
     this.measurementNoisy = false,
+    this.measurementCameraMoves = false,
     this.initialErrorArcmin,
     this.liveSamples,
     this.steady = false,
@@ -202,6 +207,10 @@ class PolarAlignLive {
   /// #2082 the run shoots the main camera (the profile's `polar_align.camera`):
   /// the guider has no picture of it to show.
   bool get usesMainCamera => camera == PolarAlignCameras.main;
+
+  /// #2519 the run's numbers are too rough to call the mount aligned: the guide
+  /// scope or the camera moved while the mount turned.
+  bool get rough => measurementCameraMoves || (checkResult?.cameraMoves ?? false);
 
   /// More than the knobs moved: the run's numbers count no more, on any screen
   /// and after the run's end too.
@@ -252,6 +261,7 @@ class PolarAlignLive {
     String? readoutCaution,
     bool clearReadoutCaution = false,
     bool? measurementNoisy,
+    bool? measurementCameraMoves,
     double? initialErrorArcmin,
     int? liveSamples,
     bool clearLiveSamples = false,
@@ -301,6 +311,7 @@ class PolarAlignLive {
         readoutCaution: clearReadout || clearReadoutCaution ? null : readoutCaution ?? this.readoutCaution,
         camera: camera,
         measurementNoisy: clearReadout ? false : measurementNoisy ?? this.measurementNoisy,
+        measurementCameraMoves: clearReadout ? false : measurementCameraMoves ?? this.measurementCameraMoves,
         // A new stage's readout starts afresh: so does its first readout.
         initialErrorArcmin: clearReadout ? null : initialErrorArcmin ?? this.initialErrorArcmin,
         liveSamples: clearReadout || clearLiveSamples ? null : liveSamples ?? this.liveSamples,
@@ -470,6 +481,7 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         readoutCaution: _str(event.payload, 'readout_caution'),
         clearReadoutCaution: _str(event.payload, 'readout_caution') == null,
         measurementNoisy: event.payload['measurement_noisy'] == true,
+        measurementCameraMoves: event.payload['measurement_camera_moves'] == true,
         liveSamples: (event.payload['live_samples'] as num?)?.toInt(),
         clearLiveSamples: event.payload['live_samples'] == null,
         steady: event.payload['steady'] == true,
@@ -660,6 +672,7 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       readoutCaution: status.readoutCaution,
       camera: status.camera,
       measurementNoisy: status.measurementNoisy,
+      measurementCameraMoves: status.measurementCameraMoves,
       liveSamples: status.liveSamples,
       steady: status.steady,
       waitingForCapture: status.waitingForCapture,
@@ -685,3 +698,16 @@ String? polarAlignZone(double? totalArcmin) => totalArcmin == null
 final polarAlignLiveProvider =
     NotifierProvider<PolarAlignLiveNotifier, PolarAlignLive>(
         PolarAlignLiveNotifier.new);
+
+/// The total error of Polar Align's last check (arc-minutes): the live view's,
+/// or asked of the rig, as the app may not have opened Polar Align since it
+/// started. Null when there is none or it cannot be read.
+final lastPolarCheckProvider = FutureProvider.autoDispose<double?>((ref) async {
+  final live = ref.watch(polarAlignLiveProvider.select((l) => l.checkResult?.totalErrorArcmin));
+  if (live != null) return live;
+  try {
+    return (await ref.watch(polarAlignApiProvider)?.getStatus())?.checkResult?.totalErrorArcmin;
+  } catch (_) {
+    return null;
+  }
+});

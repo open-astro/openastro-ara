@@ -217,6 +217,8 @@ void main() {
       expect(polarPrecisionVerdictText(_en, p), "Each measurement's ± was honest.");
       final wide = PolarAlignPrecision.tryParse({..._precisionJson, 'spread_total_arcmin': 1.6})!;
       expect(polarPrecisionVerdictText(_en, wide), startsWith('The results scatter more than'));
+      final moved = PolarAlignPrecision.tryParse({..._precisionJson, 'camera_moves': true})!;
+      expect(polarPrecisionVerdictText(_en, moved), contains('do not prove that they are right'));
       expect(polarPrecisionResultText(_en, const PolarAlignPrecision(count: 3, done: 1)), isNull,
           reason: 'no spread from one measurement');
     });
@@ -259,7 +261,9 @@ void main() {
 
     test('a disagreement is explained plainly, and an older drift says so', () {
       final d = PolarAlignDriftCheck.tryParse(_driftJson)!;
-      expect(polarDriftExplainText(_en, d), contains('backlash creep, flexure and refraction'));
+      expect(polarDriftExplainText(_en, d), startsWith('That is much more than the 0.3′ of Polar Align'));
+      final unknown = PolarAlignDriftCheck.tryParse({..._driftJson, 'compared_error_arcmin': null})!;
+      expect(polarDriftExplainText(_en, unknown), startsWith('That is much more than Polar Align says'));
       final lower = PolarAlignDriftCheck.tryParse({..._driftJson, 'agreement': 'drift_lower'})!;
       expect(polarDriftExplainText(_en, lower), startsWith('Drift reads less'));
       final older = PolarAlignDriftCheck.tryParse({..._driftJson, 'after_alignment': false})!;

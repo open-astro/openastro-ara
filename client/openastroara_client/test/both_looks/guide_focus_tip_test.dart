@@ -98,5 +98,44 @@ void main() {
         await closeLook(tester, shell);
       },
     );
+
+    testWidgets(
+      '${look.title}: guiding that measures much more than Polar Align said gives both numbers',
+      (tester) async {
+        final link = RigLink();
+        final rig = FakeRig({
+          _assistant: {
+            'connected': true,
+            'state': 'done',
+            'polar_align_error_arcmin': 18.6,
+            'polar_align_error_is_lower_bound': true,
+            'recommendations': {
+              'messages': [
+                {'id': 'PA', 'text': 'Polar alignment error > 5 arc-min'},
+              ],
+            },
+          },
+          '/api/v1/equipment/polaralign/status': {
+            'state': 'checked',
+            'check_result': {
+              'altitude_error_arcmin': 4.0,
+              'azimuth_error_arcmin': 2.1,
+              'total_error_arcmin': 4.5,
+              'verdict': 'good',
+            },
+          },
+        });
+        final shell = await showLook(tester, look, rig, socket: link.call);
+
+        link.send('guider.event', {'kind': 'guiding_assistant_done', 'state': 'done'});
+        await settle(tester);
+
+        expect(
+          find.textContaining('a polar error of at least 18.6′, but Polar Align said 4.5′'),
+          findsOneWidget,
+        );
+        await closeLook(tester, shell);
+      },
+    );
   }
 }

@@ -165,7 +165,7 @@ namespace OpenAstroAra.Server.Services {
             var sigma = FitUncertaintyFor((a, aTime), (b, bTime), (c, cTime), north, site);
             // The loop runs on its own token, which the tap cancels: the run's token stays for what follows.
             using var adjusting = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var loop = AdjustFromSeedAsync(axis, sigma, mismatch, c, cTime,
+            var loop = AdjustFromSeedAsync(axis, sigma, mismatch, [(a, aTime), (b, bTime), (c, cTime)],
                 CaptureWith(guiderClient, mainCamera, workDir, blindFailover: false, gen), renewLeaseIfDue, site, gen, adjusting.Token);
             if (await Task.WhenAny(loop, end.Done, end.MeasureAgain).ConfigureAwait(false) != loop) {
                 await adjusting.CancelAsync().ConfigureAwait(false);
@@ -192,16 +192,16 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>The seed's axis error, then the live adjust loop until <paramref name="ct"/> is cancelled (Done, or a
-        /// Stop). <paramref name="c"/> is the seed's
-        /// last solve, taken at <paramref name="cTime"/>; <paramref name="sigma"/> is the fit's uncertainty, the live
-        /// readout's; <paramref name="mismatchDeg"/> (how far the solved turns were from the told ones) is logged.</summary>
+        /// Stop). <paramref name="points"/> are the seed's three solves, the last one where the camera stands now;
+        /// <paramref name="sigma"/> is the fit's uncertainty, the live readout's; <paramref name="mismatchDeg"/> (how far the solved turns were from the told ones) is logged.</summary>
         private async Task AdjustFromSeedAsync(
-                (double RaDeg, double DecDeg, double ConeDeg) axis, FitUncertainty sigma, double mismatchDeg, PolarAlignSolveOutcome c, DateTimeOffset cTime,
+                (double RaDeg, double DecDeg, double ConeDeg) axis, FitUncertainty sigma, double mismatchDeg, IReadOnlyList<(PolarAlignSolveOutcome S, DateTimeOffset At)> points,
                 LiveCapture liveCapture, Func<Task> renewLeaseIfDue, SiteSettingsDto site, int gen, CancellationToken ct) {
-            var north = site.LatitudeDeg > 0;
+            var (c, cTime) = points[^1];
             var (seedAltErr, seedAzErr) = PolarAlignGeometry.AxisError(
                 axis.RaDeg, axis.DecDeg, site.LatitudeDeg, site.LongitudeDeg, cTime);
             LogSeedFit(axis.RaDeg, axis.DecDeg, axis.ConeDeg, mismatchDeg, seedAltErr, sigma.AltSigmaArcmin, seedAzErr, sigma.AzSigmaArcmin, sigma.TotalSigmaArcmin, sigma.Solves, sigma.Floor);
+            (seedAltErr, seedAzErr, sigma, _) = CheckedByPhotoTurns(gen, points, seedAltErr, seedAzErr, sigma, site);
             SetFitSigma(gen, sigma);
 
             // ── live adjust: tracking OFF makes the camera direction stationary in alt/az, so
@@ -307,16 +307,14 @@ namespace OpenAstroAra.Server.Services {
 
             _lastCheckPoint = solved[^1];
 
-            // The last point's mean time: the fit and the axis error are referred to it.
-            var at = solved[^1].At;
             PolarAlignCheckResultDto verdict;
             if (points == 3) {
                 var (axis, mismatch) = FitThreePointOrFail(solved[0], solved[1], solved[2], told[0], told[1], north, site);
-                verdict = CheckResultFor(axis, FitUncertaintyFor(solved, north, site), mismatch, site, at, adjustReadout);
+                verdict = CheckResultFor(gen, solved, axis, FitUncertaintyFor(solved, north, site), mismatch, site, adjustReadout);
             } else {
                 var fit = FitCheckOfFour(solved, told, north, site);
                 LogTurnMisfit(fit.MisfitArcsec, !fit.NotClean);
-                verdict = CheckResultFor(fit.Axis, fit.Sigma, fit.MismatchDeg, site, at, adjustReadout) with {
+                verdict = CheckResultFor(gen, solved, fit.Axis, fit.Sigma, fit.MismatchDeg, site, adjustReadout, FitUncertaintyFor(solved, north, site)) with {
                     MisfitArcsec = Math.Round(fit.MisfitArcsec, 1), TurnNotClean = fit.NotClean,
                 };
             }
@@ -324,12 +322,17 @@ namespace OpenAstroAra.Server.Services {
             return verdict;
         }
 
-        /// <summary>The verify measurement's verdict from its fitted axis, measured at <paramref name="at"/>, beside the
-        /// adjust loop's last readout.</summary>
+        /// <summary>The verify measurement's verdict from its <paramref name="points"/> and the axis fitted to them, beside the
+        /// adjust loop's last readout. A camera that moved gets the number of its photos' own turn and no rating
+        /// (PolarAlignService.CameraBends.cs).</summary>
         private PolarAlignCheckResultDto CheckResultFor(
-                (double RaDeg, double DecDeg, double ConeDeg) axis, FitUncertainty sigma, double mismatch, SiteSettingsDto site, DateTimeOffset at,
-                (double AltArcmin, double AzArcmin)? adjustReadout) {
+                int gen, IReadOnlyList<(PolarAlignSolveOutcome S, DateTimeOffset At)> points,
+                (double RaDeg, double DecDeg, double ConeDeg) axis, FitUncertainty sigma, double mismatch, SiteSettingsDto site,
+                (double AltArcmin, double AzArcmin)? adjustReadout, FitUncertainty? solvesOnly = null) {
+            // The last point's mean time: the fit and the axis error are referred to it.
+            var at = points[^1].At;
             var (altErr, azErr) = PolarAlignGeometry.AxisError(axis.RaDeg, axis.DecDeg, site.LatitudeDeg, site.LongitudeDeg, at);
+            (altErr, azErr, sigma, var cameraMoves) = CheckedByPhotoTurns(gen, points, altErr, azErr, sigma, site, solvesOnly);
             // Rounded first: the verdict and the total the client colours by must sit in the same band
             // (1.004′ is "excellent" at 1.00′, not "very_good" beside a 1.0′ readout).
             var total = Math.Round(Math.Sqrt(altErr * altErr + azErr * azErr), 2);
@@ -356,12 +359,13 @@ namespace OpenAstroAra.Server.Services {
                 FineErrorArcmin: fine is double f ? Math.Round(f, 2) : null,
                 FineDeltaArcmin: fineDelta is double g ? Math.Round(g, 2) : null,
                 // #2072 — rated on the error plus twice its 1σ (Joey, 2026-11-21): 0.2′ ± 1.3′ is not "excellent".
-                Verdict: VerdictFor(RatedErrorArcmin(total, sigma.TotalSigmaArcmin)),
+                Verdict: cameraMoves ? NotRated : VerdictFor(RatedErrorArcmin(total, sigma.TotalSigmaArcmin)),
                 MeasuredAt: at,
                 Noisy: noisy,
                 AltitudeSigmaArcmin: Math.Round(sigma.AltSigmaArcmin, 2),
                 AzimuthSigmaArcmin: Math.Round(sigma.AzSigmaArcmin, 2),
-                TotalSigmaArcmin: Math.Round(sigma.TotalSigmaArcmin, 2));
+                TotalSigmaArcmin: Math.Round(sigma.TotalSigmaArcmin, 2),
+                CameraMoves: cameraMoves);
             LogCheckResult(axis.RaDeg, axis.DecDeg, altErr, azErr, total, sigma.TotalSigmaArcmin, axis.ConeDeg, mismatch, fine, sigma.Solves, sigma.Floor);
             return result;
         }
@@ -497,6 +501,7 @@ namespace OpenAstroAra.Server.Services {
             ["total_sigma_arcmin"] = result.TotalSigmaArcmin,
             ["misfit_arcsec"] = result.MisfitArcsec,
             ["turn_not_clean"] = result.TurnNotClean,
+            ["camera_moves"] = result.CameraMoves,
             ["measured_at"] = result.MeasuredAt.ToString("O", CultureInfo.InvariantCulture),
         };
 
@@ -556,6 +561,7 @@ namespace OpenAstroAra.Server.Services {
             _azErrorArcmin = null;
             _lastFrame = null;
             _measurementNoisy = false;
+            _measurementCameraMoves = false;
             _cameraBusyWaited = TimeSpan.Zero;
             _mountShifted = false;
             _readoutCaution = null;
