@@ -490,7 +490,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         var slots = new List<FilterSlotDto>(names.Length);
         for (var i = 0; i < names.Length; i++) {
             var offset = i < (offsets?.Length ?? 0) ? offsets![i] : 0;
-            slots.Add(new FilterSlotDto(Position: i, Name: names[i]?.Trim() ?? string.Empty, FocusOffset: offset));
+            slots.Add(new FilterSlotDto(Position: i, Name: names[i] ?? string.Empty, FocusOffset: offset));
         }
         return slots;
     }
@@ -499,14 +499,19 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private List<FilterSlotDto>? Slots => _wheelSlots is { } slots ? WithProfile(slots) : null;
 
     /// <summary>#1675 — each slot's effective offset: the one the offset calibration saved with the profile, else the driver's.
-    /// #2450 — each slot's name: the wheel's own, else the one that the person gave it.</summary>
+    /// #2450 — each slot's name (<see cref="WithNames"/>).</summary>
     private List<FilterSlotDto> WithProfile(List<FilterSlotDto> slots) {
         var offsets = _savedOffsets;
-        var labels = _savedLabels;
-        return slots.ConvertAll(s => s with {
-            FocusOffset = offsets?.LastOrDefault(o => o.Position == s.Position)?.Offset ?? s.FocusOffset,
-            Name = s.Name.Length > 0 ? s.Name : labels?.ElementAtOrDefault(s.Position)?.Trim() ?? string.Empty
-        });
+        return WithNames(slots, _savedLabels).ConvertAll(s => s with { FocusOffset = offsets?.LastOrDefault(o => o.Position == s.Position)?.Offset ?? s.FocusOffset });
+    }
+
+    /// <summary>#2450 — the wheel's own name for each slot, else the one from Settings. A name that the wheel gives to another slot
+    /// does not count: a plan that asks for L means the L of the wheel. Nobody need have typed such a name, a new profile has them.</summary>
+    internal static List<FilterSlotDto> WithNames(List<FilterSlotDto> slots, IReadOnlyList<string>? labels) {
+        var given = slots.Select(s => s.Name.Trim()).ToHashSet();
+        return slots.ConvertAll(s => s with { Name = s.Name.Trim() is { Length: > 0 } own ? own : LabelFor(s.Position) });
+
+        string LabelFor(int position) => labels?.ElementAtOrDefault(position)?.Trim() is { } label && !given.Contains(label) ? label : string.Empty;
     }
 
     private static OperationAcceptedDto Accepted(string operationType, string? idempotencyKey) =>

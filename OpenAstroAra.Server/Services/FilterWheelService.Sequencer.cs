@@ -397,18 +397,14 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     /// <summary>The slot labels for a device's slots, inside the labels endpoint's limits (1–32
     /// entries, 64 characters each); null when the wheel reported no slots. A slot the device leaves
-    /// unnamed keeps its <paramref name="current"/> label. Pure.</summary>
+    /// unnamed keeps its <paramref name="current"/> label (<see cref="WithNames"/>). Pure.</summary>
     internal static List<string>? SlotLabels(List<FilterSlotDto> slots, IReadOnlyList<string>? current = null) {
         if (slots.Count == 0) {
             return null;
         }
         var labels = new List<string>(Math.Min(slots.Count, 32));
-        foreach (var slot in slots.OrderBy(s => s.Position).Take(32)) {
-            var name = slot.Name.Trim();
-            if (name.Length == 0 && current is not null && slot.Position >= 0 && slot.Position < current.Count) {
-                name = current[slot.Position];
-            }
-            labels.Add(name.Length > 64 ? name[..64] : name);
+        foreach (var slot in WithNames(slots, current).OrderBy(s => s.Position).Take(32)) {
+            labels.Add(slot.Name.Length > 64 ? slot.Name[..64] : slot.Name);
         }
         return labels;
     }

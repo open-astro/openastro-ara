@@ -121,11 +121,12 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A wheel of four slots that goes where it is told; the person's names for them are in the profile.</summary>
         private static async Task<(FilterWheelService Wheel, InMemoryProfileStore Store)> ConnectNamedAsync(FakeFilterWheelDevice device, params string[] labels) {
-            short at = 0;
+            var at = (short)Array.IndexOf(device.Names, "L");
             device.PositionScript = () => at;
             device.OnSetPosition = p => at = p;
             var store = new InMemoryProfileStore();
             store.PutFilterWheelLabels(new FilterWheelLabelsDto(labels));
+            store.PutFilterWheelPolicy(new FilterWheelPolicyDto(HomeOnFirstConnect: false));
             var profile = new HeadlessProfileService();
             profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("R", 0, 0)); // from another wheel
             var wheel = new FilterWheelService(profileService: profile, profileStore: store) { DeviceFactory = _ => device, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
@@ -190,6 +191,44 @@ namespace OpenAstroAra.Test {
             }
 
             Assert.That((await Ask("Ha", 1), await Ask("Ha", -1), await Ask("", 1), await Ask("", -1)), Is.EqualTo((both, byName, byPosition, neither)));
+        }
+
+        /// <summary>#2450 — the labels that a new profile has, and nobody typed: L is slot 0 there, and slot 1 of this wheel.</summary>
+        [TestCase("L", 1)]
+        [TestCase("R", 2)]
+        [TestCase("B", 4)]
+        public async Task A_name_from_Settings_never_takes_the_place_of_a_name_that_the_wheel_gives(string name, int expected) {
+            using var device = new FakeFilterWheelDevice { Names = ["", "L", "R", "", "B"], FocusOffsets = [0, 0, 0, 0, 0] };
+            var (wheel, store) = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
+            using var _wheel = wheel;
+
+            Assert.That(await wheel.ChangeFilter(new FilterInfo(name, 0, -1)), Is.Null);
+
+            Assert.That(((int)device.Position, wheel.GetInstalledFilter()), Is.EqualTo((expected, name)));
+            await FakeMountRig.WaitForAsync(() => store.GetFilterWheelLabels().Labels.Count == 5, "the labels from the wheel");
+            Assert.That(string.Join("|", store.GetFilterWheelLabels().Labels), Is.EqualTo("|L|R||B"), "nor in the app when the wheel is away");
+        }
+
+        /// <summary>#2450 — each wheel of three slots, with each set of names from Settings, for each plan: a filter that the wheel itself
+        /// names is found where it was before there were names from Settings. That was the first slot with the name; now, of two,
+        /// it is the one in the plan's position.</summary>
+        [Test]
+        public void No_name_from_Settings_changes_the_slot_of_a_filter_that_the_wheel_names() {
+            string[] names = ["", "L", "R"];
+            var threes = (from a in names from b in names from c in names select new[] { a, b, c }).ToList();
+            var plans = (from name in names from position in Enumerable.Range(-1, 5) where name.Length > 0 select new FilterInfo(name, 0, (short)position)).ToList();
+            Assert.Multiple(() => {
+                foreach (var own in threes) {
+                    foreach (var labels in threes) {
+                        var slots = FilterWheelService.FiltersOf(FilterWheelService.WithNames([.. own.Select((n, i) => new FilterSlotDto(i, n, 0))], labels));
+                        foreach (var plan in plans.Where(p => own.Contains(p.Name))) {
+                            var before = own.ElementAtOrDefault(plan.Position) == plan.Name ? plan.Position : Array.IndexOf(own, plan.Name);
+                            Assert.That(AskedFilter.Find(slots, plan)?.Position, Is.EqualTo(before),
+                                $"wheel {string.Join("|", own)}, Settings {string.Join("|", labels)}, plan {plan.Name} at {plan.Position}");
+                        }
+                    }
+                }
+            });
         }
 
         [Test]
