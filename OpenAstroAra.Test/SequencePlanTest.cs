@@ -103,6 +103,23 @@ namespace OpenAstroAra.Test {
             return dso;
         }
 
+        [Test]
+        public void A_deep_sky_block_is_where_its_own_target_is_not_the_copy_on_its_condition([Values] bool hasTarget) {
+            var block = RunnableTarget("Helix", ("L Imaging", 1, 0));
+            if (hasTarget) {
+                block.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByHours(22.5), Angle.ByDegree(-20.8), Epoch.J2000));
+            }
+            var horizon = new AboveHorizonCondition(new HeadlessProfileService());
+            block.Add(horizon);
+            horizon.Data.Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(5.5), Angle.ByDegree(-5), Epoch.J2000));
+            var root = new SequentialContainer { Name = "Night" };
+            root.Add(block);
+
+            var shown = SequencePlanBuilder.Build(root).Targets.Single();
+
+            Assert.That((shown.RaDeg, shown.DecDeg), Is.EqualTo(hasTarget ? (337.5, -20.8) : ((double?)null, (double?)null)).Within(1e-6));
+        }
+
         /// <summary>The text of the Annotation the client puts in a target block set to End of night:
         /// the rig holds that choice nowhere else, and the Flats block must keep the filters of every
         /// such target (ADR 0010, amended 2026-11-11).</summary>

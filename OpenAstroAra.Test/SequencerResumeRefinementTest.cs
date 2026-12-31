@@ -179,6 +179,30 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_resume_in_a_block_without_a_target_ignores_the_old_copy_on_its_go_to() {
+            // #2501 — the step was dragged here from the block of M 42: it says that it takes the target of its block.
+            var id = Guid.NewGuid();
+            var (svc, centering, _) = BuildService(id, bodyBuilder: factory => {
+                var goTo = (SlewScopeToRaDec)SimpleBlock("M42", 5.5, -5.0).Items[0];
+                goTo.Inherited = true;
+                var block = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "New block" };
+                block.Items.Add(new WaitForTimeSpan { Time = 1 });
+                block.Items.Add(goTo);
+                var root = new SequentialContainer { Name = "resume-test root" };
+                root.Items.Add(block);
+                using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
+                return doc.RootElement.Clone();
+            });
+            await PauseAtBoundaryAsync(svc, id);
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: false), null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
         public async Task Resume_replaces_the_pause_description_at_once() {
             // The run paused with an instruction's pause text in its description ("Guiding did not
             // start … press Resume"); that text stood for minutes after Resume on 2026-10-16 while the

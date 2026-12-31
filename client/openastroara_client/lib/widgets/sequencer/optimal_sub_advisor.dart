@@ -64,10 +64,9 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
 /// what follows. Deeper context wins over outer, and among siblings the last
 /// one before the exposure wins. A zeroed position (RA 0h 0m 0s, Dec +0° 0′ 0″
 /// — the catalog default of a freshly-added instruction) is treated as
-/// not-set-yet rather than "the celestial equator at RA 0", and a slew with
-/// `Inherited: true` is skipped entirely — NINA resolves it from the enclosing
-/// target at runtime, so its own `Coordinates` may be stale leftovers from
-/// before the toggle (the DSO container's Target is the truth in that case).
+/// not-set-yet rather than "the celestial equator at RA 0". A slew that takes
+/// the target of its block counts as that target ([goToPosition]), and not as
+/// its own `Coordinates`, which may be an old copy.
 ({double raDeg, double decDeg})? targetPositionForExposure(
   Map<String, dynamic> body,
   NodePath path,
@@ -76,14 +75,14 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
   for (var depth = 0; depth < path.length; depth++) {
     final parent = nodeAt(body, path.sublist(0, depth));
     if (parent == null) return found;
+    final block = deepSkyBlockAt(body, path.sublist(0, depth));
     final siblings = childrenOf(parent);
     final index = path[depth];
     for (var i = 0; i < index && i < siblings.length; i++) {
       final sibling = siblings[i];
       final type = sibling[r'$type'];
-      if ((type == slewScopeToRaDecType || type == centerAndRotateType) &&
-          sibling['Inherited'] != true) {
-        found = positionIn(sibling['Coordinates']) ?? found;
+      if (type == slewScopeToRaDecType || type == centerAndRotateType) {
+        found = goToPosition(sibling, block) ?? found;
       }
     }
     if (index < siblings.length) {

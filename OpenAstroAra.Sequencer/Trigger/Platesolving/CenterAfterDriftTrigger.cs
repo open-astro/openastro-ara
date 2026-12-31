@@ -112,9 +112,11 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         /// <summary>#2501 — the place to stay on while <paramref name="context"/> runs: where the plan has the mount, as for a flip
         /// and a Resume, for a go-to in a block can have coordinates of its own. Null: nobody named a place, so there is no drift
-        /// from it. The trigger's own coordinates do not count in a block with a target: NINA stores a copy of that one there.</summary>
+        /// from it. The trigger's own coordinates do not count in a block with a target, where NINA stores a copy of that one, nor
+        /// after a move to no target (<see cref="ItemUtility.HasMovedTheMount"/>).</summary>
         private Coordinates? PlaceIn(ISequenceContainer? context) =>
-            ItemUtility.RetrieveTargetCoordinates(context) ?? (ItemUtility.RetrieveContextCoordinates(context) is null ? Own : null);
+            ItemUtility.RetrieveTargetCoordinates(context)
+                ?? (ItemUtility.RetrieveContextCoordinates(context) is null && !ItemUtility.HasMovedTheMount(context) ? Own : null);
 
         private double distanceArcMinutes;
 
@@ -216,7 +218,8 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             if (exposureItem.ImageType != "LIGHT") { return false; }
 
             var drift = LastDistanceArcMinutes;
-            if (drift >= DistanceArcMinutes) {
+            // Without a place now (a slew to a flat panel since), the drift from the place before counts no more.
+            if (drift >= DistanceArcMinutes && PlaceIn(nextItem.Parent) is not null) {
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift exceeded threshold: {drift:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
                 if (IsVetoedByImminentMeridianFlip(nextItem)) {
                     Logger.Warning("CenterAfterDrift should be triggered, however the meridian flip is too close to be executed");
@@ -315,9 +318,6 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         public bool Validate() {
             var i = new List<string>();
-            if ((PlaceIn(Parent) ?? (Parent is null ? null : ItemUtility.BlockTargetCoordinates(Parent))) is null) {
-                i.Add("Center after drift: no target coordinates");
-            }
             if (camera?.GetReading() is { Connected: false }) {
                 i.Add("Camera not connected");
             }

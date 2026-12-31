@@ -311,12 +311,15 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void Validate_needs_coordinates() {
-            var t = new CenterAfterDriftTrigger { Coordinates = null! };
-            Assert.That(t.Validate(), Is.False);
-            Assert.That(t.Issues, Has.Count.EqualTo(1));
-            var ok = Trigger(null);
-            Assert.That(ok.Validate(), Is.True);
+        public async Task Without_a_place_the_recentre_fails_and_moves_nothing() {
+            // Not a matter for Validate: the trigger can hang on the plan, and the place comes from the block that runs (#2501).
+            var executor = new Mock<ICenteringExecutor>();
+            var t = new CenterAfterDriftTrigger(null, executor.Object) { Coordinates = null! };
+
+            Assert.That(t.Validate(), Is.True);
+            await Assert.ThatAsync(() => t.Execute(new SequentialContainer(), new Progress<ApplicationStatus>(), CancellationToken.None),
+                Throws.TypeOf<SequenceEntityFailedException>().With.Message.Contains("no target coordinates"));
+            executor.VerifyNoOtherCalls();
         }
 
         [Test]

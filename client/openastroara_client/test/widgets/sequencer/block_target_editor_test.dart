@@ -187,6 +187,14 @@ void main() {
     expect(hasFramingAngle(_at(tester, const [0, 0])), isTrue);
   });
 
+  testWidgets('coordinates typed on a new Center and Rotate outside a block choose no angle', (tester) async {
+    await _open(tester, insertChild(_plan(), const [], 1, _new(centerAndRotateType)), const [1]);
+    expect(hasFramingAngle(_at(tester, const [1])), isFalse);
+    await tester.enterText(find.byKey(const Key('Coordinates_dec_d')), '12');
+    await tester.pump();
+    expect(hasFramingAngle(_at(tester, const [1])), isFalse);
+  });
+
   testWidgets('a slew outside a block without coordinates warns where it goes', (tester) async {
     await _open(tester, insertChild(_plan(), const [], 1, _new(slewScopeToRaDecType)), const [1]);
     expect(find.textContaining('No coordinates yet.'), findsOneWidget);

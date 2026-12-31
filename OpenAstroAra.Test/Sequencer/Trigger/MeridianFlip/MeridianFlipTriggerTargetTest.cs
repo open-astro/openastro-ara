@@ -283,6 +283,26 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
         }
 
         [Test]
+        public async Task The_old_copy_on_a_step_of_a_block_without_a_target_is_no_place_to_flip_to([Values] bool beforeTheGoTo) {
+            var block = new DeepSkyObjectContainer(new OpenAstroAra.Server.Services.HeadlessProfileService()) { Name = "New block" };
+            var goTo = GoTo(Second);
+            goTo.Inherited = true;
+            block.Add(goTo);
+            var imaging = Imaging(out var flip);
+            block.Add(imaging);
+            Run(block);
+            if (beforeTheGoTo) {
+                flip.FlipDueBefore(goTo);
+            } else {
+                goTo.Status = SequenceEntityStatus.FAILED;
+            }
+
+            await Flip(flip, imaging);
+
+            FlippedTo(MountReads);
+        }
+
+        [Test]
         public async Task A_block_that_was_skipped_never_moved_the_mount() {
             var root = new SequenceRootContainer();
             root.Add(GoTo(First));

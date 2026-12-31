@@ -85,7 +85,8 @@ class GoToTargetEditor extends StatelessWidget {
           CoordinatesEditor(
             fieldKey: 'Coordinates',
             value: own,
-            onChanged: (v) => write({'Coordinates': v}),
+            onChanged: (v) =>
+                write({'Coordinates': v, ...sameFramingAngle(step)}),
           ),
           if (positionIn(own) == null)
             _Note(l10n.sequenceStepHasNoCoordinates, warns: true),

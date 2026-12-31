@@ -77,6 +77,18 @@ namespace OpenAstroAra.Sequencer.Utility {
             return null;
         }
 
+        /// <summary>A step of the plan moved the mount before what runs now in <paramref name="block"/>, also to no target
+        /// (alt/az, park, home).</summary>
+        public static bool HasMovedTheMount(ISequenceContainer? block) {
+            ISequenceContainer? inner = null;
+            for (var c = block; c != null; inner = c, c = c.Parent) {
+                if (LastMove(c, inner) is not null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>The target of one plain block, running or still to run: the go-to that ran last in it, else the first one to
         /// come, else its horizon condition's. Null for a block without one, and for a block that moved the mount away
         /// from its target since (<see cref="SlewScopeToAltAz"/> for flats, a park).</summary>
@@ -102,9 +114,10 @@ namespace OpenAstroAra.Sequencer.Utility {
                 : GoToTarget(item) is not null && item is { Status: SequenceEntityStatus.RUNNING }
                     or SequenceItem.SequenceItem { Status: SequenceEntityStatus.CREATED, LastRunFinished: false });
 
-        /// <summary>The coordinates a go-to step goes to (0h/0° for one without a target); null for every other step.</summary>
+        /// <summary>The coordinates a go-to step goes to; null for every other step. 0h/0° for a go-to without a place: it stays a
+        /// go-to, and the coordinates that it holds do not count when it takes the target of its block.</summary>
         public static Coordinates? GoToTarget(ISequenceItem item) =>
-            item is ISkyTargetStep step ? BlockTarget.Find(step) ?? step.Coordinates?.Coordinates : null;
+            item is ISkyTargetStep step ? BlockTarget.Find(step) ?? new Coordinates(Angle.Zero, Angle.Zero, Epoch.J2000) : null;
 
         /// <summary>A container's target, with <paramref name="goTo"/> the go-to found in it. The go-to first (one in a deep-sky
         /// container has that one's target, or its own: <see cref="BlockTarget"/>), then the deep-sky container's target, then
@@ -118,10 +131,10 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// <summary>0h/0° is a target nobody filled in: no deep-sky object is there.</summary>
         internal static bool IsUnset(Coordinates target) => target.RA == 0 && target.Dec == 0;
 
-        /// <summary>The target that a horizon condition of the block names. Not in a deep-sky container with a target: the condition
-        /// has a copy of that one, also when a go-to in it has coordinates of its own (#2501).</summary>
+        /// <summary>The target that a horizon condition of the block names. Never in a deep-sky container (#2501): the condition has a
+        /// copy of that one's target, and an old copy when the container has no target now.</summary>
         private static Coordinates? HorizonTarget(ISequenceContainer block) {
-            if (block is IConditionable conditionable && RetrieveContextCoordinates(block) is null) {
+            if (block is IConditionable conditionable && GetDeepSkyBlock(block) is null) {
                 foreach (var condition in conditionable.GetConditionsSnapshot()) {
                     if (condition is AboveHorizonCondition { Data.Coordinates.Coordinates: { } target } && !IsUnset(target)) {
                         return target;

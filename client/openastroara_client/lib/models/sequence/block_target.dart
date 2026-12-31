@@ -38,6 +38,17 @@ Map<String, dynamic>? deepSkyBlockAt(Map<String, dynamic> body, NodePath path) {
 bool goesToBlockTarget(Map<String, dynamic> step) =>
     step['Inherited'] == true || positionIn(step['Coordinates']) == null;
 
+/// Where [step], a go-to in [block], goes; null while nobody filled that in.
+/// Outside any block ([block] null) its own coordinates count.
+SkyPosition? goToPosition(
+  Map<String, dynamic> step,
+  Map<String, dynamic>? block,
+) => positionIn(
+  block != null && goesToBlockTarget(step)
+      ? blockTargetCoordinates(block)
+      : step['Coordinates'],
+);
+
 /// What the app calls the target of [block].
 String blockTargetName(Map<String, dynamic> block) {
   final target = block['Target'];

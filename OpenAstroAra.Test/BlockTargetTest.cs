@@ -207,6 +207,22 @@ namespace OpenAstroAra.Test {
             Assert.That(ItemUtility.RetrieveContextCoordinates(block), Is.Null);
         }
 
+        // The copies are what the step and the condition held in the block they were in before.
+        [Test]
+        public void Old_copies_in_a_block_without_a_target_name_no_place([Values("slew", "center")] string kind, [Values] bool ran) {
+            var goTo = GoTo(kind, At(HelixRa, HelixDec), inherited: true);
+            var block = Block("New block", null, goTo);
+            var horizon = new AboveHorizonCondition(new HeadlessProfileService());
+            horizon.Data.Coordinates = At(HelixRa, HelixDec);
+            block.Add(horizon);
+            goTo.AttachNewParent(block);
+            goTo.Status = ran ? SequenceEntityStatus.FAILED : SequenceEntityStatus.CREATED;
+
+            Assert.That(ItemUtility.BlockTargetCoordinates(block), Is.Null, "Resume");
+            Assert.That(ItemUtility.RetrieveTargetCoordinates(block), Is.Null, "a flip, a drift and a dither");
+            Assert.That(ItemUtility.CarriesTarget(block), Is.True, "the step is still a go-to");
+        }
+
         [Test]
         public void A_resume_centers_where_the_blocks_own_go_to_points() {
             var rig = new Rig();
@@ -277,6 +293,71 @@ namespace OpenAstroAra.Test {
             }
 
             Assert.That(drift.ShouldTrigger(null, light), Is.False);
+        }
+
+        /// <summary>A Center After Drift on the plan itself, with the coordinates <paramref name="own"/>. The steps of
+        /// <paramref name="block"/> have run, and its first light solves one degree off M 31.</summary>
+        private static async Task<(bool Due, Coordinates? CenteredOn)> DriftOnThePlan(SequentialContainer block, InputCoordinates? own) {
+            var plan = new SequenceRootContainer { Name = "Night" };
+            plan.Add(block);
+            foreach (var step in block.Items) {
+                step.AttachNewParent(block);
+                step.Status = SequenceEntityStatus.FINISHED;
+            }
+            var light = new TakeExposure(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "LIGHT" };
+            block.Add(light);
+            var frames = 0L;
+            var feed = new Mock<IFrameSolveFeed>();
+            feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(At(M31Ra, M31Dec + 1).Coordinates);
+            feed.SetupGet(f => f.LatestLight).Returns(() => new SavedLight(Guid.NewGuid(), frames, DateTimeOffset.UtcNow));
+            Coordinates? centeredOn = null;
+            var centering = new Mock<ICenteringExecutor>();
+            centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback<Coordinates, IProgress<ApplicationStatus>, CancellationToken>((c, _, _) => centeredOn = c).ReturnsAsync(CenteringResult.Ok);
+            var drift = new CenterAfterDriftTrigger(feed.Object, centering.Object);
+            if (own is not null) {
+                drift.Coordinates = own;
+            }
+            plan.Add(drift);
+            plan.Status = SequenceEntityStatus.RUNNING;
+            block.Status = SequenceEntityStatus.RUNNING;
+            drift.SequenceBlockInitialize();
+            frames++;
+            drift.ShouldTrigger(light, light);
+            for (var i = 0; i < 500 && drift.SolveInFlight; i++) {
+                await Task.Delay(5);
+            }
+            var due = drift.ShouldTrigger(null, light);
+            if (due) {
+                await drift.Run(block, NoProgress, CancellationToken.None);
+            }
+            return (due, centeredOn);
+        }
+
+        [Test]
+        public async Task Center_after_drift_on_the_plan_centers_the_block_that_runs([Values] bool hasOldCoordinates) {
+            var (due, centeredOn) = await DriftOnThePlan(
+                Block("M31", At(M31Ra, M31Dec), GoTo("slew", null, inherited: true)), hasOldCoordinates ? At(HelixRa, HelixDec) : null);
+
+            Assert.That(due, Is.True, "one degree off");
+            Assert.That(centeredOn?.RA, Is.EqualTo(M31Ra).Within(1e-3));
+        }
+
+        [Test]
+        public async Task Center_after_drift_measures_nothing_after_a_move_to_no_target() {
+            var toThePanel = new SlewScopeToAltAz(new HeadlessProfileService(), Mock.Of<ITelescopeMediator>(m => m.GetInfo() == new TelescopeInfo()), Mock.Of<IGuiderRole>());
+
+            var (due, centeredOn) = await DriftOnThePlan(Set(toThePanel), At(HelixRa, HelixDec));
+
+            Assert.That((due, centeredOn), Is.EqualTo((false, (Coordinates?)null)));
+        }
+
+        [Test]
+        public async Task Center_after_drift_uses_its_own_coordinates_in_a_plan_that_moves_nothing() {
+            var (due, centeredOn) = await DriftOnThePlan(Set(), At(HelixRa, HelixDec));
+
+            Assert.That(due, Is.True);
+            Assert.That(centeredOn?.RA, Is.EqualTo(HelixRa).Within(1e-3));
         }
     }
 }

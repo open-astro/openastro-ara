@@ -232,6 +232,30 @@ void main() {
       expect(pos.decDeg, closeTo(-5.391, 1e-6));
     });
 
+    test('the last step before the exposure decides, also when it goes back to the target of the block', () {
+      final body = {
+        r'$type': dsoType,
+        'Target': {'InputCoordinates': inputCoordinatesFromDeg(83.822, -5.391)},
+        'Items': items([
+          {r'$type': slewType, 'Inherited': false, 'Coordinates': inputCoordinatesFromDeg(200.0, 50.0)},
+          {r'$type': slewType, 'Inherited': true, 'Coordinates': inputCoordinatesFromDeg(10.0, 20.0)},
+          {r'$type': takeExposureType, 'ExposureTime': 10.0},
+        ]),
+      };
+      expect(targetPositionForExposure(body, [2])!.raDeg, closeTo(83.822, 1e-6));
+    });
+
+    test('an Inherited slew outside any block goes to its own coordinates', () {
+      final body = {
+        r'$type': 'X.Seq',
+        'Items': items([
+          {r'$type': slewType, 'Inherited': true, 'Coordinates': inputCoordinatesFromDeg(200.0, 50.0)},
+          {r'$type': takeExposureType, 'ExposureTime': 10.0},
+        ]),
+      };
+      expect(targetPositionForExposure(body, [1])!.raDeg, closeTo(200, 1e-6));
+    });
+
     test('a non-inherited CenterAndRotate names the position like a slew', () {
       const centerType =
           'OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer';
