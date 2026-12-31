@@ -11,6 +11,7 @@ import '../state/settings/equipment_connection_state.dart'
 import '../state/settings/settings_nav.dart';
 import '../theme/ara_colors.dart';
 import '../util/friendly_error.dart';
+import '../util/rig_time.dart';
 import 'camera_turn_page.dart';
 import 'emergency_stop_button.dart';
 import 'equipment/manual_filter_wheel_body.dart' show manualSwapDetail;
@@ -287,6 +288,10 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
       ),
       RigPromptKind.planTargetGone => (
         l.planEditedTargetGone(p.target!),
+        const [],
+      ),
+      RigPromptKind.emergencyStopMissed => (
+        l.estopMissed(rigTimeText(l, p.at!)),
         const [],
       ),
       // Item L — its own banner says it (MountHomeConnectBanner).

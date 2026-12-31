@@ -1,0 +1,2 @@
+### Fixed (safety alarm)
+- **An old Emergency Stop does not ring as a new one** (#2467): when the app got its link back, an Emergency Stop from the time without a link rang the full-screen alarm, with no time on it. It is now a message with its time, which stays until you close it, in both looks and on a phone. An Emergency Stop that another device sends while the app is connected still rings. It now rings until you press Silence: before, weather that turned safe ended it, also when nobody had seen it.

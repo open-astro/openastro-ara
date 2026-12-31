@@ -3732,6 +3732,13 @@
   "@estopDomeShutterCloses": {
     "description": "Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes"
   },
+  "estopMissed": "Emergency Stop, {time}: pressed while this app had no link to the rig.",
+  "@estopMissed": {
+    "description": "Message after a reconnect: an Emergency Stop that this app missed. It is over, so no alarm rings. time is 24 h, with the day when it is not today",
+    "placeholders": {
+      "time": {"type": "String", "example": "02:14"}
+    }
+  },
   "estopSummary": "Emergency stop executed: {parts}.",
   "@estopSummary": {
     "description": "Emergency Stop result; parts is the comma-separated list of what each step did",

@@ -703,10 +703,13 @@ Ara assumes you're asleep while it works:
   looks, until you close it or a later stop works. **Send again** sends the stop once more.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
-  rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
-  **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing cannot silence it.
-  The alarm ends a move of the mount by hand. An Emergency Stop you press on this device raises no
-  alarm on it; other devices still get one. When you open the app, come back to it, or its link to
+  rings), loops an alarm tone at full volume until you silence it or, for the weather, conditions
+  clear. Press **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing
+  cannot silence it. The alarm ends a move of the mount by hand. An Emergency Stop you press on this
+  device raises no alarm on it; other devices still get one, and there it rings until somebody
+  presses **Silence**, also when the weather turns safe meanwhile. An Emergency Stop from the time
+  the app had no link to the rig does not ring when the link is back: the app shows a message with
+  its time, which stays until you close it. When you open the app, come back to it, or its link to
   the rig returns, the app asks the rig whether conditions are unsafe. If they are, the alarm shows
   with the reason and the time since when. It rings if a plan is on the rig or if the link was lost;
   if you open the app with no plan on the rig, it shows without the tone until a plan starts. If it is
