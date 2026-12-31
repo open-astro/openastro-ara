@@ -1037,6 +1037,7 @@ void main() {
         final both = await Future.wait([list(c).start(), list(c).start()]);
         expect(both.where((ok) => ok), hasLength(1));
         expect(rig.starts, hasLength(1));
+        expect(c.read(simpleMessagesProvider), hasLength(1), reason: 'the second tap says that the plan is busy');
       });
 
       test('a start before the site is loaded waits for it, and for dark', () async {
