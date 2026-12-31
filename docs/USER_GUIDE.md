@@ -338,9 +338,10 @@ A plan never goes on with the old filter in place of the one it asked for. This 
   A plan keeps a filter that the wheel does not have, also when you change something else in the plan. Correct
   that, then press **Resume**: Ara tries the change again. If nobody answers, the countdown to the shutdown
   runs as for each pause that needs you (section 7).
-- Ara looks for the filter by its name. When the wheel has no filter of that name, Ara uses the position that the plan
-  gives, if it gives one, and the status line names the filter that is really there. If that is the wrong filter,
-  choose the filter again in the step.
+- Ara looks for the filter by its name: the name that the wheel gives a slot, or the name that you gave it in
+  Settings when the wheel gives none. When no slot has that name, Ara uses the position that the plan gives, if it
+  gives one. The status line then names the filter that is really there, and you get one warning in each run. If that
+  is the wrong filter, choose the filter again in the step.
 - A step that you set to stop, or to skip its block, on an error does that instead of the pause.
 - A **Manual filter wheel** waits for you to change the filter, with no time limit. If you cancel that
   question, the plan pauses.

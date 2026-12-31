@@ -17,6 +17,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
+using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Connections;
@@ -690,6 +691,40 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Wheel.GetInstalledFilter(), Is.EqualTo("R"));
             Assert.That(night.Night.Said, Has.Some.EqualTo("Switching to the R filter: it is in the position that the plan gives for Ha"));
             night.Wheel.Dispose();
+        }
+
+        private sealed class Inbox : INotifierSink {
+            public System.Collections.Concurrent.ConcurrentQueue<string> Warnings { get; } = new();
+            public void Notify(bool isError, string? header, string message) => Warnings.Enqueue(message);
+        }
+
+        [Test]
+        public async Task A_filter_that_is_found_by_its_position_only_gives_one_lasting_notice_in_each_run() {
+            using var turn = await NotifierTurn.TakeAsync(); // Notifier.Use is process-global
+            var inbox = new Inbox();
+            Notifier.Use(inbox);
+            try {
+                for (var run = 1; run <= 2; run++) {
+                    short slot = 0;
+                    using var device = new FakeFilterWheelDevice { PositionScript = () => slot, OnSetPosition = p => slot = p };
+                    var night = await ConnectedNightAsync(device);
+                    await UntilAsync(() => night.Wheel.GetInstalledFilter() == "L", "the wheel's filters");
+                    var rounds = new SequentialContainer { Name = "rounds" };
+                    rounds.Add(new LoopCondition { Iterations = 2 });
+                    rounds.Add(night.Night.SwitchTo("SII", 1, inProfile: false));
+                    rounds.Add(night.Night.SwitchTo("L", 0, inProfile: false));
+                    rounds.Add(night.Night.SwitchTo("SII", 1, inProfile: false));
+                    night.Night.Root.Add(rounds);
+
+                    await night.Night.Start().WaitAsync(Soon);
+
+                    Assert.That(inbox.Warnings.Where(w => w.Contains("SII", StringComparison.Ordinal)), Is.EqualTo(Enumerable.Repeat(
+                        "The filter wheel has no filter with the name SII. The plan uses R, which is in the position that the plan gives for SII.", run)), $"run {run}");
+                    night.Wheel.Dispose();
+                }
+            } finally {
+                Notifier.Detach(inbox);
+            }
         }
 
         private static async Task<(Night Night, FilterWheelService Wheel)> ConnectedNightAsync(FakeFilterWheelDevice device) {

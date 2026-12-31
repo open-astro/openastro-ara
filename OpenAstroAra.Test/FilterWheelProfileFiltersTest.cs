@@ -120,22 +120,6 @@ namespace OpenAstroAra.Test {
             Assert.That(profile.ConvertAll(f => f.Name), Does.Not.Contain("Stale slot 7"));
         }
 
-        /// <summary>#2450 — slots: L, R, (unnamed), R. The profile names the unnamed one Ha, and still has R in slot 0 from another wheel.</summary>
-        [TestCase("R", (short)-1, (short)1)]
-        [TestCase("R", (short)0, (short)1)]
-        [TestCase("R", (short)3, (short)3)]
-        [TestCase("L", (short)2, (short)0)]
-        [TestCase("Ha", (short)-1, (short)2)]
-        [TestCase("OIII", (short)1, (short)1)]
-        [TestCase("", (short)3, (short)3)]
-        [TestCase("OIII", (short)-1, null)]
-        [TestCase("OIII", (short)4, null)]
-        public void PositionOf_finds_a_filter_by_its_name_and_then_by_its_position(string name, short position, short? expected) {
-            var slots = new List<FilterSlotDto> { new(0, "L", 0), new(1, "R", 0), new(2, "", 0), new(3, "R", 0) };
-            var profile = new List<FilterInfo> { new("R", 0, 0), new("Ha", 0, 2), new("Old", 0, 9) };
-            Assert.That(FilterWheelService.PositionOf(new FilterInfo(name, 0, position), FilterWheelService.NamesOf(slots, profile)), Is.EqualTo(expected));
-        }
-
         [Test]
         public void ResolveFilter_prefers_the_profile_entry_over_the_device_slot() {
             var profileFilter = new FilterInfo("Lum (custom)", 5, 0);

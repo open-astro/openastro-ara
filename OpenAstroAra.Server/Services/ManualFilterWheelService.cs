@@ -365,7 +365,7 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         if (!connected) {
             throw FilterWheelService.NoFilterChange(filter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
         }
-        if (FilterWheelService.PositionOf(filter, FilterWheelService.NamesOf(slots, profileFilters: null)) is not { } position) {
+        if (FilterWheelService.PositionOf(filter, slots) is not { } position) {
             throw FilterWheelService.NoSuchFilter(filter, slots.Count);
         }
         int target = position;

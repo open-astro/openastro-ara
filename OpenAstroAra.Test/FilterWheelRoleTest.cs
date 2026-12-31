@@ -21,6 +21,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -116,6 +117,65 @@ namespace OpenAstroAra.Test {
                 Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
                 Assert.That(ex.Message, Is.EqualTo("The filter did not change to position 2: the filter wheel is not connected."));
             }
+        }
+
+        /// <summary>A wheel of four slots that goes where it is told; the person's names for them are in the profile.</summary>
+        private static async Task<(FilterWheelService Wheel, InMemoryProfileStore Store)> ConnectNamedAsync(FakeFilterWheelDevice device, params string[] labels) {
+            short at = 0;
+            device.PositionScript = () => at;
+            device.OnSetPosition = p => at = p;
+            var store = new InMemoryProfileStore();
+            store.PutFilterWheelLabels(new FilterWheelLabelsDto(labels));
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("R", 0, 0)); // from another wheel
+            var wheel = new FilterWheelService(profileService: profile, profileStore: store) { DeviceFactory = _ => device, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            await wheel.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => wheel.GetInstalledFilter() == "L", "the wheel's own names");
+            return (wheel, store);
+        }
+
+        /// <summary>#2450 — the wheel says "L", "R ", nothing, "R"; the person named the third slot Ha.</summary>
+        [TestCase("R", (short)-1, 1)]
+        [TestCase("R", (short)0, 1)]
+        [TestCase("R", (short)3, 3)]
+        [TestCase("L", (short)2, 0)]
+        [TestCase("Ha", (short)-1, 2)]
+        [TestCase("Ha ", (short)0, 2)]
+        [TestCase("OIII", (short)1, 1)]
+        [TestCase("", (short)3, 3)]
+        [TestCase("OIII", (short)-1, null)]
+        [TestCase("OIII", (short)4, null)]
+        public async Task A_wheel_finds_a_filter_by_the_name_of_its_slot_and_else_by_the_position(string name, short position, int? expected) {
+            using var device = new FakeFilterWheelDevice { Names = ["L", "R ", "", "R"], FocusOffsets = [0, 0, 0, 0] };
+            var (wheel, _) = await ConnectNamedAsync(device, "L", "Red", "Ha", "R");
+            using var _wheel = wheel;
+
+            var change = wheel.ChangeFilter(new FilterInfo(name, 0, position));
+
+            if (expected is null) {
+                Assert.That((await Assert.ThrowsAsync<EquipmentRefusedException>(() => change))!.Cause, Is.EqualTo(EquipmentRefusalCause.NotSupported));
+            } else {
+                await change;
+                Assert.That(device.Position, Is.EqualTo(expected));
+                Assert.That(wheel.GetInstalledFilter(), Is.EqualTo(expected switch { 0 => "L", 2 => "Ha", _ => "R" }));
+            }
+        }
+
+        [Test]
+        public async Task A_name_that_the_person_gives_a_slot_while_the_wheel_is_connected_counts_at_once() {
+            using var device = new FakeFilterWheelDevice { Names = ["L", ""] };
+            var (wheel, store) = await ConnectNamedAsync(device, "L", "Ha");
+            using var _wheel = wheel;
+            await wheel.ChangeFilter(new FilterInfo("Ha", 0, -1));
+
+            store.PutFilterWheelLabels(new FilterWheelLabelsDto(["Lum", "OIII"]));
+
+            Assert.That(wheel.GetInstalledFilter(), Is.EqualTo("OIII"), "the frames of now");
+            Assert.That(string.Join(", ", (await wheel.GetAsync(CancellationToken.None))!.Slots.Select(s => s.Name)), Is.EqualTo("L, OIII"), "the wheel's own name stays");
+            await Assert.ThrowsAsync<EquipmentRefusedException>(() => wheel.ChangeFilter(new FilterInfo("Ha", 0, -1)));
+            await wheel.ChangeFilter(new FilterInfo("L", 0, -1));
+            await wheel.ChangeFilter(new FilterInfo("OIII", 0, -1));
+            Assert.That(device.Position, Is.EqualTo(1));
         }
 
         // The stand-in from before said that the filter was in place.

@@ -17,6 +17,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Utility;
@@ -151,9 +152,22 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             }
         }
 
-        private Task ChangeAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task ChangeAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
             progress?.Report(new ApplicationStatus { Status = $"Switching to the {AskedName} filter" }); // no longer that it waits
-            return filterWheel.ChangeFilter(Filter!, progress, token);
+            await filterWheel.ChangeFilter(Filter!, progress, token);
+            TellOfAnotherName();
+        }
+
+        /// <summary>The wheel has no filter with the plan's name and took the one in the plan's position. The names may only differ, or
+        /// the frames may go through the wrong filter: only the person knows, and the status line is gone in seconds.</summary>
+        private void TellOfAnotherName() {
+            if (string.IsNullOrWhiteSpace(Filter?.Name) || filterWheel.GetReading().Filter?.Name is not { Length: > 0 } name || name == Filter.Name.Trim()) {
+                return;
+            }
+            var notice = $"The filter wheel has no filter with the name {AskedName}. The plan uses {name}, which is in the position that the plan gives for {AskedName}.";
+            if (ItemUtility.GetPauseGate(Parent)?.IsNew(notice) ?? true) {
+                Notifier.ShowWarning(notice);
+            }
         }
 
         private Task<bool> LookAgainAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {

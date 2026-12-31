@@ -54,6 +54,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     // #1675 — the saved offsets as the store's Changed last reported them: the store's getter takes the lock
     // its writes hold across the disk write, so the status poll must not read it.
     private volatile IReadOnlyList<FilterFocusOffsetDto>? _savedOffsets;
+    private volatile IReadOnlyList<string>? _savedLabels; // #2450 — the names that the person gave the slots, kept the same way
     // Session state below is guarded by the lifecycle's gate, like the connection state.
     // #1667 — the slot the focuser is compensated for; kept across an unconfirmed change so its retry still moves.
     private int? _focusBaseline;
@@ -61,7 +62,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     // confirmed one the wheel can come back on another filter, and an autofocus there makes the old baseline wrong.
     private bool _focusOwed;
     private string? _focusBaselineWheel;
-    private IReadOnlyList<FilterSlotDto>? _slots; // configured names/offsets, read once on connect
+    private List<FilterSlotDto>? _wheelSlots; // the wheel's own names and offsets, read once on connect; Slots is what counts
     private FilterWheelStateDto _runtime = IdleRuntime;
     // Goes up when a change was sent and when one that waits for the wheel read its position. A runtime read that began
     // before the last of these may hold the old filter: it is dropped.
@@ -133,7 +134,16 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
 
     IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
 
-    private void OnProfileChanged(object? sender, EventArgs e) => _savedOffsets = _profileStore?.GetFilterFocusOffsets()?.Offsets;
+    // The store raises this with no lock held. A slot that has another name now has it in the profile's filter list too (the FITS header).
+    private void OnProfileChanged(object? sender, EventArgs e) {
+        _savedOffsets = _profileStore?.GetFilterFocusOffsets()?.Offsets;
+        var before = _savedLabels;
+        var labels = _profileStore?.GetFilterWheelLabels()?.Labels;
+        _savedLabels = labels;
+        if (labels is not null && before is not null && !labels.SequenceEqual(before) && Slots is { } slots) {
+            ImportProfileFilters(slots);
+        }
+    }
 
     public Task<FilterWheelDto?> GetAsync(CancellationToken ct) {
         FilterWheelDto dto;
@@ -148,11 +158,10 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
             var state = _lifecycle.State;
             var connected = state == EquipmentConnectionState.Connected;
             var runtime = connected ? _runtime : IdleRuntime;
-            var slots = (connected ? _slots : null) ?? Array.Empty<FilterSlotDto>();
+            var slots = (connected ? Slots : null) ?? [];
             dto = new FilterWheelDto(device.UniqueId, device.Name, state, runtime, slots, WaitingForDevice: _lifecycle.IsWaitingForDevice);
         }
-        // #1675 — re-applied on every read so a Save shows at once.
-        return Task.FromResult<FilterWheelDto?>(dto with { Slots = WithSavedOffsets(dto.Slots) });
+        return Task.FromResult<FilterWheelDto?>(dto);
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -174,7 +183,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private void ResetSessionLocked() {
         var neverDecided = TakePendingHomeNeverDecidedLocked();
         _homeGeneration++;
-        _slots = null;          // re-read for the new device
+        _wheelSlots = null;     // re-read for the new device
         _runtime = IdleRuntime; // don't serve a prior device's runtime
         if (!_focusOwed) {
             _focusBaseline = null;
@@ -214,16 +223,16 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         ArgumentNullException.ThrowIfNull(request);
         // Dispose -> range -> connected ordering, aligned with the other device services.
         IFilterWheelDevice? client;
-        IReadOnlyList<FilterSlotDto>? slots;
+        List<FilterSlotDto>? slots;
         lock (_gate) {
             client = _lifecycle.ConnectedDevice();
-            slots = _slots;
+            slots = Slots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
         // ASCOM addresses slots by a short; validate before the narrowing cast so an out-of-range
         // position fails loudly (with a 4xx) instead of silently wrapping (e.g. (short)32768 ==
         // -32768) and getting a 202 for a logically-invalid request. This also covers the window
-        // before _slots is loaded, where IsPositionOutOfRange defers to the device.
+        // before the slots are loaded, where IsPositionOutOfRange defers to the device.
         if (request.Position is < 0 or > short.MaxValue) {
             throw new ArgumentOutOfRangeException(nameof(request), request.Position,
                 "Position is out of range for an ASCOM FilterWheel (0..32767).");
@@ -392,7 +401,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         bool needSlots;
         int changes;
         lock (_gate) {
-            needSlots = _slots is null;
+            needSlots = _wheelSlots is null;
             changes = _positionChanges;
         }
         var runtime = ReadRuntime(client, out var readError);
@@ -405,7 +414,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         return new DeviceRead(readError,
             CommitLocked: () => {
                 if (slots is not null) {
-                    _slots = slots;
+                    _wheelSlots = slots;
                     adoptedSlots = true;
                 }
                 if (changes != _positionChanges) {
@@ -441,7 +450,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
                 if (adoptedSlots) {
                     // First slot read for this connection: import the device's filter list into the
                     // active profile (outside the lock — it walks an observable collection).
-                    ImportProfileFilters(slots!);
+                    ImportProfileFilters(WithProfile(slots!));
                     MirrorSlotLabels(slots!);
                 }
             });
@@ -481,16 +490,23 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         var slots = new List<FilterSlotDto>(names.Length);
         for (var i = 0; i < names.Length; i++) {
             var offset = i < (offsets?.Length ?? 0) ? offsets![i] : 0;
-            slots.Add(new FilterSlotDto(Position: i, Name: names[i] ?? string.Empty, FocusOffset: offset));
+            slots.Add(new FilterSlotDto(Position: i, Name: names[i]?.Trim() ?? string.Empty, FocusOffset: offset));
         }
-        return WithSavedOffsets(slots);
+        return slots;
     }
 
-    /// <summary>#1675 — each slot's effective offset: the one the offset calibration saved with the profile,
-    /// else the driver's.</summary>
-    private List<FilterSlotDto> WithSavedOffsets(IReadOnlyList<FilterSlotDto> slots) {
-        var saved = _savedOffsets;
-        return slots.Select(s => saved?.LastOrDefault(o => o.Position == s.Position) is { } o ? s with { FocusOffset = o.Offset } : s).ToList();
+    /// <summary>The slots of the connected wheel, null until it has told them. Put together on each read, so a Save counts at once.</summary>
+    private List<FilterSlotDto>? Slots => _wheelSlots is { } slots ? WithProfile(slots) : null;
+
+    /// <summary>#1675 — each slot's effective offset: the one the offset calibration saved with the profile, else the driver's.
+    /// #2450 — each slot's name: the wheel's own, else the one that the person gave it.</summary>
+    private List<FilterSlotDto> WithProfile(List<FilterSlotDto> slots) {
+        var offsets = _savedOffsets;
+        var labels = _savedLabels;
+        return slots.ConvertAll(s => s with {
+            FocusOffset = offsets?.LastOrDefault(o => o.Position == s.Position)?.Offset ?? s.FocusOffset,
+            Name = s.Name.Length > 0 ? s.Name : labels?.ElementAtOrDefault(s.Position)?.Trim() ?? string.Empty
+        });
     }
 
     private static OperationAcceptedDto Accepted(string operationType, string? idempotencyKey) =>

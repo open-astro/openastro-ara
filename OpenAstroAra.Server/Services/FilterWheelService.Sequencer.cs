@@ -84,7 +84,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             return _lifecycle.Live is null
                 ? new FilterWheelReading(Connected: false, Filter: null, _lifecycle.MayComeBack)
                 : new FilterWheelReading(Connected: true,
-                    _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, _slots, position) : null);
+                    _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, Slots, position) : null);
         }
     }
 
@@ -105,7 +105,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         IReadOnlyList<FilterSlotDto>? slots;
         lock (_gate) {
             client = _lifecycle.Live;
-            slots = _slots;
+            slots = Slots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
         if (client is not null) {
@@ -130,11 +130,10 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         if (slots is null) {
             throw NoFilterChange(filter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
         }
-        var names = NamesOf(slots, SnapshotProfileFilters());
-        if (PositionOf(filter, names) is not { } target) {
+        if (PositionOf(filter, slots) is not { } target) {
             throw NoSuchFilter(filter, slots.Count);
         }
-        if (names[target] is { Length: > 0 } name && name != filter.Name && !string.IsNullOrWhiteSpace(filter.Name)) {
+        if (slots[target].Name is { Length: > 0 } name && !string.IsNullOrWhiteSpace(filter.Name) && name != filter.Name.Trim()) {
             progress?.Report(new ApplicationStatus { Status = $"Switching to the {name} filter: it is in the position that the plan gives for {filter.Name}" });
         }
         lock (_gate) {
@@ -174,7 +173,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             from = _focusBaseline;
             _focusBaseline = target;
             _focusOwed = false;
-            slots = _slots;
+            slots = Slots;
         }
         var profile = SnapshotProfileFilters();
         await _focusOffset.MoveAsync(from is int f ? ResolveFilter(profile, slots, f) : null, ResolveFilter(profile, slots, target), ct)
@@ -195,7 +194,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
                 if (!_lifecycle.IsLive(client)) {
                     return null;
                 }
-                slots = _slots;
+                slots = Slots;
             }
             if (slots is not null) {
                 return slots;
@@ -206,7 +205,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             // Same liveness guard as inside the loop: a different wheel adopted in the final
             // 200 ms must not have its slot list validated against and then written to the
             // captured (now disposed) client.
-            return _lifecycle.IsLive(client) ? _slots : null;
+            return _lifecycle.IsLive(client) ? Slots : null;
         }
     }
 
@@ -328,18 +327,13 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     private OpenAstroAra.Core.Utility.ObserveAllCollection<FilterInfo>? ProfileFilters() =>
         _profileService?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;
 
-    /// <summary>#2450 — the name of each slot: the wheel's own, or the profile's for a slot that the wheel leaves unnamed. The
-    /// profile gets the wheel's names only a moment after the slots are known (the import), so it is not asked for the others.</summary>
-    internal static List<string> NamesOf(IReadOnlyList<FilterSlotDto> slots, IReadOnlyList<FilterInfo>? profileFilters) =>
-        slots.Select(s => !string.IsNullOrWhiteSpace(s.Name) ? s.Name : profileFilters?.FirstOrDefault(f => f.Position == s.Position)?.Name ?? string.Empty).ToList();
-
     /// <summary>#2450 — the position of the filter that a plan asks for: by its name, else the position that the plan gives. Null:
     /// the wheel has no such filter. Of two filters with the name, the one in the plan's position.</summary>
-    internal static short? PositionOf(FilterInfo asked, List<string> names) {
-        var inRange = asked.Position >= 0 && asked.Position < names.Count;
-        var named = string.IsNullOrWhiteSpace(asked.Name) ? -1 : names.IndexOf(asked.Name);
-        return named >= 0 && !(inRange && names[asked.Position] == asked.Name) ? (short)named
-            : inRange ? asked.Position : null;
+    internal static short? PositionOf(FilterInfo asked, IReadOnlyList<FilterSlotDto> slots) {
+        var given = asked.Position >= 0 && asked.Position < slots.Count ? slots[asked.Position] : null;
+        var name = asked.Name?.Trim();
+        var named = string.IsNullOrEmpty(name) || given?.Name == name ? null : slots.FirstOrDefault(s => s.Name == name);
+        return (short?)(named ?? given)?.Position;
     }
 
     // Resolves a wheel position to its FilterInfo: the active profile's entry wins (it carries the
