@@ -301,7 +301,7 @@ namespace OpenAstroAra.Test {
         /// <summary>A Center After Drift on the plan itself, with the coordinates <paramref name="own"/>. The steps of
         /// <paramref name="block"/> have run, and its first light solves one degree off M 31. <paramref name="then"/> runs before
         /// the next light.</summary>
-        private static async Task<(bool Due, Coordinates? CenteredOn)> DriftOnThePlan(SequentialContainer block, InputCoordinates? own, ISequenceItem? then = null) {
+        private static async Task<(bool Due, Coordinates? CenteredOn)> DriftOnThePlan(SequentialContainer block, InputCoordinates? own, SlewScopeToAltAz? then = null) {
             var plan = new SequenceRootContainer { Name = "Night" };
             plan.Add(block);
             foreach (var step in block.Items) {
