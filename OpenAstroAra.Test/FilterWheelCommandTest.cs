@@ -94,7 +94,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The wheel reads position 1 until a test scripts it, so slot 0 is a real change.
-        private static Task Run(FilterWheelService svc, CancellationToken ct = default) =>
+        private static Task<FilterInfo?> Run(FilterWheelService svc, CancellationToken ct = default) =>
             svc.ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
 
         [Test]

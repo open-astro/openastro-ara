@@ -57,13 +57,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void SyncProfileFilters_keeps_the_profile_name_for_an_unnamed_device_slot() {
+        public void SyncProfileFilters_takes_the_name_away_from_a_slot_that_has_none() {
             var named = new FilterInfo("Ha", 0, 0);
             var profile = new List<FilterInfo> { named };
             FilterWheelService.SyncProfileFilters(profile, new List<FilterSlotDto> {
-                new(Position: 0, Name: "  ", FocusOffset: 0),
+                new(Position: 0, Name: "", FocusOffset: 0),
             });
-            Assert.That(named.Name, Is.EqualTo("Ha"));
+            Assert.That(named.Name, Is.Empty);
         }
 
         [Test]

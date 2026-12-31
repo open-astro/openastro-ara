@@ -161,6 +161,37 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>#2450 — each name that a slot can have from the wheel and from the person, for a plan that asks for Ha by name and
+        /// position, by name, by position, and by neither. "asked": the slot is the filter asked for. "none": refused. Else the
+        /// wheel uses the slot and says that it is another one.</summary>
+        [TestCase("Ha", "Ha", "asked", "asked", "asked", "none")]
+        [TestCase("Ha", "Red", "asked", "asked", "asked", "none")]
+        [TestCase("Ha", "", "asked", "asked", "asked", "none")]
+        [TestCase("", "Ha", "asked", "asked", "asked", "none")]
+        [TestCase("Red", "Red", "other: Red", "none", "asked", "none")]
+        [TestCase("Red", "Ha", "other: Red", "none", "asked", "none")]
+        [TestCase("Red", "", "other: Red", "none", "asked", "none")]
+        [TestCase("", "Red", "other: Red", "none", "asked", "none")]
+        [TestCase("", "", "other: ", "none", "asked", "none")]
+        public async Task A_wheel_says_when_the_filter_that_it_uses_is_another_one(string own, string label, string both, string byName, string byPosition, string neither) {
+            using var device = new FakeFilterWheelDevice { Names = ["L", own] };
+            var (wheel, _) = await ConnectNamedAsync(device, "L", label);
+            using var _wheel = wheel;
+
+            async Task<string> Ask(string name, short position) {
+                await wheel.ChangeFilter(new FilterInfo("L", 0, 0));
+                try {
+                    var other = await wheel.ChangeFilter(new FilterInfo(name, 0, position));
+                    Assert.That((device.Position, wheel.GetInstalledFilter()), Is.EqualTo(((short)1, own.Length > 0 ? own : label)));
+                    return other is null ? "asked" : $"other: {other.Name}";
+                } catch (EquipmentRefusedException ex) when (ex.Cause == EquipmentRefusalCause.NotSupported) {
+                    return "none";
+                }
+            }
+
+            Assert.That((await Ask("Ha", 1), await Ask("Ha", -1), await Ask("", 1), await Ask("", -1)), Is.EqualTo((both, byName, byPosition, neither)));
+        }
+
         [Test]
         public async Task A_name_that_the_person_gives_a_slot_while_the_wheel_is_connected_counts_at_once() {
             using var device = new FakeFilterWheelDevice { Names = ["L", ""] };
@@ -176,6 +207,18 @@ namespace OpenAstroAra.Test {
             await wheel.ChangeFilter(new FilterInfo("L", 0, -1));
             await wheel.ChangeFilter(new FilterInfo("OIII", 0, -1));
             Assert.That(device.Position, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_name_that_the_person_erases_while_the_wheel_is_connected_is_gone_everywhere() {
+            using var device = new FakeFilterWheelDevice { Names = ["L", ""] };
+            var (wheel, store) = await ConnectNamedAsync(device, "L", "Ha");
+            using var _wheel = wheel;
+            await wheel.ChangeFilter(new FilterInfo("Ha", 0, -1));
+
+            store.PutFilterWheelLabels(new FilterWheelLabelsDto(["L", ""]));
+
+            Assert.That(wheel.GetInstalledFilter(), Is.Empty, "a plan that asks for Ha does not find it, so the wheel must not say Ha");
         }
 
         // The stand-in from before said that the filter was in place.

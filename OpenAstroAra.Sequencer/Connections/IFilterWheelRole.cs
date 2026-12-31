@@ -36,12 +36,13 @@ public interface IFilterWheelRole {
     /// stops, and then the wheel is not connected.</summary>
     FilterWheelReading GetReading();
 
-    /// <summary>Changes to the filter that the plan asks for and returns when it is in place. The wheel finds it among its own, by
-    /// its name or else by its position, and says in <paramref name="progress"/> when that one has another name. A
-    /// wheel changed by hand waits for the person, without a time limit.</summary>
+    /// <summary>Changes to the filter that the plan asks for and returns when it is in place. The wheel finds it among its own
+    /// (<see cref="AskedFilter"/>). A wheel changed by hand waits for the person, without a time limit.</summary>
+    /// <returns>Null: it is the filter that was asked for. Else the filter that is in now, with the name that the wheel has for it,
+    /// or an empty one: only its position is the one that was asked for.</returns>
     /// <exception cref="EquipmentRefusedException">The wheel is not connected, has no such filter, or does not say which filters
     /// it has: nothing was sent. Also not connected: the connection that the change went to is over, whether or not there is a new one.</exception>
     /// <exception cref="SequenceEntityFailedException">The wheel failed the change or did not confirm it.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
-    Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
+    Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
 }

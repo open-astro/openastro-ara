@@ -355,7 +355,7 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
     /// (<see cref="SequenceEntityFailedException"/>, §42.2) if the prompt is cancelled or replaced
     /// by a different filter, or the wheel is disconnected. Not connected / out of range is refused,
     /// as for the Alpaca wheel. Sequencer cancellation propagates.</summary>
-    public async Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
+    public async Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(filter);
         var slots = RefreshSlots();
         bool connected;
@@ -365,11 +365,11 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         if (!connected) {
             throw FilterWheelService.NoFilterChange(filter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
         }
-        if (FilterWheelService.PositionOf(filter, slots) is not { } position) {
+        if (AskedFilter.Find(FilterWheelService.FiltersOf(slots), filter) is not { } found) {
             throw FilterWheelService.NoSuchFilter(filter, slots.Count);
         }
-        int target = position;
-        var name = NameAt(slots, target);
+        int target = found.Position;
+        var name = found.Name;
         RequestSwap(slots, target, notifyAgain: true); // a run stands still until it is answered
         while (true) {
             Task changed;
@@ -379,7 +379,7 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
                         $"the manual filter wheel was disconnected while waiting for the {name} filter");
                 }
                 if (_current == target && _pending is null) {
-                    return;
+                    return AskedFilter.Other(found, filter);
                 }
                 if (_pending != target) {
                     throw new SequenceEntityFailedException(

@@ -534,7 +534,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     // The default when no filter wheel is handed in: the prototypes construct, and a run refuses.
     private sealed class NoFilterWheel : IFilterWheelRole {
         public FilterWheelReading GetReading() => default;
-        public Task ChangeFilter(OpenAstroAra.Core.Model.Equipment.FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+        public Task<OpenAstroAra.Core.Model.Equipment.FilterInfo?> ChangeFilter(OpenAstroAra.Core.Model.Equipment.FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
             throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "This sequencer was built without a filter wheel");
     }
 

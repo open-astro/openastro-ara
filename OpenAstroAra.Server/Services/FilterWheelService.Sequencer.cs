@@ -37,10 +37,11 @@ namespace OpenAstroAra.Server.Services;
 /// and the daemon's own <see cref="IFilterWheelPort"/>: one singleton backs the REST service and both, so a plan's
 /// <c>SwitchFilter</c> drives the live wheel.
 ///
-/// <c>SwitchFilter</c> resolves its target filter by name/position against
-/// <c>ActiveProfile.FilterWheelSettings.FilterWheelFilters</c>, so on the first slot read of each
-/// connection the service imports the device's filter list into the active profile (NINA's
-/// import-on-connect semantics): entries at positions the device still has are preserved (they may
+/// <c>SwitchFilter</c> passes on the filter that the plan asks for, and <see cref="ChangeFilter"/> finds it among the
+/// wheel's own slots. The active profile (<c>FilterWheelSettings.FilterWheelFilters</c>) holds what a slot does not: the
+/// autofocus settings, and the filters while no wheel is connected. So on the first slot read of each connection the
+/// service imports the device's filter list into it (NINA's import-on-connect semantics): entries at positions the
+/// device still has are preserved (they may
 /// carry user-edited autofocus settings), entries beyond the device's slot count are removed, and
 /// missing positions are added from the device's names/offsets. The instruction then reads
 /// <see cref="GetReading"/> (Validate → <c>Connected</c>) and calls <see cref="ChangeFilter"/>
@@ -99,7 +100,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     /// throws <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
     /// whatever filter is in. Genuine sequencer cancellation propagates.
     /// </summary>
-    public async Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
+    public async Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(filter);
         IFilterWheelDevice? client;
         IReadOnlyList<FilterSlotDto>? slots;
@@ -130,11 +131,14 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         if (slots is null) {
             throw NoFilterChange(filter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
         }
-        if (PositionOf(filter, slots) is not { } target) {
+        if (AskedFilter.Find(FiltersOf(slots), filter) is not { } found) {
             throw NoSuchFilter(filter, slots.Count);
         }
-        if (slots[target].Name is { Length: > 0 } name && !string.IsNullOrWhiteSpace(filter.Name) && name != filter.Name.Trim()) {
-            progress?.Report(new ApplicationStatus { Status = $"Switching to the {name} filter: it is in the position that the plan gives for {filter.Name}" });
+        var target = found.Position;
+        var other = AskedFilter.Other(found, filter);
+        if (other is not null) {
+            var what = other.Name.Length > 0 ? $"the {other.Name} filter: it is in" : $"position {target + 1}, which has no name: it is";
+            progress?.Report(new ApplicationStatus { Status = $"Switching to {what} the position that the plan gives for {filter.Name}" });
         }
         lock (_gate) {
             _focusOwed = true;
@@ -153,6 +157,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             throw;
         }
         await ApplyFocusOffsetAsync(target, token).ConfigureAwait(false); // before the run's next exposure
+        return other;
     }
 
     // Why a filter change did not go out; the hand-turned wheel says it the same way.
@@ -327,14 +332,9 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     private OpenAstroAra.Core.Utility.ObserveAllCollection<FilterInfo>? ProfileFilters() =>
         _profileService?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;
 
-    /// <summary>#2450 — the position of the filter that a plan asks for: by its name, else the position that the plan gives. Null:
-    /// the wheel has no such filter. Of two filters with the name, the one in the plan's position.</summary>
-    internal static short? PositionOf(FilterInfo asked, IReadOnlyList<FilterSlotDto> slots) {
-        var given = asked.Position >= 0 && asked.Position < slots.Count ? slots[asked.Position] : null;
-        var name = asked.Name?.Trim();
-        var named = string.IsNullOrEmpty(name) || given?.Name == name ? null : slots.FirstOrDefault(s => s.Name == name);
-        return (short?)(named ?? given)?.Position;
-    }
+    private static FilterInfo FilterOf(FilterSlotDto slot) => new(slot.Name, slot.FocusOffset, (short)slot.Position);
+
+    internal static List<FilterInfo> FiltersOf(IReadOnlyList<FilterSlotDto> slots) => slots.Select(FilterOf).ToList();
 
     // Resolves a wheel position to its FilterInfo: the active profile's entry wins (it carries the
     // user-edited autofocus settings SwitchFilter round-trips), then the device slot name, then null
@@ -348,8 +348,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             }
         }
         if (slots is not null && position >= 0 && position < slots.Count) {
-            var slot = slots[position];
-            return new FilterInfo(slot.Name, slot.FocusOffset, (short)slot.Position);
+            return FilterOf(slots[position]);
         }
         return null;
     }
@@ -398,8 +397,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     /// <summary>The slot labels for a device's slots, inside the labels endpoint's limits (1–32
     /// entries, 64 characters each); null when the wheel reported no slots. A slot the device leaves
-    /// unnamed keeps its <paramref name="current"/> label, as <see cref="SyncProfileFilters"/> keeps
-    /// the profile's filter name. Pure.</summary>
+    /// unnamed keeps its <paramref name="current"/> label. Pure.</summary>
     internal static List<string>? SlotLabels(List<FilterSlotDto> slots, IReadOnlyList<string>? current = null) {
         if (slots.Count == 0) {
             return null;
@@ -417,8 +415,9 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     // NINA import-on-connect semantics: the device is the truth for slot COUNT and for every slot's
     // NAME; entries the profile already has at a still-valid position keep everything else (they may
-    // carry user-edited autofocus exposure/binning/offsets). A slot the device leaves unnamed keeps
-    // the profile's name. Extracted (internal, static) for direct sim-free unit testing.
+    // carry user-edited autofocus exposure/binning/offsets). The slots come with the person's names
+    // (WithProfile), so a slot with no name has none here either: a plan would not find it by the old one.
+    // Extracted (internal, static) for direct sim-free unit testing.
     internal static void SyncProfileFilters(IList<FilterInfo> profileFilters, List<FilterSlotDto> slots) {
         for (var i = profileFilters.Count - 1; i >= 0; i--) {
             if (profileFilters[i].Position >= slots.Count || profileFilters[i].Position < 0) {
@@ -430,14 +429,14 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             foreach (var filter in profileFilters) {
                 if (filter.Position == slot.Position) {
                     known = true;
-                    if (!string.IsNullOrWhiteSpace(slot.Name) && filter.Name != slot.Name) {
+                    if (filter.Name != slot.Name) {
                         filter.Name = slot.Name;
                     }
                     break;
                 }
             }
             if (!known) {
-                profileFilters.Add(new FilterInfo(slot.Name, slot.FocusOffset, (short)slot.Position));
+                profileFilters.Add(FilterOf(slot));
             }
         }
     }

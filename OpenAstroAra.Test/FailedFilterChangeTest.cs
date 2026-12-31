@@ -91,7 +91,7 @@ namespace OpenAstroAra.Test {
                 }
             }
 
-            public Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
+            public Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
                 Changes++;
                 AtChange?.Invoke();
                 lock (_lock) {
@@ -103,7 +103,7 @@ namespace OpenAstroAra.Test {
                     throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, $"The filter did not change to {filter.Name}: no such filter.");
                 }
                 In = filter.Name;
-                return Task.CompletedTask;
+                return Task.FromResult<FilterInfo?>(null);
             }
         }
 
@@ -698,15 +698,16 @@ namespace OpenAstroAra.Test {
             public void Notify(bool isError, string? header, string message) => Warnings.Enqueue(message);
         }
 
-        [Test]
-        public async Task A_filter_that_is_found_by_its_position_only_gives_one_lasting_notice_in_each_run() {
+        [TestCase("R", "The plan uses R, which is in the position that the plan gives for SII.")]
+        [TestCase("", "The plan uses position 2, which has no name. It is the position that the plan gives for SII.")]
+        public async Task A_filter_that_is_found_by_its_position_only_gives_one_lasting_notice_in_each_run(string named, string uses) {
             using var turn = await NotifierTurn.TakeAsync(); // Notifier.Use is process-global
             var inbox = new Inbox();
             Notifier.Use(inbox);
             try {
                 for (var run = 1; run <= 2; run++) {
                     short slot = 0;
-                    using var device = new FakeFilterWheelDevice { PositionScript = () => slot, OnSetPosition = p => slot = p };
+                    using var device = new FakeFilterWheelDevice { Names = ["L", named], PositionScript = () => slot, OnSetPosition = p => slot = p };
                     var night = await ConnectedNightAsync(device);
                     await UntilAsync(() => night.Wheel.GetInstalledFilter() == "L", "the wheel's filters");
                     var rounds = new SequentialContainer { Name = "rounds" };
@@ -719,7 +720,9 @@ namespace OpenAstroAra.Test {
                     await night.Night.Start().WaitAsync(Soon);
 
                     Assert.That(inbox.Warnings.Where(w => w.Contains("SII", StringComparison.Ordinal)), Is.EqualTo(Enumerable.Repeat(
-                        "The filter wheel has no filter with the name SII. The plan uses R, which is in the position that the plan gives for SII.", run)), $"run {run}");
+                        $"The filter wheel has no filter with the name SII. {uses}", run)), $"run {run}");
+                    Assert.That(night.Night.Said, Has.Some.EqualTo(named.Length > 0 ? "Switching to the R filter: it is in the position that the plan gives for SII"
+                        : "Switching to position 2, which has no name: it is the position that the plan gives for SII"));
                     night.Wheel.Dispose();
                 }
             } finally {

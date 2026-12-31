@@ -668,7 +668,7 @@ namespace OpenAstroAra.Test {
                     Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<CancellationToken>()))
                 .Returns((OpenAstroAra.Core.Model.Equipment.FilterInfo f, IProgress<OpenAstroAra.Core.Model.ApplicationStatus>? _, CancellationToken _) => {
                     changedTo.Enqueue(f);
-                    return Task.CompletedTask;
+                    return Task.FromResult<OpenAstroAra.Core.Model.Equipment.FilterInfo?>(null);
                 });
             var id = Guid.NewGuid();
             var rig = new ExposureRig(profile, wheel.Object);
@@ -730,7 +730,7 @@ namespace OpenAstroAra.Test {
             wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
             wheel.Setup(w => w.ChangeFilter(Moq.It.Is<OpenAstroAra.Core.Model.Equipment.FilterInfo>(f => f.Name == "Ha"),
                     Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<CancellationToken>()))
-                .Returns(Task.FromException(new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "The wheel has no Ha.")));
+                .Returns(Task.FromException<OpenAstroAra.Core.Model.Equipment.FilterInfo?>(new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "The wheel has no Ha.")));
             var id = Guid.NewGuid();
             var rig = new ExposureRig(profile, wheel.Object);
             var (svc, store) = rig.Service(id, iterations: 1, after: root => {

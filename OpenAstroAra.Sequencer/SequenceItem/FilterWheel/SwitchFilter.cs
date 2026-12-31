@@ -89,16 +89,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
             }
         }
 
-        /// <summary>The profile's own filter for <see cref="Filter"/>, by its name or else by its position. Null: it has none now, also
+        /// <summary>The profile's own filter for <see cref="Filter"/> (<see cref="AskedFilter"/>). Null: it has none now, also
         /// while the wheel has not told its filters yet. Thus a change does not use it: the wheel finds the filter itself.</summary>
         public FilterInfo? ProfileFilter {
             get {
                 if (Filter is null) {
                     return null;
                 }
-                FilterInfo[] filters = [.. profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters];
-                return filters.FirstOrDefault(x => x.Name == Filter.Name)
-                    ?? (Filter.Position >= 0 ? filters.FirstOrDefault(x => x.Position == Filter.Position) : null);
+                return AskedFilter.Find([.. profileService.ActiveProfile.FilterWheelSettings.FilterWheelFilters], Filter);
             }
         }
 
@@ -154,17 +152,18 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
 
         private async Task ChangeAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
             progress?.Report(new ApplicationStatus { Status = $"Switching to the {AskedName} filter" }); // no longer that it waits
-            await filterWheel.ChangeFilter(Filter!, progress, token);
-            TellOfAnotherName();
+            if (await filterWheel.ChangeFilter(Filter!, progress, token) is { } other) {
+                TellOfAnotherFilter(other);
+            }
         }
 
-        /// <summary>The wheel has no filter with the plan's name and took the one in the plan's position. The names may only differ, or
-        /// the frames may go through the wrong filter: only the person knows, and the status line is gone in seconds.</summary>
-        private void TellOfAnotherName() {
-            if (string.IsNullOrWhiteSpace(Filter?.Name) || filterWheel.GetReading().Filter?.Name is not { Length: > 0 } name || name == Filter.Name.Trim()) {
-                return;
-            }
-            var notice = $"The filter wheel has no filter with the name {AskedName}. The plan uses {name}, which is in the position that the plan gives for {AskedName}.";
+        /// <summary>The names may only differ, or the frames may go through the wrong filter: only the person knows, and the status
+        /// line is gone in seconds.</summary>
+        private void TellOfAnotherFilter(FilterInfo other) {
+            var uses = string.IsNullOrWhiteSpace(other.Name)
+                ? $"position {other.Position + 1}, which has no name. It is the position that the plan gives for {AskedName}."
+                : $"{other.Name}, which is in the position that the plan gives for {AskedName}.";
+            var notice = $"The filter wheel has no filter with the name {AskedName}. The plan uses {uses}";
             if (ItemUtility.GetPauseGate(Parent)?.IsNew(notice) ?? true) {
                 Notifier.ShowWarning(notice);
             }

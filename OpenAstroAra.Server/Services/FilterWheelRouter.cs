@@ -108,7 +108,10 @@ public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelPort, I
 
     FilterInfo? IPlateSolveFilterWheel.SelectedFilter => Wheel.GetReading().Filter;
 
-    public Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+    public Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+        Wheel.ChangeFilter(filter, progress, token);
+
+    Task IPlateSolveFilterWheel.ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress, CancellationToken token) =>
         Wheel.ChangeFilter(filter, progress, token);
 
     // The two wheels are DI singletons the container disposes; only the switch lock is ours.

@@ -124,6 +124,7 @@ namespace OpenAstroAra.Test {
                             throw new InvalidOperationException("the wheel jammed");
                         }
                         CurrentSlot = f.Position;
+                        return null;
                     });
                 var focuser = new Mock<IFocuserService>();
                 focuser.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>

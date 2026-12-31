@@ -147,6 +147,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_wheel_changed_by_hand_says_too_when_the_filter_is_another_one() {
+            using var wheel = NewWheel();
+            await wheel.ConnectAsync(Manual(), null, CancellationToken.None);
+            await wheel.ReportInstalledAsync(0, CancellationToken.None);
+
+            Assert.That(await wheel.ChangeFilter(Filter("L", 0)), Is.Null);
+            Assert.That((await wheel.ChangeFilter(Filter("SII", 0)))?.Name, Is.EqualTo("L"));
+        }
+
+        [Test]
         public async Task A_sequencer_change_waits_for_the_user_then_returns_the_filter() {
             using var wheel = NewWheel();
             await wheel.ConnectAsync(Manual(), null, CancellationToken.None);
