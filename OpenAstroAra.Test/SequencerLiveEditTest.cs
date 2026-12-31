@@ -483,7 +483,9 @@ namespace OpenAstroAra.Test {
 
             public ExposureRig(OpenAstroAra.Profile.Interfaces.IProfileService? profile = null,
                     IFilterWheelRole? wheel = null) {
-                Factory = HeadlessSequencerFactory.WithDefaults(filterWheel: wheel, profileService: profile);
+                var connections = new Moq.Mock<IEquipmentConnections>();
+                connections.Setup(c => c.IsKnown(EquipmentRole.FilterWheel)).Returns(wheel is not null);
+                Factory = HeadlessSequencerFactory.WithDefaults(filterWheel: wheel, profileService: profile, equipmentConnections: connections.Object);
                 var camera = new Moq.Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
                 camera.Setup(c => c.GetReading()).Returns(() => new OpenAstroAra.Sequencer.Connections.CameraReading(CameraConnected));
                 var imaging = new Moq.Mock<OpenAstroAra.Sequencer.Connections.IImagingRole>();
@@ -713,6 +715,46 @@ namespace OpenAstroAra.Test {
             Assert.That(result.Outcome, Is.EqualTo(SequenceLiveEditOutcome.InvalidItem));
             Assert.That(result.Reason, Does.Contain("OIII isn't one of the filter wheel's filters"));
             Assert.That(store.ReplacedBody, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        /// <summary>#2450: the plan asks for a filter that the profile does not have. Neither a refused change of it nor a change of
+        /// something else may lose it: the step would be skipped, and the frames after it would go through the old filter.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task An_edit_keeps_the_filter_that_the_profile_does_not_have_and_the_plan_pauses_there(bool refused) {
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
+            var wheel = new Moq.Mock<IFilterWheelRole>();
+            wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
+            var id = Guid.NewGuid();
+            var rig = new ExposureRig(profile, wheel.Object);
+            var (svc, store) = rig.Service(id, iterations: 1, after: root => {
+                var sw = (OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter)rig.Factory.Items
+                    .OfType<OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter>().First().Clone();
+                sw.Filter = new OpenAstroAra.Core.Model.Equipment.FilterInfo("Ha", 0, -1);
+                root.Add(sw);
+            });
+            await PauseAfterFirstFrameAsync(svc, id, rig);
+
+            var change = refused
+                ? new SequenceRunFieldChangeDto(Path: [1], Target: "item", Index: null, Key: "Filter",
+                    Value: JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["_name"] = "OIII", ["_position"] = 7 }))
+                : ExposureField("ExposureTime", 180.0);
+            var result = await svc.SetRunFieldsAsync(id, Fields(change), null, CancellationToken.None);
+            Assert.That(result.Outcome, Is.EqualTo(refused ? SequenceLiveEditOutcome.InvalidItem : SequenceLiveEditOutcome.Applied), result.Reason);
+            if (refused) {
+                await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            } else {
+                await svc.StopAsync(id, null, CancellationToken.None);
+                await WaitForTerminalAsync(svc, id);
+                var saved = new RecordingSequenceStore(id, store.ReplacedBody!.Value);
+                svc = new SequencerService(new SequenceBodyDeserializer(rig.Factory), ws: null, sequencesResolver: () => saved, checkpoint: null);
+                await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            }
+
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
             await svc.StopAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }

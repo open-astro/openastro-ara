@@ -302,12 +302,11 @@ public sealed partial class SequencerService {
     }
 
     /// <summary>A filter sent by the client is a copy; the item must hold the profile's own filter
-    /// (offsets, autofocus settings, wheel position). Run Switch Filter's load-time match (by
-    /// name, then by position), the same thing that happens when a plan is opened. Null when
+    /// (offsets, autofocus settings, wheel position), as Switch Filter looks it up when it runs. Null when
     /// the wheel has no such filter.</summary>
     private static object? MatchToWheel(object target, PropertyInfo prop) {
         if (target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter switchFilter) {
-            switchFilter.OnDeserialized(default);
+            switchFilter.Filter = switchFilter.ProfileFilter;
         }
         return prop.GetValue(target);
     }

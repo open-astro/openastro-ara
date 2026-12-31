@@ -21,8 +21,8 @@ namespace OpenAstroAra.Sequencer.Connections;
 
 /// <summary>
 /// The wait of a plan for a device that was lost and may come back (#2437, #2450). The caller looks at its device, and asks
-/// here before each further look. One wait can go on over several calls of a step. When its time is over it
-/// stays over until the caller ends it. A cancel ends it, so the next one has its full time again.
+/// here before each further look. One wait can go on over several calls of a step. It
+/// goes on, and stays over when its time is over, until the caller ends it.
 /// </summary>
 public sealed class LostDeviceWait(TimeSpan timeout, TimeSpan poll) {
 
@@ -48,12 +48,7 @@ public sealed class LostDeviceWait(TimeSpan timeout, TimeSpan poll) {
         if (_waited.Elapsed >= timeout) {
             return false;
         }
-        try {
-            await Task.Delay(poll, token).ConfigureAwait(false);
-        } catch (OperationCanceledException) {
-            End();
-            throw;
-        }
+        await Task.Delay(poll, token).ConfigureAwait(false);
         return true;
     }
 

@@ -121,8 +121,10 @@ namespace OpenAstroAra.Test {
         // The stand-in from before said that the filter was in place.
         [Test]
         public async Task A_sequencer_built_without_a_filter_wheel_refuses_its_step() {
-            var step = HeadlessSequencerFactory.WithDefaults().GetItem<SwitchFilter>()!;
+            var profile = new HeadlessProfileService();
+            var step = HeadlessSequencerFactory.WithDefaults(profileService: profile).GetItem<SwitchFilter>()!;
             step.Filter = new FilterInfo("R", 0, 1);
+            profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(step.Filter);
 
             Assert.That(step.Validate(), Is.False);
             var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => step.Execute(new Progress<ApplicationStatus>(), CancellationToken.None));

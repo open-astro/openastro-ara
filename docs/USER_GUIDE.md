@@ -334,7 +334,8 @@ A plan never goes on with the old filter in place of the one it asked for. This 
 - When the filter wheel was lost (its USB cable, its power), the plan waits up to 2 minutes for it and then
   changes the filter. The status line says that it waits.
 - When the filter still does not change, the plan **pauses**. The status line says which filter did not change and
-  why, for example that the wheel did not come back, is disconnected, or has no filter of that name. Correct
+  why, for example that its connection was lost, that it is disconnected, or that it has no filter of that name.
+  A plan keeps a filter that the wheel does not have, also when you change something else in the plan. Correct
   that, then press **Resume**: Ara tries the change again. If nobody answers, the countdown to the shutdown
   runs as for each pause that needs you (section 7).
 - A step that you set to stop, or to skip its block, on an error does that instead of the pause.

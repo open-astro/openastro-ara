@@ -209,6 +209,41 @@ namespace OpenAstroAra.Test {
             Assert.That(_moves, Is.EqualTo(PlusSixty), "R minus Ha, not R minus the L it left before offsets were on");
         }
 
+        /// <summary>#2450 — a plan tries the change again after the wheel was lost during it. The wheel can stand on the new filter by
+        /// then, but the focuser still stands for the old one.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_change_that_is_tried_again_after_a_loss_moves_the_focuser_and_a_disconnect_by_the_person_forgets_the_old_filter(bool lost) {
+            var names = new[] { "L", "R" };
+            short slot = 0;
+            FakeFilterWheelDevice Plugged() => new() { PositionScript = () => slot, FocusOffsets = [100, 40] };
+            using var first = Plugged();
+            using var second = Plugged();
+            var next = first;
+            using var wheel = new FilterWheelService(focusOffset: Offsets()) { DeviceFactory = _ => next };
+            var device = new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false));
+            await wheel.ConnectAsync(device, null, CancellationToken.None);
+            await WaitForAsync(() => wheel.GetInstalledFilter() == names[0], "no filter");
+            first.OnSetPosition = to => {
+                slot = to; // it still turns, and then its cable is out
+                first.Answers = false;
+                first.ReadFails = true;
+                throw new InvalidOperationException("gone");
+            };
+            await Assert.ThatAsync(() => wheel.ChangeFilter(new FilterInfo(names[1], 0, 1)), Throws.InstanceOf<OpenAstroAra.Core.Model.SequenceEntityFailedException>());
+            Assert.That(wheel.GetReading().MayComeBack, Is.True, "precondition: lost");
+
+            if (!lost) {
+                await wheel.DisconnectAsync(null, CancellationToken.None);
+            }
+            next = second;
+            await wheel.ConnectAsync(device, null, CancellationToken.None);
+            await WaitForAsync(() => wheel.GetInstalledFilter() == names[1], "no filter after the loss");
+            await wheel.ChangeFilter(new FilterInfo(names[1], 0, 1));
+
+            Assert.That(_moves, Is.EqualTo(lost ? [-60] : Array.Empty<int>()));
+        }
+
         [Test]
         public async Task A_wheel_whose_previous_position_is_unknown_makes_no_move() {
             await using var wheel = new Wheel("-1", "[100,40,-20]", Offsets());

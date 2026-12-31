@@ -174,9 +174,32 @@ namespace OpenAstroAra.Test {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy());
             wheel.OnSetPosition = _ => { wheel.Answers = false; throw new InvalidOperationException("gone"); };
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
+            await Assert.ThrowsAsync<EquipmentRefusedException>(() => Run(svc));
             Assert.That(svc.GetReading(), Is.EqualTo(new FilterWheelReading(false, null, MayComeBack: true)));
             Assert.That(_faults.Faults.Select(f => f.Kind), Is.EqualTo(new[] { EquipmentFaultKind.OpError, EquipmentFaultKind.Disconnected }));
+        }
+
+        [Test]
+        public async Task A_change_whose_wheel_was_connected_again_before_it_failed_is_refused_as_not_connected() {
+            using var release = new ManualResetEventSlim();
+            using var wheel = new FakeFilterWheelDevice { OnSetPosition = _ => { release.Wait(TimeSpan.FromSeconds(10)); throw new InvalidOperationException("timed out"); } };
+            using var again = new FakeFilterWheelDevice();
+            var next = wheel;
+            using var svc = new FilterWheelService(faults: _faults) { DeviceFactory = _ => next, CommandPolicy = Policy(), RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            await svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => svc.GetReading().Filter is not null, "the wheel's filter");
+            next = again;
+            var refused = await Assert.ThrowsAsync<EquipmentRefusedException>(async () => {
+                var change = Run(svc);
+                wheel.Answers = false;
+                await FakeMountRig.WaitForAsync(() => svc.GetReading().MayComeBack, "the loss");
+                svc.TryRecover(Device);
+                await FakeMountRig.WaitForAsync(() => svc.GetReading().Filter is not null, "the wheel again");
+                release.Set();
+                await change;
+            });
+            Assert.That(refused!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
+            Assert.That(svc.GetReading().Connected, Is.True, "the new connection is not touched");
         }
 
         [TestCase(true)]
@@ -192,7 +215,7 @@ namespace OpenAstroAra.Test {
                 using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
                 await Assert.ThrowsAsync<TaskCanceledException>(() => Run(svc, stop.Token));
             } else {
-                await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
+                await Assert.ThrowsAsync<EquipmentRefusedException>(() => Run(svc));
             }
             Assert.That(began.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the wheel itself answers after 10 s");
             Assert.That(svc.GetReading().Connected, Is.EqualTo(cancel));
@@ -216,7 +239,7 @@ namespace OpenAstroAra.Test {
         public async Task A_disconnect_mid_wait_fails_the_change_with_no_fault() {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(async () => {
+            await Assert.ThrowsAsync<EquipmentRefusedException>(async () => {
                 var change = await ChangeUnderWayAsync(svc, wheel);
                 await svc.DisconnectAsync(null, CancellationToken.None);
                 await change;

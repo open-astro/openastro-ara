@@ -39,7 +39,7 @@ public interface IFilterWheelRole {
     /// <summary>Changes to a filter and returns when it is in place. A wheel changed by hand waits for the person, without a
     /// time limit.</summary>
     /// <exception cref="EquipmentRefusedException">The wheel is not connected, has no such filter, or does not say which filters
-    /// it has. Nothing was sent.</exception>
+    /// it has: nothing was sent. Also not connected: the connection that the change went to is over, whether or not there is a new one.</exception>
     /// <exception cref="SequenceEntityFailedException">The wheel failed the change or did not confirm it.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
     Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);

@@ -94,8 +94,8 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     /// until the device reports it (ASCOM reads <c>Position == -1</c> while rotating). An UNCONFIRMED change (jam / stalled write /
     /// dropped link) throws <see cref="SequenceEntityFailedException"/> so the instruction's §42.2
     /// retry/failure machinery engages — safe to retry, since re-issuing the same target against a
-    /// wheel that did reach it settles immediately. A change that cannot be sent throws
-    /// <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
+    /// wheel that did reach it settles immediately. A change that cannot be sent, or whose connection was lost,
+    /// throws <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
     /// whatever filter is in. Genuine sequencer cancellation propagates.
     /// </summary>
     public async Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
@@ -141,6 +141,9 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         } catch (SequenceEntityFailedException) {
             // #2450 — a wheel that dropped off a moment ago still reads as connected. The step waits only for one that is lost.
             await _lifecycle.TripIfSilentAsync(client, "stopped answering during a filter change", AnswerLimit, token).ConfigureAwait(false);
+            if (!_lifecycle.IsLive(client)) { // also when the wheel is connected again by now: this was not a jam
+                throw NoFilterChange(filter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
+            }
             throw;
         }
         await ApplyFocusOffsetAsync(target, token).ConfigureAwait(false); // before the run's next exposure

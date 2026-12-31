@@ -111,9 +111,12 @@ namespace OpenAstroAra.Test {
         /// <summary>Notes how often the plan asks it before the step that waits.</summary>
         private sealed class Asked : SequenceTrigger {
             public int BeforeTheChangeToHa { get; private set; }
+            /// <summary>Runs each time the plan asks before the change to Ha.</summary>
+            public Action? AtAsk { get; set; }
             public override bool ShouldTrigger(ISequenceItem? previousItem, ISequenceItem? nextItem) {
                 if (nextItem is SwitchFilter { Filter.Name: "Ha" }) {
                     BeforeTheChangeToHa++;
+                    AtAsk?.Invoke();
                 }
                 return false;
             }
@@ -178,6 +181,9 @@ namespace OpenAstroAra.Test {
             public SwitchFilter SwitchTo(string filter, short slot) {
                 var step = _factory.GetItem<SwitchFilter>();
                 step.Filter = new FilterInfo(filter, 0, slot);
+                if (slot >= 0) {
+                    Profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(step.Filter); // the profile has it, unless a test says no slot
+                }
                 step.LostWheel = Wait;
                 return step;
             }
@@ -241,6 +247,7 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Frames, Is.EqualTo(AllLights));
             Assert.That(night.Gate.Pauses, Is.Zero);
             Assert.That(night.Said.Count(SaysItWaits), Is.EqualTo(1));
+            Assert.That(wheel.Changes, Is.EqualTo(2), "no change is sent to a wheel that is away");
             Assert.That(night.Said.SkipWhile(s => !SaysItWaits(s)), Has.Some.EqualTo("Switching to the Ha filter"), "the line does not say any more that it waits");
             Assert.That(night.Trigger.BeforeTheChangeToHa, Is.GreaterThan(5), "a meridian flip that becomes due in the wait has its turn");
         }
@@ -254,7 +261,7 @@ namespace OpenAstroAra.Test {
             var run = night.Start();
             await night.PausedAsync(run);
             Assert.That(night.Frames, Is.EqualTo(LightsOfL));
-            Assert.That(night.Said[^1], Is.EqualTo("The filter did not change to Ha: the filter wheel was lost and did not come back — check its cable and its power. Press Resume to try again"));
+            Assert.That(night.Said[^1], Is.EqualTo("The filter did not change to Ha: the connection to the filter wheel was lost — check its cable and its power. Press Resume to try again"));
             Assert.That((step.Validate(), step.Issues.Count), Is.EqualTo((false, 1)), "the plan's checks still name the wheel");
 
             night.Gate.Resume(); // the wheel is still away: the same wait again
@@ -308,9 +315,7 @@ namespace OpenAstroAra.Test {
         public async Task A_wheel_without_the_filter_that_the_plan_names_pauses_the_plan() {
             var wheel = new FakeWheel();
             var night = NightWith(wheel);
-            var step = night.Add("Ha", -1); // by its name only, as the flats of a night are written
-            step.OnDeserialized(default);
-            Assert.That(step.Filter, Is.Null, "precondition: the profile has no Ha");
+            night.Add("Ha", -1); // by its name only, as the flats of a night are written
 
             var run = night.Start();
             await night.PausedAsync(run);
@@ -463,6 +468,30 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_pause_that_begins_while_the_triggers_are_asked_gives_the_wheel_its_full_time_again() {
+            var wheel = new FakeWheel();
+            var night = NightWith(wheel, afterL: () => wheel.Lose(), wait: new(TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(5)));
+            night.Add("Ha", 1);
+            night.Trigger.AtAsk = () => {
+                if (night.Said.Any(SaysItWaits)) {
+                    night.Trigger.AtAsk = null;
+                    night.Gate.RequestPause();
+                }
+            };
+            using var stop = new CancellationTokenSource();
+
+            var run = night.Start(stop.Token);
+            await UntilAsync(() => night.Gate.IsPauseRequested, "the pause");
+            await Task.Delay(500); // longer than the wait lasts
+            night.Gate.Resume();
+            await UntilAsync(() => night.Said.Count(SaysItWaits) == 2 || night.Gate.IsPauseRequested, "the second wait");
+
+            Assert.That(night.Gate.IsPauseRequested, Is.False);
+            await stop.CancelAsync();
+            await run.WaitAsync(Soon, CancellationToken.None);
+        }
+
+        [Test]
         public async Task A_Pause_ends_the_wait_and_Resume_gives_the_wheel_its_full_time_again() {
             var wheel = new FakeWheel();
             var night = NightWith(wheel, afterL: () => wheel.Lose(), wait: new(TimeSpan.FromMilliseconds(400), TimeSpan.FromSeconds(30)));
@@ -493,7 +522,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(night.Frames, Is.EqualTo(LightsOfL));
             Assert.That(night.Said.Count(SaysItWaits), Is.EqualTo(1));
-            Assert.That(night.Said[^1], Does.Contain("was lost and did not come back"));
+            Assert.That(night.Said[^1], Does.Contain("the connection to the filter wheel was lost"));
             wheel.ComeBack();
             night.Gate.Resume();
             await run.WaitAsync(Soon);
@@ -579,6 +608,41 @@ namespace OpenAstroAra.Test {
 
             Assert.That(night.Frames, Is.EqualTo(LightsOfL + ", R through R, R through R"));
             Assert.That(night.Gate.Pauses, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_wheel_that_was_lost_and_is_connected_again_before_the_old_change_fails_is_not_taken_for_a_jam() {
+            short slot = 0;
+            FakeFilterWheelDevice Plugged() => new() { PositionScript = () => slot, OnSetPosition = p => slot = p };
+            using var first = Plugged();
+            using var second = Plugged();
+            using var release = new ManualResetEventSlim();
+            var next = first;
+            using var wheel = new FilterWheelService { DeviceFactory = _ => next, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            var device = new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false);
+            await wheel.ConnectAsync(new ConnectRequestDto(device), null, CancellationToken.None);
+            await UntilAsync(() => wheel.GetInstalledFilter() == "L", "the wheel's filter");
+            var night = new Night(wheel, () => wheel.GetInstalledFilter() ?? "?") {
+                AfterL = () => first.OnSetPosition = _ => {
+                    first.Answers = false;
+                    release.Wait(Soon);
+                    throw new InvalidOperationException("timed out");
+                },
+            };
+            night.Add("L", 0);
+            night.Add("R", 1);
+
+            var run = night.Start();
+            await UntilAsync(() => wheel.GetReading().MayComeBack, "the loss");
+            next = second;
+            Assert.That(wheel.TryRecover(device), Is.True);
+            await UntilAsync(() => wheel.GetInstalledFilter() == "L", "the wheel again");
+            release.Set(); // the old change ends only now
+            await UntilAsync(() => night.Gate.IsPauseRequested || run.IsCompleted, "the end");
+
+            Assert.That(night.Gate.IsPauseRequested, Is.False, night.Said[^1]);
+            await run.WaitAsync(Soon);
+            Assert.That(night.Frames, Is.EqualTo(LightsOfL + ", R through R, R through R"));
         }
     }
 }
