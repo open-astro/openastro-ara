@@ -68,7 +68,7 @@ namespace OpenAstroAra.Test {
 
             public void ThrowIfMountHeld() { }
 
-            public Task SlewAsync(double raHours, double decDeg, CancellationToken ct) { Note($"slew {raHours} {decDeg}"); return Task.CompletedTask; }
+            public Task SlewAsync(double raHours, double decDeg, CancellationToken ct, CancellationToken takenOver) { Note($"slew {raHours} {decDeg}"); return Task.CompletedTask; }
 
             public Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct) {
                 Note("calibrate");

@@ -46,30 +46,29 @@ public sealed partial class TelescopeService {
             if (note.Outcome is MotionOutcome.NotTaken) {
                 return HeldSlewState.NotTaken;
             }
-            if (_motionUnanswered > note.Order) {
-                return HeldSlewState.Replaced; // perhaps: a stop could end the newer move
+            if (MayBeReplaced(note)) {
+                return HeldSlewState.Replaced;
             }
-            return NewerMove(note) switch {
-                NewerMotionState.Sent => HeldSlewState.Replaced,
-                NewerMotionState.Pending => HeldSlewState.Undecided, // the mount may yet refuse it
-                _ => note.Outcome is MotionOutcome.Taken ? HeldSlewState.HasTheMount : HeldSlewState.MayHaveTheMount,
-            };
+            if (NewerMove(note) is NewerMotionState.Pending) {
+                return HeldSlewState.Undecided; // the mount may yet refuse it
+            }
+            return note.Outcome is MotionOutcome.Taken ? HeldSlewState.HasTheMount : HeldSlewState.MayHaveTheMount;
         }
     }
 
     private sealed class HeldSlew(TelescopeService mount, PendingMotion note) : IHeldSlew {
         public HeldSlewState State => mount.StateOf(note);
 
-        private bool MayMoveTheMount => State is HeldSlewState.HasTheMount or HeldSlewState.MayHaveTheMount;
-
-        public async Task AbortAsync(string reason) {
+        public async Task AbortAsync(string reason, CancellationToken takenOver) {
+            bool IsToAbort() => State is HeldSlewState.HasTheMount or HeldSlewState.MayHaveTheMount
+                || (State is HeldSlewState.Undecided && takenOver.IsCancellationRequested);
             note.Withdrawn = true;
-            while (State is HeldSlewState.Undecided || MayMoveTheMount) {
-                if (MayMoveTheMount) {
+            while (State is HeldSlewState.Undecided || IsToAbort()) {
+                if (IsToAbort()) {
                     // Asked again in the step that counts the stop: a newer move may have come since. Once counted, it is Stopped.
-                    await mount.AbortSlewCoreAsync(mount.RequireConnectedClient(), reason, rethrow: true, onlyIf: () => MayMoveTheMount).ConfigureAwait(false);
+                    await mount.AbortSlewCoreAsync(mount.RequireConnectedClient(), reason, rethrow: true, onlyIf: IsToAbort).ConfigureAwait(false);
                 } else {
-                    await Task.Delay(HeldSlewPoll).ConfigureAwait(false);
+                    await Task.Delay(HeldSlewPoll, CancellationToken.None).ConfigureAwait(false);
                 }
             }
         }

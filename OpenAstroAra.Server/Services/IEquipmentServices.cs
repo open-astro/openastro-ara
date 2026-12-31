@@ -122,7 +122,9 @@ public interface IHeldSlew {
     /// <summary>Takes the GoTo back if it was not sent, and aborts its slew if it has the mount, or may have it. In every other
     /// state it sends nothing. While the state is <see cref="HeldSlewState.Undecided"/> it waits, with no limit of its own: a
     /// driver that answers a move only at its end holds it up that long. A Stop Mount ends the wait.</summary>
-    Task AbortAsync(string reason);
+    /// <param name="takenOver">Canceled once a stop ladder takes the mount, before or during the wait: the abort then goes out
+    /// at once, whoever's slew the mount makes. The ladder parks or stops the mount next.</param>
+    Task AbortAsync(string reason, CancellationToken takenOver);
 }
 
 /// <summary>The mount. #2066 — it is the daemon's <see cref="IMountMotionControl"/>: a routine that drives the motors itself

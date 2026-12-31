@@ -405,5 +405,129 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Mount.Fake.Aborts, Is.EqualTo(1));
             Assert.That(rig.StoppedBy, Is.EqualTo(OnceByStopMount));
         }
+
+        /// <summary>The first GoTo that turns tracking on waits right there, its checks done and its call not started.</summary>
+        private sealed class HeldGoTo : IDisposable {
+            private readonly ManualResetEventSlim _held = new();
+            private readonly ManualResetEventSlim _go = new();
+            private int _writes;
+
+            public HeldGoTo(StepRig rig) {
+                rig.Mount.Fake.TrackingOn = false;
+                rig.Mount.Fake.OnTrackingWrite = on => {
+                    if (on && Interlocked.Increment(ref _writes) == 1) {
+                        _held.Set();
+                        _go.Wait(TimeSpan.FromSeconds(20));
+                    }
+                };
+            }
+
+            public Task HeldAsync() => FakeMountRig.WaitForAsync(() => _held.IsSet, "the GoTo before its call");
+            public void Go() => _go.Set();
+            public void Dispose() { _go.Set(); _go.Dispose(); _held.Dispose(); }
+        }
+
+        // The order of two moves is that of their calls to the mount, not of the end of their checks.
+        [Test]
+        public async Task Stopping_the_step_lets_a_plans_slew_go_on_that_was_ready_first_and_sent_last() {
+            using var rig = await StepRig.MakeAsync();
+            using var plan = new HeldGoTo(rig);
+            _ = rig.GoToAsync(MoveAsker.Session);
+            await plan.HeldAsync();
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+            plan.Go();
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the plan's slew");
+
+            await rig.Step.StopAsync();
+
+            Assert.That(rig.Mount.Fake.Aborts, Is.Zero);
+            Assert.That(rig.StoppedBy, Is.Empty);
+        }
+
+        [Test]
+        public async Task Stopping_the_step_aborts_its_slew_that_was_ready_first_and_sent_last() {
+            using var rig = await StepRig.MakeAsync();
+            using var step = new HeldGoTo(rig);
+            await rig.StartAsync();
+            await step.HeldAsync();
+            _ = rig.GoToAsync(MoveAsker.Session);
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 1, "the plan's slew");
+            step.Go();
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the step's slew");
+
+            await rig.Step.StopAsync();
+
+            Assert.That(rig.Mount.Fake.Aborts, Is.EqualTo(1));
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByTheStep));
+        }
+
+        // The plan's GoTo read "on" and left it so: it needs the tracking that the step's GoTo turned on.
+        [Test]
+        public async Task A_goto_that_is_taken_back_leaves_tracking_on_for_the_plans_slew() {
+            using var rig = await StepRig.MakeAsync();
+            using var step = new HeldGoTo(rig);
+            await rig.StartAsync();
+            await step.HeldAsync();
+            _ = rig.GoToAsync(MoveAsker.Session);
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 1, "the plan's slew");
+
+            var stop = rig.Step.StopAsync();
+            await Task.Delay(200);
+            step.Go();
+            await stop.WaitAsync(TimeSpan.FromSeconds(20));
+            await Task.Delay(300); // a tracking write would come after the step's end
+
+            Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.Aborts, rig.Mount.Fake.TrackingOn), Is.EqualTo((1, 0, true)));
+        }
+
+        [Test]
+        public async Task A_goto_that_is_taken_back_before_it_turned_tracking_on_does_not_touch_it() {
+            using var rig = await StepRig.MakeAsync();
+            using var stopped = new ManualResetEventSlim();
+            using var held = new ManualResetEventSlim();
+            var writes = 0;
+            await rig.Mount.Service.MoveAxisAsync(0, 1.0, null, CancellationToken.None); // the direction pad: the GoTo ends it first
+            rig.Mount.Fake.TrackingOn = false;
+            rig.Mount.Fake.OnTrackingWrite = _ => Interlocked.Increment(ref writes);
+            rig.Mount.Fake.OnMoveAxis = (_, rate) => {
+                if (rate == 0) {
+                    held.Set();
+                    stopped.Wait(TimeSpan.FromSeconds(20));
+                }
+            };
+            await rig.StartAsync();
+            await FakeMountRig.WaitForAsync(() => held.IsSet, "the motor's stop");
+
+            var stop = rig.Step.StopAsync();
+            await Task.Delay(200);
+            stopped.Set();
+            await stop.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.That((rig.Mount.Fake.Slews, writes), Is.EqualTo((0, 0)));
+        }
+
+        // A park must not wait for a driver that holds the step's GoTo: the ladder takes the mount, whoever's slew it makes.
+        [Test]
+        public async Task A_ladder_does_not_wait_for_the_answer_to_the_steps_goto([Values] bool personStopsFirst) {
+            using var rig = await StepRig.MakeAsync();
+            using var answer = new ManualResetEventSlim();
+            rig.Mount.Fake.OnSlew = (_, _) => {
+                rig.Mount.Fake.IsSlewing = true;
+                answer.Wait(TimeSpan.FromSeconds(20));
+            };
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+            if (personStopsFirst) {
+                _ = rig.Step.StopAsync(); // it waits
+            }
+
+            var stops = await new RigOccupancy().RegisterGuidingStep(() => rig.Step)
+                .StopAsync(RigHolding.Mount, MountStopReasons.SafetyPark, TimeSpan.FromSeconds(5));
+
+            Assert.That((stops[0].Stopped, rig.Mount.Fake.Aborts), Is.EqualTo((true, 1)), "before the answer");
+            answer.Set();
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Aborts == 2, "the second stop, behind the GoTo that the first one may have missed");
+        }
     }
 }

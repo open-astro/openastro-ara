@@ -41,8 +41,8 @@ public interface IGuidingTuneRig {
     void ThrowIfMountHeld();
     /// <summary>A person's GoTo (the same path and refusals as the app's Go to), returning once the mount stopped. It aborts
     /// its own slew when it is cancelled or the mount does not arrive, and never another's: after a refusal, a stop or a newer
-    /// move the mount is not touched (#2503).</summary>
-    Task SlewAsync(double raHours, double decDeg, CancellationToken ct);
+    /// move the mount is not touched (#2503). <paramref name="takenOver"/>: <see cref="IHeldSlew.AbortAsync"/>.</summary>
+    Task SlewAsync(double raHours, double decDeg, CancellationToken ct, CancellationToken takenOver);
     /// <summary>Item L — the ADR 0022 <c>mount-position-unverified</c> refusal a person's GoTo would get now, or null when
     /// the mount's position may be trusted. Asked before the step starts, so the app can ask "Is the mount at Home?".</summary>
     Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) => Task.FromResult<RefusalException?>(null);
@@ -143,6 +143,7 @@ public sealed partial class GuidingTuneService : IDisposable {
     private string? _error;
     private bool _assistantThisRun;
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _takenOver; // a stop ladder takes the mount: as long as _cts
     private Task _run = Task.CompletedTask;
     private bool _disposed;
     private GuidingTuneAppliedDto? _applied; // guarded by _gate
@@ -288,27 +289,38 @@ public sealed partial class GuidingTuneService : IDisposable {
             }
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
+            _takenOver?.Dispose();
+            _takenOver = new CancellationTokenSource();
             _state = Moving;
             _error = null;
             _assistantThisRun = withAssistant;
             _checks = Array.Empty<GuidingTuneCheckDto>();
-            var token = _cts.Token;
-            _run = Task.Run(() => RunAsync(spot, withAssistant, token), CancellationToken.None);
+            var (token, takenOver) = (_cts.Token, _takenOver.Token);
+            _run = Task.Run(() => RunAsync(spot, withAssistant, token, takenOver), CancellationToken.None);
         }
         LogStarted(spot.DecDeg, spot.AltitudeDeg, withAssistant);
         return Snapshot();
     }
 
-    /// <summary>Stop the part that runs. The mount stays where it is.</summary>
-    public async Task StopAsync() {
+    /// <summary>Stop the part that runs. The mount stays where it is. It returns once the step has ended: during its move that may
+    /// wait for the mount's answer (<see cref="IHeldSlew.AbortAsync"/>).</summary>
+    public Task StopAsync() => EndRunAsync(takeOver: false);
+
+    /// <summary>#2503 — the stop of a ladder that takes the mount (a safety park, the shutdown): it does not wait for that answer.</summary>
+    public Task StopForTakeoverAsync() => EndRunAsync(takeOver: true);
+
+    private async Task EndRunAsync(bool takeOver) {
         Task run;
-        CancellationTokenSource? cts;
+        CancellationTokenSource? cts, takenOver;
         lock (_gate) {
             if (_state is not (Moving or Calibrating or Assistant or Checking)) {
                 return;
             }
-            cts = _cts;
+            (cts, takenOver) = (_cts, takeOver ? _takenOver : null);
             run = _run;
+        }
+        if (takenOver is not null) {
+            await takenOver.CancelAsync().ConfigureAwait(false);
         }
         if (cts is not null) {
             await cts.CancelAsync().ConfigureAwait(false);
@@ -389,11 +401,11 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The step's own boundary: any fault of the mount or the guider ends the step as failed with its reason, never the daemon.")]
-    private async Task RunAsync(GuidingTuneSpotDto spot, bool withAssistant, CancellationToken ct) {
+    private async Task RunAsync(GuidingTuneSpotDto spot, bool withAssistant, CancellationToken ct, CancellationToken takenOver) {
         var part = Moving;
         var checks = new List<GuidingTuneCheckDto>();
         try {
-            await _rig.SlewAsync(spot.RaHours, spot.DecDeg, ct).ConfigureAwait(false);
+            await _rig.SlewAsync(spot.RaHours, spot.DecDeg, ct, takenOver).ConfigureAwait(false);
             part = Set(Calibrating);
             await CheckGuideRateAsync(checks, ct).ConfigureAwait(false);
             await CheckBinningAsync(checks, ct).ConfigureAwait(false);
@@ -866,6 +878,8 @@ public sealed partial class GuidingTuneService : IDisposable {
             _cts?.Cancel();
             _cts?.Dispose();
             _cts = null;
+            _takenOver?.Dispose();
+            _takenOver = null;
         }
     }
 
@@ -946,13 +960,13 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     public void ThrowIfMountHeld() => _telescope.ThrowIfMountHeld(RigOccupancy.GuidingStep);
 
-    public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
+    public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct, CancellationToken takenOver) {
         // The step holds the mount in Rig Occupancy: its own hold must not refuse its own GoTo.
         var slew = await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
         try {
             await WaitForArrivalAsync(slew, ct).ConfigureAwait(false);
         } catch {
-            await AbortQuietlyAsync(slew).ConfigureAwait(false);
+            await AbortQuietlyAsync(slew, takenOver).ConfigureAwait(false);
             throw;
         }
     }
@@ -993,9 +1007,9 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best effort: a failed abort must not hide why the step ended.")]
-    private static async Task AbortQuietlyAsync(IHeldSlew slew) {
+    private static async Task AbortQuietlyAsync(IHeldSlew slew, CancellationToken takenOver) {
         try {
-            await slew.AbortAsync(MountStopReasons.GuidingStep).ConfigureAwait(false);
+            await slew.AbortAsync(MountStopReasons.GuidingStep, takenOver).ConfigureAwait(false);
         } catch (Exception ex) {
             OpenAstroAra.Core.Utility.Logger.Warning($"Guiding step: the slew to the tuning spot was not aborted: {ex.Message}");
         }

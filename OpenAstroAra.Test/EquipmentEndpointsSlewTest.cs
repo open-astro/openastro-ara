@@ -179,7 +179,7 @@ namespace OpenAstroAra.Test {
 
             using var guider = Guider();
             using var cts = new CancellationTokenSource();
-            var move = new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, cts.Token);
+            var move = new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, cts.Token, CancellationToken.None);
             Assert.That(move.IsFaulted, Is.False, move.Exception?.Message);
             await rig.SlewedAsync();
             await cts.CancelAsync(); // the wait for the mount to settle is not under test
@@ -194,7 +194,7 @@ namespace OpenAstroAra.Test {
                 fake.OnAbort = () => { Thread.Sleep(abortTakesMs); fake.IsSlewing = false; };
             });
             using var guider = Guider();
-            var move = new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, CancellationToken.None);
+            var move = new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, CancellationToken.None, CancellationToken.None);
             await rig.SlewedAsync();
             await rig.Service.AbortSlewAsync(CancellationToken.None);
             await Assert.ThatAsync(() => move.WaitAsync(TimeSpan.FromSeconds(20)), Throws.InstanceOf<MountStoppedException>());
@@ -205,7 +205,7 @@ namespace OpenAstroAra.Test {
             using var rig = await FakeMountRig.ConnectAsync(occupancy: HeldBy.Mount(RigOccupancy.GuidingStep).Register("centering", RigHolding.Mount, () => true));
             using var guider = Guider();
             var refused = await Assert.ThrowsAsync<MountHeldException>(() =>
-                new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, CancellationToken.None));
+                new GuidingTuneRig(guider, Mock.Of<IGuiderLiveService>(), rig.Service, new InMemoryProfileStore()).SlewAsync(5.5, -12.25, CancellationToken.None, CancellationToken.None));
             Assert.That(refused!.Message, Does.Contain("centering is running"));
             await Task.Delay(100);
             Assert.That(rig.Fake.Slews, Is.Zero);

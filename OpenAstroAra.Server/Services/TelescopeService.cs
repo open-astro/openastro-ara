@@ -1095,7 +1095,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public long From { get; set; } = from;
         /// <summary>The mount the command's call is on its way to (from <see cref="SendMotion"/> on); null until then.</summary>
         public MountStops? OnTheWireTo { get; set; }
-        /// <summary>#1185 — its place among the calls, by when each one started; 0 before that.</summary>
+        /// <summary>#1185 — its place among the calls, by when each one started. From the end of its checks up to its call it has
+        /// a place for the time being (#2503: another one may overtake it there); 0 before that.</summary>
         public long Order { get; set; }
         /// <summary>#2503 — what the mount made of it.</summary>
         public MotionOutcome Outcome { get; set; }
@@ -1237,6 +1238,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             SendDueStops(stops);
             WaitForReAbort(stops);
         }
+        if (note.Withdrawn) {
+            NoteMotionFailed(token);
+            return false;
+        }
         var trackingTurnedOn = false;
         if (tracks) {
             if (!TryEnableTrackingUnlessAborted(client, asked, out trackingTurnedOn)) {
@@ -1245,15 +1250,24 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             WaitForReAbort(stops);
         }
-        if (AbortedSince(asked) || UserLeft(client) || note.Withdrawn) {
+        var userLeft = UserLeft(client);
+        bool stopped, dropped;
+        lock (_abortReasonsGate) { // #2503 — in one step: a stop is counted before this place among the calls is given, or sees it
+            stopped = AbortedSince(asked) || userLeft;
+            dropped = stopped || note.Withdrawn;
+            if (!dropped) {
+                stops.MoveSent = true;
+                note.Order = ++_motionOrder;
+            }
+        }
+        if (dropped) {
             NoteMotionFailed(token);
-            if (tracks) {
+            if (stopped) {
                 TurnTrackingOffAgain(client, trackingTurnedOn);
+            } else {
+                TurnTrackingOffAgainUnlessNeeded(note, client, stops, trackingTurnedOn);
             }
             return false;
-        }
-        lock (_abortReasonsGate) {
-            stops.MoveSent = true;
         }
         try {
             send();
@@ -1354,6 +1368,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         stops.AcceptedMotionFrom >= epoch ? NewerMotionState.Sent
         : _pendingMotions.Values.Any(note => note.OnTheWireTo == stops && !note.MayBeIgnored && note.From >= epoch) ? NewerMotionState.Pending
         : NewerMotionState.None;
+
+    // Under _abortReasonsGate. The mount took a command after this one, or may have: that one got no answer.
+    private bool MayBeReplaced(PendingMotion note) => _motionUnanswered > note.Order || NewerMove(note) == NewerMotionState.Sent;
 
     // Under _abortReasonsGate. By the order of the calls: whether another command has come after this one.
     private NewerMotionState NewerMove(PendingMotion note) =>
@@ -2214,6 +2231,24 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             return false;
         }
         return true;
+    }
+
+    /// <summary>#2503 — the same for a command that was taken back (<paramref name="note"/>, settled already), but not under another
+    /// move: one that is on the wire, or has reached the mount since, counts on the tracking that this one turned on. A move that comes now waits, as for a
+    /// stop, and then turns tracking on itself.</summary>
+    private void TurnTrackingOffAgainUnlessNeeded(PendingMotion note, ITelescopeDevice client, MountStops stops, bool trackingTurnedOn) {
+        TaskCompletionSource written;
+        lock (_abortReasonsGate) {
+            if (MayBeReplaced(note) || _pendingMotions.Values.Any(other => other.Order > 0)) {
+                return;
+            }
+            written = ReAbortOnItsWayLocked(stops);
+        }
+        try {
+            TurnTrackingOffAgain(client, trackingTurnedOn);
+        } finally {
+            written.TrySetResult();
+        }
     }
 
     private void TurnTrackingOffAgain(ITelescopeDevice client, bool trackingTurnedOn) {
