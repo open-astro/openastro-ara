@@ -706,7 +706,13 @@ Ara assumes you're asleep while it works:
   rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
   **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing cannot silence it.
   The alarm ends a move of the mount by hand. An Emergency Stop you press on this device raises no
-  alarm on it; other devices still get one. Pick the tone and
+  alarm on it; other devices still get one. When you open the app, come back to it, or its link to
+  the rig returns, the app asks the rig whether conditions are unsafe. If they are, the alarm shows
+  with the reason and the time since when. It rings if a plan is on the rig or if the link was lost;
+  if you open the app with no plan on the rig, it shows without the tone until a plan starts. If it is
+  safe again, the alarm ends. If the rig cannot tell, an alarm that rings goes on; it cannot tell
+  while a wind, humidity or dew point sensor of your station fails, and the alarm then names the
+  sensor. An alarm you silenced stays silent until conditions turn unsafe anew. Pick the tone and
   delay under **Settings → Notifications**; the master switch is the "Sound alert"
   toggle there.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every

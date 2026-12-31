@@ -387,11 +387,9 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
       _endSound();
       return;
     }
-    final safety = ref.read(safetyAlarmProvider);
     _ring(
       _delayOver &&
-          !safety.pending &&
-          !safety.ringing &&
+          !ref.read(safetyAlarmProvider).sounds &&
           // Not loaded from the rig yet: ring, as the safety alarm does.
           ref.read(notificationsSettingsProvider).value?.soundAlert != false,
     );

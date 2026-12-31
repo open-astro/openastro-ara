@@ -378,6 +378,11 @@ public interface ISwitchService {
 
 public interface IObservingConditionsService {
     Task<ObservingConditionsDto?> GetAsync(CancellationToken ct);
+
+    /// <summary>The station said at the last read that it does not have this sensor (its Alpaca name). False for one that
+    /// fails, and before the first read: GetAsync gives no number for those either.</summary>
+    bool Lacks(string sensor);
+
     Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct);
 

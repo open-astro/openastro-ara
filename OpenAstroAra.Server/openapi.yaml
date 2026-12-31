@@ -22,6 +22,19 @@ paths:
       responses:
         '200':
           description: OK
+  /api/v1/safety/verdict:
+    get:
+      tags:
+        - Safety
+      summary: 'What the safety monitor and the weather limits said at the last poll (every 10 s): safe, unsafe with the reasons and the time since when, notwatched when neither watches, or unknown. It only reports and starts no reaction.'
+      operationId: GetSafetyVerdict
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SafetyVerdictDto'
   /readyz:
     get:
       tags:
@@ -18068,6 +18081,30 @@ components:
         meridian_use_side_of_pier:
           type: boolean
           default: true
+    SafetyVerdictDto:
+      required:
+        - state
+        - reasons
+        - since
+      type: object
+      properties:
+        state:
+          $ref: '#/components/schemas/SafetyVerdictState'
+        reasons:
+          type: array
+          items:
+            type: string
+        since:
+          type:
+            - 'null'
+            - string
+          format: date-time
+    SafetyVerdictState:
+      enum:
+        - unknown
+        - safe
+        - unsafe
+        - notwatched
     SavedTargetDto:
       required:
         - name
@@ -20746,6 +20783,7 @@ components:
           format: int32
 tags:
   - name: OpenAstroAra.Server
+  - name: Safety
   - name: Health
   - name: Equipment
   - name: Autofocus
