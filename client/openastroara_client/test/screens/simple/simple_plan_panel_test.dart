@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'dart:convert';
+import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
+import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/verify_position_result.dart';
@@ -427,6 +429,8 @@ Future<ProviderContainer> _pump(
   // Aligned tonight, so a start asks no polar alignment question.
   SetupStepState polar = SetupStepState.done,
   Locale? locale,
+  // False: the rig has not given its site.
+  bool siteKnown = true,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -443,6 +447,10 @@ Future<ProviderContainer> _pump(
     ],
   );
   addTearDown(container.dispose);
+  if (siteKnown && container.read(siteSettingsProvider).value == null) {
+    container.read(siteSettingsProvider.notifier).state =
+        const LoadedSection(value: TestSiteSettings(), source: SectionSource.rig);
+  }
   // A phone held upright, tall enough for the sheet, tracker and shutter
   // stacked in one column.
   tester.view.physicalSize = const Size(390, 3200);
@@ -2141,7 +2149,7 @@ void main() {
             overrides: [
               ...overrides,
               simpleRunProvider.overrideWithBuild(
-                  (ref, _) => SimpleRun(sequenceId: 'seq-1', startAt: kept, targets: const [
+                  (ref, _) => SimpleRun(sequenceId: 'seq-1', start: SimpleStartHour(onRig: kept), targets: const [
                         SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 60, frameCount: 10)]),
                       ])),
             ]);
@@ -2340,6 +2348,40 @@ void main() {
         expect(seq.calls.where((call) => call.startsWith('create ')), hasLength(1));
         expect(seq.calls.last, 'start seq-1');
         expect(waits(seq), waitsUntil(dark));
+      });
+
+      testWidgets('with the site not in, a start is refused, and Now then starts', (tester) async {
+        final seq = _Seq();
+        final rig = FakeSectionRig({'site': rigDefaults['site']})..failGet.add('site');
+        final c = await _pump(
+            tester,
+            seq,
+            Builder(builder: (context) => Column(children: [
+                  const SimpleRunShutter(),
+                  Consumer(builder: (context, ref, _) => Text('hint: ${simplePlanHint(context, ref)}')),
+                  Expanded(child: SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {})),
+                ])),
+            siteKnown: false,
+            overrides: [
+              profileApiProvider.overrideWithValue(rig.api()),
+              clockProvider.overrideWithValue(() => nowUtc.toLocal()),
+            ]);
+        const unknown = 'Not known yet when it gets dark. Pick Now or a time in Plan.';
+        expect(find.text('hint: $unknown'), findsOneWidget);
+        expect(find.text('Starts now'), findsNothing);
+        await tap(tester, 'simple-run-queue');
+        await tap(tester, 'simple-shutter');
+        expect(seq.calls.where((call) => call.startsWith('start ')), isEmpty);
+        expect(c.read(simpleMessagesProvider).single.title, unknown);
+
+        SimpleSegment segment(String name) => tester.widget(find.byKey(Key('simple-run-start-$name')));
+        expect([segment('now').selected, segment('time').selected], [false, false]);
+        await tap(tester, 'simple-run-start-now');
+        expect(segment('now').selected, isTrue);
+        expect(find.text('hint: Tap the shutter to start the plan'), findsOneWidget);
+        await tap(tester, 'simple-shutter');
+        expect(seq.calls.last, 'start seq-1');
+        expect(waits(seq), isEmpty);
       });
 
       testWidgets('an hour that has passed starts now', (tester) async {

@@ -27,6 +27,7 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/simple_start_state.dart';
 import 'package:openastroara/state/sky_atlas/custom_targets_state.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
@@ -366,8 +367,13 @@ ProviderContainer _device(
         phd2FromRig(),
       ],
       clockProvider.overrideWithValue(() => rig.now),
-      if (site != null) siteSettingsProvider.overrideWith(() => _SiteAt(site)),
-      if (profile != null) profileApiProvider.overrideWithValue(profile),
+      // A [profile] says itself whether the site can be read.
+      if (profile == null)
+        siteSettingsProvider.overrideWith(
+          () => _SiteAt(site ?? const TestSiteSettings()),
+        )
+      else
+        profileApiProvider.overrideWithValue(profile),
       customTargetsProvider.overrideWith(() => _Recent(recent)),
       bundledCatalogProvider.overrideWith(
         (ref) async => const [
@@ -853,10 +859,10 @@ void main() {
       rig.runs['other'] = SequenceRunState.running;
       list(phone).pickStart(nine);
       expect(await list(phone).start(), isFalse);
-      expect((phone.read(simpleRunProvider).startPick, phone.read(simpleRunProvider).startAt), (null, nine));
+      expect((phone.read(simpleRunProvider).start.pick, phone.read(simpleRunProvider).startAt), (null, nine));
       rig.runs.remove('other');
       expect(await list(phone).start(), isTrue);
-      expect(phone.read(simpleRunProvider).startPick, isNull);
+      expect(phone.read(simpleRunProvider).start.pick, isNull);
       expect(phone.read(simpleRunProvider).startAt, nine);
     });
 
@@ -894,7 +900,7 @@ void main() {
           rig.now = DateTime(2026, 12, day, hour, minute).toUtc();
       DateTime darkOf(int day) =>
           darkStart(site, DateTime(2026, 12, day, 12).toUtc())!.toLocal();
-      DateTime? shown(ProviderContainer c) => c.read(simpleStartHourProvider);
+      DateTime? shown(ProviderContainer c) => c.read(simpleStartHourProvider(false)).at;
       String hm(DateTime t) => '${t.hour}:${t.minute}';
 
       for (final (name, hour, pick) in [
@@ -923,7 +929,7 @@ void main() {
         rig.runs['seq-1'] = SequenceRunState.running;
         rig.began['seq-1'] = rig.now;
         final run = await _open(tablet);
-        expect((run.started, run.startPick), (true, null));
+        expect((run.started, run.start.pick), (true, null));
       });
 
       test('a failed start does not count an hour as written', () async {
@@ -996,6 +1002,41 @@ void main() {
         rig.runs.remove('other');
         expect(await list(phone).start(), isTrue);
         expect(waits(), ['20:45', '21:0']);
+      });
+
+      test('calibration frames whose start was refused do not wait for dark', () async {
+        at(16, 12);
+        rig.names['other'] = 'M31 night';
+        rig.runs['other'] = SequenceRunState.running;
+        await list(phone).runCalibration(calibrationBlock());
+        expect(phone.read(simpleRunProvider).started, isFalse);
+        rig.runs.remove('other');
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      test('calibration frames left alone in a list do not wait for dark, but do for a picked hour', () async {
+        at(16, 12);
+        await _queue(phone, _m31, _oiii);
+        await list(phone).addCalibration(calibrationBlock());
+        expect(waits(), contains(hm(darkOf(16))), reason: 'put there for the target');
+        expect(await list(phone).remove(0), isTrue);
+        expect(shown(phone), isNull);
+        list(phone).pickStart(nine);
+        expect(shown(phone), nine);
+        list(phone).pickStart(null);
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      test('a second tap while Start loads the site starts nothing more', () async {
+        final profile = FakeSectionRig({'site': rigDefaults['site']});
+        final c = _device(rig, profile: profile.api());
+        await _queue(c, _m31, _oiii);
+        c.invalidate(siteSettingsProvider);
+        final both = await Future.wait([list(c).start(), list(c).start()]);
+        expect(both.where((ok) => ok), hasLength(1));
+        expect(rig.starts, hasLength(1));
       });
 
       test('a start before the site is loaded waits for it, and for dark', () async {

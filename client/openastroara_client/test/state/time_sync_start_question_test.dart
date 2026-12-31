@@ -65,7 +65,7 @@ class _Queued extends SimpleRunNotifier {
   @override
   SimpleRun build() => SimpleRun(
     sequenceId: 'seq-1',
-    startPick: (at: null, made: DateTime.now()), // needs no site for dark
+    start: const SimpleStartHour().picked(null, DateTime.now()), // needs no site for dark
   );
 }
 

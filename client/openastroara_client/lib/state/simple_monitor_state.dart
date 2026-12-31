@@ -30,6 +30,7 @@ import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
 import 'simple_plan_frame_state.dart';
 import 'simple_run_state.dart';
+import 'simple_start_state.dart';
 import 'sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import 'stats/guiding_rms_state.dart';
 import 'ws/ws_providers.dart';

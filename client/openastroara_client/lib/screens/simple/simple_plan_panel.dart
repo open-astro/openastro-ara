@@ -26,11 +26,13 @@ import '../../state/app_locale_state.dart';
 import '../../state/app_shell_state.dart';
 import '../../state/simple_mode_state.dart';
 import '../../state/simple_run_state.dart';
+import '../../state/simple_start_state.dart';
 import '../../state/plate_solve/plate_solve_api_state.dart';
 import '../../util/coord_parse.dart' show looksLikeCoordinates;
 import '../../util/friendly_error.dart';
 import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 export '../../state/simple_run_state.dart';
+export '../../state/simple_start_state.dart';
 import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/settings_nav.dart';
@@ -752,7 +754,7 @@ final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
   final run = ref.watch(simpleRunProvider);
   final first = run.targets.firstOrNull;
   final now = ref.watch(clockProvider)();
-  final hour = ref.watch(simpleStartHourProvider);
+  final hour = ref.watch(simpleStartHourProvider(false)).at;
   if (first == null || !first.waiting(hour ?? now)) return false;
   final left = first.rise!.difference(now);
   const look = Duration(seconds: 10);
@@ -774,9 +776,10 @@ String? simplePlanHint(BuildContext context, WidgetRef ref) {
   final info = ref.watch(sequenceRunStateProvider).value;
   final words = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan
       ? null
-      : switch (ref.watch(simpleStartHourProvider)) {
-          final at? => l10n.planTapShutterAt(_hhmm(at)),
-          null => l10n.planTapShutter,
+      : switch (ref.watch(simpleStartHourProvider(false))) {
+          SimpleStartsAt(:final at) => l10n.planTapShutterAt(_hhmm(at)),
+          SimpleStartsNow() => l10n.planTapShutter,
+          SimpleDarkNotKnown() => l10n.planDarkNotKnown,
         };
   final waits = ref.watch(simplePlanWaitsForRiseProvider);
   if (run.busy) return null;
@@ -844,7 +847,7 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     // queued below the horizon waits for the rise.
     final waits = ref.watch(simplePlanWaitsForRiseProvider);
     final waiting = phase == SimpleRunPhase.ready && waits;
-    final hour = ref.watch(simpleStartHourProvider);
+    final starts = ref.watch(simpleStartHourProvider(false));
     final idle = (phase == SimpleRunPhase.none && !_pickable()) || waiting;
     // Greyed out once a pause-now is on its way; a pause after the frame
     // can still be stepped up to now (#2172).
@@ -869,10 +872,11 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
           _hhmm(run.targets.first.rise!.toLocal()),
         ),
         _ when idle => context.l10n.planPickTargetFirst,
-        SimpleRunPhase.ready || SimpleRunPhase.none when hour != null =>
-          context.l10n.planStartAt(_hhmm(hour)),
-        SimpleRunPhase.ready ||
-        SimpleRunPhase.none => context.l10n.planStartImaging,
+        SimpleRunPhase.ready || SimpleRunPhase.none => switch (starts) {
+          SimpleStartsAt(:final at) => context.l10n.planStartAt(_hhmm(at)),
+          SimpleStartsNow() => context.l10n.planStartImaging,
+          SimpleDarkNotKnown() => context.l10n.planDarkNotKnown,
+        },
         SimpleRunPhase.imaging when flipWait => context.l10n.planPauseAfterFlip,
         // #2172 — the shutter pauses now; "Pause after this frame" is the
         // button under the plan.
@@ -1331,7 +1335,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     final now = ref.watch(clockProvider)();
     final dark = ref.watch(simpleDarkStartProvider);
     final canSchedule = ref.watch(simpleScheduleAllowedProvider);
-    final startAt = ref.watch(simpleStartHourProvider);
+    final startsWhen = ref.watch(simpleStartHourProvider(sel != null));
+    final startAt = startsWhen.at;
+    final darkNotKnown = startsWhen is SimpleDarkNotKnown;
     final pickStart = ref.read(simpleRunProvider.notifier).pickStart;
     final queueOff =
         sel == null || typing != null || sel.neverRises || run.busy;
@@ -1702,7 +1708,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 // Down is 5 minutes later, as the wheel's next row.
                 // Read again: two presses can come within one frame.
                 onStep: (int d) {
-                  final from = ref.read(simpleStartHourProvider) ?? startAt;
+                  final from = ref.read(simpleStartHourProvider(sel != null)).at ?? startAt;
                   pickStart(
                     simpleNextAt(
                       from.add(Duration(minutes: 5 * d)),
@@ -1737,7 +1743,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             'time',
           ),
       ],
-      selected: startAt == null
+      selected: darkNotKnown
+          ? null
+          : startAt == null
           ? 0
           : startAt == dark
           ? 1
@@ -1757,7 +1765,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         else if (editing == null && !imaging) ...[
           if (canSchedule || startAt != null) startChoice,
           Text(
-            startAt == null
+            darkNotKnown
+                ? context.l10n.planDarkNotKnown
+                : startAt == null
                 ? context.l10n.planStartsNow
                 : startAt == dark
                 ? context.l10n.planStartsAtDark(_hhmm(startAt))
@@ -2131,7 +2141,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         ),
       );
       final length = simpleRunShort(seconds);
-      final starts = inPreflight || imaging
+      final starts = inPreflight || imaging || darkNotKnown
           ? length
           : startAt == null
           ? l10n.planFootNow(length)

@@ -6,9 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/screens/simple/simple_calibration.dart';
 import 'package:openastroara/screens/simple/simple_focus_panel.dart';
+import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/state/focus/bahtinov_focus_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_routine_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
@@ -199,6 +202,17 @@ final _ways = <(String, String, _Pick, String, String)>[
     'Toque no obturador para iniciar o plano',
   ),
   (
+    'Plan while the site is not in',
+    'plan',
+    (app, rig, _) {
+      app.read(planetariumSelectionProvider.notifier).set(_m42);
+      rig.answers.remove('/api/v1/profile/site');
+      app.read(siteSettingsProvider.notifier).state = const LoadedSection();
+    },
+    'Not known yet when it gets dark. Pick Now or a time in Plan.',
+    'Ainda não se sabe quando escurece. Escolha Agora ou um horário no Plano.',
+  ),
+  (
     'Plan with an hour picked',
     'plan',
     (app, _, _) {
@@ -262,6 +276,32 @@ void main() {
         expect(_says(tester), en, reason: _at(size));
         await closeLook(tester, shell);
       }
+    });
+  }
+
+  for (final size in [_upright, _side]) {
+    testWidgets('at ${_at(size)} with the site not in, the sheet picks no start and says so, and Now can be tapped', (tester) async {
+      final rig = _rig()..answers.remove('/api/v1/profile/site');
+      final shell = await _show(tester, size: size, rig: rig);
+      shell.read(planetariumSelectionProvider.notifier).set(_m42);
+      await _mode(tester, 'plan');
+      expect(_says(tester), 'Not known yet when it gets dark. Pick Now or a time in Plan.');
+      await tester.tap(_key('simple-settings'));
+      await settle(tester);
+      expect(find.text('Starts now'), findsNothing);
+      if (size == _side) {
+        await tester.tap(_key('simple-run-starts-open'));
+        await settle(tester);
+      }
+      SimpleSegment segment(String name) => tester.widget(_key('simple-run-start-$name'));
+      expect([segment('now').selected, segment('time').selected], [false, false]);
+      await tester.ensureVisible(_key('simple-run-start-now'));
+      await settle(tester);
+      await tester.tap(_key('simple-run-start-now').hitTestable());
+      await settle(tester);
+      expect(segment('now').selected, isTrue);
+      expect(shell.read(simpleRunProvider).start.pick, (at: null, made: _night));
+      await closeLook(tester, shell);
     });
   }
 

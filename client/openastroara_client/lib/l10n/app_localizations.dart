@@ -3876,6 +3876,12 @@ abstract class AppLocalizations {
   /// **'Tap the shutter. The plan waits until {time}, then starts'**
   String planTapShutterAt(String time);
 
+  /// The plan would start at dark, but the rig has not given its site. In the middle of the screen in place of planTapShutter, on the Plan sheet in place of planStartsNow, on the shutter for a screen reader, and as the error of a start. Now is planStartNowShort
+  ///
+  /// In en, this message translates to:
+  /// **'Not known yet when it gets dark. Pick Now or a time in Plan.'**
+  String get planDarkNotKnown;
+
   /// Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself
   ///
   /// In en, this message translates to:

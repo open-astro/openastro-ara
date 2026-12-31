@@ -2225,6 +2225,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get planDarkNotKnown =>
+      'Not known yet when it gets dark. Pick Now or a time in Plan.';
+
+  @override
   String planWaitsForRise(String time) {
     return 'The target rises at $time. You can start the plan then.';
   }

@@ -2225,6 +2225,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get planDarkNotKnown =>
+      'Not known yet when it gets dark. Pick Now or a time in Plan.';
+
+  @override
   String planWaitsForRise(String time) {
     return 'The target rises at $time. You can start the plan then.';
   }
@@ -17470,6 +17474,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String planTapShutterAt(String time) {
     return 'Toque no obturador. O plano espera até $time e então começa';
   }
+
+  @override
+  String get planDarkNotKnown =>
+      'Ainda não se sabe quando escurece. Escolha Agora ou um horário no Plano.';
 
   @override
   String planWaitsForRise(String time) {

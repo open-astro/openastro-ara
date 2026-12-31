@@ -7809,7 +7809,7 @@ void main() {
   testWidgets('a scheduled plan waiting on the rig: the pill says when it starts', (tester) async {
     final at = DateTime.now().add(const Duration(hours: 2));
     await _pump(tester, const Size(1024, 768),
-        plan: SimpleRun(sequenceId: 'seq-1', started: true, startAt: at, targets: const [
+        plan: SimpleRun(sequenceId: 'seq-1', started: true, start: SimpleStartHour(onRig: at), targets: const [
           SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
         ]),
         runState: const SequenceRunStateInfo(
@@ -7823,7 +7823,7 @@ void main() {
 
   testWidgets('a queue that keeps its hour but was not started: no pill promises a start (#2501)', (tester) async {
     await _pump(tester, const Size(1024, 768),
-        plan: SimpleRun(sequenceId: 'seq-1', startAt: DateTime.now().add(const Duration(hours: 2)), targets: const [
+        plan: SimpleRun(sequenceId: 'seq-1', start: SimpleStartHour(onRig: DateTime.now().add(const Duration(hours: 2))), targets: const [
           SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
         ]),
         runState: const SequenceRunStateInfo(
@@ -7838,7 +7838,7 @@ void main() {
     await _pump(tester, const Size(1024, 768),
         plan: SimpleRun(
             sequenceId: 'seq-1',
-            startAt: DateTime.now().add(const Duration(hours: 2)),
+            start: SimpleStartHour(onRig: DateTime.now().add(const Duration(hours: 2))),
             targets: const [
               SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
             ]),
