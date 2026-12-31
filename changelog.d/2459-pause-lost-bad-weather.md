@@ -1,0 +1,2 @@
+### Fixed (sequencer)
+- **Your Pause holds through bad weather** (#2459): when you paused a plan and the sky turned unsafe before the frame in progress had ended, Ara counted the pause as its own. When it was safe again, Ara unparked the mount and the plan went on by itself. It now stays paused until you press **Resume**, for **Pause after this frame** and for a plain **Pause**. The same holds when Ara pauses the plan for a lost device while that frame still runs.

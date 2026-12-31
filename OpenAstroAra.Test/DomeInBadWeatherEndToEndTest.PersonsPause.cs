@@ -76,5 +76,38 @@ namespace OpenAstroAra.Test {
             await CompletedAsync();
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
         }
+
+        // #2459 — the person asked for the pause first: the weather only joins it.
+        [Test]
+        public async Task A_run_the_person_paused_whose_frame_still_runs_is_not_brought_back_by_good_weather([Values] bool afterFrame) {
+            await StartAsync(withFrame: true, withDome: false);
+            await sequencer.PauseAsync(id, afterFrame, null, CancellationToken.None);
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Running), "the step in hand still runs");
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            Assert.That(sequencer.RunsPausedForTheWeather(), Is.Empty, "the weather has no run to bring back");
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+
+            await rig.WeatherAsync(safe: true);
+            await StaysPausedAsync("the person asked for the pause");
+
+            await ResumeAsync();
+            await CompletedAsync();
+        }
+
+        // The mark goes with the person's Resume: the next bad weather pauses the run as Ara's again.
+        [Test]
+        public async Task A_run_the_person_paused_and_resumed_is_brought_back_after_the_next_bad_weather() {
+            await StartAsync(withFrame: true, withDome: false);
+            await sequencer.PauseAsync(id, afterFrame: true, null, CancellationToken.None);
+            await ResumeAsync();
+
+            await ItIsUnsafeAndTheMountIsParkedAsync();
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
     }
 }

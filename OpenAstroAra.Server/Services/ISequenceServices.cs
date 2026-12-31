@@ -185,7 +185,7 @@ public interface ISequencerService {
     /// among its own ids and so resumes them when conditions clear, instead of leaving them parked behind
     /// a pause whose own release can never come (the star-lost watch waits for guide steps that a parked,
     /// stopped guider will never send). Every call also adopts runs already paused with that flag. A
-    /// user's pause and a PausedAwaitingUser debt are never adopted.
+    /// user's pause, also one whose frame still runs, and a PausedAwaitingUser debt are never adopted.
     /// </summary>
     Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(bool adoptable, CancellationToken ct);
 
