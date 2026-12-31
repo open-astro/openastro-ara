@@ -248,7 +248,7 @@ void main() {
     final c = container.read(safetyAlarmProvider.notifier);
     c.playerFactory = () => player;
     // Trigger IMMEDIATELY — before the async prefs read can have resolved.
-    c.trigger('launch race');
+    c.trigger(SafetyAlarmCause.weather, 'launch race');
     await settle();
 
     expect(player.played, ['audio/alarm_chime.wav'],
@@ -476,8 +476,8 @@ void main() {
     final c = container.read(safetyAlarmProvider.notifier);
     emit('safety.unsafe');
     await settle();
-    c.trigger('again');
-    c.trigger('and again');
+    c.trigger(SafetyAlarmCause.weather, 'again');
+    c.trigger(SafetyAlarmCause.weather, 'and again');
     await settle();
 
     expect(player.played, hasLength(1), reason: 'one alarm per episode');

@@ -4052,11 +4052,11 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Endpoint(s) or area:** the new read `GET /api/v1/safety/verdict` (`SafetyVerdictDto`), and the payload of the event `safety.unsafe`.
 
 **Decision:** the read gives the verdict of the last safety poll (every 10 s), over the safety monitor and the weather limits together. It only reports. The poll alone starts a reaction.
-- `state` is `unsafe`, `safe`, `notwatched` or `unknown`. `unsafe` is the verdict that the safety reaction acts on, so a source that is lost while it said "unsafe" counts.
+- `state` is `unsafe`, `safe`, `notwatched` or `unknown`. `unsafe` is the verdict that the safety reaction acts on, so a source that is lost while it said "unsafe" counts. It stays `unsafe`, with the same `since`, while a reaction still runs, also when the sources read safe meanwhile: the reaction holds `safety.safe` back until it ends, and sends no second `safety.unsafe`. The read never runs ahead of the events.
 - `safe` needs every source that watches to read safe. This is stricter than the reaction, which takes one safe source when the other gives no reading. After a restart a station that is not back yet would end an alarm that it had started.
-- `notwatched` means that the person took the sources away: disconnected or removed them, or switched the weather limits off. A source that is remembered and not connected since the restart is `unknown`, and so is one that does not answer.
+- `notwatched` means that the person took the sources away: disconnected or removed them, or switched the weather limits off. A station also does not watch when it is connected, was read once without a fault and never gave a number that the limits need, such as a sky meter: the reaction takes it the same way. A station that gave such a number and then stops is `unknown`; the reaction then goes by the monitor alone, and it holds "unsafe" for a sensor that was over its limit. A source that is remembered and not connected since the restart is `unknown`, and so is one that does not answer.
 - `reasons` are the words of the event. A lost source adds that it gives no reading now.
-- `since` is the time of the change to unsafe. It stays over a lost reading, and a new change to unsafe has a new one. The event carries the same value, so a client knows the spell it silenced. After a restart of the daemon the time is that of its first unsafe poll.
+- `since` is the time of the change to unsafe. It stays over a lost reading, and a new change to unsafe has a new one. The event carries the same value, so a client knows the spell it silenced, and which of two is the newer. After a restart of the daemon the time is that of its first unsafe poll.
 
 **Reasoning:** the app heard of unsafe conditions only by the events. An app that was closed, or offline for longer than the replay, showed no alarm on an unsafe rig, and one that missed `safety.safe` rang on.
 

@@ -153,11 +153,15 @@ class SafetyAlarmState {
   /// On the screen, ringing or about to.
   bool get showing => pending || ringing;
 
+  /// Ringing or about to: no other sound beside it.
+  bool get sounds => ringing || (pending && !quiet);
+
   SafetyAlarmState copyWith({
     bool? pending,
     bool? quiet,
     bool? ringing,
     String? reason,
+    DateTime? Function()? since,
     int? delaySec,
     String? tone,
   }) => SafetyAlarmState(
@@ -165,7 +169,7 @@ class SafetyAlarmState {
     quiet: quiet ?? this.quiet,
     ringing: ringing ?? this.ringing,
     reason: reason ?? this.reason,
-    since: since,
+    since: since == null ? this.since : since(),
     delaySec: delaySec ?? this.delaySec,
     tone: tone ?? this.tone,
   );
@@ -179,6 +183,9 @@ final safetyVerdictApiProvider = Provider<SafetyVerdictClient?>((ref) {
   ref.onDispose(api.close);
   return api;
 });
+
+/// What keeps the alarm up, in the order its reasons are shown.
+enum SafetyAlarmCause { emergency, tracking, weather }
 
 /// How long until a rig that gave no clear answer is asked again: its own poll
 /// of the safety monitor.
@@ -208,16 +215,15 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   // end silences it (never a weather alarm). A set: parallel runs can both be
   // held (2026-12-04 review).
   final Set<String> _trackingRunIds = {};
-  // A weather alarm or emergency stop stands until `safety.safe` (2026-12-04
-  // review): with a tracking stop at the same time, the alarm ends only when
-  // all are settled.
-  bool _weatherActive = false;
-  bool _emergencyActive = false;
-  // The spell of unsafe weather the user silenced, by its start: a read does
-  // not raise it again.
-  ({DateTime? since})? _silencedSpell;
-  // The spell the weather alarm is for.
-  DateTime? _since;
+  // What stands, with its reason (2026-12-04 review): weather and an emergency
+  // stop until `safety.safe`, a tracking stop until its runs go on. The alarm
+  // ends only when all are settled.
+  final Map<SafetyAlarmCause, String> _standing = {};
+  // The newest spell of unsafe weather known, by its start on the rig's clock:
+  // reads and events name the same spell with it.
+  DateTime? _spell;
+  // The user silenced [_spell]: neither a read nor an event sent again raises it.
+  bool _spellSilenced = false;
 
   // ─── the read of the rig's verdict ───
   Timer? _readAgain;
@@ -246,20 +252,18 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
       if (event == null) return;
       switch (event.type) {
         case 'safety.unsafe':
-          if (!_isNews(event)) return;
-          _onUnsafe(
-            SafetyVerdict.reasonsOf(event.payload),
-            SafetyVerdict.sinceOf(event.payload),
-          );
+          // An older rig sends no `since`: the event itself is as old.
+          final since = SafetyVerdict.sinceOf(event.payload) ?? event.ts;
+          if (!_isNews(event, since)) return;
+          _onUnsafe(SafetyVerdict.reasonsOf(event.payload), since);
         case 'safety.emergency_stop':
           // Pressed on this device: no alarm for the person who is standing
           // here. One that already stands for another reason stays.
           if (ref.read(localEmergencyStopProvider.notifier).recent) return;
-          _emergencyActive = true;
-          trigger(kEmergencyStopReason, urgent: true);
+          trigger(SafetyAlarmCause.emergency, kEmergencyStopReason);
         case 'safety.safe':
-          if (!_isNews(event)) return;
-          _emergencyActive = false;
+          if (!_isNews(event, event.ts)) return;
+          _standing.remove(SafetyAlarmCause.emergency);
           _onWeatherOver();
         case 'sequence.paused':
           if (event.payload['reason_code'] != 'tracking_lost') {
@@ -267,23 +271,26 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
             // Resume settled the tracking stop (the daemon took its reason)
             // and the run now waits on something else, such as a mount at
             // rest after a flip. That pause says so on its own.
-            if (_trackingRunIds.remove(event.payload['sequence_id'])) _endIfSettled();
+            _onRunSettled(event);
             return;
           }
           final text = event.payload['reason_text'];
           trigger(
+            SafetyAlarmCause.tracking,
             text is String && text.isNotEmpty ? text : kTrackingLostReason,
           );
           // Recorded even under a weather alarm, so `safety.safe` leaves the
           // ringing to this held run.
           final heldRun = event.payload['sequence_id'];
           if (heldRun is String) _trackingRunIds.add(heldRun);
+        case 'sequence.started':
+          if (state.quiet) _startSound();
         case 'sequence.resumed' ||
             'sequence.stopped' ||
             'sequence.aborted' ||
             'sequence.complete' ||
             'sequence.failed':
-          if (_trackingRunIds.remove(event.payload['sequence_id'])) _endIfSettled();
+          _onRunSettled(event);
       }
     });
     ref.listen(serverLinkUpProvider, (wasUp, up) {
@@ -300,24 +307,36 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     return const SafetyAlarmState();
   }
 
+  void _onRunSettled(WsEvent event) {
+    if (!_trackingRunIds.remove(event.payload['sequence_id'])) return;
+    if (_trackingRunIds.isEmpty) _standing.remove(SafetyAlarmCause.tracking);
+    _endIfSettled();
+  }
+
   // ─── the weather ───
 
-  /// Whether a `safety.*` event tells more than the rig's answer. One that is
-  /// sent again after a reconnect does until the answer is in; a live one always
-  /// does, also more than a read on its way.
-  bool _isNews(WsEvent event) {
-    if (event.replayed) return !_answered;
+  /// Whether a `safety.*` event of the rig's time [at] tells more than is known.
+  /// One that is sent again after a reconnect does until the rig's answer is in,
+  /// unless it is older than the newest spell; a live one always does, also more
+  /// than a read on its way.
+  bool _isNews(WsEvent event, DateTime at) {
+    if (event.replayed) {
+      final spell = _spell;
+      return !_answered && (spell == null || !at.isBefore(spell));
+    }
     _forgetRead();
+    _spellSilenced = false; // the rig sends one for a change only
     return true;
   }
 
   void _onUnsafe(List<String> reasons, DateTime? since, {bool sound = true}) {
-    _weatherActive = true; // a weather alarm: a resume must not end it
-    _silencedSpell = null;
-    _since = since;
+    // A read of an older rig names no spell: it can't tell a new one.
+    if (_spellSilenced && (since == null || since == _spell)) return;
+    _spellSilenced = false;
+    _spell = since;
     trigger(
+      SafetyAlarmCause.weather,
       reasons.isEmpty ? 'Conditions are UNSAFE' : reasons.join('; '),
-      since: since,
       sound: sound,
     );
   }
@@ -325,8 +344,8 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// A tracking-stop alarm is not the weather's: only its run's resume or end
   /// (or Silence) stops it.
   void _onWeatherOver() {
-    _weatherActive = false;
-    _silencedSpell = null;
+    _standing.remove(SafetyAlarmCause.weather);
+    _spellSilenced = false;
     _endIfSettled();
   }
 
@@ -350,13 +369,12 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     switch (verdict.state) {
       case SafetyVerdictState.unknown:
         // No event says that a source is back and safe, so an alarm asks on.
-        if (_weatherActive) _readAgainLater();
+        if (_standing.containsKey(SafetyAlarmCause.weather)) _readAgainLater();
       case SafetyVerdictState.safe || SafetyVerdictState.notWatched:
         _answered = true;
         _onWeatherOver();
       case SafetyVerdictState.unsafe:
         _answered = true;
-        if (_silencedSpell == (since: verdict.since)) return;
         _onUnsafe(verdict.reasons, verdict.since, sound: _linkWasLost);
         // On the screen at once, before the rig has listed its plans.
         if (state.quiet && await _planOnRig() && current()) _startSound();
@@ -420,39 +438,29 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     _persist();
   }
 
-  /// Fires the alarm flow for [reason]. While an episode is already pending
-  /// or ringing, a flapping monitor must not stack sirens — but an [urgent]
-  /// event (emergency stop) arriving mid-episode still updates the modal's
-  /// reason so the user learns the situation escalated. Master-gated by the
-  /// Notifications "Sound alert" toggle. Without [sound] it stays silent, until
-  /// something that has a sound joins it.
+  /// Fires the alarm flow for [cause]. While an episode is already pending
+  /// or ringing, a flapping monitor must not stack sirens — but the modal's
+  /// reason follows, so the user learns the situation escalated. Master-gated by
+  /// the Notifications "Sound alert" toggle. Without [sound] it stays silent,
+  /// until something that has a sound joins it.
   @visibleForTesting
-  void trigger(
-    String reason, {
-    bool urgent = false,
-    DateTime? since,
-    bool sound = true,
-  }) {
-    if (state.showing) {
-      if (sound && state.quiet) _startSound();
-      if (urgent && !state.reason.contains('EMERGENCY')) {
-        state = state.copyWith(reason: '$reason — plus: ${state.reason}');
-      }
-      return;
-    }
+  void trigger(SafetyAlarmCause cause, String reason, {bool sound = true}) {
+    _standing[cause] = reason;
+    final silent = state.quiet || !state.showing;
     // The MODAL always pops on a safety event — the Sound alert toggle
     // gates only the tone (its copy promises exactly that). A muted user
     // still sees the visual alert; it just never rings.
-    state = SafetyAlarmState(
-      pending: true,
-      quiet: !sound,
-      reason: reason,
-      since: since,
-      delaySec: state.delaySec,
-      tone: state.tone,
-    );
-    if (sound) _startSound();
+    _showReasons();
+    state = state.copyWith(pending: !state.ringing, quiet: silent && !sound);
+    if (silent && sound) _startSound();
   }
+
+  void _showReasons() => state = state.copyWith(
+    reason: [
+      for (final cause in SafetyAlarmCause.values) ?_standing[cause],
+    ].join(' — plus: '),
+    since: () => _standing.containsKey(SafetyAlarmCause.weather) ? _spell : null,
+  );
 
   /// The silent delay, then the tone.
   void _startSound() {
@@ -498,15 +506,15 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// resume must not keep ringing for a weather alarm the user already silenced
   /// (2026-12-04 review), and neither must a reconnect in the same spell.
   void silence() {
-    if (_weatherActive) _silencedSpell = (since: _since);
+    _spellSilenced |= _standing.containsKey(SafetyAlarmCause.weather);
     _trackingRunIds.clear();
-    _weatherActive = _emergencyActive = false;
+    _standing.clear();
     _endIfSettled();
   }
 
   /// Stops the countdown and/or the tone once nothing keeps the alarm up.
   void _endIfSettled() {
-    if (_weatherActive || _emergencyActive || _trackingRunIds.isNotEmpty) return;
+    if (_standing.isNotEmpty) return _showReasons();
     _delayTimer?.cancel();
     _delayTimer = null;
     if (state.ringing) {

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/safety_verdict.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/safety_verdict_api.dart';
+import 'package:openastroara/state/alarm/flip_alert_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 
 import '../../support/flip_alert_rig.dart';
@@ -33,11 +34,20 @@ class _Verdict implements SafetyVerdictClient {
 
 const _safe = SafetyVerdict(SafetyVerdictState.safe);
 const _unknown = SafetyVerdict(SafetyVerdictState.unknown);
-SafetyVerdict _unsafe([int hour = 2]) => SafetyVerdict(
+SafetyVerdict _unsafe([
+  int hour = 2,
+  String why = 'wind 54 km/h over the 36 km/h limit',
+]) => SafetyVerdict(
   SafetyVerdictState.unsafe,
-  reasons: const ['wind 54 km/h over the 36 km/h limit'],
+  reasons: [why],
   since: DateTime.utc(2026, 12, 15, hour),
 );
+
+/// The payload of a `safety.unsafe` for the spell that began at [hour].
+Map<String, dynamic> _rain(int hour) => {
+  'reasons': ['rain'],
+  'since': DateTime.utc(2026, 12, 15, hour).toIso8601String(),
+};
 
 typedef _Rig = ({
   FakeAsync async,
@@ -67,15 +77,16 @@ extension on _Rig {
 
   /// A live `safety.unsafe` that began at [hour], ringing.
   void ringsLive([int hour = 2]) {
-    send(
-      'safety.unsafe',
-      payload: {
-        'reasons': ['rain'],
-        'since': DateTime.utc(2026, 12, 15, hour).toIso8601String(),
-      },
-    );
+    send('safety.unsafe', payload: _rain(hour));
     async.elapse(const Duration(seconds: 5));
     expect(alarm.ringing, isTrue);
+  }
+
+  /// The app comes back on a link that is dead and does not know it yet.
+  void readsOnReturn(SafetyVerdict answer) {
+    verdict.answer = answer;
+    unawaited(controller.readFromRig());
+    settle();
   }
 
   void drop() {
@@ -345,6 +356,117 @@ void main() {
       expect(r.alarm.showing, isTrue);
       r.send('safety.safe');
       expect(r.alarm.showing, isFalse, reason: 'live');
+    });
+  });
+
+  test('silenced weather stays silent when its event is sent again, and a new event rings', () {
+    run((r) {
+      r.readsOnReturn(_unsafe(2));
+      expect(r.alarm.showing, isTrue);
+      r.controller.silence();
+      r.drop();
+      r.verdict.gate = Completer<void>();
+      r.comeBack();
+      r.send('safety.unsafe', payload: _rain(2), replayed: true);
+      r.async.elapse(const Duration(minutes: 1));
+      expect(r.alarm.showing, isFalse);
+      r.ringsLive(4);
+    });
+  });
+
+  test('silenced weather of an older rig, which sends no time, stays silent when its event is sent again', () {
+    run(verdict: null, (r) {
+      r.send('safety.unsafe');
+      expect(r.alarm.showing, isTrue);
+      r.controller.silence();
+      r.gap();
+      r.send('safety.unsafe', replayed: true);
+      expect(r.alarm.showing, isFalse);
+      r.verdict.answer = const SafetyVerdict(SafetyVerdictState.unsafe);
+      r.gap();
+      expect(r.alarm.showing, isFalse, reason: 'the monitor alone names no spell');
+    });
+  });
+
+  test('an event sent again that is older than the alarm neither ends nor renames it', () {
+    run((r) {
+      // The spell began after the 02:44 of the rig's events.
+      r.readsOnReturn(_unsafe(29));
+      r.drop();
+      r.verdict.gate = Completer<void>();
+      r.comeBack();
+      r.send('safety.unsafe', payload: _rain(2), replayed: true);
+      r.send('safety.safe', replayed: true);
+      expect(r.alarm.showing, isTrue);
+      expect(r.alarm.reason, contains('wind'));
+      expect(r.alarm.since, DateTime.utc(2026, 12, 15, 29));
+    });
+  });
+
+  test('a new spell found by a read shows its own reason and time', () {
+    run((r) {
+      r.ringsLive(2);
+      r.drop();
+      r.verdict.answer = _unsafe(5);
+      r.comeBack();
+      expect(r.alarm.reason, 'wind 54 km/h over the 36 km/h limit');
+      expect(r.alarm.since, DateTime.utc(2026, 12, 15, 5));
+      expect(r.rig.player.calls, hasLength(1), reason: 'it rings on');
+    });
+  });
+
+  for (final (what, type, payload, words) in [
+    (
+      'an emergency stop',
+      'safety.emergency_stop',
+      const <String, dynamic>{},
+      kEmergencyStopReason,
+    ),
+    (
+      'a tracking stop',
+      'sequence.paused',
+      const {'sequence_id': 's1', 'reason_code': 'tracking_lost'},
+      kTrackingLostReason,
+    ),
+  ]) {
+    test('unsafe weather found by a read joins $what, and leaves with safe weather', () {
+      run((r) {
+        r.send(type, payload: payload);
+        for (final why in ['wind', 'humidity']) {
+          r.verdict.answer = _unsafe(5, why);
+          r.gap();
+          expect(r.alarm.reason, '$words — plus: $why');
+          expect(r.alarm.since, DateTime.utc(2026, 12, 15, 5));
+        }
+        r.verdict.answer = _safe;
+        r.gap();
+        expect(r.alarm.showing, isTrue);
+        expect((r.alarm.reason, r.alarm.since), (words, null));
+      });
+    });
+  }
+
+  test('a silent alarm does not mute the flip alert', () {
+    run(verdict: _unsafe(), (r) {
+      r.c.listen(flipAlertProvider, (_, _) {});
+      r.c.read(safetyAlarmProvider.notifier).playerFactory =
+          RecordingPlayer.new;
+      r.settle();
+      r.rig.frame();
+      r.async.elapse(const Duration(minutes: 1));
+      expect(r.alarm.quiet, isTrue);
+      expect(r.c.read(flipAlertProvider), isNotNull);
+      expect(r.rig.player.ringing, isTrue);
+    });
+  });
+
+  test('a silent alarm gets its tone when a plan starts', () {
+    run(verdict: _unsafe(), (r) {
+      r.async.elapse(const Duration(minutes: 1));
+      expect(r.alarm.quiet, isTrue);
+      r.send('sequence.started', payload: const {'sequence_id': 's1'});
+      r.async.elapse(const Duration(seconds: 5));
+      expect(r.alarm.ringing, isTrue);
     });
   });
 }

@@ -30,29 +30,33 @@ public sealed partial class SafetyReactionService {
         Unknown,
         Safe,
         Unsafe,
-        /// <summary>The person took it away.</summary>
+        /// <summary>The person took it away, or it is a station that gives none of the numbers the limits need.</summary>
         NotWatching,
         /// <summary>None was selected since the daemon started. One that is remembered may still be on its way.</summary>
         NotSelected,
     }
 
-    /// <summary>One poll. <paramref name="Unsafe"/> is the engine's own verdict: a source that is lost while it said
-    /// "unsafe" counts.</summary>
-    private sealed record Poll(bool Unsafe, SourceSays Monitor, SourceSays Station, IReadOnlyList<string> Reasons, DateTimeOffset? Since);
+    private sealed record Poll(SourceSays Monitor, SourceSays Station);
 
     private readonly IEquipmentSelectionStore? _remembered;
-    private volatile Poll? _lastPoll;
-    // Since when this spell of unsafe conditions lasts, a poll without a reading in it included. Guarded by _lock.
-    private DateTimeOffset? _unsafeSince;
+    // Guarded by _lock. The reasons are those of the last unsafe poll.
+    private Poll? _lastPoll;
+    private IReadOnlyList<string> _unsafeReasons = [];
 
-    /// <summary>The verdict of the last poll. "Safe" needs every source that watches to read safe, which is stricter than
-    /// the engine: a station that is not back yet after a restart must not end an alarm that it started.</summary>
+    /// <summary>The verdict of the last poll. It is unsafe for as long as the engine holds conditions unsafe, a reaction that
+    /// still runs included: no event says "safe" before that, and none would say "unsafe" again. "Safe" needs every source
+    /// that watches to read safe, which is stricter than the engine: a station that is not back yet after a restart must not
+    /// end an alarm that it started.</summary>
     public async Task<SafetyVerdictDto> GetVerdictAsync(CancellationToken ct) {
-        if (_lastPoll is not { } poll) {
-            return new SafetyVerdictDto(SafetyVerdictState.Unknown, [], null);
+        Poll? poll;
+        lock (_lock) {
+            if (_unsafeSince is { } since) {
+                return new SafetyVerdictDto(SafetyVerdictState.Unsafe, _unsafeReasons, since);
+            }
+            poll = _lastPoll;
         }
-        if (poll.Unsafe) {
-            return new SafetyVerdictDto(SafetyVerdictState.Unsafe, poll.Reasons, poll.Since);
+        if (poll is null) {
+            return new SafetyVerdictDto(SafetyVerdictState.Unknown, [], null);
         }
         SourceSays[] sources = [
             await StillToComeAsync(poll.Monitor, DeviceType.SafetyMonitor, ct).ConfigureAwait(false),
@@ -79,9 +83,11 @@ public sealed partial class SafetyReactionService {
     private static SourceSays MonitorSays(SafetyMonitorDto? monitor, bool gone, bool? safe) =>
         gone ? monitor is null ? SourceSays.NotSelected : SourceSays.NotWatching : Says(safe);
 
-    // A connected station that gives none of the numbers is Unknown: right after its connect that is no answer yet.
-    private static SourceSays StationSays(ObservingConditionsDto? station, bool gone, SafetyPoliciesDto? limits, bool? safe) =>
-        !gone ? Says(safe)
+    // Connected and safe = null: none of the numbers of the limits, which is the engine's own rule for a station that does not
+    // watch. It is no answer yet before the first clean read, and no answer now from a station that gave a number before.
+    private SourceSays StationSays(ObservingConditionsDto? station, bool gone, bool wasRead, SafetyPoliciesDto? limits, bool? safe) =>
+        !gone ? safe is null && wasRead && _stationSaid is null && station is { State: EquipmentConnectionState.Connected }
+            ? SourceSays.NotWatching : Says(safe)
         : limits is { WeatherTriggersEnabled: true } && station is null ? SourceSays.NotSelected
         : SourceSays.NotWatching;
 

@@ -37,6 +37,7 @@ namespace OpenAstroAra.Test {
         private bool limitsOn;
         private Mock<IEquipmentSelectionStore> remembered = null!;
         private Mock<ITelescopeService> telescope = null!;
+        private bool stationReadCleanly;
         private List<JsonElement> unsafeEvents = null!;
         private SafetyReactionService service = null!;
 
@@ -45,10 +46,12 @@ namespace OpenAstroAra.Test {
             monitor = null;
             station = null;
             limitsOn = true;
+            stationReadCleanly = true;
             var monitorService = new Mock<ISafetyMonitorService>();
             monitorService.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => monitor);
             var weather = new Mock<IObservingConditionsService>();
             weather.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => station);
+            weather.As<IRecoverableDevice>().SetupGet(w => w.IsCleanlyConnected).Returns(() => stationReadCleanly);
             var profiles = new Mock<IProfileStore>();
             profiles.Setup(p => p.GetSafetyPolicies()).Returns(() => new SafetyPoliciesDto(
                 OnUnsafe: "pause_and_park", AutoResumeWhenSafe: false, ResumeDelayMin: 1,
@@ -137,11 +140,59 @@ namespace OpenAstroAra.Test {
             station = Station(windMs: null, EquipmentConnectionState.Error);
             await ExpectAsync(SafetyVerdictState.Unknown, "the station does not answer");
             station = Station(windMs: null);
-            await ExpectAsync(SafetyVerdictState.Unknown, "the station gives no number");
+            stationReadCleanly = false;
+            await ExpectAsync(SafetyVerdictState.Unknown, "the station has not been read since its connect");
             station = Station(windMs: 1);
+            stationReadCleanly = true;
             await ExpectAsync(SafetyVerdictState.Safe, "both read safe");
             monitor = Monitor(safe: false, EquipmentConnectionState.Error);
             await ExpectAsync(SafetyVerdictState.Unknown, "the monitor does not answer");
+        }
+
+        [Test]
+        public async Task A_station_without_the_numbers_of_the_limits_does_not_watch() {
+            monitor = Monitor(safe: true);
+            station = Station(windMs: null) with { SkyQualityMagArcsec2 = 21 };
+            await ExpectAsync(SafetyVerdictState.Safe, "the monitor alone watches");
+            monitor = null;
+            await ExpectAsync(SafetyVerdictState.NotWatched, "a sky meter is no weather limit");
+        }
+
+        [Test]
+        public async Task A_station_that_stops_giving_its_numbers_still_watches() {
+            monitor = Monitor(safe: true);
+            station = Station(windMs: 1);
+            await ExpectAsync(SafetyVerdictState.Safe, "both read safe");
+            station = Station(windMs: null);
+            await ExpectAsync(SafetyVerdictState.Unknown, "it gave the wind before");
+        }
+
+        [Test]
+        public async Task The_verdict_stays_unsafe_until_the_reaction_ends() {
+            var park = new TaskCompletionSource<OperationAcceptedDto>();
+            telescope.Setup(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).Returns(park.Task);
+            monitor = Monitor(safe: false);
+            var reaction = service.TickAsync();
+            var first = await service.GetVerdictAsync(CancellationToken.None);
+            foreach (var (reads, state) in new[] {
+                (true, EquipmentConnectionState.Connected), (false, EquipmentConnectionState.Connected),
+                (false, EquipmentConnectionState.Disconnected), (true, EquipmentConnectionState.Connected),
+            }) {
+                monitor = Monitor(reads, state);
+                var during = await PollAndRead();
+                Assert.That(during.State, Is.EqualTo(SafetyVerdictState.Unsafe), "no event has said that it is over");
+                Assert.That(during.Since, Is.EqualTo(first.Since), "no event has named another spell");
+                Assert.That(during.Reasons, Is.EqualTo(MonitorUnsafe));
+            }
+            Assert.That(reaction.IsCompleted, Is.False);
+            park.SetResult(null!);
+            await reaction;
+            Assert.That((await service.GetVerdictAsync(CancellationToken.None)).State, Is.EqualTo(SafetyVerdictState.Safe));
+
+            monitor = Monitor(safe: false);
+            var next = await PollAndRead();
+            Assert.That(next.Since, Is.GreaterThan(first.Since!));
+            Assert.That(unsafeEvents, Has.Count.EqualTo(2), "each spell has its event");
         }
 
         [Test]

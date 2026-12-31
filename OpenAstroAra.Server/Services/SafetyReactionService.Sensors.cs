@@ -45,7 +45,7 @@ public sealed partial class SafetyReactionService {
     /// <summary>No source gives a reading, and none that said "unsafe" is only lost: the person took the last one away. That
     /// ends the hold, and Ara moves nothing by itself then. The reaction in hand, with its dome, ends first.</summary>
     private bool TheirWordCountsLocked() => !_reacting && _closing.IsCompleted
-        && (_unsafeReactionLatched || (_pausedRunIds.Count > 0 && _monitorSaid is null && _stationSaid is null));
+        && (_unsafeSince is not null || (_pausedRunIds.Count > 0 && _monitorSaid is null && _stationSaid is null));
 
     private async Task OnTheirWordAsync(IReadOnlyCollection<Guid> ids, UnsafeAction action) {
         await PublishAsync(WsEventCatalog.SafetySafe, new JsonObject()).ConfigureAwait(false); // it ends the alarm in the apps
@@ -88,7 +88,7 @@ public sealed partial class SafetyReactionService {
     private async Task TellOfSilenceAsync(List<string> silent, bool? monitorSafe, bool? weatherSafe, bool? nowSafe, bool nothingElseIsUnsafe, UnsafeAction action) {
         bool planWaits; // it was safe already, and the automatic resume waits for a source that is lost
         lock (_lock) {
-            planWaits = nowSafe is null && !_unsafeReactionLatched && _pausedRunIds.Count > 0;
+            planWaits = nowSafe is null && _unsafeSince is null && _pausedRunIds.Count > 0;
             nothingElseIsUnsafe &= action is UnsafeAction.PauseAndPark || _pausedRunIds.Count > 0; // no plan waits after another action
         }
         List<string> names = [.. silent];
