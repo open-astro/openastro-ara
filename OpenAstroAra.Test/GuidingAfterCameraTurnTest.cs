@@ -54,12 +54,12 @@ namespace OpenAstroAra.Test {
         /// <summary>A rig that guides already, with the camera 33° off the plan's angle.</summary>
         private sealed class Night {
             private readonly ConcurrentQueue<string> _record = new();
-            private readonly Mock<IGuiderRole> _guider = new();
-            private readonly Mock<ICenteringExecutor> _centering = new();
             private readonly Mock<IImagingRole> _imaging = new();
             private readonly Mock<ITelescopeMediator> _mount = new();
             private Task? _run;
 
+            public Mock<IGuiderRole> Guider { get; } = new();
+            public Mock<ICenteringExecutor> Centering { get; } = new();
             public PauseGate Gate { get; } = new();
             public SequenceRootContainer Root { get; }
             public CancellationTokenSource Stop { get; } = new();
@@ -73,6 +73,9 @@ namespace OpenAstroAra.Test {
             public Func<CancellationToken, Task> AtTheStop { get; set; } = _ => Task.CompletedTask;
             /// <summary>What the mount does in a slew step.</summary>
             public Func<CancellationToken, Task<bool>> Slew { get; set; } = _ => Task.FromResult(true);
+
+            /// <summary>What a centering does before it has its result.</summary>
+            public Func<CancellationToken, Task> AtTheCentering { get; set; } = _ => Task.CompletedTask;
 
             /// <summary>What happened, in order: "stop start frame".</summary>
             public string Record => string.Join(' ', _record);
@@ -90,8 +93,8 @@ namespace OpenAstroAra.Test {
                     .Returns((Coordinates _, MoveAsker _, CancellationToken token) => Slew(token));
                 _mount.Setup(m => m.SlewToTopocentricCoordinates(It.IsAny<TopocentricCoordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                     .Returns((TopocentricCoordinates _, MoveAsker _, CancellationToken token) => Slew(token));
-                _guider.Setup(g => g.GetReading()).Returns(() => new GuiderReading(true, GuidingStoppedUtc));
-                _guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) => {
+                Guider.Setup(g => g.GetReading()).Returns(() => new GuiderReading(true, GuidingStoppedUtc));
+                Guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>())).Returns(async (CancellationToken token) => {
                     if (!Guiding) {
                         await AtTheStop(token);
                         return false;
@@ -101,16 +104,19 @@ namespace OpenAstroAra.Test {
                     await AtTheStop(token);
                     return true;
                 });
-                _guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                Guider.Setup(g => g.StartGuidingAsync(false, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .Returns(async (bool _, IProgress<ApplicationStatus> _, CancellationToken token) => {
                         await AtTheStart(token);
                         Note("start");
                         (Guiding, GuidingStoppedUtc) = (true, null);
                     });
-                _centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(() => HasSet
-                        ? throw new TargetBelowHorizonException("The target is under the horizon limit.")
-                        : new CenteringResult(Camera: new CameraAngle(CameraAngle, 1)));
+                Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .Returns(async (Coordinates _, IProgress<ApplicationStatus> _, CancellationToken token) => {
+                        await AtTheCentering(token);
+                        return HasSet
+                            ? throw new TargetBelowHorizonException("The target is under the horizon limit.")
+                            : new CenteringResult(Camera: new CameraAngle(CameraAngle, 1));
+                    });
                 _imaging.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<string>()))
                     .Callback((CaptureSequence s, CancellationToken _, IProgress<ApplicationStatus>? _, string _) => Note(s.ImageType))
                     .Returns(Task.CompletedTask);
@@ -118,7 +124,7 @@ namespace OpenAstroAra.Test {
 
             public SequentialContainer Target(params ISequenceItem[] afterTheGoTo) {
                 var target = new SequentialContainer { Name = "target" };
-                target.Add(new CenterAndRotate(_centering.Object, guider: _guider.Object) {
+                target.Add(new CenterAndRotate(Centering.Object, guider: Guider.Object) {
                     Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(0.71), Angle.ByDegree(41.3), Epoch.J2000)), PositionAngle = 35,
                     ErrorBehavior = InstructionErrorBehavior.SkipInstructionSetOnError, // as the app writes it
                 });
@@ -135,17 +141,17 @@ namespace OpenAstroAra.Test {
                 return new TakeExposure(camera.Object, _imaging.Object) { ExposureTime = 300, ImageType = type };
             }
 
-            public StopGuiding StopGuidingStep() => new(_guider.Object);
+            public StopGuiding StopGuidingStep() => new(Guider.Object);
 
-            public StartGuiding StartGuidingStep() => new(_guider.Object);
+            public StartGuiding StartGuidingStep() => new(Guider.Object);
 
-            public ParkScope Park() => new(_mount.Object, _guider.Object);
+            public ParkScope Park() => new(_mount.Object, Guider.Object);
 
-            public FindHome Home() => new(_mount.Object, _guider.Object);
+            public FindHome Home() => new(_mount.Object, Guider.Object);
 
-            public SlewScopeToRaDec SlewToTarget() => new(_mount.Object, _guider.Object);
+            public SlewScopeToRaDec SlewToTarget() => new(_mount.Object, Guider.Object);
 
-            public SlewScopeToAltAz SlewToAltAz() => new(new HeadlessProfileService(), _mount.Object, _guider.Object);
+            public SlewScopeToAltAz SlewToAltAz() => new(new HeadlessProfileService(), _mount.Object, Guider.Object);
 
             public Step Marker(string what) => new(() => Note(what));
 

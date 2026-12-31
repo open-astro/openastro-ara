@@ -106,23 +106,23 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 throw new SequenceEntityFailedException("Center-and-rotate is not wired for sequence execution on this daemon.");
             }
             var gate = ItemUtility.GetPauseGate(Parent);
+            var stoppedGuiding = false;
             while (true) {
                 var target = Coordinates?.Coordinates
                     ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
                 CameraAngle? camera = null;
-                await GoToOrPause.RunAsync(this, async atTarget => camera = await GoToTarget(centeringExecutor, target, atTarget, progress, token),
-                    progress, token, autofocusExecutor);
+                await GoToOrPause.RunAsync(this, async atTarget => {
+                    stoppedGuiding |= await OwedGuiding.StopForAsync(this, guider, token);
+                    camera = await GoToTarget(centeringExecutor, target, atTarget, progress, token);
+                }, progress, token, autofocusExecutor);
                 if (gate is null || camera is not { } angle || !HasFramingAngle
                         || gate.CameraTurns.Check(ItemUtility.ResolveTargetName(this), target, PositionAngle, angle, RotatorIsMissing()) is not { } turn) {
                     break;
                 }
-                if (guider is not null) {
-                    await OwedGuiding.StopForAsync(this, guider, token);
-                }
                 guider?.CameraTurnAsked(angle.PositionAngleDeg);
                 await WaitForTheCameraTurn(gate, turn, progress, token);
             }
-            await OwedGuiding.StartAsync(this, progress, token); // also when a Pause ended an earlier run of this step
+            await Guider.StartGuiding.RestartAfterSlew(guider, this, stoppedGuiding, progress, token); // also when a Pause ended an earlier run of this step
         }
 
         /// <summary>NINA writes 0° on every Center and Rotate that takes the angle of its target, and its target has 0° until

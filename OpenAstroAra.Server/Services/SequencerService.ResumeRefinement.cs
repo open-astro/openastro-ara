@@ -182,6 +182,7 @@ public sealed partial class SequencerService {
 
         if (recenter && coords is not null) {
             LogResumeRecenterStarted(id);
+            await StopGuidingForRecenterAsync(id, run, runToken).ConfigureAwait(false);
             var result = await Recenter.RecenterAsync(coords, ResumeRecenterTimeout, runToken, stopsAtResume).ConfigureAwait(false);
             switch (result.Outcome) {
                 case TargetRecenterOutcome.MountStopped:

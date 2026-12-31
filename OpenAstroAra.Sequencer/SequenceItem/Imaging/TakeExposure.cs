@@ -169,7 +169,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            await OwedGuiding.StartAsync(this, progress, token); // a parallel block does not ask before the start
             var sequence = new CaptureSequence(
                 ExposureTime,
                 string.IsNullOrWhiteSpace(ImageType) ? ImageTypes.LIGHT : ImageType,
@@ -190,13 +189,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
             // The TARGET's name, not the imaging loop's ("Imaging"): frames file under the target folder
             // and the catalog's target_name (the night of 2026-10-02 they all landed under "Imaging").
             await UserFixablePause.RetryAfterUserFixAsync(this, "Take exposure",
-                () => {
+                async () => {
                     if (tried && askedBeforeStart) {
                         // The mount tracked on during the pause: the triggers (a flip) come before the frame.
                         throw new SequenceItemNotReadyException("the run was paused");
                     }
                     tried = true;
-                    return imaging.CaptureImage(sequence, token, progress,
+                    await OwedGuiding.StartAsync(this, progress, token); // a parallel block does not ask before the start, nor after a Resume that re-centered
+                    await imaging.CaptureImage(sequence, token, progress,
                         CalibrationFiling.Target(CalibrationTarget) ?? ItemUtility.ResolveTargetName(this) ?? Parent?.Name ?? string.Empty);
                 },
                 progress, token);

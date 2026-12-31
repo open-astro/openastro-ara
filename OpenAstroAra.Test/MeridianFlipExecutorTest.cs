@@ -2184,14 +2184,18 @@ namespace OpenAstroAra.Test {
         /// <param name="measuredBefore">What Ara saw the guider measure before the flip, and on which side; null = nothing.</param>
         /// <param name="measuredAfter">The same after the flip.</param>
         /// <param name="heldBefore">What the guider holds before the flip, when that is not what Ara saw being measured.</param>
+        /// <param name="stoppedBefore">The guider was stopped before the flip, and guiding is brought back after it.</param>
+        /// <param name="side">What the flip sees of the pier side: "changed", "unknown" after the slew, or "not used" (the profile's switch is off).</param>
         private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt,
-                MeasuredGuiderCalibration? measuredBefore, MeasuredGuiderCalibration? measuredAfter, GuiderCalibrationData? heldBefore = null) {
+                MeasuredGuiderCalibration? measuredBefore, MeasuredGuiderCalibration? measuredAfter, GuiderCalibrationData? heldBefore = null, bool stoppedBefore = false, string side = "changed", int refusals = 0) {
             var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
+            sut.PierSideLooks = 0; // the mount answers one side for good
+            SetupProfile(useSideOfPier: side != "not used");
             var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
             profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
             profileStore.Setup(p => p.PutGuiderAdvancedSettings(It.IsAny<GuiderAdvancedSettingsDto>())).Callback<GuiderAdvancedSettingsDto>(v => kept = v);
             telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
-                Connected = true, TrackingEnabled = true, SideOfPier = callLog.Contains("Flip") ? PierSide.pierEast : PierSide.pierWest,
+                Connected = true, TrackingEnabled = true, SideOfPier = !callLog.Contains("Flip") ? PierSide.pierWest : side == "unknown" ? PierSide.pierUnknown : PierSide.pierEast,
             });
             guider.Setup(g => g.GetCalibrationAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => callLog.Contains("Flip") ? measuredAfter?.Data : heldBefore ?? measuredBefore?.Data);
@@ -2202,8 +2206,21 @@ namespace OpenAstroAra.Test {
                 .Returns(guiderTakesIt ? Task.CompletedTask : Task.FromException(new SequenceEntityFailedException("method not found")));
             var calibrations = new List<bool>();
             guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).Returns(() => Answer(true));
+                .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).Returns(() => Answer(calibrations.Count > refusals));
+            if (stoppedBefore) {
+                guider.SetupStatus(() => new GuiderStatus(true, false));
+            }
+            if (refusals > 0) {
+                await Assert.ThatAsync(() => sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Throws.TypeOf<GuidingNotRestoredException>());
+                guider.SetupStatus(() => new GuiderStatus(true, false));
+                Assert.That(await sut.RestoreGuiding(false, Progress, CancellationToken.None), Is.True, "after Resume");
+                return (kept, calibrations);
+            }
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            if (stoppedBefore) {
+                Assert.That(calibrations, Is.Empty, "the flip leaves a guider alone that does not guide");
+                Assert.That(await sut.RestoreGuiding(false, Progress, CancellationToken.None), Is.True);
+            }
             return (kept, calibrations);
         }
 
@@ -2253,6 +2270,26 @@ namespace OpenAstroAra.Test {
             Assert.That(calibrations, Is.EqualTo(OnlyTrue));
             Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
             Assert.That(callLog, Does.Contain("SetFlipReversesDec(True)"), "the running guider gets it too");
+        }
+
+        /// <summary>A profile that does not use the pier side has a driver that misreports it. #2449: Resume stops the guider to
+        /// center again, so a flip that is due right after it finds it stopped.</summary>
+        [Test]
+        public async Task Only_a_flip_that_saw_the_pier_side_change_teaches_the_Dec_direction([Values("changed", "unknown", "not used")] string side,
+                [Values] bool stoppedBefore) {
+            var (kept, calibrations) = await FlipAndLearn(known: null, "auto_restore", guiderTakesIt: true,
+                new(Calibration(-80.1, 12.1), "West"), new(Calibration(99.0, -168.5), "East"), stoppedBefore: stoppedBefore, side: side);
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, side == "changed" ? Is.True : Is.Null);
+            Assert.That(callLog.Contains("SetFlipReversesDec(True)"), Is.EqualTo(side == "changed"));
+        }
+
+        [Test]
+        public async Task A_start_after_Resume_teaches_the_Dec_direction_when_the_flips_own_starts_failed() {
+            var (kept, calibrations) = await FlipAndLearn(known: null, "auto_restore", guiderTakesIt: true,
+                new(Calibration(-80.1, 12.1), "West"), new(Calibration(99.0, -168.5), "East"), refusals: 2);
+            Assert.That(calibrations, Has.Count.EqualTo(3).And.All.True);
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
         }
 
         [Test]

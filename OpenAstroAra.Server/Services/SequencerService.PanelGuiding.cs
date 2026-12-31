@@ -85,6 +85,21 @@ public sealed partial class SequencerService {
         return true;
     }
 
+    /// <summary>#2449 — before Resume centers the target again: the mount moves. The run owes that guiding from here on, whatever
+    /// the re-center does, and its next light starts it.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A guider that cannot be asked must not stop the run from going on, and a cancelled run ends in the re-center that follows. Log-and-recover boundary.")]
+    private async Task StopGuidingForRecenterAsync(Guid id, RunState run, CancellationToken runToken) {
+        try {
+            await OwedGuiding.StopForAsync(run.Gate, step: null, _guiderResolver?.Invoke(), runToken).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogGuidingNotStoppedForRecenter(ex, id);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Resume of run {SequenceId}: guiding was not stopped before the re-center; going on")]
+    private partial void LogGuidingNotStoppedForRecenter(Exception ex, Guid sequenceId);
+
     /// <summary>A Resume with nothing to re-center or refocus keeps the gate shut until the guider has started, too: the
     /// plan's next step may be a go-to. True = a background task owns the gate now.</summary>
     private bool TryHoldResumeForGuider(Guid id, RunState run) {

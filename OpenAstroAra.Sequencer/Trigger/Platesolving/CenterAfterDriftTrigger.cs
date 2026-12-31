@@ -53,18 +53,19 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
     public class CenterAfterDriftTrigger : SequenceTrigger, IValidatable {
 
         public CenterAfterDriftTrigger(IFrameSolveFeed? feed = null, ICenteringExecutor? centeringExecutor = null,
-                ITelescopeMediator? telescopeMediator = null, ICameraRole? camera = null, IAutofocusExecutor? autofocusExecutor = null) : base() {
+                ITelescopeMediator? telescopeMediator = null, ICameraRole? camera = null, IAutofocusExecutor? autofocusExecutor = null, IGuiderRole? guider = null) : base() {
             this.feed = feed;
             this.centeringExecutor = centeringExecutor;
             this.telescopeMediator = telescopeMediator;
             this.camera = camera;
             this.autofocusExecutor = autofocusExecutor;
+            this.guider = guider;
             DistanceArcMinutes = 10;
             AfterExposures = 1;
             Coordinates = new InputCoordinates();
         }
 
-        private CenterAfterDriftTrigger(CenterAfterDriftTrigger cloneMe) : this(cloneMe.feed, cloneMe.centeringExecutor, cloneMe.telescopeMediator, cloneMe.camera, cloneMe.autofocusExecutor) {
+        private CenterAfterDriftTrigger(CenterAfterDriftTrigger cloneMe) : this(cloneMe.feed, cloneMe.centeringExecutor, cloneMe.telescopeMediator, cloneMe.camera, cloneMe.autofocusExecutor, cloneMe.guider) {
             CopyMetaData(cloneMe);
         }
 
@@ -73,6 +74,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
         private readonly ITelescopeMediator? telescopeMediator;
         private readonly ICameraRole? camera;
         private readonly IAutofocusExecutor? autofocusExecutor;
+        private readonly IGuiderRole? guider;
 
         public override object Clone() {
             return new CenterAfterDriftTrigger(this) {
@@ -279,10 +281,12 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Center after drift: {drift:0.##}′ from {target} — re-centering"));
             // A failed re-centre may leave the mount off the target: tried once more, then the run pauses, as a go-to does.
             var block = ItemUtility.GetTargetBlockFrom(context);
+            var gate = ItemUtility.GetPauseGate(context);
             try {
-                await GoToOrPause.RunAsync(ItemUtility.GetPauseGate(context), endsBelowHorizon: block is not null,
-                    atTarget => RecenterAsync(centeringExecutor, target, atTarget, progress, token), progress, token,
-                    GoToOrPause.PlanFocuses(context) ? autofocusExecutor : null);
+                await GoToOrPause.RunAsync(gate, endsBelowHorizon: block is not null, async atTarget => {
+                    await OwedGuiding.StopForAsync(gate, step: null, guider, token); // the light that comes next starts it again
+                    await RecenterAsync(centeringExecutor, target, atTarget, progress, token);
+                }, progress, token, GoToOrPause.PlanFocuses(context) ? autofocusExecutor : null);
             } catch (TargetBelowHorizonException) when (block is not null) {
                 Logger.Error($"Center after drift: the target is below the horizon limit, so the rest of {block.Name} is skipped.");
                 _ = block.Interrupt();

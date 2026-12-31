@@ -4028,3 +4028,19 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `OpenAstroAra.Server/openapi.yaml#/components/schemas/EmergencyStopResultDto`; `Services/DomeService.EmergencyStop.cs`, `Services/EmergencyStopService.cs` (`StopDomeAsync`), `Services/SafetyReactionService.Dome.cs` (`CloseTheShutterAsync`).
 
 **Related:** #2500, #1671, #1901; tests `DomeEmergencyStopTest`, `SafetyReactionDomeTest`.
+
+---
+
+## 2026-12-31 — Center stops guiding first and starts it again before its job is complete (#2449)
+
+**Endpoint(s) or area:** `POST /api/v1/platesolve/center` and its job (`GET /api/v1/jobs/{id}`). No new field, event or refusal.
+
+**Decision:** guiding that is on stops before the mount moves. When the target is centered, the daemon starts guiding again, and the job reads `running` until the guider guides and has settled. The job is then `complete`, also when the guider did not start: the target is centered, and the guider's own state says that it does not guide. After a job that is `failed` or `cancelled`, guiding stays off, as after a GoTo. A cancel of the job while guiding starts stops the guider again, also when it looks for its star, calibrates or settles. The job waits for that stop for 3 s at the most, so the guider can stop a little after the job ends. A stop of the mount does the same, and the job is then `failed` with "The mount was stopped.". When Ara itself ends the centering to take the mount (the weather, a fault, a shutdown), the job is `cancelled`, as before.
+
+**Reasoning:** the mount moved with the guider still guiding on the star of the old place. The start is a part of the job, so that cancelling the job ends it. The guider program goes on with a start that is cancelled, so the job stops the guider itself.
+
+**Compatibility:** no change of shape. The job can take longer on a rig that guides.
+
+**Spec ref:** `Endpoints/PlateSolveEndpoints.cs` (`CenterWork`), `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`RestartWithoutRun`).
+
+**Related:** #2449, #2362, #2423; tests `CenteringEndpointTest`, `CenterCancelledGuidingTest`.

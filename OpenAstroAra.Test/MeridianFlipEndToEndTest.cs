@@ -290,6 +290,8 @@ namespace OpenAstroAra.Test {
         private readonly TelescopeService _telescope;
         private readonly GuiderService? _guiderService;
         private bool _guiding;
+        private volatile bool _guiderRuns; // asked to start and not stopped since. A stop is then on record
+        // also when the start failed, to show that the flip asked for it; the real service sends nothing to a guider that only loops.
 
         public FakeNightClock Clock { get; }
         public FakeFlippingGemMount Mount { get; }
@@ -428,13 +430,21 @@ namespace OpenAstroAra.Test {
                 var guider = new Mock<IGuiderPort>();
                 guider.SetupStatus(() => new GuiderStatus(true, Guiding));
                 guider.Setup(g => g.StopGuidingAsync(It.IsAny<CancellationToken>()))
-                    .Returns(() => { SetGuiding(false, "guider stop"); return Task.FromResult(true); });
+                    .ReturnsAsync(() => {
+                        var guided = Guiding;
+                        if (guided || _guiderRuns) {
+                            _guiderRuns = false;
+                            SetGuiding(false, "guider stop");
+                        }
+                        return guided;
+                    });
                 guider.Setup(g => g.AutoSelectGuideStarAsync(It.IsAny<CancellationToken>()))
                     .Returns(() => { Note("guider select star"); return Task.CompletedTask; });
                 guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .Returns(async (bool newCalibration, IProgress<ApplicationStatus> _, CancellationToken _) => {
                         var starts = !GuiderStartFails;
                         SetGuiding(starts, plan.DitherEvery > 0 && newCalibration ? "guider start (new calibration)" : "guider start");
+                        _guiderRuns = true;
                         await DuringAsync("guider start");
                         await GuiderMocks.Start(starts);
                     });

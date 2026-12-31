@@ -15,6 +15,9 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Utility;
+using OpenAstroAra.Sequencer.SequenceItem.Guider;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -116,7 +119,8 @@ public static class PlateSolveEndpoints {
     public static async Task<IResult> CenterAsync(CenterRequestDto? request, ICenteringService centering, IBatchJobService jobs,
             OpenAstroAra.Profile.Interfaces.IProfileService profileService,
             [Microsoft.AspNetCore.Mvc.FromServices] IMountClockGate? mountClock = null,
-            [Microsoft.AspNetCore.Mvc.FromServices] ITelescopeService? telescope = null, CancellationToken ct = default) {
+            [Microsoft.AspNetCore.Mvc.FromServices] ITelescopeService? telescope = null,
+            [Microsoft.AspNetCore.Mvc.FromServices] IGuiderPort? guider = null, CancellationToken ct = default) {
         // Doubles reject NaN too: NaN fails every range comparison, so `is not` catches it.
         if (request is null
                 || request.RaHours is not (>= 0 and < 24)
@@ -153,7 +157,7 @@ public static class PlateSolveEndpoints {
         }
         BatchJobDto job;
         try {
-            job = jobs.Enqueue("center", totalSteps: attempts, CenterWork(centering, target, attempts), identity);
+            job = jobs.Enqueue("center", totalSteps: attempts, CenterWork(centering, target, attempts, guider, telescope), identity);
         } catch (BatchJobConflictException ex) {
             // BatchJobConflictException stays (filter-offset calibration shares it); here it becomes the refusal.
             throw new RefusalException(RefusalCatalog.CenterInProgress,
@@ -170,12 +174,13 @@ public static class PlateSolveEndpoints {
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"center:{raHours:F6}h,{decDegrees:F6}d");
 
     /// <summary>The job body <see cref="CenterAsync"/> enqueues: one tick per completed solve
-    /// attempt, then converge-or-fail. Public so tests run the real body against a mocked
+    /// attempt, then converge-or-fail. Guiding that was on stops first and is on again after a center that worked; after any
+    /// other end it stays off, as after a person's GoTo. Public so tests run the real body against a mocked
     /// centering service instead of a copy kept in lockstep.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The job runner only records failures from a narrow exception allow-list; anything else (solver configuration, equipment/mediator faults) would fault the worker task and strand the job in 'running', so foreign exceptions are re-thrown as InvalidOperationException with the original preserved as the inner exception.")]
     public static Func<Action<int>, CancellationToken, Task> CenterWork(ICenteringService centering,
-            OpenAstroAra.Astrometry.Coordinates target, int attempts) =>
+            OpenAstroAra.Astrometry.Coordinates target, int attempts, IGuiderPort? guider = null, IMountMotionControl? mount = null) =>
         async (tick, ct) => {
             var solved = 0;
             var solveProgress = new Progress<OpenAstroAra.PlateSolving.PlateSolveProgress>(p => {
@@ -184,8 +189,16 @@ public static class PlateSolveEndpoints {
                 }
             });
             OpenAstroAra.PlateSolving.PlateSolveResult result;
+            // #2449 — the watch covers the guider's stop and start too: the centering looks for a stop of the mount only during itself.
+            await using var stop = new MountStopWatch(mount, ct);
+            using var held = stop.HoldGoTos();
             try {
+                var stopped = guider is not null && await StopGuiding.BeforeMountMoveAsync(guider, ct) ? guider : null;
+                stop.ThrowIfStopped();
                 result = await centering.CenterOnTarget(target, new CenterOptions(RefocusWhenBlurred: true), solveProgress, progress: null, ct);
+                if (stopped is not null && result?.Success == true) {
+                    await GuideAgainAsync(stopped, stop);
+                }
             } catch (OperationCanceledException) {
                 throw; // a cancelled job must record "cancelled", not "failed"
             } catch (System.IO.FileNotFoundException ex) {
@@ -202,6 +215,33 @@ public static class PlateSolveEndpoints {
             }
             tick(attempts); // settle at total; the job service's tick guard makes this final
         };
+
+    /// <summary>Longer than a guider that works takes to say that it stopped.</summary>
+    private static readonly TimeSpan GuiderStopLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>Starts guiding after a person's Center. When the job is cancelled or the mount is stopped meanwhile, the guider is
+    /// stopped again: the guider program goes on with a start that is cancelled, and its client can then even return as if it
+    /// guided. The job waits for that stop for <see cref="GuiderStopLimit"/> at the most, and not at all while the guider still
+    /// looks for its star.</summary>
+    private static async Task GuideAgainAsync(IGuiderPort guider, MountStopWatch stop) {
+        stop.ThrowIfStopped();
+        try {
+            await StartGuiding.RestartWithoutRun(guider, new Progress<ApplicationStatus>(), stop.Token);
+        } catch (OperationCanceledException) when (stop.Token.IsCancellationRequested) {
+            // seen to below
+        }
+        if (!stop.Stopped && !stop.Token.IsCancellationRequested) {
+            return;
+        }
+        guider.EndStartAfterMountStop(); // one that still looks for its star, which the stop below leaves alone
+        try {
+            await StopGuiding.BeforeMountMoveAsync(guider, CancellationToken.None).WaitAsync(GuiderStopLimit);
+        } catch (TimeoutException) {
+            Logger.Warning($"The guider did not say within {GuiderStopLimit.TotalSeconds:0} s that it stopped after a center that was ended.");
+        }
+        stop.ThrowIfStopped();
+        stop.Token.ThrowIfCancellationRequested();
+    }
 
     /// <summary>Why a centering failed: what the picture's stars say, a picture that did not match the sky, or a mount that
     /// did not settle on the target.</summary>
