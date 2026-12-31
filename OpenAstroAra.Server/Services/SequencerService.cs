@@ -1204,8 +1204,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
     }
 
-    /// <summary>Prefer the RUNNING target container (the one a pause interrupted) over the
-    /// plan's first, so a multi-target plan re-centers the right target. Reads the live plan
+    /// <summary>Prefer the RUNNING target container (the one a pause interrupted), and of two inside each other
+    /// the inner one (#2501: the mount is on its target, unless it names none), over the plan's first, so a multi-target plan re-centers the right target. Reads the live plan
     /// tree via <see cref="ISequenceContainer.GetItemsSnapshot"/> — sibling parallel branches
     /// only observe a pause at their next gate check, so parts of the tree can still be
     /// mutating while this walk runs.</summary>
@@ -1217,22 +1217,23 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
         void Walk(ISequenceContainer container) {
             foreach (var item in container.GetItemsSnapshot()) {
-                if (item is IDeepSkyObjectContainer dso) {
+                if (item is not ISequenceContainer child) continue;
+                if (child is IDeepSkyObjectContainer dso) {
                     first ??= dso;
-                    if (dso.Status == SequenceEntityStatus.RUNNING) {
+                    if (dso.Status == SequenceEntityStatus.RUNNING && (running is null || NamesTarget(dso))) {
                         running = dso;
-                        return;
                     }
                 }
-                if (item is ISequenceContainer child) {
-                    Walk(child);
-                    if (running is not null) {
-                        return;
-                    }
-                }
+                var around = running;
+                Walk(child);
+                if (!ReferenceEquals(running, around) || (running is not null && child.Status == SequenceEntityStatus.RUNNING)) return;
             }
         }
     }
+
+    private static bool NamesTarget(IDeepSkyObjectContainer block) =>
+        OpenAstroAra.Sequencer.Utility.ItemUtility.RetrieveContextCoordinates(block) is not null
+            || OpenAstroAra.Sequencer.Utility.ItemUtility.CarriesTarget(block);
 
     /// <summary>What the user is told when a step of a run fails: the target it failed in and the
     /// failure's own words, e.g. "A step failed in M51: Mount position unverified: ... press Home ...".

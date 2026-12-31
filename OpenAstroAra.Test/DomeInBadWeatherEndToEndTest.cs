@@ -82,13 +82,14 @@ namespace OpenAstroAra.Test {
         private SequencerService sequencer = null!;
         private Guid id;
         private int centred;
+        private Coordinates? centredOn;
         private readonly List<NotificationDto> told = new();
 
         [SetUp]
         public async Task SetUp() {
             gear = await RealMountAndDome.ConnectAsync();
             rig = new DomeRigForSafety();
-            (centred, id) = (0, Guid.NewGuid());
+            (centred, centredOn, id) = (0, null, Guid.NewGuid());
             told.Clear();
             FrameInHand.Ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
@@ -101,8 +102,8 @@ namespace OpenAstroAra.Test {
             gear.Dispose();
         }
 
-        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false) {
-            var factory = HeadlessSequencerFactory.WithDefaults();
+        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false, bool nested = false) {
+            var factory = nested ? FactoryThatSlews() : HeadlessSequencerFactory.WithDefaults();
             factory.Items.Add(new FrameInHand());
             factory.Items.Add(new Light());
             var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
@@ -112,7 +113,7 @@ namespace OpenAstroAra.Test {
             target.Items.Add(withFrame ? new FrameInHand() : new WaitForTimeSpan { Time = 2 });
             target.Items.Add(withLight ? new Light() : new Annotation { Name = "after the pause" });
             var root = new SequentialContainer { Name = "Night" };
-            root.Items.Add(target);
+            root.Items.Add(nested ? InsideAnotherBlock(target) : target);
             using var body = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
             var plan = body.RootElement.Clone();
             var store = new Mock<ISequenceService>();
@@ -123,7 +124,9 @@ namespace OpenAstroAra.Test {
                 .Callback<NotificationDto, CancellationToken>((n, _) => { lock (told) { told.Add(n); } }).Returns(Task.CompletedTask);
             var centring = new Mock<ICenteringService>();
             centring.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
-                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync((Coordinates place, CenterOptions _, IProgress<PlateSolveProgress>? _,
+                    IProgress<ApplicationStatus>? _, CancellationToken _) => {
+                    centredOn = place;
                     Interlocked.Increment(ref centred);
                     return new PlateSolveResult { Success = true };
                 });
@@ -138,7 +141,7 @@ namespace OpenAstroAra.Test {
             };
             rig.Restart(sequencer: () => sequencer, dome: withDome ? () => gear.Dome : () => null, telescope: gear.Mount.Service, faults: () => faults);
             await sequencer.StartAsync(id, StartReq, null, CancellationToken.None);
-            await UntilAsync(s => s is { State: SequenceRunState.Running, CurrentInstructionIndex: 0 }, "the first step");
+            await UntilAsync(s => s?.State == SequenceRunState.Running && s.CurrentInstructionIndex == (nested ? 1 : 0), "the first step");
         }
 
         private async Task UntilAsync(Func<SequenceRunStateDto?, bool> reached, string what) {
