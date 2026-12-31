@@ -18,9 +18,13 @@ import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
+import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/custom_targets_state.dart';
@@ -32,6 +36,7 @@ import 'package:openastroara/util/input_coordinates.dart';
 import 'package:openastroara/util/sky_tonight.dart';
 import 'package:openastroara/widgets/sequencer/run_start_dialog.dart';
 
+import '../support/fake_section_rig.dart';
 import '../support/imaging_sections.dart';
 import '../support/phd2_section.dart';
 import '../support/settings_values.dart';
@@ -306,6 +311,15 @@ class _Guider extends GuiderStatusNotifier {
   });
 }
 
+class _SiteAt extends SiteSettingsNotifier {
+  _SiteAt(this.site);
+  final SiteSettings site;
+
+  @override
+  LoadedSection<SiteSettings> build() =>
+      LoadedSection(value: site, source: SectionSource.rig);
+}
+
 class _Recent extends CustomTargetsNotifier {
   _Recent(this.targets);
   final List<CustomTarget> targets;
@@ -336,6 +350,8 @@ ProviderContainer _device(
   bool connected = true,
   List<CustomTarget> recent = const [],
   Future<void>? catalogReady,
+  SiteSettings? site,
+  ProfileApi? profile,
 }) {
   final c = ProviderContainer(
     overrides: [
@@ -350,6 +366,8 @@ ProviderContainer _device(
         phd2FromRig(),
       ],
       clockProvider.overrideWithValue(() => rig.now),
+      if (site != null) siteSettingsProvider.overrideWith(() => _SiteAt(site)),
+      if (profile != null) profileApiProvider.overrideWithValue(profile),
       customTargetsProvider.overrideWith(() => _Recent(recent)),
       bundledCatalogProvider.overrideWith(
         (ref) async => const [
@@ -759,7 +777,7 @@ void main() {
       rig.now = DateTime(2026, 12, 16, 22, 30).toUtc();
       final again = _device(rig);
       final run = await _open(again);
-      expect((run.started, run.startAt), (false, null));
+      expect((run.started, run.startAt), (false, DateTime(2026, 12, 16, 21)), reason: 'its hour, passed: now');
       expect(await again.read(simpleRunProvider.notifier).start(), isTrue);
       expect(waits(), isEmpty);
     });
@@ -829,13 +847,13 @@ void main() {
       expect(waits(), ['21:52', '22:7']);
     });
 
-    test('is picked for one start: a refused one keeps the pick, one the rig took does not', () async {
+    test('is picked for one start: a refused one keeps the hour, one the rig took does too, and no pick', () async {
       await _queue(phone, _m31, _oiii);
       rig.names['other'] = 'M31 night';
       rig.runs['other'] = SequenceRunState.running;
       list(phone).pickStart(nine);
       expect(await list(phone).start(), isFalse);
-      expect(phone.read(simpleRunProvider).startPick, (at: nine));
+      expect((phone.read(simpleRunProvider).startPick, phone.read(simpleRunProvider).startAt), (null, nine));
       rig.runs.remove('other');
       expect(await list(phone).start(), isTrue);
       expect(phone.read(simpleRunProvider).startPick, isNull);
@@ -860,6 +878,142 @@ void main() {
       await pumpEventQueue();
       expect(rig.starts, ['seq-1']);
       expect(waits(), isEmpty);
+    });
+
+    group('and its night', () {
+      final site = TestSiteSettings(
+        latitudeDeg: 40,
+        longitudeDeg: DateTime(2026, 12, 16).timeZoneOffset.inMinutes / 4,
+      );
+      late ProviderContainer tablet;
+      setUp(() {
+        phone = _device(rig, site: site);
+        tablet = _device(rig, site: site);
+      });
+      void at(int day, int hour, [int minute = 0]) =>
+          rig.now = DateTime(2026, 12, day, hour, minute).toUtc();
+      DateTime darkOf(int day) =>
+          darkStart(site, DateTime(2026, 12, day, 12).toUtc())!.toLocal();
+      DateTime? shown(ProviderContainer c) => c.read(simpleStartHourProvider);
+      String hm(DateTime t) => '${t.hour}:${t.minute}';
+
+      for (final (name, hour, pick) in [
+        ('dark', 15, () => darkOf(16)),
+        ('now', 23, () => null),
+        ('an hour', 15, () => DateTime(2026, 12, 16, 22)),
+      ]) {
+        test('a pick of $name ends with its night: the next day starts at dark', () async {
+          at(16, hour);
+          list(phone).pickStart(pick());
+          expect(shown(phone), pick());
+          at(17, 15);
+          phone.invalidate(simpleStartHourProvider);
+          phone.invalidate(simpleDarkStartProvider);
+          expect(shown(phone), darkOf(17));
+          await _queue(phone, _m31, _oiii);
+          expect(await list(phone).start(), isTrue);
+          expect(waits(), contains(hm(darkOf(17))));
+        });
+      }
+
+      test('a pick for a list another device started is not for the next list', () async {
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        list(tablet).pickStart(null);
+        rig.runs['seq-1'] = SequenceRunState.running;
+        rig.began['seq-1'] = rig.now;
+        final run = await _open(tablet);
+        expect((run.started, run.startPick), (true, null));
+      });
+
+      test('a failed start does not count an hour as written', () async {
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(nine);
+        rig.writeFails = true;
+        expect(await list(phone).start(), isFalse);
+        rig.writeFails = false;
+        await _queue(phone, _m42, _oiii);
+        expect(waits(), ['20:45', '21:0']);
+      });
+
+      test('an hour another device wrote later replaces the one picked here', () async {
+        list(phone).pickStart(nine);
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        list(tablet).pickStart(DateTime(2026, 12, 16, 23));
+        await _queue(tablet, _m42, _oiii);
+        await _open(phone);
+        expect(shown(phone), DateTime(2026, 12, 16, 23));
+        await _queue(phone, _m45, _oiii);
+        expect(waits(), ['22:45', '23:0']);
+      });
+
+      test('an hour picked while the one before is written is not lost', () async {
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(nine);
+        rig.whileReading = () {
+          rig.whileReading = null;
+          list(phone).pickStart(DateTime(2026, 12, 16, 23));
+        };
+        await _queue(phone, _m42, _oiii);
+        expect(shown(phone), DateTime(2026, 12, 16, 23));
+      });
+
+      test('an hour more than 12 hours ahead is the same on a second device', () async {
+        at(16, 15);
+        final late = DateTime(2026, 12, 17, 4);
+        list(phone).pickStart(late);
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        expect(shown(tablet), late);
+        expect(await list(tablet).start(), isTrue);
+        expect(waits(), ['3:45', '4:0']);
+      });
+
+      test('an hour that has passed is now on every device', () async {
+        at(16, 15);
+        final early = darkOf(16).subtract(const Duration(hours: 1));
+        list(phone).pickStart(early);
+        await _queue(phone, _m31, _oiii);
+        rig.now = early.add(const Duration(minutes: 5)).toUtc(); // dark is ahead
+        await _open(tablet);
+        phone.invalidate(simpleStartHourProvider);
+        expect((shown(phone), shown(tablet)), (null, null));
+        expect(await list(tablet).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      test('a refused "Start the queue now?" leaves the hour as it was', () async {
+        list(phone).pickStart(nine);
+        await _queue(phone, _m31, _oiii);
+        await list(phone).runCalibration(calibrationBlock());
+        rig.names['other'] = 'M31 night';
+        rig.runs['other'] = SequenceRunState.running;
+        phone.read(simpleMessagesProvider).single.actions.last.onPressed();
+        await pumpEventQueue();
+        expect(shown(phone), nine);
+        rig.runs.remove('other');
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), ['20:45', '21:0']);
+      });
+
+      test('a start before the site is loaded waits for it, and for dark', () async {
+        final json = {
+          ...rigDefaults['site']!,
+          'latitude_deg': site.latitudeDeg,
+          'longitude_deg': site.longitudeDeg,
+        };
+        final profile = FakeSectionRig({'site': json})..failGet.add('site');
+        at(16, 15);
+        final c = _device(rig, profile: profile.api());
+        await _queue(c, _m31, _oiii);
+        expect(await list(c).start(), isFalse);
+        expect(rig.starts, isEmpty);
+        expect(c.read(simpleMessagesProvider), hasLength(1), reason: 'and says why');
+        profile.failGet.clear();
+        expect(await list(c).start(), isTrue);
+        expect(waits(), contains(hm(darkOf(16))));
+      });
     });
   });
 

@@ -3870,6 +3870,12 @@ abstract class AppLocalizations {
   /// **'Tap the shutter to start the plan'**
   String get planTapShutter;
 
+  /// planTapShutter when the plan has a start hour that is still ahead (HH:MM): the tap starts it on the rig, which waits
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter. The plan waits until {time}, then starts'**
+  String planTapShutterAt(String time);
+
   /// Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself
   ///
   /// In en, this message translates to:

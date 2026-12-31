@@ -2322,6 +2322,15 @@ void main() {
         expect(waits(seq), waitsUntil(dark));
       });
 
+      testWidgets('the shutter says the hour it waits for', (tester) async {
+        await withShutter(tester, _Seq());
+        Finder says(String label) =>
+            find.descendant(of: find.byType(SimpleRunShutter), matching: find.bySemanticsLabel(label));
+        expect(says('Start at ${hhmm(dark)}'), findsOneWidget);
+        await tap(tester, 'simple-run-start-now');
+        expect(says('Start imaging'), findsOneWidget);
+      });
+
       testWidgets('a ready queue starts from the sheet with no target picked', (tester) async {
         final seq = _Seq();
         final c = await withShutter(tester, seq);
@@ -2350,6 +2359,7 @@ void main() {
         expect(waits(seq), hasLength(2));
         at = dark.subtract(const Duration(minutes: 5)).toUtc(); // after the hour, before dark
         c.read(planetariumSelectionProvider.notifier).set(_m42);
+        c.invalidate(simpleStartHourProvider); // the sky clock's next tick
         await tester.pumpAndSettle();
         expect(find.text('Starts now'), findsOneWidget);
         expect(await c.read(simpleRunProvider.notifier).start(), isTrue);

@@ -2220,6 +2220,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planTapShutterAt(String time) {
+    return 'Tap the shutter. The plan waits until $time, then starts';
+  }
+
+  @override
   String planWaitsForRise(String time) {
     return 'The target rises at $time. You can start the plan then.';
   }
@@ -17460,6 +17465,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planTapShutter => 'Toque no obturador para iniciar o plano';
+
+  @override
+  String planTapShutterAt(String time) {
+    return 'Toque no obturador. O plano espera até $time e então começa';
+  }
 
   @override
   String planWaitsForRise(String time) {

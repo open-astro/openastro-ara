@@ -22,6 +22,11 @@ import 'way_in.dart';
 /// the shutter does in the mode that shows (#1911), and none while that already
 /// runs or, in Preflight, comes later by itself.
 
+/// Dark at the rig's site, so a plan starts at once.
+final _night = DateTime.utc(2026, 1, 11, 3).toLocal();
+final _later = _night.add(const Duration(hours: 1));
+final _laterAt = '${'${_later.hour}'.padLeft(2, '0')}:${'${_later.minute}'.padLeft(2, '0')}';
+
 const _upright = Size(390, 844);
 const _side = Size(844, 390);
 const _guiderAt = '/api/v1/equipment/guider';
@@ -122,7 +127,7 @@ Future<ProviderContainer> _show(
     size: size,
     frame: false,
     socket: (link ?? RigLink()).call,
-    clock: clock,
+    clock: clock ?? () => _night,
     overrides: overrides,
   );
   await settle(tester);
@@ -192,6 +197,16 @@ final _ways = <(String, String, _Pick, String, String)>[
     (app, _, _) => app.read(planetariumSelectionProvider.notifier).set(_m42),
     'Tap the shutter to start the plan',
     'Toque no obturador para iniciar o plano',
+  ),
+  (
+    'Plan with an hour picked',
+    'plan',
+    (app, _, _) {
+      app.read(planetariumSelectionProvider.notifier).set(_m42);
+      app.read(simpleRunProvider.notifier).pickStart(_later);
+    },
+    'Tap the shutter. The plan waits until $_laterAt, then starts',
+    'Toque no obturador. O plano espera até $_laterAt e então começa',
   ),
   ('Calibration, Flats', 'calibration', _asItOpens, 'Tap the shutter to take the flats', 'Toque no obturador para fazer os flats'),
   (

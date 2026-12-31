@@ -752,7 +752,7 @@ final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
   final run = ref.watch(simpleRunProvider);
   final first = run.targets.firstOrNull;
   final now = ref.watch(clockProvider)();
-  final hour = run.startHour(dark: ref.watch(simpleDarkStartProvider), now: now);
+  final hour = ref.watch(simpleStartHourProvider);
   if (first == null || !first.waiting(hour ?? now)) return false;
   final left = first.rise!.difference(now);
   const look = Duration(seconds: 10);
@@ -774,7 +774,10 @@ String? simplePlanHint(BuildContext context, WidgetRef ref) {
   final info = ref.watch(sequenceRunStateProvider).value;
   final words = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan
       ? null
-      : l10n.planTapShutter;
+      : switch (ref.watch(simpleStartHourProvider)) {
+          final at? => l10n.planTapShutterAt(_hhmm(at)),
+          null => l10n.planTapShutter,
+        };
   final waits = ref.watch(simplePlanWaitsForRiseProvider);
   if (run.busy) return null;
   return switch (simpleRunPhase(run, info)) {
@@ -841,6 +844,7 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     // queued below the horizon waits for the rise.
     final waits = ref.watch(simplePlanWaitsForRiseProvider);
     final waiting = phase == SimpleRunPhase.ready && waits;
+    final hour = ref.watch(simpleStartHourProvider);
     final idle = (phase == SimpleRunPhase.none && !_pickable()) || waiting;
     // Greyed out once a pause-now is on its way; a pause after the frame
     // can still be stepped up to now (#2172).
@@ -865,6 +869,8 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
           _hhmm(run.targets.first.rise!.toLocal()),
         ),
         _ when idle => context.l10n.planPickTargetFirst,
+        SimpleRunPhase.ready || SimpleRunPhase.none when hour != null =>
+          context.l10n.planStartAt(_hhmm(hour)),
         SimpleRunPhase.ready ||
         SimpleRunPhase.none => context.l10n.planStartImaging,
         SimpleRunPhase.imaging when flipWait => context.l10n.planPauseAfterFlip,
@@ -1325,7 +1331,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     final now = ref.watch(clockProvider)();
     final dark = ref.watch(simpleDarkStartProvider);
     final canSchedule = ref.watch(simpleScheduleAllowedProvider);
-    final startAt = run.startHour(dark: dark, now: now);
+    final startAt = ref.watch(simpleStartHourProvider);
     final pickStart = ref.read(simpleRunProvider.notifier).pickStart;
     final queueOff =
         sel == null || typing != null || sel.neverRises || run.busy;
@@ -1686,8 +1692,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ),
         if (run.error != null || run.noStorage) _RunError(run),
     ];
-    final pickedAt = run.startPick?.at;
-    final wheel = !_picking || !canSchedule || pickedAt == null
+    final wheel = !_picking || !canSchedule || startAt == null
         ? null
         : SizedBox(
               key: const Key('simple-run-time-picker'),
@@ -1697,10 +1702,10 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 // Down is 5 minutes later, as the wheel's next row.
                 // Read again: two presses can come within one frame.
                 onStep: (int d) {
-                  final from = ref.read(simpleRunProvider).startPick?.at;
+                  final from = ref.read(simpleStartHourProvider) ?? startAt;
                   pickStart(
                     simpleNextAt(
-                      (from ?? pickedAt).add(Duration(minutes: 5 * d)),
+                      from.add(Duration(minutes: 5 * d)),
                       now,
                     ),
                   );
@@ -1711,7 +1716,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                   mode: CupertinoDatePickerMode.time,
                   use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
                   minuteInterval: 5,
-                  initialDateTime: simpleNextAt(pickedAt, now),
+                  initialDateTime: simpleNextAt(startAt, now),
                   onDateTimeChanged: (t) => pickStart(simpleNextAt(t, now)),
                 ),
               ),

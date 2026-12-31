@@ -2925,6 +2925,11 @@
   "@planTapShutter": {
     "description": "Plan with a target: hint in the middle of the screen before the first picture"
   },
+  "planTapShutterAt": "Tap the shutter. The plan waits until {time}, then starts",
+  "@planTapShutterAt": {
+    "description": "planTapShutter when the plan has a start hour that is still ahead (HH:MM): the tap starts it on the rig, which waits",
+    "placeholders": {"time": {"type": "String"}}
+  },
   "planWaitsForRise": "The target rises at {time}. You can start the plan then.",
   "@planWaitsForRise": {
     "description": "Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself",

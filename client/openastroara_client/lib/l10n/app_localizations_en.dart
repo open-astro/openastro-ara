@@ -2220,6 +2220,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planTapShutterAt(String time) {
+    return 'Tap the shutter. The plan waits until $time, then starts';
+  }
+
+  @override
   String planWaitsForRise(String time) {
     return 'The target rises at $time. You can start the plan then.';
   }

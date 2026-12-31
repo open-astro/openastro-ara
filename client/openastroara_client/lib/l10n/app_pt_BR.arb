@@ -636,6 +636,7 @@
   "planSquareLabel": "Plano: {name}",
   "planPickTargetFirst": "Escolha um alvo primeiro",
   "planTapShutter": "Toque no obturador para iniciar o plano",
+  "planTapShutterAt": "Toque no obturador. O plano espera até {time} e então começa",
   "planWaitsForRise": "O alvo nasce às {time}. Você pode iniciar o plano nessa hora.",
   "planStartImaging": "Começar a fotografar",
   "planPauseAfterFrame": "Pausar após este quadro",
