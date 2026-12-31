@@ -4049,7 +4049,7 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ## 2026-12-31 — The Guiding step is refused while something else holds the mount (#2503)
 
-**Endpoint(s) or area:** `POST /api/v1/equipment/guider/tuning/start`, and the `reason` of the `telescope.slew_aborted` event.
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/tuning/start` and `/stop`, and the `reason` of the `telescope.slew_aborted` event.
 
 **Decision:**
 - The start answers the 409 of a person's GoTo while something else holds the mount, before anything is sent: the title `run_in_progress` for a plan, `mount_held` for any other holder, or the reason `polar-align-moving-mount`. The detail names the holder. No `force` gets past it.
