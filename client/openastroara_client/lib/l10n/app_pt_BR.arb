@@ -2828,6 +2828,7 @@
   "safetyClearanceLimitLabel": "Limite de folga",
   "safetyClearanceLimitHint": "Para a montagem antes que a câmera ou o rotador alcance o pilar ou o tripé. Ligado, o Ara recusa um GoTo ou uma virada para um alvo na altitude máxima segura ou acima dela, e para o rastreamento e a guiagem e pausa a sequência quando a montagem rastreia até ela. Ele nunca move a montagem.",
   "safetyClearanceMaxAltitudeLabel": "Altitude máxima segura (°)",
+  "safetyPlanEndHeader": "No fim de um plano",
   "safetyUseSideOfPierLabel": "Usar lado do pilar do telescópio",
   "safetyUseSideOfPierHint": "O Ara confia no lado do pilar que a montagem informa. Desligue se a montagem informar o lado errado ou se a virada nunca começar: o Ara passa a virar só pelo horário.",
   "safetyFirstFlipUnconfirmedStatus": "Virada de meridiano ainda não confirmada: toda virada avisa você pelo menos 60 s antes de a montagem se mover. Acompanhe uma virada do início ao fim e depois confirme aqui.",

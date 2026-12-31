@@ -1,17 +1,25 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/models/mount_status.dart';
+import 'package:openastroara/models/sequence/condition_catalog.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/run_start_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/time_sync_api.dart';
+import 'package:openastroara/state/equipment/mount_state.dart';
+import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
@@ -20,6 +28,9 @@ import 'package:openastroara/state/turns_by_hand_state.dart';
 import 'package:openastroara/util/sky_tonight.dart';
 import 'package:openastroara/widgets/sequencer/sequencer_toolbar.dart';
 
+import '../../support/fake_mount.dart';
+import '../../support/fake_section_rig.dart';
+import '../../support/safety_section.dart';
 import '../../support/settings_values.dart';
 import 'toolbar_surface.dart';
 
@@ -84,6 +95,30 @@ class _Site extends SiteSettingsNotifier {
       LoadedSection(value: _seed, source: SectionSource.rig);
 }
 
+/// The setting "Park the mount at the end" on a rig that answers when told to.
+class _SlowSafety extends FakeSafetySection {
+  final answers = Completer<void>();
+  @override
+  Future<Tagged<SafetyPolicies>> fetch(ProfileApi api) async {
+    await answers.future;
+    return super.fetch(api);
+  }
+}
+
+/// A mount that is chosen but not connected, on a rig that answers when told to.
+class _SlowMount extends FakeMount {
+  final answers = Completer<void>();
+  @override
+  Future<MountStatus?> build() async {
+    await answers.future;
+    return MountStatus.fromJson({...mountWire(state: 'disconnected'), 'capabilities': null});
+  }
+}
+
+/// The setting "Park the mount at the end" is off.
+FakeSafetySection _parkOff() =>
+    FakeSafetySection(initial: const TestSafetyPolicies(parkIfNoMoreTargets: false));
+
 const _site = TestSiteSettings(latitudeDeg: 35, longitudeDeg: -105);
 final _night = DateTime.utc(2026, 9, 26, 5);
 final _day = DateTime.utc(2026, 9, 25, 21);
@@ -93,6 +128,10 @@ String _hhmm(DateTime t) =>
 
 Map<String, dynamic> _plan() => buildImagingRunBody(
     raDeg: 10, decDeg: 41, targetName: 'M31', exposureSeconds: 120, frameCount: 10);
+
+/// A block of [steps] that runs once.
+Map<String, dynamic> _block(String name, List<Map<String, dynamic>> steps) =>
+    withChildren(instructionForType(sequentialContainerType)!.build()..['Name'] = name, steps);
 
 List<String> _steps(Map<String, dynamic> body) => [
       for (final c in childrenOf(body)) c['${r'$'}type'].toString().split(',').first.split('.').last,
@@ -108,6 +147,8 @@ void main() {
       Map<String, dynamic>? plan,
       SiteSettings site = _site,
       bool byHand = false,
+      FakeSafetySection? safety,
+      FakeMount? mount,
       int times = 1}) async {
     await wideSurface(tester);
     rig = _Rig(plan ?? _plan());
@@ -119,6 +160,11 @@ void main() {
       clockProvider.overrideWithValue(() => now.toLocal()),
       siteSettingsProvider.overrideWith(() => _Site(site)),
       turnsByHandProvider.overrideWithValue(byHand),
+      mountProvider.overrideWith(() => mount ?? FakeMount.atHome()),
+      if (safety != null) ...[
+        profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
+        safetyPoliciesProvider.overrideWith(() => safety),
+      ],
     ]);
     addTearDown(c.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -205,6 +251,153 @@ void main() {
     rig.calls.clear();
     await answer(tester, 'Start run');
     expect(rig.calls, ['start'], reason: 'nothing to change, so nothing to save');
+  });
+
+  // #2456: the setting "Park the mount at the end" is what the box starts from.
+  const box = 'Park the mount at the end';
+  bool startOffered(WidgetTester tester) => tester
+      .widget<FilledButton>(find.widgetWithText(FilledButton, 'Start run'))
+      .enabled;
+
+  testWidgets('the setting on ticks Park, and the plan gets the step', (tester) async {
+    await pressRun(tester, now: _night, safety: FakeSafetySection());
+    expect(ticked(tester, box), isTrue);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored).last, 'ParkScope');
+    expect(rig.calls, ['save', 'start']);
+  });
+
+  testWidgets('the setting on, Park unticked for this run: the plan does not park', (tester) async {
+    await pressRun(tester, now: _night, safety: FakeSafetySection());
+    await tester.tap(find.text(box));
+    await tester.pump();
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored), _steps(_plan()));
+  });
+
+  testWidgets('the setting off leaves Park empty, and a plan that parks keeps its step', (tester) async {
+    await pressRun(tester, now: _night, safety: _parkOff());
+    expect(ticked(tester, box), isFalse);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored), _steps(_plan()));
+
+    await pressRun(tester, now: _night, safety: _parkOff(), plan: withParkAtEnd(_plan(), true));
+    expect(ticked(tester, box), isTrue);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored).last, 'ParkScope');
+  });
+
+  testWidgets('with the setting on, a park inside a block stays the only one', (tester) async {
+    final plan = _plan();
+    final end = _block('End', [instructionForType(parkScopeType)!.build()]);
+    final nested = withChildren(plan, [...childrenOf(plan), end]);
+    await pressRun(tester, now: _night, safety: FakeSafetySection(), plan: nested);
+    expect(ticked(tester, box), isTrue);
+    expect(find.text('A step of the sequence already does this.'), findsOneWidget);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored), _steps(nested));
+  });
+
+  testWidgets("a plan that parks and then switches the mount off keeps its one park (#2456)", (tester) async {
+    final off = instructionForType(
+        'OpenAstroAra.Sequencer.SequenceItem.Switch.SetSwitchValue, OpenAstroAra.Sequencer')!.build();
+    final parked = withParkAtEnd(_plan(), true);
+    final plan = withChildren(parked, [...childrenOf(parked), off]);
+    for (final safety in [FakeSafetySection(), _parkOff()]) {
+      await pressRun(tester, now: _night, safety: safety, plan: plan);
+      expect(ticked(tester, box), isTrue);
+      await answer(tester, 'Start run');
+      expect(_steps(rig.stored), _steps(plan));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('Start waits for the setting, so a quick press cannot leave the park out', (tester) async {
+    final safety = _SlowSafety();
+    await pressRun(tester, now: _night, safety: safety);
+    expect(startOffered(tester), isFalse);
+    safety.answers.complete();
+    await tester.pumpAndSettle();
+    expect(ticked(tester, box), isTrue);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored).last, 'ParkScope');
+  });
+
+  testWidgets('Start waits for the mount too, and a mount that is not connected now gets its park', (tester) async {
+    final mount = _SlowMount();
+    await pressRun(tester, now: _night, safety: FakeSafetySection(), mount: mount);
+    expect(startOffered(tester), isFalse);
+    mount.answers.complete();
+    await tester.pumpAndSettle();
+    expect(ticked(tester, box), isTrue);
+    expect(startOffered(tester), isTrue);
+  });
+
+  testWidgets('a click on Park wins over the setting that comes in after it', (tester) async {
+    final safety = _SlowSafety();
+    await pressRun(tester, now: _night, safety: safety);
+    await tester.tap(find.text(box));
+    await tester.pump();
+    await tester.tap(find.text(box));
+    await tester.pump();
+    expect(startOffered(tester), isTrue, reason: 'the person has answered');
+    safety.answers.complete();
+    await tester.pumpAndSettle();
+    expect(ticked(tester, box), isFalse);
+    await answer(tester, 'Start run');
+    expect(_steps(rig.stored), _steps(_plan()));
+  });
+
+  testWidgets('a setting that cannot be read leaves Park as the plan has it', (tester) async {
+    await pressRun(tester, now: _night, safety: FakeSafetySection(initial: null));
+    expect(ticked(tester, box), isFalse);
+    await answer(tester, 'Start run');
+    expect(rig.calls, ['save', 'start']);
+    expect(_steps(rig.stored), _steps(_plan()));
+
+    await pressRun(tester, now: _night,
+        safety: FakeSafetySection(initial: null), plan: withParkAtEnd(_plan(), true));
+    expect(ticked(tester, box), isTrue);
+  });
+
+  // A plan that ran before must still run: the rig refuses to start one that
+  // moves a mount whose position it does not trust, and a park fails without a
+  // mount, on one that is not connected and on one that cannot park.
+  final darks = _block('Night', [
+    instructionForType(unparkScopeType)!.build(),
+    _block('Darks', [instructionForType(takeExposureType)!.build()..['ImageType'] = 'DARK']),
+  ]);
+  final light = instructionForType(takeExposureType)!.build();
+  final noGoTo = _block('Night', [
+    instructionForType(unparkScopeType)!.build(),
+    _block('Where it points', [light]),
+  ]);
+  final repeats = withConditions(_plan(), [conditionForType(loopConditionType)!.build()]);
+  final cannotPark = mountWire();
+  (cannotPark['capabilities'] as Map)['can_park'] = false;
+  final unverified = mountWire();
+  (unverified['runtime'] as Map)['position_unverified'] = true;
+  for (final (name, plan, mount) in [
+    ('a plan without light frames', darks, FakeMount.atHome()),
+    // It would begin its next run on a parked mount.
+    ('a plan that never unparks the mount', _block('LRGB', [light]), FakeMount.atHome()),
+    // The mount would park after the first pass.
+    ('a plan that repeats as a whole', repeats, FakeMount.atHome()),
+    ('a plan with no go-to while the position of the mount is not verified', noGoTo, FakeMount(unverified)),
+    ('a rig with no mount', _plan(), FakeMount()),
+    ('a mount that cannot park', _plan(), FakeMount(cannotPark)),
+  ]) {
+    testWidgets('the setting on does not tick Park by itself for $name', (tester) async {
+      await pressRun(tester, now: _night, safety: FakeSafetySection(), plan: plan, mount: mount);
+      expect(ticked(tester, box), isFalse);
+      await answer(tester, 'Start run');
+      expect(_steps(rig.stored), _steps(plan));
+    });
+  }
+
+  testWidgets('the setting on ticks Park for light frames that begin where the scope points', (tester) async {
+    await pressRun(tester, now: _night, safety: FakeSafetySection(), plan: noGoTo);
+    expect(ticked(tester, box), isTrue);
   });
 
   testWidgets('by day there is no dawn to stop at now; at dark there is, and the rig waits', (tester) async {

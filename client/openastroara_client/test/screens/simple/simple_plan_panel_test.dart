@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
+import 'package:openastroara/state/settings/safety_policies_state.dart';
 
 import '../../support/phd2_section.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -27,6 +28,7 @@ import 'package:openastroara/state/sky_atlas/custom_targets_state.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:dio/dio.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
+import 'package:openastroara/models/sequence/rig_capabilities.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart'
     show childrenOf, conditionsOf, triggersOf;
@@ -92,6 +94,7 @@ import 'selection_tint_contrast.dart';
 import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/real_fonts.dart';
+import '../../support/safety_section.dart';
 import '../../support/settings_values.dart';
 
 const _m42 = PlanetariumSelection(
@@ -2876,6 +2879,51 @@ void main() {
     final caption = tester.getRect(find.descendant(of: tracker, matching: find.text('Parks')));
     expect(find.descendant(of: tracker, matching: find.text('Parks')), findsOneWidget);
     expect(caption.center.dx, closeTo(tester.getRect(find.descendant(of: tracker, matching: find.text('M42'))).center.dx, 1));
+  });
+
+  testWidgets('the last plan square says what Start will do: it parks only while the setting is on (#2456)', (tester) async {
+    final (c, _) = await run(tester, overrides: [
+      safetyFromRig(const TestSafetyPolicies(parkIfNoMoreTargets: false)),
+    ]);
+    await create(tester);
+    final parks = find.descendant(of: find.byKey(const Key('simple-run-tracker')), matching: find.text('Parks'));
+    expect(find.text('M31'), findsWidgets);
+    expect(parks, findsNothing);
+    c.read(safetyPoliciesProvider.notifier).setParkIfNoMoreTargets(true);
+    await tester.pumpAndSettle();
+    expect(parks, findsOneWidget);
+  });
+
+  testWidgets('the last square of calibration frames left alone promises no park (#2456)', (tester) async {
+    for (final on in [true, false]) {
+      final (c, _) = await run(tester, overrides: [safetyFromRig()]);
+      await create(tester);
+      final queue = c.read(simpleRunProvider.notifier);
+      expect(await queue.addCalibration(endFlatsBlock(['L'], RigCapabilities.everything)), isTrue);
+      expect(await queue.remove(0), isTrue);
+      c.read(safetyPoliciesProvider.notifier).setParkIfNoMoreTargets(on);
+      await tester.pumpAndSettle();
+      expect(c.read(simpleRunProvider).targets.map((t) => t.calibration), [true]);
+      expect(find.byKey(const Key('simple-run-tracker')), findsOneWidget);
+      expect(find.text('Parks'), findsNothing, reason: 'Start takes the park out');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets("a running queue's last square says what its own steps do, whatever the setting is now (#2456)", (tester) async {
+    for (final on in [true, false]) {
+      final (c, seq) = await run(tester, overrides: [
+        safetyFromRig(TestSafetyPolicies(parkIfNoMoreTargets: on)),
+      ]);
+      await create(tester);
+      expect(await c.read(simpleRunProvider.notifier).startQueue(), isTrue);
+      await imaging(tester, c, seq, const SequenceRunStateInfo(sequenceId: 'seq-1', state: SequenceRunState.running));
+      c.read(safetyPoliciesProvider.notifier).setParkIfNoMoreTargets(!on);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const Key('simple-run-tracker')), matching: find.text('Parks')),
+          on ? findsOneWidget : findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   test('progress fills the queue in order, target by target', () {

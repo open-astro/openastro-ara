@@ -176,7 +176,7 @@ const _m42 = SimpleTarget(name: 'Orion Nebula', tag: 'M 42', steps: [
   FilterPlanStep(filterName: 'R', exposureSeconds: 180, frameCount: 2),
 ]);
 const _ic434 = SimpleTarget(name: 'IC 434', steps: [FilterPlanStep(filterName: 'Ha', exposureSeconds: 300, frameCount: 3)]);
-const _plan = SimpleRun(sequenceId: 'seq-1', started: true, targets: [_m42, _ic434]);
+const _plan = SimpleRun(sequenceId: 'seq-1', started: true, parks: true, targets: [_m42, _ic434]);
 
 SequenceRunStateInfo _running({
   int frames = 1,
@@ -1007,6 +1007,20 @@ void main() {
       expect(up.map((u) => u.kind), [MonitorUpKind.nextFrame, MonitorUpKind.meridianFlip, MonitorUpKind.nextTarget, MonitorUpKind.park]);
       expect((up.first.frame, up.first.name, up.first.at), (3, 'R', _t0.add(const Duration(seconds: 90))));
       expect(up[2].name, 'IC 434');
+    });
+
+    test('a plan with no park at its end has no park time and no park in Up next', () async {
+      final run = _running();
+      final parks = await _rig(run: run);
+      expect(parks.read().night.parkAt, isNotNull);
+      expect(parks.read().upNext.map((u) => u.kind), contains(MonitorUpKind.park));
+
+      final stays = await _rig(
+        run: run,
+        plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: _plan.targets),
+      );
+      expect(stays.read().night.parkAt, isNull);
+      expect(stays.read().upNext.map((u) => u.kind), [MonitorUpKind.nextFrame, MonitorUpKind.nextTarget]);
     });
 
     test('a frame time that is not known reads "then"', () async {

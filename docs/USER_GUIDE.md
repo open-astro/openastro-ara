@@ -304,9 +304,18 @@ The **Sequence** tab is where the night gets defined.
   recommended lengths. In Standard **Show** opens the step, and **Apply** there takes the length.
 - **Run** asks when to start: **now**, **at dark** or **at a time**. The rig then waits by itself, so
   you can close the app. **Stop at dawn** is on: no light frame starts after the dawn of your
-  twilight setting, and the steps after the targets still run. **Park the mount at the end** is off
-  unless the sequence already parks it. Your choices are saved as steps of the sequence, so you see
-  them in the tree. A run that starts by day has no dawn to stop at yet.
+  twilight setting, and the steps after the targets still run. **Park the mount at the end** starts
+  as the setting of the same name says (Settings → Unattended running → When to stop), and you can
+  change it for this run. A sequence that already parks the mount starts with it on. The setting does
+  not turn it on for darks, bias or flats alone, on a rig with no mount or with a mount that cannot
+  park, or for a sequence that repeats as a whole, that has no **Unpark Scope** step before its first
+  target (the templates that come with Ara have none), or that has no go-to while the position of the
+  mount is not verified. With no park the mount keeps tracking after the run: stop or park it yourself
+  before it can reach the pier. Your choices are saved as steps of the sequence, so you see them in
+  the tree. A run that starts by day has no dawn to stop at yet.
+- Simple Mode has no such box: the setting decides. When it is on as you start the plan, the mount
+  parks after the last target, and the last square of the plan says **Parks**. When it is off, the
+  mount does not park and keeps tracking after the plan ends: stop or park it yourself.
 - While a run is up, the band above the tree shows the current step and, under it, what the guider
   is doing in the same words as the Live tab's guiding strip — *Looping*, *Star selected*,
   *Calibrating · North step 7 · 11.9 px*, *Guiding*, *Settling*, *Star lost* — so a long

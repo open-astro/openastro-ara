@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../models/ws_event_types.dart';
 import '../services/ws_event_stream.dart';
 import '../state/saved_server_state.dart';
-import '../state/sequencer/sequence_list_state.dart';
 import '../state/simple_run_state.dart';
 import '../state/ws/ws_providers.dart';
 
@@ -50,12 +49,9 @@ class _PlanFromRigListenerState extends ConsumerState<PlanFromRigListener> {
     });
     ref.listenManual(wsEventsProvider, (_, next) {
       final type = next.value?.type;
+      // A plan that is known can have other steps in its next run.
       if (type == WsEventTypes.sequenceRunItemsChanged ||
-          (type == WsEventTypes.sequenceStarted &&
-              (next.value!.payload['sequence_id'] !=
-                      ref.read(simpleRunProvider).sequenceId ||
-                  // Known as a list that waits, and not open.
-                  ref.read(selectedSequenceIdProvider) == null))) {
+          type == WsEventTypes.sequenceStarted) {
         _read();
       }
     });

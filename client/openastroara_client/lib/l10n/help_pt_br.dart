@@ -1031,6 +1031,19 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   ),
 
   // ── Planejamento ────────────────────────────────────────────────────────
+  'safety.policies.park_if_no_more_targets': HelpWords(
+    title: w.runStartPark,
+    body:
+        'O que a montagem faz quando um plano termina.\n\n'
+        '* **Ligado**: a montagem estaciona depois da última etapa de um plano com alvos. O ${w.shellSimpleMode} sempre acrescenta uma etapa de estacionamento quando você inicia o plano. No visual Padrão, a caixa **${w.runStartPark}** da janela que inicia o plano já vem marcada, e você pode desmarcá-la para uma execução.\n'
+        '* **Desligado**: o ${w.shellSimpleMode} não estaciona a montagem. No visual Padrão, a montagem só estaciona quando o plano já tem uma etapa de estacionamento ou quando você marca a caixa. Uma montagem que não estaciona continua rastreando depois que o plano termina: pare ou estacione você mesmo antes que ela possa alcançar o pilar.\n\n'
+        'Um plano que já está rodando mantém as próprias etapas, e darks, bias ou flats sozinhos não ganham essa etapa de estacionamento.\n\n'
+        'No visual Padrão, a configuração não marca a caixa quando:\n\n'
+        '* o setup não tem montagem, ou a montagem não pode estacionar\n'
+        '* o plano não tem uma etapa **Unpark Scope** antes do primeiro alvo (os modelos que vêm com o Ara não têm): a próxima execução começaria com a montagem estacionada\n'
+        '* o plano inteiro se repete\n'
+        '* o plano não tem GoTo, e a posição da montagem não está verificada',
+  ),
   'session.rotate_by_hand': HelpWords(
     title: w.rotateTitle,
     body:

@@ -582,6 +582,22 @@ const Map<String, Help> helpRegistry = {
         'The altitude, in degrees, at which Ara stops: above 0 and under 90. To measure it, point the scope higher by hand with the stop controls ready, using the rotator angle and imaging train you image with, until the camera comes close to the pier or tripod. Read the altitude there and set a few degrees less.',
     relatedSettings: ['safety.policies.clearance_limit_enabled'],
   ),
+  'safety.policies.park_if_no_more_targets': Help(
+    key: 'safety.policies.park_if_no_more_targets',
+    title: 'Park the mount at the end',
+    body:
+        'What the mount does when a plan is over.\n\n'
+        '* **On**: the mount parks after the last step of a plan with targets. Simple Mode always adds that park when you start the plan. In Standard Mode the box **Park the mount at the end** in the Run window starts ticked, and you can untick it for one run.\n'
+        '* **Off**: Simple Mode does not park the mount. In Standard Mode the mount parks only when the plan has its own park step or when you tick the box. A mount that is not parked keeps tracking after the plan ends: stop or park it yourself before it can reach the pier.\n\n'
+        'A plan that is running keeps its own steps, and darks, bias or flats alone get no park.\n\n'
+        'In Standard Mode the setting does not tick the box when:\n\n'
+        '* the rig has no mount, or the mount cannot park\n'
+        '* the plan has no **Unpark Scope** step before its first target (the templates that come with Ara have none): its next run would begin with a parked mount\n'
+        '* the whole plan repeats\n'
+        '* the plan has no go-to, and the position of the mount is not verified',
+    relatedSettings: ['safety.policies.on_unsafe'],
+    keywords: ['park', 'no more targets', 'end of plan'],
+  ),
   'safety.policies.on_guider_lost': Help(
     key: 'safety.policies.on_guider_lost',
     title: 'On guider lost',

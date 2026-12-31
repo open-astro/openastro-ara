@@ -3221,7 +3221,7 @@
   },
   "planStopsAtDawn": "Stops at dawn · {time}",
   "@planStopsAtDawn": {
-    "description": "Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition) and the mount parks",
+    "description": "Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition)",
     "placeholders": {
       "time": {
         "type": "String"
@@ -12433,6 +12433,8 @@
   "@safetyClearanceLimitHint": {"description": "Settings: the hint under the clearance limit switch (#1589)"},
   "safetyClearanceMaxAltitudeLabel": "Highest safe altitude (°)",
   "@safetyClearanceMaxAltitudeLabel": {"description": "Settings: the clearance limit's altitude in degrees, above 0 and under 90 (#1589)"},
+  "safetyPlanEndHeader": "At the end of a plan",
+  "@safetyPlanEndHeader": {"description": "Settings > Unattended running > When to stop: the heading over the switch Park the mount at the end (runStartPark), #2456"},
   "safetyUseSideOfPierLabel": "Use telescope side of pier",
   "@safetyUseSideOfPierLabel": {"description": "Settings > Unattended running > When to stop, On meridian flip: the switch that makes Ara trust the pier side the mount reports (NINA's Use Telescope Side Of Pier, #1589)"},
   "safetyUseSideOfPierHint": "Ara trusts the pier side the mount reports. Turn off if the mount reports the wrong side or the flip never starts: Ara then flips by time alone.",
@@ -13397,7 +13399,7 @@
   "runStartLooseLights": "Light frames outside a block go on after dawn.",
   "@runStartLooseLights": {"description": "Run dialog, under Stop at dawn: part of the sequence cannot be stopped. A block is a container in the sequence tree"},
   "runStartPark": "Park the mount at the end",
-  "@runStartPark": {"description": "Run dialog, tick box: the mount parks after the last step"},
+  "@runStartPark": {"description": "Run dialog, tick box, and the setting it starts from: the mount parks after the last step"},
   "runStartParkInPlan": "A step of the sequence already does this.",
   "@runStartParkInPlan": {"description": "Run dialog, under the greyed Park the mount at the end"},
   "runStartSaved": "Ara saves these choices as steps of the sequence.",
