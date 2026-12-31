@@ -1,0 +1,2 @@
+### Fixed (calibration)
+- **A Shoot button no longer stops the calibration run** (#2465): in Simple Mode held upright, "Shoot 1 missing flat set" stopped the flats when it was pressed while they were being taken. Now **Stop calibration** stands in its place until the run ends, as on a phone held sideways. The Darks & bias tab has the same button; there it said Stop calibration before, but a press did nothing.
