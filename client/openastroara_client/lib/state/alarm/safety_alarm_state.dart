@@ -8,10 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../models/safety_verdict.dart';
+import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../services/safety_verdict_api.dart';
 import '../saved_server_state.dart';
 import '../sequencer/sequence_list_state.dart';
+import '../server_state.dart' show sameRig;
 import '../settings/notifications_settings_state.dart';
 import '../simple_mode_state.dart' show companionModeProvider;
 import '../ws/ws_providers.dart';
@@ -226,6 +228,8 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   List<String> _unread = const [];
   // The user silenced [_spell]: neither a read nor an event sent again raises it.
   bool _spellSilenced = false;
+  // The rig that [_spell] is of.
+  AraServer? _rig;
 
   // ─── the read of the rig's verdict ───
   Timer? _readAgain;
@@ -299,6 +303,14 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           _onRunSettled(event);
       }
     });
+    ref.listen(activeServerProvider, (_, server) {
+      if (server == null) return;
+      if (_rig case final rig? when !sameRig(rig, server)) {
+        _spell = null; // on the clock of the other rig
+        _spellSilenced = false;
+      }
+      _rig = server;
+    }, fireImmediately: true);
     ref.listen(serverLinkUpProvider, (wasUp, up) {
       if (up) {
         unawaited(readFromRig());
@@ -324,16 +336,13 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// Whether a `safety.*` event of the rig's time [at] tells more than is known.
   /// One that is sent again after a reconnect does until the rig's answer is in,
   /// unless it is older than the newest spell; a live one always does, also more
-  /// than a read on its way. The link can count as up before the socket has asked
-  /// for the missed events, so one after the answer has the rig asked again.
+  /// than a read on its way. The rig can have written an answer before it sends an
+  /// event again, so such an event has it asked once more.
   bool _isNews(WsEvent event, DateTime at) {
     if (event.replayed) {
-      if (_answered) {
-        unawaited(readFromRig());
-        return false;
-      }
+      unawaited(readFromRig());
       final spell = _spell;
-      return spell == null || !at.isBefore(spell);
+      return !_answered && (spell == null || !at.isBefore(spell));
     }
     _forgetRead();
     _spellSilenced = false; // the rig sends one for a change only

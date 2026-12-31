@@ -4,10 +4,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/safety_verdict.dart';
+import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/safety_verdict_api.dart';
 import 'package:openastroara/state/alarm/flip_alert_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 
 import '../../support/flip_alert_rig.dart';
 
@@ -31,6 +33,16 @@ class _Verdict implements SafetyVerdictClient {
   @override
   void close() {}
 }
+
+/// The rig that the app is on.
+class _Server extends Notifier<AraServer?> {
+  @override
+  AraServer? build() => const AraServer(hostname: 'pier.local', port: 5555, uuid: 'a');
+  void set(AraServer? server) => state = server;
+}
+
+final _server = NotifierProvider(_Server.new);
+const _otherRig = AraServer(hostname: '10.0.0.8', port: 5555, uuid: 'b');
 
 const _safe = SafetyVerdict(SafetyVerdictState.safe);
 const _unknown = SafetyVerdict(SafetyVerdictState.unknown);
@@ -103,6 +115,14 @@ extension on _Rig {
     drop();
     comeBack();
   }
+
+  void moveTo(AraServer server) {
+    drop();
+    c.read(_server.notifier).set(null);
+    settle();
+    c.read(_server.notifier).set(server);
+    comeBack();
+  }
 }
 
 /// #2467 — events are missed while the app is away. The alarm then follows the
@@ -122,6 +142,7 @@ void main() {
       overrides: [
         ...rig.overrides,
         safetyVerdictApiProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) => ref.watch(_server)),
       ],
     );
     c.listen(safetyAlarmProvider, (_, _) {});
@@ -347,8 +368,10 @@ void main() {
       gate.complete();
       r.settle();
       expect(r.alarm.showing, isFalse, reason: 'it is safe again');
+      r.verdict.gate = Completer<void>();
       r.send('safety.unsafe', replayed: true);
-      expect(r.alarm.showing, isFalse);
+      expect(r.alarm.showing, isFalse, reason: 'the rig is asked, and the event alone says nothing');
+      r.verdict.gate = null;
 
       r.verdict.answer = _unsafe();
       r.gap();
@@ -361,17 +384,55 @@ void main() {
 
   test('an event that is sent again after the answer has the rig asked again', () {
     run((r) {
-      // The link counts as up before the socket has asked for what was missed.
       r.gap();
       expect(r.alarm.showing, isFalse);
+      // The rig turned unsafe after its answer and before its replay.
       r.verdict.answer = _unsafe();
       r.send('safety.unsafe', payload: _rain(2), replayed: true);
       r.async.elapse(const Duration(seconds: 5));
       expect(r.alarm.ringing, isTrue);
+      expect(r.alarm.reason, contains('wind'), reason: 'the answer decides, not the event');
 
       r.verdict.answer = _safe;
       r.send('safety.safe', replayed: true);
       expect(r.alarm.showing, isFalse);
+    });
+  });
+
+  test('an event sent again is newer than an answer on its way', () {
+    run((r) {
+      r.drop();
+      final gate = r.verdict.gate = Completer<void>();
+      r.comeBack();
+      r.verdict.answer = _unsafe();
+      r.send('safety.unsafe', payload: _rain(2), replayed: true);
+      gate.complete();
+      r.async.elapse(const Duration(seconds: 5));
+      expect(r.alarm.ringing, isTrue, reason: 'the first answer was safe');
+    });
+  });
+
+  test('silence is for the weather of one rig, at any of its addresses', () {
+    run((r) {
+      const unsafe = SafetyVerdict(SafetyVerdictState.unsafe);
+      r.readsOnReturn(unsafe);
+      r.controller.silence();
+      r.moveTo(const AraServer(hostname: '10.0.0.7', port: 5555, uuid: 'a'));
+      expect(r.alarm.showing, isFalse, reason: 'the same rig');
+      r.moveTo(_otherRig);
+      expect(r.alarm.showing, isTrue);
+    });
+  });
+
+  test('an event sent again is not compared with the weather of another rig', () {
+    run((r) {
+      r.ringsLive(5);
+      r.send('safety.safe');
+      // An older rig, whose clock is behind, gives no answer.
+      r.verdict.answer = null;
+      r.moveTo(_otherRig);
+      r.send('safety.unsafe', payload: _rain(4), replayed: true);
+      expect(r.alarm.showing, isTrue);
     });
   });
 
