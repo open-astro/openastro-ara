@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,6 +21,14 @@ import 'mount_state.dart';
 /// stops the axis by itself about a second after the renewals stop.
 const int kMountHoldLeaseMs = 1000;
 const Duration kMountHoldRenew = Duration(milliseconds: 300);
+
+/// How long a finger rests on an arrow before the mount moves, so a swipe that
+/// starts there moves nothing (#2465).
+const Duration kMountTouchDelay = Duration(milliseconds: 100);
+
+/// How far a finger goes within [kMountTouchDelay] to be a swipe. Less than a
+/// scroll needs, so a slow swipe counts too.
+const double kMountTouchSlop = kTouchSlop / 2;
 
 /// The eight directions as (axis, sign) moves: the primary axis (RA/azimuth)
 /// is W − / E +, the secondary (Dec/altitude) S − / N +.
@@ -146,9 +155,47 @@ class MountHold with WidgetsBindingObserver {
   bool _refused = false;
   bool _disposed = false;
 
+  late final _touches = _ArrowTouches(this);
+
+  /// The touch that has not moved the mount yet. Every stop ends it too.
+  Timer? _waiting;
+  String? _waitingFor;
+
+  /// A pointer went down on [direction]'s arrow, which covers [within] of the
+  /// screen; [begin] is the pad's press. A mouse button presses at once and
+  /// until it is let go. A finger presses after [kMountTouchDelay], and lets go
+  /// when it lifts, is cancelled, leaves the arrow or scrolls the page.
+  void touch(
+    PointerDownEvent down,
+    String direction, {
+    required Rect within,
+    required VoidCallback begin,
+  }) {
+    _touches.follow(down, direction, within);
+    _stopWaiting();
+    if (down.kind == PointerDeviceKind.mouse) return begin();
+    _waitingFor = direction;
+    _waiting = Timer(kMountTouchDelay, () {
+      _stopWaiting();
+      begin();
+    });
+  }
+
+  void _stopWaiting() {
+    _waiting?.cancel();
+    _waiting = null;
+    _waitingFor = null;
+  }
+
+  /// The press on [direction] ended, however it ended.
+  void letGo(String direction) {
+    if (_waitingFor == direction) _stopWaiting();
+    if (_held == direction) release();
+  }
+
   /// Moves [direction] at [rate] (deg/s) until [release].
   void press(String direction, double rate) {
-    if (_held != null) release();
+    release();
     _moving.pressed();
     _held = direction;
     _rate = rate;
@@ -169,6 +216,7 @@ class MountHold with WidgetsBindingObserver {
 
   /// Ends the held move; nothing held, nothing sent.
   void release() {
+    _stopWaiting();
     final direction = _held;
     if (direction == null) return;
     _end();
@@ -224,5 +272,106 @@ class MountHold with WidgetsBindingObserver {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     release();
+    _touches.dispose();
   }
+}
+
+/// Follows the pointers on a pad's arrows. It never claims a touch: the page
+/// may still scroll with it, and that ends the press.
+///
+/// It belongs to the pad, not to an arrow, so an arrow drawn anew under the
+/// finger (the phone turned) still hears it lift.
+class _ArrowTouches extends OneSequenceGestureRecognizer {
+  _ArrowTouches(this._hold);
+
+  final MountHold _hold;
+  final _down = <int, ({String direction, Rect within, PointerDownEvent at})>{};
+
+  void follow(PointerDownEvent down, String direction, Rect within) {
+    _down[down.pointer] = (direction: direction, within: within, at: down);
+    addPointer(down);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    final touch = _down[event.pointer];
+    if (touch == null) return;
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _end(event.pointer);
+    } else if (event is PointerMoveEvent && !_isMouse(touch.at)) {
+      final swiped =
+          _hold._waitingFor == touch.direction &&
+          (event.position - touch.at.position).distance > kMountTouchSlop;
+      if (swiped || !touch.within.contains(event.position)) {
+        _end(event.pointer);
+      }
+    }
+  }
+
+  static bool _isMouse(PointerEvent event) =>
+      event.kind == PointerDeviceKind.mouse;
+
+  void _end(int pointer) {
+    final touch = _down.remove(pointer);
+    if (touch == null) return;
+    _hold.letGo(touch.direction);
+    resolvePointer(pointer, GestureDisposition.rejected);
+    stopTrackingPointer(pointer);
+  }
+
+  @override
+  void acceptGesture(int pointer) {}
+
+  /// Something else took the touch: the page scrolls with it. A mouse button
+  /// still holds its arrow.
+  @override
+  void rejectGesture(int pointer) {
+    final touch = _down[pointer];
+    if (touch != null && !_isMouse(touch.at)) _end(pointer);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  String get debugDescription => 'mount arrow';
+}
+
+/// One arrow of a direction pad under a pointer (see [MountHold.touch]).
+class MountArrow extends StatelessWidget {
+  const MountArrow({
+    super.key,
+    required this.hold,
+    required this.direction,
+    required this.onPress,
+    required this.child,
+  });
+
+  final MountHold hold;
+
+  /// A key of [kMountDirections].
+  final String direction;
+
+  /// The pad's press; null: the arrow is off.
+  final VoidCallback? onPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: onPress == null
+        ? null
+        : (down) {
+            final box = context.findRenderObject()! as RenderBox;
+            hold.touch(
+              down,
+              direction,
+              within: MatrixUtils.transformRect(
+                box.getTransformTo(null),
+                Offset.zero & box.size,
+              ),
+              begin: onPress!,
+            );
+          },
+    child: child,
+  );
 }

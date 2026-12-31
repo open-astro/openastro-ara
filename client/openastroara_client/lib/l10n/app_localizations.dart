@@ -24124,6 +24124,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The plan no longer waits for the camera to be turned.'**
   String get refusalCameraTurnNotAsked;
+
+  /// Under the sky picture of a target in Plan it, after its width; also the hint for a screen reader. A finger aims the camera frame with a long press, then a drag
+  ///
+  /// In en, this message translates to:
+  /// **'hold, then drag to aim'**
+  String get targetPreviewHoldToAim;
 }
 
 class _AppLocalizationsDelegate

@@ -15030,6 +15030,9 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get refusalCameraTurnNotAsked =>
       'The plan no longer waits for the camera to be turned.';
+
+  @override
+  String get targetPreviewHoldToAim => 'hold, then drag to aim';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -30217,4 +30220,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalCameraTurnNotAsked =>
       'O plano não está mais esperando a câmera ser girada.';
+
+  @override
+  String get targetPreviewHoldToAim => 'segure e arraste para apontar';
 }

@@ -275,6 +275,9 @@ class GuideCameraPanel extends ConsumerWidget {
 /// The picture with the guider's marks over it. The frame is drawn
 /// BoxFit.contain; the marks are in guide-camera pixels and mapped through
 /// the same letterbox arithmetic the Bahtinov view uses for taps.
+///
+/// A screen reader taps the middle of what it reads, so it reads neither the
+/// picture nor the tap: either would pick a star nobody chose (#2465).
 class GuideCameraView extends StatelessWidget {
   final Uint8List? frame;
   final GuiderLive live;
@@ -313,6 +316,7 @@ class GuideCameraView extends StatelessWidget {
                         )
                       : Image.memory(
                           jpeg,
+                          excludeFromSemantics: onTap != null,
                           gaplessPlayback: true,
                           fit: BoxFit.contain,
                           filterQuality: FilterQuality.medium,
@@ -326,6 +330,7 @@ class GuideCameraView extends StatelessWidget {
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
                       onTapUp: (d) {
                         final p = BahtinovFrameView.tapToFramePixel(
                           box: box,
