@@ -46,6 +46,12 @@ Simple Mode's list of targets for the night is kept on the rig. Close the app or
 phone or tablet: the list is there when Simple Mode opens, started or not. A list nobody started is
 gone after dawn.
 
+The plan sheet shows when the plan starts: **Now**, **Dark** or a **Time** that you pick. The shutter,
+the sheet's Start button and Preflight all start the plan for that hour, and the rig then waits for it.
+**Add to queue** saves the hour with the list. An hour that you pick after that is saved when you add
+another target or start the plan. An hour that has passed starts the plan now. With **Plan my night**
+the plan starts when its first target does.
+
 With a Bahtinov mask (**Focus › Focus by hand** in Simple Mode), a tap on the picture picks the star to
 measure; **Whole frame** in the panel goes back to the whole picture. Pinch or turn the mouse wheel to zoom
 any focus picture, or use the panel's 1×, 2× and 4× for the mask's.

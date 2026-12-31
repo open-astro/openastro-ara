@@ -64,12 +64,14 @@ class _Wheel extends FilterWheelNotifier {
 /// Simple's plan, as Add to queue fills it: the picked target and its rows.
 class _Queue extends SimpleRunNotifier {
   final added = <(String, List<FilterPlanStep>)>[];
+  final startHours = <DateTime?>{};
 
   @override
   SimpleRun build() => const SimpleRun();
 
   @override
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
+    startHours.add(startsAt);
     added.add((
       ref.read(planetariumSelectionProvider)!.name,
       ref.read(simpleRunPlanProvider),
@@ -170,7 +172,7 @@ void main() {
         SingleChildScrollView(
           child: SimpleNightPlanForm(
             onClose: () {},
-            onAdded: (names, _) => added = names,
+            onAdded: (names) => added = names,
           ),
         ),
         queue,
@@ -202,6 +204,7 @@ void main() {
       expect([for (final s in narrow.$2) s.filterName], ['Ha', 'OIII', 'SII']);
       expect([for (final s in narrow.$2) s.exposureSeconds], [130, 290, 130]);
       expect(added, [for (final t in mine) t.object.name]);
+      expect(queue.startHours, {mine.first.startUtc.toLocal()}, reason: 'the queue starts with the first slot (#2501)');
     },
   );
 
@@ -210,7 +213,7 @@ void main() {
       await _show(
         tester,
         SingleChildScrollView(
-          child: SimpleNightPlanForm(onClose: () {}, onAdded: (_, _) {}),
+          child: SimpleNightPlanForm(onClose: () {}, onAdded: (_) {}),
         ),
         _Queue(),
         rig: rig,
@@ -252,7 +255,7 @@ void main() {
     final simple = await _show(
       tester,
       SingleChildScrollView(
-        child: SimpleNightPlanForm(onClose: () {}, onAdded: (_, _) {}),
+        child: SimpleNightPlanForm(onClose: () {}, onAdded: (_) {}),
       ),
       _Queue(),
     );

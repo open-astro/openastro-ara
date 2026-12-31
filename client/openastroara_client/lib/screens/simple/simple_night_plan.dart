@@ -47,8 +47,8 @@ class SimpleNightPlanForm extends ConsumerStatefulWidget {
 
   final VoidCallback onClose;
 
-  /// The targets added, by name, and when the first slot starts.
-  final void Function(List<String> names, DateTime firstStartUtc) onAdded;
+  /// The targets added, by name.
+  final ValueChanged<List<String>> onAdded;
 
   @override
   ConsumerState<SimpleNightPlanForm> createState() =>
@@ -124,8 +124,8 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
   }
 
   /// Each slot joins Simple's plan in order, as a picked target with its
-  /// rows does on Add to queue. Stops at the first that fails (the sheet
-  /// says why).
+  /// rows does on Add to queue, and the queue starts when the first slot does.
+  /// Stops at the first that fails (the sheet says why).
   Future<void> _add(SessionPlan plan, SessionOverheads overheads) async {
     if (_adding) return;
     setState(() => _adding = true);
@@ -135,13 +135,14 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     final rows = ref.read(simpleRunPlanProvider.notifier);
     final selection = ref.read(planetariumSelectionProvider.notifier);
     final added = <String>[];
+    final firstStart = plan.targets.first.startUtc.toLocal();
     try {
       final slots = [for (final t in plan.targets) (t, _steps(t, overheads))];
       for (final (t, steps) in slots) {
         if (steps.isEmpty) break;
         selection.set(simpleSelectionOf(t.object));
         rows.load(steps);
-        if (!await run.create()) break;
+        if (!await run.create(startsAt: firstStart)) break;
         added.add(t.object.name);
       }
     } finally {
@@ -150,9 +151,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
       if (added.isNotEmpty) selection.set(null);
       if (mounted) setState(() => _adding = false);
     }
-    if (added.isNotEmpty && mounted) {
-      widget.onAdded(added, plan.targets.first.startUtc);
-    }
+    if (added.isNotEmpty && mounted) widget.onAdded(added);
   }
 
   /// What there is to know about the lengths of [plan]'s slots.

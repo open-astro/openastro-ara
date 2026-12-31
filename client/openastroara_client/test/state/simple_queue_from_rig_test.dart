@@ -101,6 +101,9 @@ class _Rig implements SequenceClient {
 
   int writes = 0;
 
+  /// The link drops at every write.
+  bool writeFails = false;
+
   /// Runs while the rig answers a read of a sequence.
   void Function()? whileReading;
 
@@ -132,6 +135,7 @@ class _Rig implements SequenceClient {
     String? description,
     Map<String, dynamic>? body,
   }) async {
+    if (writeFails) throw StateError('link dropped');
     if (body != null) bodies[id] = body;
     writes++;
     changed[id] = now;
@@ -419,6 +423,11 @@ Future<SimpleRun> _open(ProviderContainer c) async {
 List<(String, double, int)> _rows(SimpleTarget t) => [
   for (final s in t.steps) (s.filterName, s.exposureSeconds, s.frameCount),
 ];
+
+Map<String, dynamic> calibrationBlock() => {
+  ...instructionForType(sequentialContainerType)!.build(),
+  'Name': kCalibrationBlockName,
+};
 
 void main() {
   late _Rig rig;
@@ -737,9 +746,9 @@ void main() {
     setUp(() async {
       rig.now = DateTime(2026, 12, 16, 18).toUtc();
       await _queue(phone, _m31, _oiii);
-      final started = await phone
-          .read(simpleRunProvider.notifier)
-          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      final started = await (phone.read(simpleRunProvider.notifier)
+          ..pickStart(DateTime(2026, 12, 16, 21)))
+          .startQueue();
       expect(started, isTrue);
       id = phone.read(simpleRunProvider).sequenceId!;
       expect(waits(), contains('21:0'));
@@ -759,7 +768,8 @@ void main() {
       rig.now = DateTime(2026, 12, 16, 20).toUtc();
       final again = _device(rig);
       await _open(again);
-      expect(await again.read(simpleRunProvider.notifier).startQueue(), isTrue);
+      final list = again.read(simpleRunProvider.notifier)..pickStart(null);
+      expect(await list.startQueue(), isTrue);
       expect(waits(), isEmpty);
       expect(again.read(simpleRunProvider).startAt, isNull);
     });
@@ -771,6 +781,85 @@ void main() {
       expect((run.started, run.startAt), (false, DateTime(2026, 12, 16, 21)));
       expect(await again.read(simpleRunProvider.notifier).start(), isTrue);
       expect(waits(), ['20:45', '21:0']);
+    });
+  });
+
+  // #2501 — the start hour is part of the list, not of the sheet or the button.
+  group('the start hour of a list not started yet', () {
+    final nine = DateTime(2026, 12, 16, 21);
+    SimpleRunNotifier list(ProviderContainer c) => c.read(simpleRunProvider.notifier);
+    List<String> waits() => [
+      for (final c in childrenOf(rig.bodies['seq-1']!))
+        if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+    ];
+
+    setUp(() => rig.now = DateTime(2026, 12, 16, 18).toUtc());
+
+    test('is on the rig: a restarted app and a second device start at it', () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      expect(waits(), ['20:45', '21:0']);
+
+      final again = _device(rig);
+      final run = await _open(again);
+      expect((run.started, run.startAt), (false, nine));
+      expect(await list(again).startQueue(), isTrue);
+      expect(waits(), ['20:45', '21:0']);
+    });
+
+    test('follows the last hour the sheet showed at Add to queue', () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      rig.writes = 0;
+      await _queue(phone, _m42, _oiii);
+      expect(rig.writes, 1, reason: 'the target alone: the hour is there already');
+      list(phone).pickStart(null);
+      await _queue(phone, _m45, _oiii);
+      expect(waits(), isEmpty, reason: 'now');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42', 'M45']);
+    });
+
+    test("is the first slot's for Plan my night, also in a queue that had another", () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      phone.read(planetariumSelectionProvider.notifier).set(_m42);
+      phone.read(simpleRunPlanProvider.notifier).load(_oiii);
+      expect(await list(phone).create(startsAt: DateTime(2026, 12, 16, 22, 7)), isTrue);
+      expect(await list(phone).start(), isTrue);
+      expect(waits(), ['21:52', '22:7']);
+    });
+
+    test('is picked for one start: a refused one keeps the pick, one the rig took does not', () async {
+      await _queue(phone, _m31, _oiii);
+      rig.names['other'] = 'M31 night';
+      rig.runs['other'] = SequenceRunState.running;
+      list(phone).pickStart(nine);
+      expect(await list(phone).start(), isFalse);
+      expect(phone.read(simpleRunProvider).startPick, (at: nine));
+      rig.runs.remove('other');
+      expect(await list(phone).start(), isTrue);
+      expect(phone.read(simpleRunProvider).startPick, isNull);
+      expect(phone.read(simpleRunProvider).startAt, nine);
+    });
+
+    test('a write that fails costs no target, and the start sends the hour', () async {
+      list(phone).pickStart(nine);
+      rig.writeFails = true;
+      await _queue(phone, _m31, _oiii);
+      expect(waits(), isEmpty);
+      rig.writeFails = false;
+      expect(await list(phone).start(), isTrue);
+      expect(waits(), ['20:45', '21:0']);
+    });
+
+    test('does not hold back "Start the queue now?" after calibration frames', () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      await list(phone).runCalibration(calibrationBlock());
+      phone.read(simpleMessagesProvider).single.actions.last.onPressed();
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1']);
+      expect(waits(), isEmpty);
     });
   });
 
@@ -861,10 +950,6 @@ void main() {
       phone.read(sequenceRunStateProvider).value,
     );
 
-    Map<String, dynamic> calibrationBlock() => {
-      ...instructionForType(sequentialContainerType)!.build(),
-      'Name': kCalibrationBlockName,
-    };
 
     /// The plan another device made and started, open on this one or not.
     Future<void> otherRuns({required bool open}) async {
@@ -1003,9 +1088,9 @@ void main() {
       await otherRuns(open: true);
       rig.runs['other'] = SequenceRunState.stopped;
 
-      final started = await phone
-          .read(simpleRunProvider.notifier)
-          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      final started = await (phone.read(simpleRunProvider.notifier)
+          ..pickStart(DateTime(2026, 12, 16, 21)))
+          .startQueue();
       expect(started, isTrue);
       expect(
         [

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,7 @@ import 'sequencer/sequence_list_state.dart';
 import 'settings/filter_set_state.dart';
 import 'simple_messages_state.dart';
 import 'stop_state.dart';
+import 'simple_start_hour.dart';
 import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
 import 'settings/phd2_settings_state.dart' show phd2SettingsProvider;
@@ -55,13 +57,14 @@ import '../util/sky_tonight.dart'
         darkStart,
         dawnStopFor,
         nextRiseUtc,
-        restOfNightSpan,
-        scheduleAllowed;
+        restOfNightSpan;
 import '../widgets/sequencer/target_plan_dialog.dart'
     show planFrameCount, planOptionsAvailable;
 import 'ws/ws_providers.dart';
 import '../models/ws_event_types.dart';
 import '../widgets/stop_mount_overlay.dart' show slewStopPausesPlan;
+
+export 'simple_start_hour.dart';
 
 /// The filters of a first plan: LRGB when the set has any of it, else the
 /// narrowband filters, else every filter; one unnamed row when there is no
@@ -226,34 +229,6 @@ bool simpleFramingFits(PlanFraming f, PlanetariumSelection sel) =>
 /// target at ([ra], [dec]), when nothing says what it was made for.
 bool _frameReaches(double raDeg, double decDeg, double ra, double dec) =>
     separationArcmin(raDeg, decDeg, ra, dec) <= 5 * 60;
-
-/// [t]'s time of day at its next occurrence after [now], on the wheel's
-/// 5-minute grid.
-DateTime simpleNextAt(DateTime t, DateTime now) {
-  final at = DateTime(now.year, now.month, now.day, t.hour, t.minute ~/ 5 * 5);
-  return at.isAfter(now) ? at : at.add(const Duration(days: 1));
-}
-
-/// When it gets dark tonight (local), or null once dark: worked out once per
-/// site and 5-minute tick, not on every rebuild of the sheet (a minute-by-
-/// minute sun scan).
-final simpleDarkStartProvider = Provider<DateTime?>((ref) {
-  ref.watch(skyClockProvider);
-  return darkStart(
-    ref.watch(siteSettingsProvider).value,
-    ref.watch(clockProvider)().toUtc(),
-  )?.toLocal();
-});
-
-/// Whether a start time can be picked now: not from the night's end until
-/// sunrise (the daemon would read it as yesterday's and start at once).
-final simpleScheduleAllowedProvider = Provider<bool>((ref) {
-  ref.watch(skyClockProvider);
-  return scheduleAllowed(
-    ref.watch(siteSettingsProvider).value,
-    ref.watch(clockProvider)().toUtc(),
-  );
-});
 
 /// Tonight's dark hours left for the picked target, from the ranking; null
 /// when the ranking doesn't have it.
@@ -844,6 +819,7 @@ class SimpleRun {
     this.error,
     this.noStorage = false,
     this.startAt,
+    this.startPick,
     this.dawnStop,
     this.parks = false,
   });
@@ -865,8 +841,14 @@ class SimpleRun {
   /// The daemon refused for want of a storage disk: [error] offers Storage.
   final bool noStorage;
 
-  /// A scheduled start: the run waits on the rig until then.
+  /// The start hour the list has on the rig: a started run waits there until
+  /// then, one not started yet keeps it for its start.
   final DateTime? startAt;
+
+  /// What was picked in Plan's sheet for the next start: an hour, or now
+  /// (`at` null). Null: nothing picked. It goes with the start, and with the
+  /// list.
+  final ({DateTime? at})? startPick;
 
   /// #1560 — the dawn every target block stops at (a `TimeCondition`
   /// provider label), or null: guessed when the queue is made, settled from
@@ -898,6 +880,7 @@ class SimpleRun {
     bool noStorage = false,
     DateTime? startAt,
     bool startNow = false,
+    ({DateTime? at})? startPick,
     // The dawn stop the queue starts with; null with [settleDawn] = none.
     String? dawnStop,
     bool settleDawn = false,
@@ -912,6 +895,7 @@ class SimpleRun {
     error: error,
     noStorage: noStorage,
     startAt: startNow ? null : startAt ?? this.startAt,
+    startPick: startPick ?? (started == true ? null : this.startPick),
     dawnStop: settleDawn ? dawnStop : this.dawnStop,
     parks: parks ?? this.parks,
   );
@@ -939,20 +923,6 @@ bool simpleRunNeverBegan(SequenceRunStateInfo? info) =>
 /// The list of this run is over. One that never began is not: it stays ready.
 bool simpleListOver(SequenceRunStateInfo? info) =>
     simpleRunOver(info?.state) && !simpleRunNeverBegan(info);
-
-/// When the plan [id] with the start time [startAt] starts, while that is still
-/// to come. Null once its run is over (it gave up, failed or was stopped):
-/// nothing starts at that time any more, so nothing may say that it does.
-DateTime? simpleStartAhead(
-  String? id,
-  DateTime? startAt,
-  SequenceRunStateInfo? info,
-  DateTime now,
-) {
-  final over =
-      id != null && info?.sequenceId == id && simpleRunOver(info?.state);
-  return startAt != null && startAt.isAfter(now) && !over ? startAt : null;
-}
 
 /// A finished run in which a step failed (`instruction_failed`) or that
 /// stopped on an error (`run_failed`): the daemon's reason text says why.
@@ -1206,6 +1176,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
                   (same && waits && (before.startAt?.isAfter(now) ?? false)
                       ? before.startAt
                       : null),
+        startPick: same ? before.startPick : null,
         dawnStop: dawnStopOf(body),
         parks: _parks(body),
       ));
@@ -1410,15 +1381,82 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
     }
-    if (simpleListOver(run) && state.sequenceId == id && !state.busy) newPlan();
+    if (simpleListOver(run) && state.sequenceId == id && !state.busy) {
+      state = SimpleRun(startPick: state.startPick);
+    }
     return true;
+  }
+
+  /// Plan's sheet: the list starts at [at], or at once (null).
+  void pickStart(DateTime? at) => _showRead(
+    state.copyWith(
+      startPick: (at: at),
+      error: state.error,
+      noStorage: state.noStorage,
+    ),
+  );
+
+  /// [SimpleStartHour.startHour] as it is now. The dark is worked out again: the
+  /// sheet's own can be a day old in an app that slept.
+  DateTime? _startHour() {
+    final now = ref.read(clockProvider)();
+    return state.startHour(
+      dark: darkStart(
+        ref.read(siteSettingsProvider).value,
+        now.toUtc(),
+      )?.toLocal(),
+      now: now,
+    );
+  }
+
+  /// The dawn a new list stops at when it starts at [startsAt], else at its
+  /// start hour: a guess until it starts.
+  String? _newListDawn([DateTime? startsAt]) => dawnStopFor(
+    ref.read(siteSettingsProvider).value,
+    (startsAt ?? _startHour() ?? ref.read(clockProvider)()).toUtc(),
+  );
+
+  /// Writes the start hour ([startsAt] from now on, when given) into the list
+  /// [id], unless it runs: after a restart of the app, on a second device and
+  /// in Standard Mode it is still the hour of this plan. A write that fails
+  /// loses no target: the start writes the hour again.
+  Future<void> _keepStart(String id, [DateTime? startsAt]) async {
+    final api = ref.read(sequenceApiProvider);
+    if (startsAt != null && !state.started) pickStart(startsAt);
+    final hour = _startHour();
+    if (api == null || hour == state.startAt) return;
+    try {
+      if (await _queueRuns(api, id)) return;
+      final body = (await api.getSequenceDetail(id)).body;
+      final kept = await _scheduled(body, hour);
+      if (!identical(kept, body)) await _save(api, id, kept);
+      state = state.copyWith(startAt: hour, startNow: hour == null);
+    } catch (e) {
+      debugPrint('[simple] could not keep the start hour on the rig: $e');
+    }
+  }
+
+  /// [body] with the wait for [startAt], on the rig's own clock.
+  Future<Map<String, dynamic>> _scheduled(
+    Map<String, dynamic> body,
+    DateTime? startAt,
+  ) async {
+    final clock = startAt == null
+        ? null
+        : await ref.read(timeSyncApiProvider)?.getState();
+    return scheduleRunBody(
+      body,
+      startAt,
+      now: ref.read(clockProvider)(),
+      daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
+    );
   }
 
   /// Add to queue: the picked target joins the end of the queue (the one
   /// sequence; live when it is imaging), or makes it. [first] puts it at the
-  /// front instead (Start now). A new queue stops at dawn when it starts in
-  /// the dark: at [startsAt], else when Preflight starts it (at dark before
-  /// dark, else now). True once on the rig.
+  /// front instead (Start now). The queue keeps its start hour; with [startsAt]
+  /// (Plan my night's first slot) that is the hour from now on. True once on
+  /// the rig.
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
     final sel = ref.read(planetariumSelectionProvider);
     final gain = ref.read(simpleRunGainProvider);
@@ -1451,17 +1489,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return queued == 0 || await reorder(queued, 0);
     }
     final queue = state.sequenceId;
-    final dawn = queue != null
-        ? state.dawnStop
-        : dawnStopFor(
-            ref.read(siteSettingsProvider).value,
-            (startsAt ??
-                    (ref.read(simpleScheduleAllowedProvider)
-                        ? ref.read(simpleDarkStartProvider)
-                        : null) ??
-                    ref.read(clockProvider)())
-                .toUtc(),
-          );
+    final dawn = queue != null ? state.dawnStop : _newListDawn(startsAt);
     state = state.copyWith(busy: true);
     try {
       if (queue != null) _openList(queue);
@@ -1497,6 +1525,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         _fail(l10nFor(ref.read(appLocaleProvider)).planRigUnreachable);
         return false;
       }
+      await _keepStart(r.sequenceId, startsAt);
       final target = SimpleTarget(
         name: sel.name,
         tag: simpleTargetTag(sel.name, sel.designations),
@@ -1516,6 +1545,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         state = SimpleRun(
           sequenceId: r.sequenceId,
           targets: [target],
+          startAt: state.startAt,
+          startPick: state.startPick,
           dawnStop: dawn,
           parks: parks,
         );
@@ -1579,16 +1610,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
     final queue = state.sequenceId;
-    final dawn = queue != null
-        ? state.dawnStop
-        : dawnStopFor(
-            ref.read(siteSettingsProvider).value,
-            ((ref.read(simpleScheduleAllowedProvider)
-                        ? ref.read(simpleDarkStartProvider)
-                        : null) ??
-                    ref.read(clockProvider)())
-                .toUtc(),
-          );
+    final dawn = queue != null ? state.dawnStop : _newListDawn();
     // Queued below the horizon, it waits for the rise, as a pick does.
     final sel = ref.read(planetariumSelectionProvider);
     final rise = sel != null && sel.belowHorizon && sel.name == mosaic.name
@@ -1630,6 +1652,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         _fail(l.planRigUnreachable);
         return false;
       }
+      await _keepStart(r.sequenceId);
       final panels = [
         for (var i = 0; i < n; i++)
           SimpleTarget(
@@ -1651,6 +1674,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         state = SimpleRun(
           sequenceId: r.sequenceId,
           targets: panels,
+          startAt: state.startAt,
+          startPick: state.startPick,
           dawnStop: dawn,
           parks: parks,
         );
@@ -2077,7 +2102,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             bothLooks: true,
             actions: [
               SimpleMessageAction(l.calibrationNotNow, () {}),
-              SimpleMessageAction(l.calibrationStartQueueNow, () => startQueue()),
+              SimpleMessageAction(l.calibrationStartQueueNow, () {
+                pickStart(null);
+                unawaited(startQueue());
+              }),
             ],
           );
     }
@@ -2176,22 +2204,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   }
 
   /// Create and start (or ▶ with a target picked and no plan yet); with a
-  /// queue, Start now: the target goes first. With [startAt] the run starts
-  /// at once but waits on the rig until then (cooling 15 min before).
-  Future<bool> createAndStart({DateTime? startAt}) async {
-    final startsAt = startAt ?? ref.read(clockProvider)();
-    if (!await create(first: state.sequenceId != null, startsAt: startsAt)) {
-      return false;
-    }
+  /// queue, Start now: the target goes first. The run starts at once but waits
+  /// on the rig for the start hour (cooling 15 min before).
+  Future<bool> createAndStart() async {
+    if (!await create(first: state.sequenceId != null)) return false;
     // Waits for the #1945 answer: the sheet closes only on a real start.
-    return _askClock(() => _startQueue(startAt));
+    return _askClock(_startQueue);
   }
 
-  /// Starts the queue as it stands (Preflight's last Done). With [startAt]
-  /// the run starts at once but waits on the rig until then. False while
-  /// the #1945 clock question is open; Start anyway starts it.
-  Future<bool> startQueue({DateTime? startAt}) =>
-      _askClock(() => _startQueue(startAt), wait: false);
+  /// Starts the queue as it stands (Preflight's last Done). False while the
+  /// #1945 clock question is open; Start anyway starts it.
+  Future<bool> startQueue() => _askClock(_startQueue, wait: false);
 
   /// The question open on a wrong rig clock, and its pill.
   Completer<bool>? _clockAsk;
@@ -2235,7 +2258,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     return wait ? answer.future : false;
   }
 
-  Future<bool> _startQueue(DateTime? startAt) async {
+  Future<bool> _startQueue() async {
     // An edit or reorder still on its way: _op would skip the start quietly
     // and this would report success (review of #1486).
     if (state.busy) {
@@ -2248,7 +2271,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           );
       return false;
     }
-    state = state.copyWith(startAt: startAt, startNow: startAt == null);
+    final hour = _startHour();
+    state = state.copyWith(startAt: hour, startNow: hour == null);
     return _start();
   }
 
@@ -2257,9 +2281,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// unverified. Null: the refusal is said in a pill, as before.
   MountHomeAsk? askHome;
 
-  /// The shutter's actions. Starting asks first on a wrong rig clock (#1945)
-  /// and settles the dawn stop.
-  Future<bool> start() => _askClock(_start);
+  /// The shutter's actions, and the sheet's Start with no target picked.
+  /// Starting asks first on a wrong rig clock (#1945) and settles the dawn
+  /// stop.
+  Future<bool> start() => _askClock(_startQueue);
 
   Future<bool> _start() async {
     if (!await _settlePlan()) return false;
@@ -2300,23 +2325,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final active = (info?.state?.isActive ?? false) && info!.sequenceId == id;
     if (api == null || id == null || active || state.busy) return true;
     final now = ref.read(clockProvider)();
-    // One that has passed starts now.
-    final startAt = state.startAt?.isAfter(now) ?? false ? state.startAt : null;
+    final startAt = state.startAt;
     final dawn = dawnStopFor(
       ref.read(siteSettingsProvider).value,
       (startAt ?? now).toUtc(),
     );
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      final clock = startAt == null
-          ? null
-          : await ref.read(timeSyncApiProvider)?.getState();
-      var settled = scheduleRunBody(
-        body,
-        startAt,
-        now: now,
-        daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
-      );
+      var settled = await _scheduled(body, startAt);
       final newDawn = dawn != state.dawnStop;
       if (newDawn) settled = withDawnStop(settled, dawn);
       settled = await _withGuiding(settled);
@@ -2324,7 +2340,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       if (park != null) {
         settled = withParkAtEnd(settled, park && takesLights(settled));
       }
-      if (!identical(settled, body)) {
+      if (!const DeepCollectionEquality().equals(settled, body)) {
         await _save(api, id, settled);
       }
       final parks = _parks(settled);

@@ -1221,7 +1221,7 @@ void main() {
       await c.read(simpleRunProvider.notifier).create();
       seq.updatesBeforeFail = 0; // writing the start time fails, with no words from the daemon
       expect(
-          await c.read(simpleRunProvider.notifier).startQueue(startAt: DateTime.now().add(const Duration(hours: 2))),
+          await (c.read(simpleRunProvider.notifier)..pickStart(DateTime.now().add(const Duration(hours: 2)))).startQueue(),
           isFalse);
       final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
       expect(c.read(simpleMessagesProvider).single.title, startsWith(pt.errorCouldnt(pt.planActionSchedule)));
@@ -2267,6 +2267,108 @@ void main() {
         expect(c.read(simpleRunProvider).dawnStop, 'Astronomical Dawn');
       });
 
+      // #2501 — the shutter, the sheet and Preflight send one start hour.
+      List<String> waits(_Seq seq) => [
+            for (final c in childrenOf(seq.bodies['seq-1']!))
+              if (c[r'$type'] == waitForTimeType)
+                '${'${c['Hours']}'.padLeft(2, '0')}:${'${c['Minutes']}'.padLeft(2, '0')}',
+          ];
+      List<String> waitsUntil(DateTime at) => [hhmm(at.subtract(const Duration(minutes: 15))), hhmm(at)];
+      Future<ProviderContainer> withShutter(WidgetTester tester, _Seq seq,
+              {PlanetariumSelection? sel = _m31, List<Object>? at}) =>
+          _pump(
+              tester,
+              seq,
+              Column(children: [
+                const SimpleRunShutter(),
+                Expanded(child: SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {})),
+              ]),
+              sel: sel,
+              overrides: at ?? overrides);
+      Future<void> tap(WidgetTester tester, String key) async {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Add to queue before dark, then the shutter: the rig waits for dark', (tester) async {
+        final seq = _Seq();
+        await withShutter(tester, seq);
+        await tap(tester, 'simple-run-queue');
+        await tap(tester, 'simple-shutter');
+        expect(seq.calls.last, 'start seq-1');
+        expect(waits(seq), waitsUntil(dark));
+      });
+
+      testWidgets('a time picked on the sheet is the one the shutter sends, and Dark takes it back', (tester) async {
+        final seq = _Seq();
+        final c = await withShutter(tester, seq);
+        await tap(tester, 'simple-run-start-time');
+        final picked = dark.subtract(Duration(minutes: dark.minute % 5));
+        await tap(tester, 'simple-run-queue');
+        expect(waits(seq), waitsUntil(picked), reason: 'kept with the queue on the rig');
+        expect(c.read(simpleRunProvider).started, isFalse);
+        await tap(tester, 'simple-run-start-dark');
+        expect(go(tester), 'Start at ${hhmm(dark)}');
+        await tap(tester, 'simple-shutter');
+        expect(seq.calls.last, 'start seq-1');
+        expect(waits(seq), waitsUntil(dark));
+      });
+
+      testWidgets('with a target picked and no queue, the shutter waits as the sheet does', (tester) async {
+        final seq = _Seq();
+        await withShutter(tester, seq);
+        await tap(tester, 'simple-shutter');
+        expect(seq.calls.last, 'start seq-1');
+        expect(waits(seq), waitsUntil(dark));
+      });
+
+      testWidgets('a ready queue starts from the sheet with no target picked', (tester) async {
+        final seq = _Seq();
+        final c = await withShutter(tester, seq);
+        await tap(tester, 'simple-run-queue');
+        expect(c.read(planetariumSelectionProvider), isNull);
+        await tap(tester, 'simple-run-start');
+        expect(seq.calls.where((call) => call.startsWith('create ')), hasLength(1));
+        expect(seq.calls.last, 'start seq-1');
+        expect(waits(seq), waitsUntil(dark));
+      });
+
+      testWidgets('an hour that has passed starts now', (tester) async {
+        var at = nowUtc;
+        final seq = _Seq();
+        final c = await withShutter(tester, seq, at: [
+          siteSettingsProvider.overrideWith(() => _SiteAt(site)),
+          clockProvider.overrideWithValue(() => at.toLocal()),
+        ]);
+        await tap(tester, 'simple-run-start-time');
+        for (var i = 0; i < 3; i++) {
+          expect(await _tabToLabel(tester, 'simple-run-time-wheel'), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+        }
+        await tap(tester, 'simple-run-queue');
+        expect(waits(seq), hasLength(2));
+        at = dark.subtract(const Duration(minutes: 5)).toUtc(); // after the hour, before dark
+        c.read(planetariumSelectionProvider.notifier).set(_m42);
+        await tester.pumpAndSettle();
+        expect(find.text('Starts now'), findsOneWidget);
+        expect(await c.read(simpleRunProvider.notifier).start(), isTrue);
+        expect(waits(seq), isEmpty);
+        expect(c.read(simpleRunProvider).startAt, isNull);
+      });
+
+      testWidgets('a target that is down now and up at the start hour does not hold the shutter back', (tester) async {
+        final low = PlanetariumSelection(
+            name: 'M31', kind: 'Galaxy', raHours: 0.73, decDeg: 41.4, raJ2000Hours: 0.71, decJ2000Deg: 41.27,
+            altDeg: -8, maxAltDeg: 74.2, rise: dark.subtract(const Duration(hours: 1)));
+        final seq = _Seq();
+        await withShutter(tester, seq, sel: low);
+        await tap(tester, 'simple-run-queue');
+        await tap(tester, 'simple-shutter');
+        expect(seq.calls.last, 'start seq-1');
+        expect(waits(seq), waitsUntil(dark));
+      });
+
       testWidgets('the start-time wheel takes the arrow keys: Down is 5 minutes later', (tester) async {
         await _pump(tester, _Seq(),
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
@@ -2514,7 +2616,7 @@ void main() {
     final (c, seq) = await run(tester);
     await create(tester);
     seq.updatesBeforeFail = 0; // writing the start time fails
-    final ok = await c.read(simpleRunProvider.notifier).startQueue(startAt: DateTime.now().add(const Duration(hours: 2)));
+    final ok = await (c.read(simpleRunProvider.notifier)..pickStart(DateTime.now().add(const Duration(hours: 2)))).startQueue();
     expect(ok, isFalse);
     expect(c.read(simpleMessagesProvider).map((m) => m.kind), [SimpleMessageKind.error]);
     expect(seq.calls.where((call) => call.startsWith('start ')), isEmpty);
@@ -2843,7 +2945,7 @@ void main() {
     await create(tester);
     expect(c.read(simpleRunProvider).dawnStop, 'Astronomical Dawn');
     // Started at once, in daylight, waiting on the rig for dark.
-    expect(await c.read(simpleRunProvider.notifier).startQueue(startAt: dusk.toLocal()), isTrue);
+    expect(await (c.read(simpleRunProvider.notifier)..pickStart(dusk.toLocal())).startQueue(), isTrue);
     expect(c.read(simpleRunProvider).dawnStop, 'Astronomical Dawn', reason: 'it images from dark');
     SequenceRunStateInfo ended(DateTime end) => SequenceRunStateInfo(
         sequenceId: 'seq-1',

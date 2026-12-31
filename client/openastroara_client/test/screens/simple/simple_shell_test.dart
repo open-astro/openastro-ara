@@ -7821,6 +7821,19 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('a queue that keeps its hour but was not started: no pill promises a start (#2501)', (tester) async {
+    await _pump(tester, const Size(1024, 768),
+        plan: SimpleRun(sequenceId: 'seq-1', startAt: DateTime.now().add(const Duration(hours: 2)), targets: const [
+          SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
+        ]),
+        runState: const SequenceRunStateInfo(
+            sequenceId: 'other', state: SequenceRunState.running, currentInstructionDescription: 'Cool camera'));
+    await tester.pump();
+    final pill = find.byType(SimpleStatusPill);
+    expect(find.descendant(of: pill, matching: find.textContaining('Cool camera')), findsOneWidget);
+    expect(find.descendant(of: pill, matching: find.textContaining('Starts at')), findsNothing);
+  });
+
   testWidgets('a scheduled plan that gave up: the pill says so, and promises no start', (tester) async {
     await _pump(tester, const Size(1024, 768),
         plan: SimpleRun(

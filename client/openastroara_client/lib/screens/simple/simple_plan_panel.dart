@@ -744,15 +744,16 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
 bool _pickStarts(PlanetariumSelection? pick, {required bool typing}) =>
     pick != null && !pick.belowHorizon && !typing;
 
-/// The plan waits for its first target to rise; says so itself when it is up.
+/// The plan waits for its first target to rise, unless that is up at the start
+/// hour; says so itself when it is up.
 /// A timer stands still while the device sleeps, so none is longer than 10 s:
 /// each looks at the clock again.
 final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
-  final first = ref.watch(
-    simpleRunProvider.select((r) => r.targets.firstOrNull),
-  );
+  final run = ref.watch(simpleRunProvider);
+  final first = run.targets.firstOrNull;
   final now = ref.watch(clockProvider)();
-  if (first == null || !first.waiting(now)) return false;
+  final hour = run.startHour(dark: ref.watch(simpleDarkStartProvider), now: now);
+  if (first == null || !first.waiting(hour ?? now)) return false;
   final left = first.rise!.difference(now);
   const look = Duration(seconds: 10);
   final up = Timer(left < look ? left : look, ref.invalidateSelf);
@@ -993,12 +994,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   /// "M42 added · 3 in the queue", until the next pick.
   String? _added;
 
-  /// When the plan starts: at dark by default (before dark), now when
-  /// [_startNow], or at the [_pickedStart] the wheel set.
-  bool _startNow = false;
-  DateTime? _pickedStart;
-
-  /// Bumped by an arrow key, so the time wheel re-reads [_pickedStart]
+  /// Bumped by an arrow key, so the time wheel re-reads the hour picked
   /// (it reads its initial time once); a finger's turn leaves it alone.
   int _timeKeyed = 0;
   bool _picking = false;
@@ -1309,14 +1305,17 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     Duration dur(double s) => Duration(milliseconds: (s * 1000).round());
     // Below the horizon it can be queued, not started; while imaging the
     // sheet only adds (the shutter has the run).
-    final imaging =
-        ref.watch(sequenceRunStateProvider).value?.state?.isActive ?? false;
+    final info = ref.watch(sequenceRunStateProvider).value;
+    final imaging = info?.state?.isActive ?? false;
+    // With nothing picked, Start starts the queue when the shutter would.
+    final queueStarts =
+        simpleRunPhase(run, info) == SimpleRunPhase.ready &&
+        !ref.watch(simplePlanWaitsForRiseProvider);
     final off =
-        sel == null ||
         typing != null ||
-        sel.belowHorizon ||
         run.busy ||
-        imaging;
+        imaging ||
+        (sel == null ? !queueStarts : sel.belowHorizon);
     // Preflight's plan step only queues; its start button moves on (or, with
     // focus and polar alignment done, starts imaging).
     final inPreflight = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan;
@@ -1326,13 +1325,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     final now = ref.watch(clockProvider)();
     final dark = ref.watch(simpleDarkStartProvider);
     final canSchedule = ref.watch(simpleScheduleAllowedProvider);
-    // A start time the list came back with from the rig.
-    final kept = run.startAt != null && run.startAt!.isAfter(now)
-        ? run.startAt
-        : null;
-    final startAt = _startNow || !canSchedule
-        ? null
-        : _pickedStart ?? kept ?? dark;
+    final startAt = run.startHour(dark: dark, now: now);
+    final pickStart = ref.read(simpleRunProvider.notifier).pickStart;
     final queueOff =
         sel == null || typing != null || sel.neverRises || run.busy;
     final best = oneRowPerTarget(
@@ -1692,7 +1686,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ),
         if (run.error != null || run.noStorage) _RunError(run),
     ];
-    final wheel = !_picking || !canSchedule
+    final pickedAt = run.startPick?.at;
+    final wheel = !_picking || !canSchedule || pickedAt == null
         ? null
         : SizedBox(
               key: const Key('simple-run-time-picker'),
@@ -1700,21 +1695,24 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               child: SimpleWheelKeys(
                 debugLabel: 'simple-run-time-wheel',
                 // Down is 5 minutes later, as the wheel's next row.
-                onStep: (int d) => setState(() {
-                  _pickedStart = simpleNextAt(
-                    (_pickedStart ?? now).add(Duration(minutes: 5 * d)),
-                    now,
+                // Read again: two presses can come within one frame.
+                onStep: (int d) {
+                  final from = ref.read(simpleRunProvider).startPick?.at;
+                  pickStart(
+                    simpleNextAt(
+                      (from ?? pickedAt).add(Duration(minutes: 5 * d)),
+                      now,
+                    ),
                   );
-                  _timeKeyed++;
-                }),
+                  setState(() => _timeKeyed++);
+                },
                 child: CupertinoDatePicker(
                   key: ValueKey(_timeKeyed),
                   mode: CupertinoDatePickerMode.time,
                   use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
                   minuteInterval: 5,
-                  initialDateTime: _pickedStart,
-                  onDateTimeChanged: (t) =>
-                      setState(() => _pickedStart = simpleNextAt(t, now)),
+                  initialDateTime: simpleNextAt(pickedAt, now),
+                  onDateTimeChanged: (t) => pickStart(simpleNextAt(t, now)),
                 ),
               ),
             );
@@ -1725,7 +1723,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         (0, context.l10n.planStartNowShort, 'now'),
         if (dark != null && canSchedule)
           (1, context.l10n.planStartDarkShort, 'dark'),
-        if (canSchedule)
+        if (canSchedule || startAt != null)
           (
             2,
             startAt == null || startAt == dark
@@ -1739,13 +1737,14 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           : startAt == dark
           ? 1
           : 2,
-      onPick: (when) => setState(() {
-        _startNow = when == 0;
-        _picking = when == 2;
-        _pickedStart = when == 2
-            ? simpleNextAt(startAt ?? dark ?? now, now)
-            : null;
-      }),
+      onPick: (when) {
+        pickStart(switch (when) {
+          0 => null,
+          1 => dark,
+          _ => simpleNextAt(startAt ?? dark ?? now, now),
+        });
+        setState(() => _picking = when == 2);
+      },
     );
     final starts = <Widget>[
         if (inPreflight && editing == null)
@@ -1840,9 +1839,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 return;
               }
               // Upright the question closed this sheet: it starts without it.
-              final ok = await plan.createAndStart(
-                startAt: imaging ? null : startAt,
-              );
+              final ok = sel == null
+                  ? await plan.start()
+                  : await plan.createAndStart();
               if (ok && mounted) widget.onCreated();
             },
       child: Text(
@@ -2499,16 +2498,13 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     // Plan my night in place of the plan while it is open.
     return SimpleNightPlanForm(
       onClose: () => setState(() => _nightPlan = false),
-      onAdded: (names, firstStartUtc) => setState(() {
+      onAdded: (names) => setState(() {
         _nightPlan = false;
         _added = context.l10n.planTargetAdded(
           names.join(', '),
           ref.read(simpleRunProvider).targets.length,
         );
-        // The queue starts when the first slot does.
-        _startNow = false;
         _picking = false;
-        _pickedStart = simpleNextAt(firstStartUtc.toLocal(), DateTime.now());
       }),
     );
   }

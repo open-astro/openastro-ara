@@ -6,10 +6,8 @@ import 'sequencer/sequence_list_state.dart' show sequenceRunStateProvider;
 import 'simple_run_state.dart'
     show
         SimpleRunPhase,
-        simpleDarkStartProvider,
         simpleRunPhase,
-        simpleRunProvider,
-        simpleScheduleAllowedProvider;
+        simpleRunProvider;
 import '../models/polar_align.dart' show PolarAlignLastResult, PolarAlignStates;
 import '../models/autofocus_run.dart' show AutofocusRunStates;
 import 'guider/guider_state.dart';
@@ -382,8 +380,8 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
   void start() => _go(_next(null) ?? SimplePreflightStep.plan);
 
   /// The plan's Next, a Done, or Skip: on to the next step; from the last one,
-  /// imaging starts (at dark when it is before dark, as the plan sheet's
-  /// main button would), or, with nothing queued, back to the plan.
+  /// imaging starts (at the hour the plan sheet shows), or, with nothing
+  /// queued, back to the plan.
   void next() {
     final s = state;
     if (s == null) return;
@@ -401,12 +399,7 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
       state = null;
       return;
     }
-    final startAt = ref.read(simpleScheduleAllowedProvider)
-        ? ref.read(simpleDarkStartProvider)
-        : null;
-    unawaited(
-      ref.read(simpleRunProvider.notifier).startQueue(startAt: startAt),
-    );
+    unawaited(ref.read(simpleRunProvider.notifier).startQueue());
   }
 
   void back() {
