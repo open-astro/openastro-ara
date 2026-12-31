@@ -266,7 +266,8 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   camera on at another angle than last night.
   Guiding that was on stops before each move of the mount to a target: a GoTo of the plan with or without centering, the
   centering again after a drift, and the one after **Resume**. It stays off while you turn the camera. It starts again
-  before the next light frame, also after a Skip, or after Pause and Resume. It stays off after a Stop.
+  before the next light frame, also after a Skip, or after Pause and Resume. When a meridian flip comes before that frame,
+  it comes back after the flip, as **Guiding after flip** says. It stays off after a Stop.
   A frame left at 0° does not ask, except for a mosaic: the target is then imaged at any camera angle.
   Plan (in Standard: the Run window) says before the start which targets need the camera turned.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,
