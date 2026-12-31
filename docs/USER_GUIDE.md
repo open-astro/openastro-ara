@@ -187,6 +187,10 @@ reason) and every weather reading past the limit you set, when weather may trigg
 says since when the monitor reads unsafe. Wind past its limit makes the rig unsafe even while the
 monitor reads Safe.
 
+Ara shows a device's state only while the device answers. When it misses four reads in a row, or the
+app loses its link to the rig, its page says so and shows no state, so you never see an old "Safe"
+or "Moving…". Fewer missed reads change nothing. A device that moved keeps its **Stop** there.
+
 If a device drops mid-session, the daemon attempts hot-reconnects and raises a diagnostic; the
 health pill (see §9) turns amber/red until it clears. A plan that Ara paused for the lost device
 goes on by itself when the device is back. If the sky turned unsafe during that pause, it stays
