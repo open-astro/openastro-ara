@@ -135,10 +135,8 @@ namespace OpenAstroAra.Test {
         // An older plan has no Target at all, and the app writes this one in a new block (instruction_catalog.dart).
         [TestCase(null)]
         [TestCase("null")]
-        [TestCase("""
-            {"$type":"OpenAstroAra.Astrometry.InputTarget, OpenAstroAra.Astrometry","Expanded":true,"TargetName":"","PositionAngle":0.0,"InputCoordinates":
-            {"$type":"OpenAstroAra.Astrometry.InputCoordinates, OpenAstroAra.Astrometry","RAHours":0,"RAMinutes":0,"RASeconds":0.0,"NegativeDec":false,"DecDegrees":0,"DecMinutes":0,"DecSeconds":0.0}}
-            """)]
+        [TestCase("{'$type':'OpenAstroAra.Astrometry.InputTarget, OpenAstroAra.Astrometry','Expanded':true,'TargetName':'','PositionAngle':0.0,'InputCoordinates':"
+            + "{'$type':'OpenAstroAra.Astrometry.InputCoordinates, OpenAstroAra.Astrometry','RAHours':0,'RAMinutes':0,'RASeconds':0.0,'NegativeDec':false,'DecDegrees':0,'DecMinutes':0,'DecSeconds':0.0}}")]
         public async Task A_stored_block_that_never_had_a_target_sends_no_move(string? target) {
             var rig = new Rig();
             var plan = rig.Load(json => {
