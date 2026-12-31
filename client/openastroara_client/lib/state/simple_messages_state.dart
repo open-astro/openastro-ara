@@ -34,6 +34,10 @@ enum SimpleMessageKind {
 /// How long a result pill stays.
 const kSimpleResultLife = Duration(seconds: 10); // 6 until 2026-11-04 (user: too fast)
 
+/// How long a plain message of Standard Mode stays, and how long an error there
+/// keeps a newer message waiting.
+const kSnackBarTurn = Duration(seconds: 4);
+
 /// How long an error pill stays: longer than a result, but it fades too
 /// (user, 2026-11-04: not a sticky pill); × closes it sooner.
 const kSimpleErrorLife = Duration(seconds: 20);
@@ -66,6 +70,100 @@ enum SimpleStatusOrigin {
   calibration,
 }
 
+/// The time a message has left, counted in whole seconds. It stands still while
+/// the pointer or the focus is on the message ([held]). A screen reader needs
+/// longer: with one on, a message whose time is up stays until a newer one comes.
+class MessageTime {
+  MessageTime(
+    this.life, {
+    Duration? turn,
+    required this.over,
+    required this.newest,
+  }) : turn = turn ?? life;
+
+  final Duration life;
+
+  /// How long it keeps a newer message waiting, where one shows at a time.
+  final Duration turn;
+
+  /// Takes the message away.
+  final VoidCallback over;
+
+  /// Whether no message came after this one.
+  final bool Function() newest;
+
+  final held = ValueNotifier(false);
+  var _shown = Duration.zero;
+  Timer? _tick;
+
+  void start() => _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+    if (held.value) return;
+    _shown += const Duration(seconds: 1);
+    if (_shown < turn) return;
+    if (newest() &&
+        (_shown < life ||
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .accessibilityFeatures
+                .accessibleNavigation)) {
+      return;
+    }
+    stop();
+    over();
+  });
+
+  void stop() => _tick?.cancel();
+}
+
+/// Holds [time] while the pointer or the focus is on [child].
+class HoldsTime extends StatefulWidget {
+  const HoldsTime({super.key, required this.time, required this.child});
+
+  /// Null: the message has no end of its own.
+  final MessageTime? time;
+  final Widget child;
+
+  @override
+  State<HoldsTime> createState() => _HoldsTimeState();
+}
+
+class _HoldsTimeState extends State<HoldsTime> {
+  var _pointer = false;
+  var _focus = false;
+
+  void _tell() => widget.time?.held.value = _pointer || _focus;
+
+  @override
+  void dispose() {
+    widget.time?.held.value = false;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    opaque: false,
+    onEnter: (_) {
+      _pointer = true;
+      _tell();
+    },
+    onExit: (_) {
+      _pointer = false;
+      _tell();
+    },
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (on) {
+        _focus = on;
+        _tell();
+      },
+      child: widget.child,
+    ),
+  );
+}
+
 class SimpleMessageAction {
   const SimpleMessageAction(this.label, this.onPressed);
   final String label;
@@ -83,6 +181,7 @@ class SimpleMessage {
     this.sticky = false,
     this.fromRig = false,
     this.urgent = false,
+    this.bothLooks = false,
     int? raised,
   }) : raised = raised ?? id;
 
@@ -113,6 +212,10 @@ class SimpleMessage {
   /// puts what is wrong now before it.
   final bool fromRig;
 
+  /// Standard Mode shows it too, over Emergency Stop's bar, so it stays when
+  /// the look changes.
+  final bool bothLooks;
+
   /// Something is wrong or waits for an answer.
   bool get needsPerson => switch (kind) {
     SimpleMessageKind.error ||
@@ -133,6 +236,7 @@ class SimpleMessage {
     sticky: sticky,
     fromRig: fromRig,
     urgent: true,
+    bothLooks: bothLooks,
     raised: raised,
   );
 }
@@ -161,13 +265,19 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
   /// The newest message the person folded away on a phone, on the main screen
   /// or on a page over it: neither opens it again by itself.
   int foldedTo = -1;
-  final _timers = <int, Timer>{};
+  final _times = <int, MessageTime>{};
+
+  /// The time a result or a refusal has left; null for any other message.
+  MessageTime? timeOf(int id) => _times[id];
+
+  /// Whether no message came after this one.
+  bool isNewest(int id) => !state.any((m) => m.id > id);
 
   @override
   List<SimpleMessage> build() {
     ref.onDispose(() {
-      for (final t in _timers.values) {
-        t.cancel();
+      for (final t in _times.values) {
+        t.stop();
       }
     });
     return const [];
@@ -182,8 +292,17 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     bool sticky = false,
     bool fromRig = false,
     bool urgent = false,
+    bool bothLooks = false,
   }) {
     final id = _next++;
+    // Before the state: the pill that shows it reads its time.
+    if (kind == SimpleMessageKind.result || kind == SimpleMessageKind.refused) {
+      _times[id] = MessageTime(
+        kSimpleResultLife,
+        over: () => dismiss(id),
+        newest: () => isNewest(id),
+      )..start();
+    }
     state = [
       SimpleMessage(
         id: id,
@@ -195,12 +314,10 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
         sticky: sticky,
         fromRig: fromRig,
         urgent: urgent,
+        bothLooks: bothLooks,
       ),
       ...state,
     ];
-    if (kind == SimpleMessageKind.result || kind == SimpleMessageKind.refused) {
-      _timers[id] = Timer(kSimpleResultLife, () => dismiss(id));
-    }
     return id;
   }
 
@@ -226,10 +343,22 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     ];
   }
 
+  /// Runs one of its buttons. A message that waits for an answer goes with it.
+  void answer(SimpleMessage message, SimpleMessageAction action) {
+    // A warning's or a news line's button is help, not an answer; one of the
+    // rig's notices goes when the module that raised it says so.
+    if (message.kind != SimpleMessageKind.warning &&
+        message.kind != SimpleMessageKind.news &&
+        !message.fromRig) {
+      dismiss(message.id);
+    }
+    action.onPressed();
+  }
+
   void dismiss(int id) {
     // Called a frame late: the container may be gone (a closing test).
     if (!ref.mounted) return;
-    _timers.remove(id)?.cancel();
+    _times.remove(id)?.stop();
     state = [
       for (final m in state)
         if (m.id != id) m,
@@ -245,7 +374,10 @@ final simpleMessagesProvider =
 /// Tells the user what happened: a pill in Simple Mode, the full UI's
 /// snackbar otherwise ("[title]: [detail]", red when [error] unless
 /// [snackBarRed] says otherwise, so the full UI keeps its look), each with
-/// [action] as its button. The answer takes the message off the screen again.
+/// [action] as its button. An error, or one with a button, stays 20 s there
+/// (4 s when a newer message waits behind it); a [sticky] one is no snackbar but
+/// waits, in both looks, until it is closed. The answer takes the message off
+/// the screen again.
 typedef UserNotify = VoidCallback Function(
   String title, {
   String? detail,
@@ -274,7 +406,7 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
     bool sticky = false,
     SimpleMessageAction? action,
   }) {
-    if (container.read(simpleModeActiveProvider)) {
+    if (sticky || container.read(simpleModeActiveProvider)) {
       final messages = container.read(simpleMessagesProvider.notifier);
       final id = messages.show(
         error
@@ -289,6 +421,7 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
         actions: [?action],
         origin: origin,
         sticky: sticky,
+        bothLooks: sticky,
       );
       return () => messages.dismiss(id);
     }
@@ -301,7 +434,11 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
       SnackBar(
         content: Text(detail == null ? title : '$title: $detail'),
         backgroundColor: (snackBarRed ?? error) ? AraColors.accentError : null,
-        duration: snackBarDuration ?? const Duration(milliseconds: 4000),
+        duration:
+            snackBarDuration ??
+            (error || action != null
+                ? kSimpleErrorLife
+                : kSnackBarTurn),
         action: action == null
             ? null
             : SnackBarAction(

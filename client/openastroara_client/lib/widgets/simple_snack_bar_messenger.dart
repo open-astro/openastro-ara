@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,7 +38,9 @@ SimpleMessageKind simpleSnackBarKind(Color? background, String text) =>
     : SimpleMessageKind.result;
 
 /// Above the Navigator, so every route's snackbar lands here: while Simple
-/// Mode is on it shows as a message pill (no popups, ALP-4825).
+/// Mode is on it shows as a message pill (no popups, ALP-4825). Otherwise it
+/// has its [MessageTime]: an error, or one with a button, at least as long as
+/// Simple Mode's errors, with a close button.
 class SimpleScaffoldMessenger extends ScaffoldMessenger {
   const SimpleScaffoldMessenger({super.key, required super.child});
 
@@ -45,6 +49,55 @@ class SimpleScaffoldMessenger extends ScaffoldMessenger {
 }
 
 class _SimpleScaffoldMessengerState extends ScaffoldMessengerState {
+  final _times = <MessageTime>{};
+  Object? _newest;
+
+  @override
+  void dispose() {
+    for (final time in _times) {
+      time.stop();
+    }
+    super.dispose();
+  }
+
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> _showTimed(
+    SnackBar bar,
+    AnimationStyle? style,
+  ) {
+    final waits =
+        bar.action != null ||
+        // [userNotifier] knows an error whose words do not say so.
+        bar.duration == kSimpleErrorLife ||
+        simpleSnackBarKind(
+              bar.backgroundColor,
+              simpleSnackBarText(bar.content) ?? '',
+            ) ==
+            SimpleMessageKind.error;
+    late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> shown;
+    final time = MessageTime(
+      waits && bar.duration < kSimpleErrorLife
+          ? kSimpleErrorLife
+          : bar.duration,
+      // One shows at a time: an old error must not hide the news for 20 s.
+      turn: waits ? kSnackBarTurn : null,
+      over: () => shown.close(),
+      newest: () => _newest == shown,
+    );
+    shown = super.showSnackBar(
+      _TimedSnackBar(bar, time, closes: waits),
+      snackBarAnimationStyle: style,
+    );
+    _newest = shown;
+    _times.add(time);
+    unawaited(
+      shown.closed.whenComplete(() {
+        time.stop();
+        _times.remove(time);
+      }),
+    );
+    return shown;
+  }
+
   @override
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showSnackBar(
     SnackBar snackBar, {
@@ -59,10 +112,7 @@ class _SimpleScaffoldMessengerState extends ScaffoldMessengerState {
           '[simple] a snackbar with no text to pill: ${snackBar.content}',
         );
       }
-      return super.showSnackBar(
-        snackBar,
-        snackBarAnimationStyle: snackBarAnimationStyle,
-      );
+      return _showTimed(snackBar, snackBarAnimationStyle);
     }
     final action = snackBar.action;
     container
@@ -82,5 +132,82 @@ class _SimpleScaffoldMessengerState extends ScaffoldMessengerState {
     final controller = super.showSnackBar(snackBar);
     removeCurrentSnackBar();
     return controller;
+  }
+}
+
+/// [bar] with [time] in place of the framework's own timer, which runs on under
+/// the pointer.
+class _TimedSnackBar extends SnackBar {
+  _TimedSnackBar(this.bar, this.time, {required this.closes, super.key})
+    : super(
+        content: bar.content,
+        behavior: bar.behavior,
+        width: bar.width,
+        duration: time.life,
+        animation: bar.animation,
+        persist: true,
+      );
+
+  final SnackBar bar;
+  final MessageTime time;
+
+  /// It has a close button.
+  final bool closes;
+
+  @override
+  SnackBar withAnimation(Animation<double> newAnimation, {Key? fallbackKey}) =>
+      _TimedSnackBar(
+        bar.withAnimation(newAnimation),
+        time,
+        closes: closes,
+        key: bar.key ?? fallbackKey,
+      );
+
+  @override
+  State<SnackBar> createState() => _TimedSnackBarState();
+}
+
+class _TimedSnackBarState extends State<SnackBar> {
+  _TimedSnackBar get _timed => widget as _TimedSnackBar;
+
+  @override
+  void initState() {
+    super.initState();
+    // Shown whole already on the page before this one.
+    if (widget.animation!.isCompleted) _timed.time.start();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = _timed.bar;
+    return HoldsTime(
+      time: _timed.time,
+      child: SnackBar(
+        content: bar.content,
+        backgroundColor: bar.backgroundColor,
+        elevation: bar.elevation,
+        margin: bar.margin,
+        padding: bar.padding,
+        width: bar.width,
+        shape: bar.shape,
+        hitTestBehavior: bar.hitTestBehavior,
+        behavior: bar.behavior,
+        action: bar.action,
+        actionOverflowThreshold: bar.actionOverflowThreshold,
+        showCloseIcon:
+            bar.showCloseIcon ??
+            (_timed.closes || MediaQuery.accessibleNavigationOf(context)),
+        closeIconColor: bar.closeIconColor,
+        duration: _timed.time.life,
+        persist: true,
+        animation: bar.animation,
+        onVisible: () {
+          _timed.time.start();
+          bar.onVisible?.call();
+        },
+        dismissDirection: bar.dismissDirection,
+        clipBehavior: bar.clipBehavior,
+      ),
+    );
   }
 }
