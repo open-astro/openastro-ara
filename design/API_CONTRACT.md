@@ -4044,3 +4044,24 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Endpoints/PlateSolveEndpoints.cs` (`CenterWork`), `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`RestartWithoutRun`).
 
 **Related:** #2449, #2362, #2423; tests `CenteringEndpointTest`, `CenterCancelledGuidingTest`.
+
+---
+
+## 2026-12-31 — The safety verdict: `GET /api/v1/safety/verdict`, and `since` in `safety.unsafe` (#2467)
+
+**Endpoint(s) or area:** the new read `GET /api/v1/safety/verdict` (`SafetyVerdictDto`), and the payload of the event `safety.unsafe`.
+
+**Decision:** the read gives the verdict of the last safety poll (every 10 s), over the safety monitor and the weather limits together. It only reports. The poll alone starts a reaction.
+- `state` is `unsafe`, `safe`, `notwatched` or `unknown`. `unsafe` is the verdict that the safety reaction acts on, so a source that is lost while it said "unsafe" counts.
+- `safe` needs every source that watches to read safe. This is stricter than the reaction, which takes one safe source when the other gives no reading. After a restart a station that is not back yet would end an alarm that it had started.
+- `notwatched` means that the person took the sources away: disconnected or removed them, or switched the weather limits off. A source that is remembered and not connected since the restart is `unknown`, and so is one that does not answer.
+- `reasons` are the words of the event. A lost source adds that it gives no reading now.
+- `since` is the time of the change to unsafe. It stays over a lost reading, and a new change to unsafe has a new one. The event carries the same value, so a client knows the spell it silenced. After a restart of the daemon the time is that of its first unsafe poll.
+
+**Reasoning:** the app heard of unsafe conditions only by the events. An app that was closed, or offline for longer than the replay, showed no alarm on an unsafe rig, and one that missed `safety.safe` rang on.
+
+**Compatibility:** additive. On an older daemon the route is a 404: the app then reads the safety monitor alone, which may start an alarm and never ends one.
+
+**Spec ref:** `Services/SafetyReactionService.Verdict.cs`, `Endpoints/SafetyEndpoints.cs`, `Contracts/SafetyVerdictDtos.cs`; client `lib/services/safety_verdict_api.dart`, `lib/state/alarm/safety_alarm_state.dart` (`readFromRig`).
+
+**Related:** #2467, #1901, ADR 0014, ADR 0027; tests `SafetyVerdictTest`, `safety_alarm_follows_rig_test`, `alarm_after_a_gap_test`.

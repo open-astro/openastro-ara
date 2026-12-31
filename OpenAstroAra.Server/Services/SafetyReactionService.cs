@@ -137,8 +137,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             Func<IDomePort?>? dome = null,
             Func<long>? emergencyStops = null,
             Func<bool>? shutdownLadderRuns = null,
-            Func<FaultReactionService?>? faults = null) {
+            Func<FaultReactionService?>? faults = null,
+            IEquipmentSelectionStore? remembered = null) {
         _faults = faults;
+        _remembered = remembered;
         _goingDown = goingDown;
         _dome = dome;
         _emergencyStops = emergencyStops;
@@ -276,6 +278,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // #1901 — only "Pause + park + close dome" knows a dome.
             var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
             Transition transition;
+            DateTimeOffset? unsafeSince;
             IReadOnlyCollection<Guid>? theirWord = null;
             lock (_lock) {
                 if (_disposed) {
@@ -296,11 +299,17 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     _badSkies++; // before the reaction looks at the runs: one that is let go on meanwhile is paused again
                 }
                 _lastSafe = nowSafe;
+                _unsafeSince = nowSafe switch { true => null, false => _unsafeSince ?? DateTimeOffset.UtcNow, null => _unsafeSince };
+                unsafeSince = _unsafeSince;
+                _lastPoll = new Poll(nowSafe == false,
+                    MonitorSays(dto, monitorGone, monitorSafe), StationSays(weather, stationGone, tickPolicy, weatherSafe),
+                    [.. UnsafeReasons(monitorSafe == false, breaches), .. LostReasons(monitorSafe, silent)], unsafeSince);
                 if (nowSafe is null && TheirWordCountsLocked()) {
                     theirWord = [.. _pausedRunIds];
                     _leftToThePerson = _behindDome ? [] : theirWord;
                     _pausedRunIds.Clear();
                     _unsafeReactionLatched = false; // a source that comes back and says "unsafe" gets its own reaction
+                    _unsafeSince = null;
                 }
                 if (nowSafe == true) {
                     EndTheWaitingClosingLocked(); // a dome that is still open stays open
@@ -338,7 +347,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     Action? closeTheDome = null;
                     var safeMeanwhile = false;
                     try {
-                        closeTheDome = await ReactToUnsafeAsync(dto, breaches, monitorSafe == false, tickPolicy, dome).ConfigureAwait(false);
+                        closeTheDome = await ReactToUnsafeAsync(dto, breaches, monitorSafe == false, unsafeSince, tickPolicy, dome).ConfigureAwait(false);
                     } finally {
                         lock (_lock) {
                             _reacting = false;
@@ -403,16 +412,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // (round-2 review race).
     // Returns the closing of the dome, for the caller to start, or null: there is none to close.
     private async Task<Action?> ReactToUnsafeAsync(SafetyMonitorDto? monitor, IReadOnlyList<string> breaches, bool monitorUnsafe,
-            SafetyPoliciesDto? policy, DomeReads dome) {
+            DateTimeOffset? since, SafetyPoliciesDto? policy, DomeReads dome) {
         var emergencyStops = EmergencyStopCount();
         var action = ParseAction(policy?.OnUnsafe);
         if (policy is not null && ParseActionIsFallback(policy.OnUnsafe)) {
             LogUnknownActionToken(policy.OnUnsafe);
         }
 
-        var reasons = new List<string>();
-        if (monitorUnsafe) { reasons.Add("safety monitor reports unsafe"); }
-        reasons.AddRange(breaches);
+        var reasons = UnsafeReasons(monitorUnsafe, breaches);
 
         // §35.4: the unsafe event fires BEFORE the action so the client can alarm
         // while the daemon reacts.
@@ -422,6 +429,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             ["device_name"] = monitor?.Name,
             ["action"] = ActionToken(action),
             ["reasons"] = reasonsJson,
+            ["since"] = since,
         }).ConfigureAwait(false);
 
         var pausedRuns = 0;
