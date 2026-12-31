@@ -16,6 +16,7 @@ import '../state/sequencer/sequence_list_state.dart';
 import '../state/ws/ws_providers.dart';
 import '../util/friendly_error.dart';
 import '../l10n/l10n.dart';
+import '../state/simple_messages_state.dart' show UserNotify, userNotifier;
 import '../state/stop_state.dart';
 import '../theme/ara_colors.dart';
 import 'adaptive_dialog.dart';
@@ -78,14 +79,6 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   double? _targetRa;
   double? _targetDec;
   bool _stopRequested = false;
-
-  /// The run(s) the daemon paused for this stop (§57.4 step 2) — stamped by
-  /// the `sequence.paused` events that follow the abort (gate-arm: they can
-  /// arrive seconds after the modal opens; the modal reads these at press
-  /// time). A list because `PauseActiveRunsAsync` pauses EVERY active run
-  /// (#837 r3) — the modal's actions apply to all of them.
-  final List<String> _pausedRunIds = [];
-  bool _awaitingPause = false;
 
   @override
   void initState() {
@@ -166,15 +159,9 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
         case WsEventTypes.telescopeSlewAborted:
           setState(() => _slewing = false);
           if (!slewStopPausesPlan(event)) return;
-          // Arm the paused-run capture HERE, not in _stopMount (#837 r1): the
-          // abort may not be ours — another connected client, or the server
-          // itself. Clearing the previous cycle's id also stops a stale run
-          // from being resumed/skipped by mistake. The daemon always publishes
-          // slew_aborted before the follow-up sequence.paused (the pause is
-          // requested after the abort and lands at an instruction boundary).
-          _pausedRunIds.clear();
-          _awaitingPause = true;
           if (!widget.quiet) {
+            // Here, not in _stopMount (#837 r1): the abort may not be ours —
+            // another connected client, or the server itself.
             final stop = event.payloadAs(TelescopeSlewAbortedPayload.fromJson);
             unawaited(
               _showStoppedModal(
@@ -182,13 +169,6 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
                 haltedDec: stop?.haltedDecDegrees,
               ),
             );
-          }
-        case SequenceWsEvents.paused:
-          if (_awaitingPause && event.payload['sequence_id'] is String) {
-            final id = event.payload['sequence_id'] as String;
-            if (!_pausedRunIds.contains(id)) {
-              _pausedRunIds.add(id);
-            }
           }
       }
     });
@@ -301,35 +281,68 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   }
 
   Future<void> _showStoppedModal({double? haltedRa, double? haltedDec}) async {
+    final stop = _MountStop(ref.container);
     await ref.read(emergencyStopHeldProvider.notifier).released();
-    if (!mounted) return;
-    unawaited(
-      showAdaptiveAlert<void>(
-        context: context,
-        builder: (dialogContext) => _MountStoppedDialog(
-          haltedRa: haltedRa,
-          haltedDec: haltedDec,
-          onAction: (action) => _runSequenceAction(action),
-          onVerify: _verifyPosition,
-        ),
-      ).whenComplete(() => _awaitingPause = false),
+    if (!mounted) return stop.close();
+    // The look can change while the window is open, and this shell is gone
+    // then: an answer goes without it (#2491).
+    final notify = userNotifier(context);
+    final l10n = context.l10n;
+    await showAdaptiveAlert<void>(
+      context: context,
+      builder: (_) => _MountStoppedDialog(
+        haltedRa: haltedRa,
+        haltedDec: haltedDec,
+        onAction: (action) => stop.answer(action, notify, l10n),
+        onVerify: stop.verifyPosition,
+      ),
     );
+    stop.close();
+  }
+}
+
+/// One stop of the mount: the runs the rig paused for it, and the answers of
+/// the window that tells of it.
+class _MountStop {
+  _MountStop(this._container) {
+    _paused = _container.listen(wsEventsProvider, (_, next) {
+      final event = next.asData?.value;
+      final id = event?.payload['sequence_id'];
+      if (event?.type == SequenceWsEvents.paused &&
+          id is String &&
+          !_runs.contains(id)) {
+        _runs.add(id);
+      }
+    });
   }
 
-  Future<void> _runSequenceAction(_StopModalAction action) async {
-    final api = ref.read(sequenceApiProvider);
-    final editor = ref.read(sequenceEditorProvider.notifier);
-    final stops = ref.read(stopProvider.notifier);
-    final ids = List<String>.of(_pausedRunIds);
-    final messenger = ScaffoldMessenger.of(context);
+  final ProviderContainer _container;
+  late final ProviderSubscription<AsyncValue<WsEvent>> _paused;
+
+  /// §57.4 step 2 — from the `sequence.paused` events that follow the abort.
+  /// They can arrive seconds after the window opens (the pause is requested
+  /// after the abort and lands at an instruction boundary), so an answer reads
+  /// these when it is pressed. More than one: the daemon pauses EVERY active
+  /// run (#837 r3).
+  final _runs = <String>[];
+
+  void close() => _paused.close();
+
+  Future<void> answer(
+    _StopModalAction action,
+    UserNotify notify,
+    AppLocalizations l10n,
+  ) async {
+    final api = _container.read(sequenceApiProvider);
+    final editor = _container.read(sequenceEditorProvider.notifier);
+    final stops = _container.read(stopProvider.notifier);
+    final ids = List<String>.of(_runs);
     if (action == _StopModalAction.endSession && ids.isNotEmpty) {
       await stops.runs(ids);
       return;
     }
     if (api == null || ids.isEmpty) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(context.l10n.stopMountNoPausedRun)),
-      );
+      notify(l10n.stopMountNoPausedRun, refused: true);
       return;
     }
     try {
@@ -355,9 +368,10 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
         }
       }
     } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(friendlyError(context.l10n, e, action: context.l10n.actionSequenceAction))),
+      notify(
+        friendlyError(l10n, e, action: l10n.actionSequenceAction),
+        error: true,
+        snackBarRed: false,
       );
     }
   }
@@ -366,8 +380,8 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   /// the daemon, compared with where the mount says it is and where the slew
   /// was aimed. Null when there is no server; a 422/409 is thrown as a `Refusal`
   /// and worded by `friendlyError` for the dialog to show.
-  Future<VerifyPositionResult?> _verifyPosition() async {
-    final api = ref.read(plateSolveApiProvider);
+  Future<VerifyPositionResult?> verifyPosition() async {
+    final api = _container.read(plateSolveApiProvider);
     if (api == null) return null;
     return api.verifyPosition();
   }

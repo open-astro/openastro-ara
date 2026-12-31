@@ -32,11 +32,28 @@ import '../../../widgets/adaptive_controls.dart';
 /// §37.4 Filter Wheel panel. Shows the connected wheel's live slots (the device's
 /// own names + focus offsets) with a per-slot select, via the shared connection
 /// card. Slot names are the device's, not local labels (§37.4 hydration).
-class EquipmentFilterWheelPanel extends ConsumerWidget {
+class EquipmentFilterWheelPanel extends ConsumerStatefulWidget {
   const EquipmentFilterWheelPanel({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<EquipmentFilterWheelPanel> createState() =>
+      _EquipmentFilterWheelPanelState();
+}
+
+class _EquipmentFilterWheelPanelState
+    extends ConsumerState<EquipmentFilterWheelPanel> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(filterOffsetCalibrationProvider.notifier).pageOpened();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final status = ref.watch(filterWheelProvider);
     final notifier = ref.read(filterWheelProvider.notifier);
     final labelsSection = ref.watch(filterWheelLabelsProvider);

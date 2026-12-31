@@ -1,0 +1,5 @@
+### Fixed
+- **You can read why something was refused** (#2491): when the rig said no to a button for focus, the Bahtinov mask, autofocus, filter offsets, the camera angle, the guide camera or guiding, the reason was gone after a few seconds, at the next status check. Now it stays until you press a button there again, the rig moves on, or, for focus and the camera angle, you open the page again.
+- **Simple Mode asks again when your answer was refused** (#2491): after a refused Resume the question about the lens cap was gone while the plan still waited. Now every question a plan waits on comes back under the reason. So does "Is the cap still on the guide scope?", which did not even say why.
+- **Resume during flats, bias and darks just goes on** (#2491): Standard Mode asked whether to center on the target again, and there is no target then.
+- **The "Mount stopped" window still works after you switch between Simple and Standard Mode** (#2491): its buttons did nothing after the switch, and a plan stayed paused.

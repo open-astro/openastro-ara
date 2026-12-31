@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_node.dart';
 import 'package:openastroara/state/time_sync_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
@@ -845,14 +846,15 @@ void main() {
   group('resume refinement dialog', () {
     late ProviderContainer container;
     Future<_FakeClient> pumpPaused(WidgetTester tester,
-        {_FakeClient? withClient}) async {
+        {_FakeClient? withClient, String? block}) async {
       final client = withClient ?? _FakeClient();
       container = ProviderContainer(overrides: [
         sequenceApiProvider.overrideWithValue(client),
         sequenceRunStateProvider.overrideWith(() => _FakeRunNotifier(
-            const SequenceRunStateInfo(
+            SequenceRunStateInfo(
                 sequenceId: 'seq-1',
                 runId: 'run-1',
+                currentBlockName: block,
                 state: SequenceRunState.paused))),
       ]);
       addTearDown(container.dispose);
@@ -883,6 +885,23 @@ void main() {
           .onPressed!();
       await tester.pumpAndSettle();
       expect(find.text('Resume imaging?'), findsOneWidget);
+    }
+
+    for (final block in [kEndFlatsBlockName, kCalibrationBlockName]) {
+      testWidgets('Resume in the $block of a plan just goes on: there is no target to re-center on (#2491)',
+          (tester) async {
+        await wideSurface(tester);
+        final client = await pumpPaused(tester, block: block);
+        tester
+            .widget<ButtonStyleButton>(find.ancestor(
+                of: find.text('Resume'),
+                matching: find.bySubtype<ButtonStyleButton>()))
+            .onPressed!();
+        await tester.pumpAndSettle();
+        expect(find.text('Resume imaging?'), findsNothing);
+        expect(client.calls, contains('resume'));
+        expect(client.resumeFlags, (false, false));
+      });
     }
 
     testWidgets('the default action resumes with re-center only',

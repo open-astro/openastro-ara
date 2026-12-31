@@ -29,25 +29,39 @@ class GuidingTuneState {
   final GuidingTune tune;
   final bool loaded;
   final bool busy;
-  final Object? error;
+
+  /// The last status check failed. The next good one clears it.
+  final Object? readError;
+
+  /// Start or Undo did not get through. It stays until the next command, or
+  /// until the step has started or ended since: the checks go on by themselves
+  /// and say nothing about it (#2491).
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
+
   const GuidingTuneState({
     this.tune = GuidingTune.empty,
     this.loaded = false,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
   });
 
   GuidingTuneState copyWith({
     GuidingTune? tune,
     bool? loaded,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
   }) => GuidingTuneState(
     tune: tune ?? this.tune,
     loaded: loaded ?? this.loaded,
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
   );
 }
 
@@ -79,10 +93,15 @@ class GuidingTuneNotifier extends Notifier<GuidingTuneState> {
     try {
       final tune = await api.get();
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(tune: tune, loaded: true, clearError: true);
+      state = state.copyWith(
+        tune: tune,
+        loaded: true,
+        clearReadError: true,
+        clearActionError: tune.isRunning != state.tune.isRunning,
+      );
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(loaded: true, error: e);
+      state = state.copyWith(loaded: true, readError: e);
     }
     _schedule();
   }
@@ -100,7 +119,7 @@ class GuidingTuneNotifier extends Notifier<GuidingTuneState> {
     if (api == null || state.busy) return;
     _generation++;
     _timer?.cancel();
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       await op(api);
       if (!ref.mounted) return;
@@ -108,7 +127,7 @@ class GuidingTuneNotifier extends Notifier<GuidingTuneState> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
       _schedule();
     }
   }
