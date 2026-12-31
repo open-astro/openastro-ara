@@ -1095,8 +1095,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public long From { get; set; } = from;
         /// <summary>The mount the command's call is on its way to (from <see cref="SendMotion"/> on); null until then.</summary>
         public MountStops? OnTheWireTo { get; set; }
-        /// <summary>#1185 — its place among the calls, by when each one started. From the end of its checks up to its call it has
-        /// a place for the time being (#2503: another one may overtake it there); 0 before that.</summary>
+        /// <summary>#1185 — the count of calls when it last went a step on: at the end of its checks, then again at its own call; 0
+        /// before that. Only two calls that have started compare by it; one that has not comes after them (<see cref="NewerMove"/>).</summary>
         public long Order { get; set; }
         /// <summary>#2503 — what the mount made of it.</summary>
         public MotionOutcome Outcome { get; set; }
@@ -1106,8 +1106,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     }
 
     private enum MotionOutcome {
-        /// <summary>In its checks, or its call has not come back.</summary>
-        Open,
+        /// <summary>Its call has not started.</summary>
+        NotCalled,
+        /// <summary>Its call has not come back.</summary>
+        Called,
         Taken,
         /// <summary>Refused by the mount, or dropped before its call.</summary>
         NotTaken,
@@ -1242,7 +1244,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             NoteMotionFailed(token);
             return false;
         }
-        var trackingTurnedOn = false;
+        var (trackingTurnedOn, trackingWrites) = (false, TrackingWriteCount);
         if (tracks) {
             if (!TryEnableTrackingUnlessAborted(client, asked, out trackingTurnedOn)) {
                 NoteMotionFailed(token);
@@ -1258,14 +1260,15 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             if (!dropped) {
                 stops.MoveSent = true;
                 note.Order = ++_motionOrder;
+                note.Outcome = MotionOutcome.Called;
             }
         }
         if (dropped) {
             NoteMotionFailed(token);
             if (stopped) {
                 TurnTrackingOffAgain(client, trackingTurnedOn);
-            } else {
-                TurnTrackingOffAgainUnlessNeeded(note, client, stops, trackingTurnedOn);
+            } else if (trackingTurnedOn) {
+                TurnTrackingOffAgainUnlessNeeded(note, client, stops, trackingWrites);
             }
             return false;
         }
@@ -1372,10 +1375,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // Under _abortReasonsGate. The mount took a command after this one, or may have: that one got no answer.
     private bool MayBeReplaced(PendingMotion note) => _motionUnanswered > note.Order || NewerMove(note) == NewerMotionState.Sent;
 
-    // Under _abortReasonsGate. By the order of the calls: whether another command has come after this one.
+    // Under _abortReasonsGate. By the order of the calls: whether another command has come after this one, or will: its checks
+    // are done, but its call has not started.
     private NewerMotionState NewerMove(PendingMotion note) =>
         _motionTaken > note.Order ? NewerMotionState.Sent
-        : _pendingMotions.Values.Any(other => other.Order > note.Order) ? NewerMotionState.Pending
+        : _pendingMotions.Values.Any(other => other != note && other.Order > 0
+            && (other.Outcome is MotionOutcome.NotCalled || other.Order > note.Order)) ? NewerMotionState.Pending
         : NewerMotionState.None;
 
     /// <summary>#2066 — what a raced GoTo whose PUT returned after the counts since <paramref name="abortEpoch"/> does.
@@ -2233,10 +2238,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         return true;
     }
 
-    /// <summary>#2503 — the same for a command that was taken back (<paramref name="note"/>, settled already), but not under another
-    /// move: one that is on the wire, or has reached the mount since, counts on the tracking that this one turned on. A move that comes now waits, as for a
-    /// stop, and then turns tracking on itself.</summary>
-    private void TurnTrackingOffAgainUnlessNeeded(PendingMotion note, ITelescopeDevice client, MountStops stops, bool trackingTurnedOn) {
+    /// <summary>#2503 — turns off the tracking that a command turned on which was then taken back (<paramref name="note"/>, settled
+    /// already), but not under another move: one that is on the wire, has reached the mount since, or still slews counts on it. Nor
+    /// when somebody has set the tracking since (<paramref name="trackingWrites"/>, the count before). A move that comes now
+    /// waits, as for a stop, and then turns tracking on itself.</summary>
+    private void TurnTrackingOffAgainUnlessNeeded(PendingMotion note, ITelescopeDevice client, MountStops stops, long trackingWrites) {
         TaskCompletionSource written;
         lock (_abortReasonsGate) {
             if (MayBeReplaced(note) || _pendingMotions.Values.Any(other => other.Order > 0)) {
@@ -2245,7 +2251,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             written = ReAbortOnItsWayLocked(stops);
         }
         try {
-            TurnTrackingOffAgain(client, trackingTurnedOn);
+            if (ReadCondition(client, ReadSlewing) != true && TrackingWriteCount == trackingWrites) {
+                TurnTrackingOffAgain(client, trackingTurnedOn: true);
+            }
         } finally {
             written.TrySetResult();
         }

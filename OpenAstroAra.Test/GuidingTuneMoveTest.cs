@@ -309,8 +309,9 @@ namespace OpenAstroAra.Test {
             tracks.Set();
             await end.WaitAsync(TimeSpan.FromSeconds(20));
 
-            await FakeMountRig.WaitForAsync(() => !rig.Mount.Fake.TrackingOn, "tracking as it was");
-            Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.Aborts), Is.EqualTo((1, 0)), "the plan's slew only");
+            await Task.Delay(300); // a tracking write would come after the step's end
+            Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.Aborts, rig.Mount.Fake.TrackingOn), Is.EqualTo((1, 0, true)),
+                "the plan's slew only, and it keeps the tracking");
             Assert.That(rig.StoppedBy, Is.Empty);
         }
 
@@ -445,6 +446,32 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.StoppedBy, Is.Empty);
         }
 
+        // The plan's GoTo is ready, not sent: it comes after the step's slew, whichever of the two was ready first.
+        [Test]
+        public async Task A_stop_of_the_step_waits_for_a_plans_goto_that_is_ready_and_does_not_drop_it([Values] bool planWasReadyFirst) {
+            using var rig = await StepRig.MakeAsync();
+            if (!planWasReadyFirst) {
+                await rig.StartAsync();
+                await rig.Mount.SlewedAsync();
+            }
+            using var plan = new HeldGoTo(rig);
+            _ = rig.GoToAsync(MoveAsker.Session);
+            await plan.HeldAsync();
+            if (planWasReadyFirst) {
+                await rig.StartAsync();
+                await rig.Mount.SlewedAsync();
+            }
+
+            var stop = rig.Step.StopAsync();
+            await Task.Delay(200);
+            plan.Go();
+            await stop.WaitAsync(TimeSpan.FromSeconds(20));
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the plan's slew");
+
+            Assert.That(rig.Mount.Fake.Aborts, Is.Zero);
+            Assert.That(rig.StoppedBy, Is.Empty);
+        }
+
         [Test]
         public async Task Stopping_the_step_aborts_its_slew_that_was_ready_first_and_sent_last() {
             using var rig = await StepRig.MakeAsync();
@@ -479,6 +506,25 @@ namespace OpenAstroAra.Test {
             await Task.Delay(300); // a tracking write would come after the step's end
 
             Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.Aborts, rig.Mount.Fake.TrackingOn), Is.EqualTo((1, 0, true)));
+        }
+
+        [Test]
+        public async Task A_goto_that_is_taken_back_leaves_tracking_as_it_was_or_as_somebody_set_it_since([Values] bool personSetsIt) {
+            using var rig = await StepRig.MakeAsync();
+            using var step = new HeldGoTo(rig);
+            await rig.StartAsync();
+            await step.HeldAsync();
+            if (personSetsIt) {
+                await rig.Mount.Service.SetTrackingAsync(true, CancellationToken.None);
+            }
+
+            var stop = rig.Step.StopAsync();
+            await Task.Delay(200);
+            step.Go();
+            await stop.WaitAsync(TimeSpan.FromSeconds(20));
+            await Task.Delay(300); // the tracking write comes after the step's end
+
+            Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.TrackingOn), Is.EqualTo((0, personSetsIt)));
         }
 
         [Test]

@@ -40,7 +40,7 @@ public sealed partial class TelescopeService {
             if (AbortedSince(note.From)) {
                 return HeldSlewState.Stopped;
             }
-            if (note.Outcome is MotionOutcome.Open) {
+            if (note.Outcome is MotionOutcome.NotCalled or MotionOutcome.Called) {
                 return HeldSlewState.Undecided;
             }
             if (note.Outcome is MotionOutcome.NotTaken) {
