@@ -39,7 +39,8 @@ Best, and **Info**, which shows the facts of the last frame. A green tick means 
 means running now.
 
 To close something, press its ✕, tap the picture, or press **Escape** on a keyboard. With a keyboard,
-**1** to **6** and the arrow keys change the mode too.
+**1** to **6** and the arrow keys change the mode too, but not while Settings, a list or a window is
+open.
 
 Simple Mode's list of targets for the night is kept on the rig. Close the app or pick up another
 phone or tablet: the list is there when Simple Mode opens, started or not. A list nobody started is

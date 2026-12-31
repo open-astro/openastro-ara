@@ -14019,6 +14019,12 @@
   "@stepUndone": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepUndo": "Undo",
   "@stepUndo": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
+  "sequencerRowRunning": "running",
+  "@sequencerRowRunning": {"description": "Standard, Sequence tab, screen reader: state of the row of the plan that runs now, spoken after its name"},
+  "sequencerRowPaused": "paused",
+  "@sequencerRowPaused": {"description": "Standard, Sequence tab, screen reader: state of the row at which the plan is paused, spoken after its name"},
+  "sequencerRowDone": "done",
+  "@sequencerRowDone": {"description": "Standard, Sequence tab, screen reader: state of a row of the plan that is done, spoken after its name"},
   "sequencerDeleted": "Deleted {label}",
   "@sequencerDeleted": {
     "description": "Standard, Run tab: message after Delete, with an Undo button; label is the name of the item",

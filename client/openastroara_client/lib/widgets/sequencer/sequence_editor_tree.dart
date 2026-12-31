@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/sequence/instruction_catalog.dart';
 import '../../models/sequence/loop_summary.dart';
 import '../../models/sequence/nina_dom.dart';
@@ -197,6 +198,13 @@ void _flatten(Map<String, dynamic> node, NodePath path, int depth, List<_Row> ou
   }
 }
 
+/// What a row of the tree has the keyboard with (a button in the row has a node
+/// of its own): Delete asks for it.
+class SequenceRowFocus extends FocusNode {
+  SequenceRowFocus(this.path) : super(debugLabel: 'Sequence row $path');
+  final NodePath path;
+}
+
 /// Indented, selectable view of the editor's working sequence body.
 class SequenceEditorTree extends ConsumerStatefulWidget {
   const SequenceEditorTree({super.key});
@@ -211,10 +219,14 @@ class _SequenceEditorTreeState extends ConsumerState<SequenceEditorTree> {
   // one row at most shows its affordances; selection still shows them too (the
   // touch fallback).
   String? _hoveredKey;
+  final _rowFocus = <String, SequenceRowFocus>{};
 
   @override
   void dispose() {
     _scroll.dispose();
+    for (final node in _rowFocus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -242,6 +254,16 @@ class _SequenceEditorTreeState extends ConsumerState<SequenceEditorTree> {
     final rows = <_Row>[];
     _flatten(editor.body, const [], 0, rows);
     final selected = editor.selectedPath;
+
+    // While a row has the keyboard, it goes along with the selection: the row in
+    // focus is the one the keys work on.
+    ref.listen(
+        sequenceEditorProvider.select((s) => s?.selectedPath?.join('.')),
+        (_, now) {
+      if (_rowFocus.values.any((node) => node.hasPrimaryFocus)) {
+        _rowFocus[now]?.requestFocus();
+      }
+    });
 
     // §Run-redesign S4 — live spotlight: the executing node gets an accent bar
     // + tint in the run-state colour; ordinal-verified completed leaves get a
@@ -420,7 +442,20 @@ class _SequenceEditorTreeState extends ConsumerState<SequenceEditorTree> {
                     ? Border(left: BorderSide(color: spotColor, width: 3))
                     : null,
               ),
-              child: InkWell(
+              // The tint, the bar and the check, for a screen reader.
+              child: Semantics(
+                button: true,
+                selected: isSelected,
+                value: isCurrent
+                    ? (runState?.isAnyPaused ?? false)
+                        ? context.l10n.sequencerRowPaused
+                        : context.l10n.sequencerRowRunning
+                    : isCompleted
+                        ? context.l10n.sequencerRowDone
+                        : null,
+                child: InkWell(
+                focusNode: _rowFocus.putIfAbsent(
+                    rowKey, () => SequenceRowFocus(row.path)),
                 onTap: () =>
                     ref.read(sequenceEditorProvider.notifier).select(row.path),
                 child: row.path.isEmpty
@@ -433,6 +468,7 @@ class _SequenceEditorTreeState extends ConsumerState<SequenceEditorTree> {
                             Opacity(opacity: 0.4, child: content),
                         child: content,
                       ),
+                ),
               ),
             );
           },

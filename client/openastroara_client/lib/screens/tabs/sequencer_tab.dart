@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +27,7 @@ import '../../widgets/sequencer/sequencer_palette.dart';
 import '../../widgets/sequencer/sequencer_toolbar.dart';
 import '../../widgets/sequencer/sub_length_strip.dart';
 import '../../widgets/sky_atlas/session_plan_dialog.dart';
+import '../../widgets/stop_mount_overlay.dart' show StopMountListener;
 
 /// Sequencer tab per playbook §25.5.3 / §38: toolbar + the NINA-style edit
 /// surface — instruction palette, the raw-body tree, and the selected node's
@@ -304,6 +306,11 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
     if (plain &&
         (key == LogicalKeyboardKey.delete ||
             key == LogicalKeyboardKey.backspace)) {
+      // Only the step the person is on: with the keyboard on its row, or on no
+      // control at all, where the selection is the one mark on the screen.
+      if (!node.hasPrimaryFocus && !_selectedRowFocused) {
+        return KeyEventResult.ignored;
+      }
       _deleteSelected();
       return KeyEventResult.handled;
     }
@@ -325,9 +332,13 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
       return _runOrResumeKey() ? KeyEventResult.handled : KeyEventResult.ignored;
     }
     if (plain && key == LogicalKeyboardKey.space) {
-      // A focused button gets Space to activate itself; firing the lifecycle
-      // shortcut on top would double-command the daemon.
-      if (_buttonFocused) return KeyEventResult.ignored;
+      // §57.3 — while the mount slews Space is its stop key, here too.
+      // A focused control (a button, a row, a palette tile) gets Space to
+      // activate itself; firing the lifecycle shortcut on top would
+      // double-command the daemon.
+      if (StopMountListener.takesSpace(context) || !node.hasPrimaryFocus) {
+        return KeyEventResult.ignored;
+      }
       return _spaceKey() ? KeyEventResult.handled : KeyEventResult.ignored;
     }
     return KeyEventResult.ignored;
@@ -345,8 +356,13 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
             ctx.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
+  bool get _selectedRowFocused {
+    final focus = FocusManager.instance.primaryFocus;
+    return focus is SequenceRowFocus &&
+        listEquals(focus.path, ref.read(sequenceEditorProvider)?.selectedPath);
+  }
+
   void _deleteSelected() {
-    if (_focusOwnsKeys) return;
     final editor = ref.read(sequenceEditorProvider);
     final path = editor?.selectedPath;
     if (path == null || path.isEmpty) return;
@@ -376,8 +392,8 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
 
   /// Space — Pause while running, Resume while paused; anything else no-ops
   /// (so Space can't START a run by surprise — starting is ⌘R's deliberate
-  /// gesture). Skipped while a button owns focus: Space there activates the
-  /// focused button, and firing both would double-command the daemon.
+  /// gesture). Skipped while a control owns focus: Space there activates the
+  /// control, and firing both would double-command the daemon.
   /// Returns true when it actually paused/resumed — see [_runOrResumeKey].
   bool _spaceKey() {
     if (!_lifecycleKeysArmed) return false;
@@ -391,24 +407,6 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
       return true;
     }
     return false;
-  }
-
-  /// True while a button-like control owns focus (Space would activate it).
-  /// Material buttons attach their FocusNode inside InkWell's internal Focus
-  /// widget, so the focused context's OWN widget is never the button — walk
-  /// the ancestors to find one (review #864).
-  bool get _buttonFocused {
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    if (ctx == null) return false;
-    var found = false;
-    ctx.visitAncestorElements((e) {
-      if (e.widget is ButtonStyleButton || e.widget is IconButton) {
-        found = true;
-        return false;
-      }
-      return true;
-    });
-    return found;
   }
 
   // An editor pane: shared bg, with a trailing divider before the next pane

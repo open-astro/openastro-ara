@@ -62,6 +62,12 @@ class StopMountListener extends ConsumerStatefulWidget {
 
   const StopMountListener({super.key, required this.child, this.quiet = false});
 
+  /// Whether Space stops the mount now: a key handler inside [child] gets the
+  /// key first and must let this one go by.
+  static bool takesSpace(BuildContext context) =>
+      context.findAncestorStateOfType<_StopMountListenerState>()?._slewing ??
+      false;
+
   @override
   ConsumerState<StopMountListener> createState() => _StopMountListenerState();
 }

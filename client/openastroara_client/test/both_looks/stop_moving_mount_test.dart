@@ -2,8 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart' show selectedSequenceIdProvider;
 import 'package:openastroara/state/settings/settings_nav.dart' show kOptionsTabIndex, selectedSettingsPanelProvider;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
+import 'package:openastroara/widgets/sequencer/sequence_editor_tree.dart';
+import 'package:openastroara/widgets/sequencer/sequencer_toolbar.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -14,6 +17,38 @@ const _abort = '/api/v1/equipment/telescope/abort';
 /// also when the app cannot read what is in the rig's slew events.
 void main() {
   setUpAll(prepareLooks);
+
+  testWidgets('Standard: while the mount slews, Space on the Sequence tab stops it and leaves the running plan alone (#2465)', (tester) async {
+    const pause = '/api/v1/sequences/run/pause';
+    final link = RigLink();
+    final rig = FakeRig({
+      '/api/v1/sequences/run/state': {'sequence_id': 'run', 'state': 'running'},
+    });
+    final shell = await showLook(tester, Look.full, rig, socket: link.call);
+    shell.read(selectedSequenceIdProvider.notifier).select('run');
+    await settle(tester);
+    final row = find.descendant(of: find.byType(SequenceEditorTree), matching: find.text('Ha'));
+    Future<List<String>> space() async {
+      rig.told.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await settle(tester);
+      return [...rig.told.where((p) => p == pause || p == _abort)];
+    }
+
+    // The tab itself has the keyboard, then a row of the plan.
+    final tab = Focus.of(tester.element(find.byType(SequencerToolbar)));
+    for (final (at, still) in [(tab, [pause]), (Focus.of(tester.element(row)), <String>[])]) {
+      at.requestFocus();
+      await settle(tester);
+      expect(await space(), still, reason: 'the mount rests');
+      link.send('telescope.slew_started');
+      await settle(tester);
+      expect(await space(), [_abort]);
+      link.send('telescope.slew_complete');
+      await settle(tester);
+    }
+    await closeLook(tester, shell);
+  });
 
   for (final look in Look.values) {
     testWidgets('${look.title}: a slew event that cannot be read still opens and ends the stop of a moving mount', (tester) async {
