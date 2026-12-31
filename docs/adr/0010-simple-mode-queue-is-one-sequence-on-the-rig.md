@@ -29,7 +29,7 @@ Amended 2026-11-11 and 2026-11-12 ([#1757](https://github.com/open-astro/openast
 - The queue survives the client going away, and a second client reading the sequence sees the same queue.
 - The rig finds a target's block by its name, so one name is one block.
 - Live edits to the queue are edits to a running sequence, so they go through the sequencer's mid-run editing rules.
-- The full UI sees Simple Mode's queue as an ordinary sequence.
+- Standard Mode sees Simple Mode's queue as an ordinary sequence.
 - The Calibration block's darks come from the daemon's dark-library build: the client takes the steps of the run it generates (adding bias and the cover or lens-cap step) and deletes that run, so the darks keep the daemon's temperature handling.
 
 ## How to reverse
