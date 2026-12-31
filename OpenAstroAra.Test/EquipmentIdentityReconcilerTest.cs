@@ -92,6 +92,7 @@ namespace OpenAstroAra.Test {
             public EquipmentEventPublisher Publisher = new(Mock.Of<IWsBroadcaster>());
             public Dictionary<DeviceType, DiscoveredDeviceDto?> Retained = new();
             public List<NotificationDto> Posted = new();
+            public int GuiderPushes;
             public int GuideCameraRuns;
             public EquipmentIdentityReconciler Svc = null!;
 
@@ -105,7 +106,8 @@ namespace OpenAstroAra.Test {
                     type => rig.Retained.TryGetValue(type, out var d) ? d : null,
                     rig.Notifications.Object, withGuider ? () => rig.GuiderLive.Object : null,
                     ct => { Interlocked.Increment(ref rig.GuideCameraRuns); return Task.CompletedTask; },
-                    rig.Publisher, clock: () => Now);
+                    rig.Publisher, clock: () => Now,
+                    pushGuiderTuning: _ => { Interlocked.Increment(ref rig.GuiderPushes); return Task.CompletedTask; });
                 return rig;
             }
 
@@ -245,6 +247,42 @@ namespace OpenAstroAra.Test {
 
             Assert.That(rig.Store.GetCalibrationState().GuiderCalibration, Is.Null);
             Assert.That(rig.Store.GetCalibrationState().GuidingAssistant, Is.Null, "the assistant measured the old mount");
+        }
+
+        /// <summary>#2518 — the CGX's values, on a rig whose mount is then changed to an AM5.</summary>
+        private static async Task ChangeTheMountAsync(Rig rig, string mode, string? setBy) {
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            rig.Store.PutPhd2Settings(rig.Store.GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = setBy });
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with {
+                BacklashEnabled = true, BacklashPulseMs = 420, BacklashFloorMs = 20, BacklashCeilingMs = 800, DitherRaOnly = true, DitherRaOnlySetBy = setBy,
+            });
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [TestCase(SettingSetBy.Ara)]
+        [TestCase(null)] // from before Ara kept who set it
+        public async Task Another_mount_resets_the_one_way_Dec_mode_the_backlash_values_and_RA_only_dither(string? setBy) {
+            using var rig = Rig.Start();
+            await ChangeTheMountAsync(rig, "north", setBy).ConfigureAwait(false);
+
+            Assert.That(rig.Store.GetPhd2Settings().DecGuideMode, Is.EqualTo("auto"));
+            var a = rig.Store.GetGuiderAdvancedSettings();
+            Assert.That((a.BacklashEnabled, a.BacklashPulseMs, a.BacklashFloorMs, a.BacklashCeilingMs), Is.EqualTo(((bool?)false, (int?)null, (int?)null, (int?)null)));
+            Assert.That(a.DitherRaOnly, Is.False);
+            Assert.That(rig.GuiderPushes, Is.EqualTo(1), "a connected guider gets them too");
+            Assert.That(rig.Posted.Single().Message, Does.Contain("Dec guide mode went from north to auto").And.Contain("backlash compensation is off").And.Contain("both axes"));
+        }
+
+        [TestCase("north")]
+        [TestCase("off")]
+        public async Task Another_mount_keeps_a_Dec_mode_and_dither_a_person_set(string mode) {
+            using var rig = Rig.Start();
+            await ChangeTheMountAsync(rig, mode, SettingSetBy.Person).ConfigureAwait(false);
+
+            Assert.That(rig.Store.GetPhd2Settings().DecGuideMode, Is.EqualTo(mode));
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().DitherRaOnly, Is.True);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().BacklashEnabled, Is.False, "measured on the other mount");
+            Assert.That(rig.Posted.Single().Message, mode == "off" ? Does.Not.Contain("You chose") : Does.Contain("You chose the Dec guide mode north"));
         }
 
         [Test]

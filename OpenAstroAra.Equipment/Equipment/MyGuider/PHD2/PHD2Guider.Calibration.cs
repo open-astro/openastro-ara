@@ -89,6 +89,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             ThrowOnError("set_mount_options", response);
         }
 
+        /// <summary>#2518: set the Dec guide mode (Ara's word for it) on the running guider. Throws with the reason when the
+        /// guider did not take it.</summary>
+        public async Task SetDecGuideModeAsync(string mode, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            RequireConnectedForLive();
+            var message = new Phd2SetDecGuideMode { Parameters = new() { Mode = MapDecGuideMode(mode) } };
+            ThrowOnError(message.Method, await SendMessage<GenericPhdMethodResponse>(message, LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false));
+        }
+
         /// <summary>Dither in RA only (or not) on the running guider (<c>set_dither_settings</c> RaOnly). With a one-way Dec
         /// guide mode a dither the "wrong" way in Dec cannot be guided back, so PHD2 advises RA-only dither then.</summary>
         public async Task SetDitherRaOnlyAsync(bool raOnly, CancellationToken ct) {

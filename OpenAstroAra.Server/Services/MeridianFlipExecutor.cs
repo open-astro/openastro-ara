@@ -319,6 +319,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, stop, token);
             // A side that did not change, is unknown or is not used says nothing about what a flip does to Dec.
             calibrationToLearnFrom = pierSide == PierSideCheck.Changed ? measuredBeforeFlip : null;
+            await LookAtOneWayDecMode();
 
             if (settings.Recenter) {
                 stop.ThrowIfStopped();
@@ -746,6 +747,48 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             Logger.Info($"Meridian Flip - The guider flips its calibration from the pier side; \"Meridian flip reverses Dec\" = {(decFlip is { } v ? v.ToString() : "the guider's own value")}.");
         } catch (Exception ex) {
             Logger.Warning($"Meridian Flip - Could not read the guider's Dec flip setting: {ex.Message}");
+        }
+    }
+
+    internal const string DecModeBackToAutoTitle = "Dec guiding is back on Auto after the flip";
+    internal const string DecModeOneWayTitle = "Dec is guided one way only";
+
+    /// <summary>#2518 — the mount has turned round, so the same drift can need the other Dec pulse, which a one-way mode never
+    /// sends. A mode Ara set goes to Auto; one that a person set, or that nobody knows who set, stays and gives a warning. Before
+    /// guiding starts again, also when it does not start in this flip. Not under the run's token: a Stop here must not
+    /// leave the guider on another mode than the profile.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The flip worked: a profile-store or guider fault here must not fail it. It is logged, and the person is told when the guider did not take the mode.")]
+    private async Task LookAtOneWayDecMode() {
+        try {
+            if (profileStore?.GetPhd2Settings() is not { } phd2 || !GuiderService.IsOneWay(phd2.DecGuideMode)) {
+                return;
+            }
+            var way = phd2.DecGuideMode.Trim().Equals("north", StringComparison.OrdinalIgnoreCase) ? "North" : "South";
+            if (phd2.DecGuideModeSetBy != SettingSetBy.Ara) {
+                Logger.Warning($"Meridian Flip - Dec guide mode {way} stays after the flip: Ara did not set it.");
+                await Notify(NotificationSeverity.Warning, DecModeOneWayTitle,
+                    $"The guider's Dec guide mode is {way}, and Ara left it so. After a meridian flip the same drift can need the other direction. "
+                    + "If Dec drifts away now, set Dec guide mode to Auto in Guider settings.");
+                return;
+            }
+            profileStore.UpdatePhd2Settings(now => now.DecGuideMode == phd2.DecGuideMode && now.DecGuideModeSetBy == SettingSetBy.Ara
+                ? now with { DecGuideMode = "auto" } : null);
+            var taken = true;
+            if (guider.GetReading().Connected) { // else its next connect brings the profile's
+                try {
+                    await guider.SetDecGuideModeAsync("auto", CancellationToken.None);
+                } catch (Exception ex) {
+                    taken = false;
+                    Logger.Warning($"Meridian Flip - The guider did not take Dec guide mode Auto: {ex.Message}");
+                }
+            }
+            Logger.Info($"Meridian Flip - Dec guide mode {way}, which Ara had set, is back on Auto.");
+            await Notify(taken ? NotificationSeverity.Info : NotificationSeverity.Warning, DecModeBackToAutoTitle,
+                $"Ara had set the guider's Dec guide mode to {way} because of the mount's backlash. After a meridian flip the same drift can need the other direction, so Ara set it to Auto."
+                + (taken ? string.Empty : " The Guider did not take it: open Guider settings and press Apply."));
+        } catch (Exception ex) {
+            Logger.Warning($"Meridian Flip - Could not look at the Dec guide mode after the flip: {ex.Message}");
         }
     }
 

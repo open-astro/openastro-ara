@@ -373,6 +373,15 @@ public sealed partial class GuiderService : IGuiderPort {
     public Task<GuiderCalibrationData?> GetCalibrationAsync(CancellationToken ct) =>
         ConnectedGuiderOrNull()?.GetCalibrationDataAsync(ct) ?? Task.FromResult<GuiderCalibrationData?>(null);
 
+    public async Task SetDecGuideModeAsync(string mode, CancellationToken ct) {
+        var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
+        try {
+            await guider.SetDecGuideModeAsync(mode, ct).ConfigureAwait(false);
+        } catch (GuiderRpcException ex) {
+            throw new SequenceEntityFailedException(ex.Message, ex);
+        }
+    }
+
     public async Task SetFlipReversesDecAsync(bool reverses, CancellationToken ct) {
         var guider = ConnectedGuiderOrNull() ?? throw RefusedNotConnected();
         try {

@@ -463,11 +463,12 @@ public static partial class ProfileEndpoints {
             if (GuiderAdvancedSettingsMapping.Validate(body) is { } problem) {
                 return Results.Problem(detail: problem, statusCode: StatusCodes.Status400BadRequest);
             }
+            var before = store.GetGuiderAdvancedSettings();
             var normalized = body with {
                 RaAlgorithm = body.RaAlgorithm?.Trim(),
                 DecAlgorithm = body.DecAlgorithm?.Trim(),
+                DitherRaOnlySetBy = SettingSetBy.AfterSave(before.DitherRaOnly, body.DitherRaOnly, before.DitherRaOnlySetBy),
             };
-            var before = store.GetGuiderAdvancedSettings();
             store.PutGuiderAdvancedSettings(normalized);
             // An aggressiveness still at the old algorithm's default takes the new algorithm's (PHD2's own defaults).
             store.UpdatePhd2Settings(now => GuidingDefaults.FollowAlgorithms(now, before, normalized) is var next && next != now ? next : null);
@@ -531,7 +532,10 @@ public static partial class ProfileEndpoints {
                 return Results.Problem(detail: rangeError, statusCode: StatusCodes.Status400BadRequest);
             }
             // New guide optics bring PHD2's minimum move for their image scale, unless the user set their own.
-            normalized = GuidingDefaults.FollowGuideOptics(store.GetPhd2Settings(), normalized);
+            var before = store.GetPhd2Settings();
+            normalized = GuidingDefaults.FollowGuideOptics(before, normalized) with {
+                DecGuideModeSetBy = SettingSetBy.AfterSave(before.DecGuideMode, normalized.DecGuideMode, before.DecGuideModeSetBy),
+            };
             store.PutPhd2Settings(normalized);
             return Results.Ok(normalized);
         })

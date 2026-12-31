@@ -13897,6 +13897,10 @@ components:
           type:
             - 'null'
             - boolean
+        dither_ra_only_set_by:
+          type:
+            - 'null'
+            - string
     GuiderAdvancedViewDto:
       required:
         - connected
@@ -16296,6 +16300,10 @@ components:
             - integer
             - string
           format: int32
+        dec_guide_mode_set_by:
+          type:
+            - 'null'
+            - string
     PlanningFilterDto:
       required:
         - name

@@ -48,6 +48,14 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_Dec_mode_ticked_in_the_assistants_dialog_is_the_persons_choice() {
+            var applied = GuiderService.WithGuidingAssistantApplied(Phd2(), new GuidingAssistantAppliedValues { DecGuideMode = "North" });
+            Assert.That(applied.DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Person));
+            var other = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideModeSetBy = SettingSetBy.Ara }, new GuidingAssistantAppliedValues { ExposureMs = 2000 });
+            Assert.That(other.DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Ara), "the mode was not ticked");
+        }
+
+        [Test]
         public void Without_a_store_the_active_profile_takes_the_tuning_values() {
             // A headless service (no profile store) writes the live guider settings; the advanced block has
             // nowhere to live there and is skipped.

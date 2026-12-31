@@ -130,6 +130,24 @@ public class FileProfileRepositoryTest {
         }
     }
 
+    [TestCase("AM5_1", "auto")]
+    [TestCase("CGX_1", "north")]
+    public async Task A_copied_profile_knows_the_mount_its_Dec_values_are_from(string connected, string expected) {
+        // #2518 — the CGX's North reached the AM5 through a copy of the profile.
+        _store.PutEquipmentIdentity(new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> {
+            ["camera"] = new("ZWO_SN_1", "ZWO ASI533MC Pro", DateTimeOffset.UtcNow),
+            ["telescope"] = new("CGX_1", "Mount", DateTimeOffset.UtcNow),
+        }));
+        _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+        _repo.Create("AM5", settings: null, makeActive: true);
+        _store.GetEquipmentIdentity().Devices.Keys.Should().Equal("telescope");
+        using var reconciler = new EquipmentIdentityReconciler(_store, Moq.Mock.Of<IAlpacaManagementClient>(), _ => null);
+
+        await reconciler.ObserveAsync(GearSlot.Telescope, new AlpacaConfiguredDevice("Mount", connected), CancellationToken.None);
+
+        _store.GetPhd2Settings().DecGuideMode.Should().Be(expected);
+    }
+
     [Test]
     public void Create_inactive_keeps_current_active() {
         var before = _repo.ActiveId;

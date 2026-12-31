@@ -349,6 +349,7 @@ public sealed partial class GuidingTuneService : IDisposable {
             MinimumMove = Did("min_move_ra") ? was.MinimumMove : now.MinimumMove,
             DecMinimumMove = Did("min_move_dec") ? was.DecMinimumMove : now.DecMinimumMove,
             DecGuideMode = Did("dec_guide_mode") ? was.DecGuideMode : now.DecGuideMode,
+            DecGuideModeSetBy = Did("dec_guide_mode") ? was.DecGuideModeSetBy : now.DecGuideModeSetBy,
             SettleArcsec = Did(CheckSettle) ? was.SettleArcsec : now.SettleArcsec,
             RaAggressiveness = Did(CheckRaAggressiveness) ? was.RaAggressiveness : now.RaAggressiveness,
             DecAggressiveness = Did(CheckDecAggressiveness) ? was.DecAggressiveness : now.DecAggressiveness,
@@ -375,7 +376,7 @@ public sealed partial class GuidingTuneService : IDisposable {
             };
         }
         if (Did(GuiderLiveService.DitherRaOnlySuggestion)) {
-            next = next with { DitherRaOnly = was.DitherRaOnly ?? false };
+            next = next with { DitherRaOnly = was.DitherRaOnly ?? false, DitherRaOnlySetBy = was.DitherRaOnlySetBy };
         }
         return next;
     }
@@ -617,6 +618,13 @@ public sealed partial class GuidingTuneService : IDisposable {
         return which;
     }
 
+    /// <summary>#2518 — the backlash was measured to the end and is not too large: the guider then names no Dec mode. An
+    /// "impaired" test gives only a lower limit. A guider that does not say how the test ended says it with a
+    /// compensation. Pure.</summary>
+    internal static bool BacklashIsGood(GuidingAssistantStatusDto status) =>
+        status.Recommendations is { } r && string.IsNullOrWhiteSpace(r.DecGuideMode)
+        && (status.BacklashResult is { } result ? result == "valid" : r.DecBacklashMs is > 0);
+
     /// <summary>Apply everything the assistant worked out, remembering the profile's values first for Undo. The values the
     /// guider now holds are read back into the profile by the apply path (#1448); the summary is read from there.</summary>
     private async Task ApplyAssistantResultsAsync(GuidingAssistantStatusDto status, CancellationToken ct) {
@@ -626,7 +634,11 @@ public sealed partial class GuidingTuneService : IDisposable {
         var phd2Before = _store.GetPhd2Settings();
         var advancedBefore = _store.GetGuiderAdvancedSettings();
         var which = NamesToApply(status.Recommendations, advancedBefore);
-        if (which.Count == 0) {
+        // #2518 — what Ara set for a backlash that was too large goes back; what a person set stays.
+        var good = BacklashIsGood(status);
+        var decBackToAuto = good && GuiderService.IsOneWay(phd2Before.DecGuideMode) && phd2Before.DecGuideModeSetBy == SettingSetBy.Ara;
+        var ditherBack = good && advancedBefore is { DitherRaOnly: true, DitherRaOnlySetBy: SettingSetBy.Ara };
+        if (which.Count == 0 && !decBackToAuto && !ditherBack) {
             lock (_gate) {
                 _applied = null;
                 _undo = null;
@@ -643,15 +655,32 @@ public sealed partial class GuidingTuneService : IDisposable {
             BacklashCeilingMs = advancedBefore.BacklashCeilingMs ?? guider?.BacklashCeilingMs,
             DitherRaOnly = advancedBefore.DitherRaOnly ?? guider?.DitherRaOnly,
         };
-        IReadOnlyList<string> applied;
+        var applied = new List<string>();
         try {
-            applied = await _rig.ApplyAssistantAsync(which, ct).ConfigureAwait(false);
+            if (which.Count > 0) {
+                applied.AddRange(await _rig.ApplyAssistantAsync(which, ct).ConfigureAwait(false));
+            }
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             throw new InvalidOperationException($"The Guiding Assistant's settings could not be saved: {ex.Message}", ex);
         }
+        bool Did(string name) => applied.Contains(name, StringComparer.Ordinal);
+        if (Did("dec_guide_mode")) {
+            // A mode the person had picked and the assistant agrees with stays the person's.
+            _store.UpdatePhd2Settings(now => now with {
+                DecGuideModeSetBy = now.DecGuideMode == phd2Before.DecGuideMode ? phd2Before.DecGuideModeSetBy : SettingSetBy.Ara,
+            });
+        } else if (decBackToAuto) {
+            _store.UpdatePhd2Settings(now => now with { DecGuideMode = "auto", DecGuideModeSetBy = SettingSetBy.Ara });
+            applied.Add("dec_guide_mode");
+        }
+        if (Did(GuiderLiveService.DitherRaOnlySuggestion) || ditherBack) {
+            _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { DitherRaOnly = !ditherBack, DitherRaOnlySetBy = SettingSetBy.Ara });
+        }
+        if (ditherBack) {
+            applied.Add(GuiderLiveService.DitherRaOnlySuggestion);
+        }
         var phd2 = _store.GetPhd2Settings();
         var advanced = _store.GetGuiderAdvancedSettings();
-        bool Did(string name) => applied.Contains(name, StringComparer.Ordinal);
         var summary = new GuidingTuneAppliedDto(
             AtUtc: _clock(),
             ExposureMs: Did("exposure") && phd2.GuideExposureMs > 0 ? phd2.GuideExposureMs : null,
@@ -661,13 +690,16 @@ public sealed partial class GuidingTuneService : IDisposable {
             BacklashEnabled: Did("dec_backlash") ? advanced.BacklashEnabled : null,
             BacklashPulseMs: Did("dec_backlash") ? advanced.BacklashPulseMs : null,
             DecAlgorithm: Did("dec_algorithm") ? advanced.DecAlgorithm : null,
-            DitherRaOnly: Did(GuiderLiveService.DitherRaOnlySuggestion),
+            DitherRaOnly: Did(GuiderLiveService.DitherRaOnlySuggestion) && !ditherBack,
             CanUndo: applied.Count > 0);
         lock (_gate) {
             _applied = summary;
-            _undo = applied.Count > 0 ? new UndoState(phd2Before, before, applied.ToList()) : null;
+            _undo = applied.Count > 0 ? new UndoState(phd2Before, before, applied) : null;
         }
         LogApplied(applied);
+        if (decBackToAuto || ditherBack) {
+            await _rig.PushTuningAsync(ct).ConfigureAwait(false); // the assistant's own apply does not know these
+        }
     }
 
     /// <summary>What the guided check may set, by name (for Undo).</summary>

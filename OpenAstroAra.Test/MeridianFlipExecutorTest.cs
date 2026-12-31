@@ -2163,6 +2163,68 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog, Does.Not.Contain("AutoSelectGuideStar"));
         }
 
+        // ── #2518 rig night 2026-12-31: a one-way Dec mode after a flip ──
+
+        private async Task<(Phd2SettingsDto Kept, NotificationDto? Told)> FlipWithDecMode(string mode, string? setBy, bool connected = true, bool guiderTakesIt = true) {
+            var sut = PolicySUT(Safety() with { MeridianRefocus = "never" }, AutofocusLogging(), null, 10);
+            sut.PierSideLooks = 0;
+            var kept = new InMemoryProfileStore().GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = setBy };
+            profileStore.Setup(p => p.GetPhd2Settings()).Returns(() => kept);
+            profileStore.Setup(p => p.UpdatePhd2Settings(It.IsAny<Func<Phd2SettingsDto, Phd2SettingsDto?>>()))
+                .Returns<Func<Phd2SettingsDto, Phd2SettingsDto?>>(f => kept = f(kept) ?? kept);
+            guider.Setup(g => g.SetDecGuideModeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<string, CancellationToken>((m, _) => callLog.Add($"SetDecGuideMode({m})"))
+                .Returns(guiderTakesIt ? Task.CompletedTask : Task.FromException(new SequenceEntityFailedException("no mount")));
+            if (!connected) {
+                guider.SetupStatus(() => new GuiderStatus(false, false));
+            }
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            return (kept, published.SingleOrDefault(n => n.Title is MeridianFlipExecutor.DecModeBackToAutoTitle or MeridianFlipExecutor.DecModeOneWayTitle));
+        }
+
+        [TestCase("north", "North")]
+        [TestCase("south", "South")]
+        public async Task After_a_flip_a_one_way_Dec_mode_that_Ara_set_goes_to_Auto_before_guiding_starts_and_the_person_is_told(string mode, string named) {
+            var (kept, told) = await FlipWithDecMode(mode, SettingSetBy.Ara);
+
+            Assert.That(kept.DecGuideMode, Is.EqualTo("auto"));
+            Assert.That(callLog, Does.Contain("SetDecGuideMode(auto)"));
+            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.GreaterThan(callLog.IndexOf("Flip")).And.LessThan(callLog.IndexOf("StartGuiding")));
+            Assert.That((told!.Title, told.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeBackToAutoTitle, NotificationSeverity.Info)));
+            Assert.That(told.Message, Does.Contain($"to {named}").And.Contain("Auto"));
+        }
+
+        [TestCase(SettingSetBy.Person)]
+        [TestCase(null)] // a profile from before Ara kept who set it
+        public async Task After_a_flip_a_one_way_Dec_mode_that_Ara_did_not_set_stays_with_a_warning(string? setBy) {
+            var (kept, told) = await FlipWithDecMode("north", setBy);
+
+            Assert.That((kept.DecGuideMode, kept.DecGuideModeSetBy), Is.EqualTo(("north", setBy)));
+            Assert.That(callLog, Has.None.StartsWith("SetDecGuideMode"));
+            Assert.That((told!.Title, told.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeOneWayTitle, NotificationSeverity.Warning)));
+        }
+
+        [TestCase("auto")]
+        [TestCase("off")]
+        public async Task After_a_flip_a_Dec_mode_that_is_not_one_way_is_left_alone(string mode) {
+            var (kept, told) = await FlipWithDecMode(mode, SettingSetBy.Ara);
+            Assert.That((kept.DecGuideMode, told), Is.EqualTo((mode, (NotificationDto?)null)));
+        }
+
+        [Test]
+        public async Task A_guider_that_is_away_or_refuses_Auto_does_not_fail_the_flip() {
+            var (away, toldAway) = await FlipWithDecMode("north", SettingSetBy.Ara, connected: false);
+            Assert.That(away.DecGuideMode, Is.EqualTo("auto"), "its next connect brings the profile's");
+            Assert.That(callLog, Has.None.StartsWith("SetDecGuideMode"));
+            Assert.That(toldAway!.Severity, Is.EqualTo(NotificationSeverity.Info));
+
+            guider.SetupStatus(() => new GuiderStatus(true, true));
+            var (refused, toldRefused) = await FlipWithDecMode("north", SettingSetBy.Ara, guiderTakesIt: false);
+            Assert.That(refused.DecGuideMode, Is.EqualTo("auto"));
+            Assert.That(toldRefused!.Severity, Is.EqualTo(NotificationSeverity.Warning));
+            Assert.That(toldRefused.Message, Does.Contain("press Apply"));
+        }
+
         // ── #1589 rig night 2026-12-15: Ara learns whether a flip reverses Dec ──
 
         private static GuiderCalibrationData Calibration(double raDeg, double decDeg, bool calibrated = true) =>

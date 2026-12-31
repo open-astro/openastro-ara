@@ -367,7 +367,9 @@ public partial class Program {
             () => sp.GetService<IGuiderLiveService>(),
             ct => sp.GetService<GuiderService>()?.ReconcileGuideCameraIfConnectedAsync(ct) ?? Task.CompletedTask,
             sp.GetRequiredService<EquipmentEventPublisher>(),
-            sp.GetService<ILogger<EquipmentIdentityReconciler>>()));
+            sp.GetService<ILogger<EquipmentIdentityReconciler>>(),
+            pushGuiderTuning: ct => sp.GetService<GuiderService>() is { } guider && guider.ConnectedGuiderOrNull() is not null
+                ? guider.PushGuiderTuningAsync(null, ct) : Task.CompletedTask));
         // §42.2 — the one place detected equipment faults converge (log + equipment.fault WS
         // broadcast). The §42.3 connection probes in the device services below publish into it via
         // their optional IEquipmentFaultSink ctor param — injected by constructor activation

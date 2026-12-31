@@ -52,14 +52,16 @@ public sealed partial class GuiderService {
             values.DecAlgorithm, values.BacklashEnabled, values.BacklashPulseMs);
     }
 
-    /// <summary>Apply's RA-only dither: kept in the profile's guider-advanced block, so every later push sends it.</summary>
+    /// <summary>Apply's RA-only dither: kept in the profile's guider-advanced block, so every later push sends it.
+    /// #2518 — it counts as the person's, as the Dec mode does: they ticked it. The Guiding step, which applies by itself,
+    /// then says that it was Ara.</summary>
     internal void RecordDitherRaOnly() {
         if (_profileStore is null) {
             return;
         }
         var advanced = _profileStore.GetGuiderAdvancedSettings();
         if (advanced.DitherRaOnly != true) {
-            _profileStore.PutGuiderAdvancedSettings(advanced with { DitherRaOnly = true });
+            _profileStore.PutGuiderAdvancedSettings(advanced with { DitherRaOnly = true, DitherRaOnlySetBy = SettingSetBy.Person });
         }
     }
 
@@ -80,7 +82,11 @@ public sealed partial class GuiderService {
         MinimumMove = v.MinMoveRaPx is > 0 and var ra && double.IsFinite(ra) ? ra : p.MinimumMove,
         DecMinimumMove = v.MinMoveDecPx is > 0 and var dec && double.IsFinite(dec) ? dec : p.DecMinimumMove,
         DecGuideMode = DecGuideModeFromGuider(v.DecGuideMode) ?? p.DecGuideMode,
+        DecGuideModeSetBy = DecGuideModeFromGuider(v.DecGuideMode) is null ? p.DecGuideModeSetBy : SettingSetBy.Person,
     };
+
+    /// <summary>A Dec mode of the profile that guides one way only ("north", "south"). Pure.</summary>
+    internal static bool IsOneWay(string? decGuideMode) => DecGuideModeFromGuider(decGuideMode) is "north" or "south";
 
     /// <summary>The advanced block with the applied Dec algorithm and backlash compensation. The backlash
     /// group is taken only with a pulse width inside the guider's range (the write boundary refuses an enable

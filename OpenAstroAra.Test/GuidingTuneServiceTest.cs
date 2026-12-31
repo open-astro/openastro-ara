@@ -48,6 +48,7 @@ namespace OpenAstroAra.Test {
                 MinMoveRaPx: 0.2, MinMoveDecPx: 0.3, MinMoveSeeingBased: true, ExposureSec: 1, ExposureMaxSec: 2,
                 DriftLimitingExposureSec: null, DecBacklashMs: 420, DecGuideMode: "North", DecAlgorithm: "Lowpass2",
                 Messages: Array.Empty<GuidingAssistantMessageDto>());
+            public string? BacklashResult = "valid";
             public double? AssistantSnr = 40;
             public double? LiveSnr = 40;
             public GuideOptics? Optics;
@@ -150,7 +151,7 @@ namespace OpenAstroAra.Test {
             private GuidingAssistantStatusDto Status(string state) => new(true, state, 120, true, null, null, null, null, null,
                 null, null, null, null, null, null, null, state == "done" ? AssistantSnr : null, null, null, null, null, null, null, null, null,
                 state == "done" ? Recommendations : null,
-                state == "failed" ? "lost the star" : null);
+                state == "failed" ? "lost the star" : null) { BacklashResult = state == "done" ? BacklashResult : null };
         }
 
         private static (GuidingTuneService Svc, FakeRig Rig, InMemoryProfileStore Store) Make() {
@@ -455,6 +456,72 @@ namespace OpenAstroAra.Test {
                 Assert.That(dto.Applied!.Undone, Is.True);
                 Assert.That(dto.Applied.CanUndo, Is.False);
                 Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException, "once only");
+            }
+        }
+
+        private static GuidingAssistantRecommendationsDto Advice(double? backlashMs, string? decMode) => new(
+            MinMoveRaPx: null, MinMoveDecPx: null, MinMoveSeeingBased: null, ExposureSec: null, ExposureMaxSec: null,
+            DriftLimitingExposureSec: null, DecBacklashMs: backlashMs, DecGuideMode: decMode, DecAlgorithm: null, Messages: []);
+
+        private static void Guide(InMemoryProfileStore store, string mode, string? modeSetBy, bool? raOnly, string? raOnlySetBy) {
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = modeSetBy });
+            store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { DitherRaOnly = raOnly, DitherRaOnlySetBy = raOnlySetBy });
+        }
+
+        private static (string, string?, bool?, string?) Guided(InMemoryProfileStore store) =>
+            (store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy,
+                store.GetGuiderAdvancedSettings().DitherRaOnly, store.GetGuiderAdvancedSettings().DitherRaOnlySetBy);
+
+        // 870 ms: the rig night of 2026-12-31. Null: backlash too small to compensate.
+        [TestCase(870.0)]
+        [TestCase(null)]
+        public async Task A_good_backlash_result_takes_back_the_one_way_Dec_mode_and_dither_that_Ara_set_and_Undo_covers_both(double? backlashMs) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.Recommendations = Advice(null, "North");
+                await RunAsync(svc, "always").ConfigureAwait(false);
+                Assert.That(Guided(store), Is.EqualTo(("north", "ara", (bool?)true, "ara")), "precondition: Ara chose them");
+                rig.Recommendations = Advice(backlashMs, null);
+
+                var dto = await RunAsync(svc, "always").ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "ara")));
+                Assert.That(rig.Calls, Does.Contain("push"), "the guider gets them");
+                Assert.That((dto.State, dto.Applied!.DecGuideMode, dto.Applied.DitherRaOnly, dto.Applied.CanUndo), Is.EqualTo((GuidingTuneService.Done, "auto", false, true)));
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("north", "ara", (bool?)true, "ara")), "with who set them");
+            }
+        }
+
+        [TestCase(SettingSetBy.Person, "valid")]
+        [TestCase(null, "valid")] // a profile from before Ara kept it
+        [TestCase(SettingSetBy.Ara, "impaired")] // only a lower limit
+        [TestCase(SettingSetBy.Ara, "aborted")]
+        public async Task A_one_way_Dec_mode_stays_when_Ara_did_not_set_it_or_the_backlash_test_did_not_work(string? setBy, string backlashResult) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "south", setBy, true, setBy);
+                rig.Recommendations = Advice(backlashResult == "aborted" ? null : 870, null);
+                rig.BacklashResult = backlashResult;
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("south", setBy, (bool?)true, setBy)));
+            }
+        }
+
+        [Test]
+        public async Task A_Dec_mode_picked_by_hand_that_the_assistant_agrees_with_stays_the_persons() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Person, null, null);
+                rig.Recommendations = Advice(null, "North");
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("north", "person", (bool?)true, "ara")));
             }
         }
 

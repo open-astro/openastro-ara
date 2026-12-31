@@ -64,6 +64,9 @@ public interface IGuiderPort : IGuiderRole {
     /// itself when it guides on the other side of the pier, and that looks just like a measured one.</summary>
     Task<MeasuredGuiderCalibration?> GetMeasuredCalibrationAsync(CancellationToken ct);
 
+    /// <summary>#2518: set the guider's Dec guide mode now ("auto", "north", "south" or "off", as the profile has it).</summary>
+    Task SetDecGuideModeAsync(string mode, CancellationToken ct);
+
     /// <summary>#1589: set the guider's "Meridian flip reverses Dec" now.</summary>
     Task SetFlipReversesDecAsync(bool reverses, CancellationToken ct);
 }
