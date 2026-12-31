@@ -102,6 +102,10 @@ class _RigPromptsListenerState extends ConsumerState<RigPromptsListener> {
       (_, _) => _soon(),
       fireImmediately: true,
     );
+    // It waits while a finger holds Emergency Stop.
+    ref.listenManual(emergencyStopHeldProvider, (_, held) {
+      if (!held) _soon();
+    });
   }
 
   void _soon() {
@@ -116,7 +120,7 @@ class _RigPromptsListenerState extends ConsumerState<RigPromptsListener> {
       if (_touches == 0) _takeDown();
       return;
     }
-    if (_route != null) return;
+    if (_route != null || ref.read(emergencyStopHeldProvider)) return;
     _touches = 0;
     final route = _route = DialogRoute<void>(
       context: context,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/sequencer/sequence_list_state.dart';
 import '../state/settings/safety_policies_state.dart';
 import '../state/simple_messages_state.dart';
@@ -49,7 +50,7 @@ class _AutoFlatsPromptListenerState
         unawaited(_sendPlanChoice(sequenceId));
         return;
       }
-      _showPrompt(sequenceId);
+      unawaited(_showPrompt(sequenceId));
     });
     return widget.child;
   }
@@ -74,15 +75,19 @@ class _AutoFlatsPromptListenerState
     }
   }
 
-  void _showPrompt(String sequenceId) {
+  Future<void> _showPrompt(String sequenceId) async {
     _dismissPrompt?.call();
     var dismissed = false;
+    var open = false;
     _dismissPrompt = () {
       if (!dismissed && mounted) {
         dismissed = true;
-        Navigator.of(context, rootNavigator: true).pop();
+        if (open) Navigator.of(context, rootNavigator: true).pop();
       }
     };
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (!mounted || dismissed) return;
+    open = true;
     unawaited(
       showDialog<void>(
         context: context,

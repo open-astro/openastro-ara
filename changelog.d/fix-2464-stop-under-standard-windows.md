@@ -1,0 +1,3 @@
+### Fixed
+- **Emergency Stop works while a window is open in Standard Mode** (#2464): the bottom bar with Emergency Stop now stays lit and usable under every window. One hold of 2 seconds sends the stop, and the window stays open. A window that Ara opens by itself, such as the bedtime checklist, no longer ends a hold: it waits until your finger is off the button. An open Sky Album card stays clear of the bar. A message that the stop failed shows above the bar too, over the window.
+- **Backup & Restore shows Emergency Stop** (#2464): it is now a page with the Emergency Stop bar, in both looks. The button that overwrites your settings is red.

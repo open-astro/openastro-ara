@@ -38,6 +38,8 @@ import 'state/pending_profile_drafts_state.dart';
 import 'theme/ara_theme.dart';
 import 'widgets/sky_atlas/sky_slot.dart';
 import 'widgets/flip_alert_layer.dart';
+import 'widgets/stop_under_windows.dart';
+import 'widgets/window_observer.dart';
 import 'widgets/night_filter.dart';
 import 'widgets/newer_version.dart';
 import 'widgets/night_hotkey.dart';
@@ -122,7 +124,11 @@ class OpenAstroAraApp extends StatelessWidget {
       showPerformanceOverlay: kAraPerf,
       // The Linux planetarium overlay subscribes to this so the native GTK
       // webview hides when a route is pushed over the shell (no-op elsewhere).
-      navigatorObservers: [planetariumRouteObserver, popupOnTopObserver],
+      navigatorObservers: [
+        planetariumRouteObserver,
+        popupOnTopObserver,
+        windowObserver,
+      ],
       // Up to ShutdownSystemEvents, which tells the system.
       onNavigationNotification: (_) => false,
       // Always the same widget type above the Navigator, on or off — see
@@ -141,7 +147,10 @@ class OpenAstroAraApp extends StatelessWidget {
                 child: SafetyAlarmLayer(
                   // Under the safety alarm, in both shells.
                   child: FlipAlertLayer(
-                    child: child ?? const SizedBox.shrink(),
+                    // Under both alarms, over the Navigator.
+                    child: StopUnderWindows(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),

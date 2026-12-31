@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/sequence/sequence_summary.dart';
 import '../services/notifications_api.dart';
+import '../state/alarm/local_emergency_stop_state.dart';
 import '../state/app_shell_state.dart';
 import '../state/notifications/rig_notices_state.dart';
 import '../state/sequencer/sequence_list_state.dart';
@@ -103,6 +104,8 @@ class _SessionEndedSummaryListenerState
   }
 
   Future<void> _show(SessionSummary summary) async {
+    await ref.read(emergencyStopHeldProvider.notifier).released();
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,

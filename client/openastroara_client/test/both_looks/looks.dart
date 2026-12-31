@@ -180,10 +180,18 @@ class RigLink {
   var _down = false;
   var _seq = 1;
 
+  /// The code the link closes with: 4004 when another device took over.
+  int? closeCode;
+
   WsSocket call(Uri url, Map<String, String> headers) {
     final stream = _down ? const Stream<dynamic>.empty() : _frames.stream;
     if (!_down) send('hello');
-    return WsSocket(stream: stream, send: (_) {}, close: () async {});
+    return WsSocket(
+      stream: stream,
+      send: (_) {},
+      close: () async {},
+      closeCode: () => closeCode,
+    );
   }
 
   void send(String type, [Map<String, Object?> payload = const {}]) =>
