@@ -11013,6 +11013,19 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get sequenceStepHasNoCoordinates =>
+      'No coordinates yet. This step sends the mount to RA 0h Dec 0° until you fill them in.';
+
+  @override
+  String sequenceDriftStaysInBlock(String name) {
+    return 'Keeps the mount where the last slew or centering step sent it. Without one, on the target of this block, $name.';
+  }
+
+  @override
+  String get sequenceDriftStays =>
+      'Keeps the mount where the last slew or centering step sent it. These coordinates count only without one.';
+
+  @override
   String get sequenceImportConfirm => 'Import';
 
   @override
@@ -26277,6 +26290,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String sequenceUsesBlockTarget(String name) {
     return 'Usa o alvo deste bloco, $name.';
   }
+
+  @override
+  String get sequenceStepHasNoCoordinates =>
+      'Ainda sem coordenadas. Esta etapa envia a montagem a AR 0h Dec 0° até você preenchê-las.';
+
+  @override
+  String sequenceDriftStaysInBlock(String name) {
+    return 'Mantém a montagem onde a última etapa de apontamento ou centralização a enviou. Sem uma, no alvo deste bloco, $name.';
+  }
+
+  @override
+  String get sequenceDriftStays =>
+      'Mantém a montagem onde a última etapa de apontamento ou centralização a enviou. Estas coordenadas só valem sem uma.';
 
   @override
   String get sequenceImportConfirm => 'Importar';

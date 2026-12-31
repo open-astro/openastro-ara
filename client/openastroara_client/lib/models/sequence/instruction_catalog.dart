@@ -846,8 +846,7 @@ const List<InstructionDef> instructionCatalog = [
         'Inherit from target',
         InstructionFieldType.boolean,
         defaultValue: false,
-        // Set by the coordinates editor of a step in a Deep Sky Object block;
-        // outside a block the rig does not read it.
+        // Set by the coordinates editor of a step in a Deep Sky Object block.
         editable: false,
       ),
     ],
@@ -876,8 +875,7 @@ const List<InstructionDef> instructionCatalog = [
         'Inherit from target',
         InstructionFieldType.boolean,
         defaultValue: false,
-        // Set by the coordinates editor of a step in a Deep Sky Object block;
-        // outside a block the rig does not read it.
+        // Set by the coordinates editor of a step in a Deep Sky Object block.
         editable: false,
       ),
     ],

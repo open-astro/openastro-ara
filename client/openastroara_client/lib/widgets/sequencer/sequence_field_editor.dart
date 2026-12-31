@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/sequence/block_target.dart';
+import '../../models/sequence/camera_turns.dart' show framingAngle;
 import '../../models/sequence/condition_catalog.dart';
 import '../../models/sequence/instruction_catalog.dart';
 import '../../models/sequence/loop_summary.dart';
@@ -133,8 +134,8 @@ class SequenceFieldEditor extends ConsumerWidget {
       for (final field in editable)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: field.type == InstructionFieldType.coordinates && block != null
-              ? BlockStepTargetEditor(
+          child: field.type == InstructionFieldType.coordinates
+              ? GoToTargetEditor(
                   key: ValueKey('${selectedPath.join(".")}/${field.key}'),
                   step: node,
                   block: block,
@@ -148,8 +149,12 @@ class SequenceFieldEditor extends ConsumerWidget {
                   value: node[field.key],
                   node: node,
                   enabled: field.enabledWhen?.call(node) ?? true,
-                  onChanged: (v) =>
-                      notifier.setNodeField(selectedPath, field.key, v),
+                  onChanged: (v) => notifier.setNodeFields(
+                    selectedPath,
+                    type == centerAndRotateType && field.key == 'PositionAngle'
+                        ? framingAngle((v as num).toDouble())
+                        : {field.key: v},
+                  ),
                 ),
         ),
       if (container) ...[
@@ -690,14 +695,15 @@ class _FieldControl extends StatelessWidget {
         return _labelled(_binningEditor());
       case InstructionFieldType.coordinates:
         return _labelled(
-          block != null
-              ? UsesBlockTarget(block: block!)
-              : CoordinatesEditor(
-                  fieldKey: field.key,
-                  value: value,
-                  enabled: enabled,
-                  onChanged: onChanged,
-                ),
+          DriftPlaceEditor(
+            block: block,
+            editor: CoordinatesEditor(
+              fieldKey: field.key,
+              value: value,
+              enabled: enabled,
+              onChanged: onChanged,
+            ),
+          ),
         );
       case InstructionFieldType.target:
         return _labelled(BlockTargetEditor(value: value, onChanged: onChanged));

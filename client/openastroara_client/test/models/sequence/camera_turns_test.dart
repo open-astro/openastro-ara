@@ -50,6 +50,13 @@ void main() {
     expect(cameraTurnsIn(_plan('M 31', 35, chosen: false)), hasLength(1), reason: 'turned in the step editor later');
   });
 
+  test('a new Center and Rotate says nothing about the angle, until somebody sets it', () {
+    final step = instructionForType(centerAndRotateType)!.build();
+    expect(hasFramingAngle(step), isFalse);
+    expect(hasFramingAngle({...step, ...framingAngle(0)}), isTrue, reason: 'typed, 0° too');
+    expect(hasFramingAngle({...step, ...framingAngle(0), 'Inherited': true}), isTrue);
+  });
+
   test('an imported 0° that nobody chose is no angle, and an imported target has its own name', () {
     Map<String, dynamic> imported(double angle) => {
       'Items': [

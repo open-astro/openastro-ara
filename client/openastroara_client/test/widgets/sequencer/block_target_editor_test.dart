@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/sequence/block_target.dart';
+import 'package:openastroara/models/sequence/camera_turns.dart';
 import 'package:openastroara/models/sequence/condition_catalog.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
@@ -146,6 +147,55 @@ void main() {
     expect(_text(tester, 'Coordinates_dec_d'), '41');
   });
 
+  for (final (why, inherited, angle, chosen) in [
+    ('imported', true, 0.0, false),
+    ('new', false, 0.0, false),
+    ('turned', true, 35.0, true),
+  ]) {
+    testWidgets('own coordinates and back leave the angle of a Center and Rotate as it was: $why', (tester) async {
+      final step = _new(centerAndRotateType)..addAll({'Inherited': inherited, 'PositionAngle': angle});
+      await _open(tester, _plan(target: _m31, steps: [step]), const [0, 0]);
+      expect(hasFramingAngle(_at(tester, const [0, 0])), chosen);
+
+      await tester.enterText(find.byKey(const Key('Coordinates_dec_d')), '12');
+      await tester.pump();
+      expect(goesToBlockTarget(_at(tester, const [0, 0])), isFalse);
+      expect(hasFramingAngle(_at(tester, const [0, 0])), chosen);
+
+      await tester.tap(find.text('Go to M 31 instead'));
+      await tester.pump();
+      expect(hasFramingAngle(_at(tester, const [0, 0])), chosen);
+    });
+  }
+
+  testWidgets('a 0° that somebody chose stays chosen when the step goes to the target of its block', (tester) async {
+    final step = _new(centerAndRotateType)..['Coordinates'] = inputCoordinatesFromDeg(337.4, -20.8);
+    await _open(tester, _plan(target: _m31, steps: [step]), const [0, 0]);
+    expect(hasFramingAngle(_at(tester, const [0, 0])), isTrue);
+    await tester.tap(find.text('Go to M 31 instead'));
+    await tester.pump();
+    expect(goesToBlockTarget(_at(tester, const [0, 0])), isTrue);
+    expect(hasFramingAngle(_at(tester, const [0, 0])), isTrue);
+  });
+
+  testWidgets('an angle typed in the step editor is a chosen one', (tester) async {
+    await _open(tester, _plan(target: _m31, steps: [_new(centerAndRotateType)]), const [0, 0]);
+    final angle = find.descendant(of: find.byKey(const ValueKey('0.0/PositionAngle')), matching: find.byType(TextField));
+    await tester.enterText(angle, '35');
+    await tester.enterText(angle, '0');
+    await tester.pump();
+    expect(hasFramingAngle(_at(tester, const [0, 0])), isTrue);
+  });
+
+  testWidgets('a slew outside a block without coordinates warns where it goes', (tester) async {
+    await _open(tester, insertChild(_plan(), const [], 1, _new(slewScopeToRaDecType)), const [1]);
+    expect(find.textContaining('No coordinates yet.'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('Coordinates_dec_d')), '12');
+    await tester.pump();
+    expect(find.textContaining('No coordinates yet.'), findsNothing);
+    expect(_at(tester, const [1])['Inherited'], isFalse);
+  });
+
   testWidgets('a slew outside a block has only its own coordinates', (tester) async {
     final body = insertChild(_plan(target: _m31), const [], 1, _new(slewScopeToRaDecType));
     await _open(tester, body, const [1]);
@@ -153,13 +203,14 @@ void main() {
     expect(find.textContaining(RegExp('this block', caseSensitive: false)), findsNothing);
   });
 
-  testWidgets('a loop condition and a trigger say that they use the target of the block', (tester) async {
+  testWidgets('a loop condition uses the target of the block, a drift trigger stays where the plan has the mount', (tester) async {
     final editor = await _open(tester, _plan(target: _m31), const [0]);
     editor
       ..addConditionTo(const [0], conditionForType(aboveHorizonConditionType)!)
       ..addTriggerTo(const [0], triggerForType(centerAfterDriftType)!);
     await tester.pump();
-    expect(find.text('Uses the target of this block, M 31.'), findsNWidgets(2));
+    expect(find.text('Uses the target of this block, M 31.'), findsOneWidget);
+    expect(find.textContaining('Keeps the mount where the last slew or centering step sent it'), findsOneWidget);
     expect(find.byKey(const Key('Coordinates_ra_h')), findsNothing);
   });
 

@@ -17823,11 +17823,29 @@ abstract class AppLocalizations {
   /// **'Go to {name} instead'**
   String sequenceStepUseBlockTarget(String name);
 
-  /// Sequence editor, a loop condition or a trigger in a Deep Sky Object block: stands in place of its coordinates
+  /// Sequence editor, a loop condition in a Deep Sky Object block: stands in place of its coordinates
   ///
   /// In en, this message translates to:
   /// **'Uses the target of this block, {name}.'**
   String sequenceUsesBlockTarget(String name);
+
+  /// Sequence editor, a slew or a centering step outside a Deep Sky Object block: a warning under its empty coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'No coordinates yet. This step sends the mount to RA 0h Dec 0° until you fill them in.'**
+  String get sequenceStepHasNoCoordinates;
+
+  /// Sequence editor, the trigger Center After Drift in a Deep Sky Object block: stands in place of its coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps the mount where the last slew or centering step sent it. Without one, on the target of this block, {name}.'**
+  String sequenceDriftStaysInBlock(String name);
+
+  /// Sequence editor, the trigger Center After Drift: a note under its coordinates
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps the mount where the last slew or centering step sent it. These coordinates count only without one.'**
+  String get sequenceDriftStays;
 
   /// Sequencer, Import NINA: the button that uploads after the warnings
   ///
