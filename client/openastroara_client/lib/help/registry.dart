@@ -603,7 +603,7 @@ const Map<String, Help> helpRegistry = {
     title: 'On guider lost',
     body:
         'Action when OpenAstro Guider reports lost lock — typically caused by clouds rolling in, a star drifting off the guide chip, or a calibration glitch.\n\n'
-        '* **Pause + retry**: pause the plan. After a lost star, the plan goes on when the guider has the star again. After a lost connection, Ara tries to connect again until `Guider retry timeout` is over. Recommended for clear-but-occasional-cloud nights.\n'
+        '* **Pause + retry**: pause the plan. After a lost star, the plan goes on when the guider has the star again. After a lost connection, Ara tries to connect again until **Retry timeout (s)** is over. Recommended for clear-but-occasional-cloud nights.\n'
         '* **Skip target**: skip this target immediately and move on.\n'
         '* **Abort sequence**: stop the whole session.',
     relatedSettings: ['safety.policies.guider_retry_timeout'],

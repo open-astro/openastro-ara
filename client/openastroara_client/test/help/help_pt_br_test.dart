@@ -418,7 +418,11 @@ const _englishOnItsPage = <String, List<String>>{
     'Other / unknown',
   ],
   'lib/screens/settings/panels/session_notifications_panel.dart': [
-    'Critical diagnostic', 'Sequence paused', //
+    'Critical diagnostic', 'Safety event', 'Sequence paused', //
+  ],
+  'lib/screens/settings/panels/safety_policies_panel.dart': [
+    'Pause + retry', 'Skip target', 'Abort sequence', 'Retry timeout (s)', //
+    'Put the rig to bed if nobody responds',
   ],
   'lib/screens/settings/panels/imaging_defaults_panel.dart': [
     'Recalibrate from recent frames',

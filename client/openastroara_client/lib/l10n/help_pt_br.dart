@@ -1032,7 +1032,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'guiagem ou uma calibração ruim.\n\n'
         '* **Pause + retry**: pausa o plano. Depois de uma estrela perdida, o plano continua quando o guia tem a '
         'estrela de novo. Depois de uma conexão perdida, o Ara tenta se conectar de novo até acabar o tempo de '
-        '**Retry timeout**. Bom para noites claras com uma nuvem de vez em quando.\n'
+        '**Retry timeout (s)**. Bom para noites claras com uma nuvem de vez em quando.\n'
         '* **Skip target**: pula este alvo na hora e segue em frente.\n'
         '* **Abort sequence**: para a sessão inteira.',
   ),
