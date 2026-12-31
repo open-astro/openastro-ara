@@ -110,7 +110,7 @@ public enum HeldSlewState {
     MayHaveTheMount,
     /// <summary>The mount refused this GoTo, or it was dropped before it was sent.</summary>
     NotTaken,
-    /// <summary>A newer move (a plan's, a Center's, the direction pad's) reached the mount, or may have.</summary>
+    /// <summary>A newer move (a plan's, a Center's) reached the mount, or may have. The direction pad does not count: a slew may go on under it.</summary>
     Replaced,
     /// <summary>The mount was stopped since.</summary>
     Stopped,

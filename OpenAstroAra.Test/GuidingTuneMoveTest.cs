@@ -204,6 +204,28 @@ namespace OpenAstroAra.Test {
             Assert.That(await goTo.WaitAsync(TimeSpan.FromSeconds(20)), Is.True);
         }
 
+        // Neither ends a GoTo on every mount: the step's slew may go on.
+        [TestCase("a tap on the direction pad", 0)]
+        [TestCase("a tap on the direction pad", 2500)]
+        [TestCase("an unpark", 200)] // it is sent in the background
+        public async Task Stopping_the_step_after_a_move_that_may_leave_its_slew_running_aborts_that_slew(string move, int stopAfterMs) {
+            using var rig = await StepRig.MakeAsync();
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+            if (move == "an unpark") {
+                await rig.Mount.Service.UnparkAsync(null, CancellationToken.None);
+            } else {
+                await rig.Mount.Service.MoveAxisAsync(0, 1.0, 1000, CancellationToken.None);
+                await rig.Mount.Service.MoveAxisAsync(0, 0, null, CancellationToken.None);
+            }
+            await Task.Delay(stopAfterMs);
+
+            await rig.Step.StopAsync();
+
+            Assert.That((rig.Mount.Fake.Aborts, rig.Mount.Fake.IsSlewing), Is.EqualTo((1, false)));
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByTheStep));
+        }
+
         [TestCase(MoveAsker.Session)]
         [TestCase(MoveAsker.Center)]
         public async Task The_step_ends_with_the_reason_when_another_routine_moved_the_mount(MoveAsker by) {

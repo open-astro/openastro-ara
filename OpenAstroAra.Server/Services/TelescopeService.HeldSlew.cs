@@ -19,8 +19,8 @@ using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
-/// <summary>#2503 — the GoTo of a routine that holds the mount, and whose slew the mount makes: this one, or the one of a plan,
-/// a Center or the direction pad.</summary>
+/// <summary>#2503 — the GoTo of a routine that holds the mount, and whose slew the mount makes: this one, or the one of a plan
+/// or a Center.</summary>
 public sealed partial class TelescopeService {
 
     private static readonly TimeSpan HeldSlewPoll = TimeSpan.FromMilliseconds(20);

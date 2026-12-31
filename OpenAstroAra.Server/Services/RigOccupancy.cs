@@ -136,8 +136,8 @@ public sealed class RigOccupancy {
 
     /// <summary>The Checklist's Guiding step: it moves the mount to the tuning spot, calibrates, runs the Guiding Assistant and
     /// guides for the check. It holds the mount, so a stop ladder stops the mount again after it and a park ends it first.
-    /// Its stop cancels the part that runs, undoes it (the slew is aborted, guiding stopped) and waits for its end, but not for a driver that has not answered
-    /// the step's GoTo (#2503).</summary>
+    /// Its stop cancels the part that runs, undoes it (the slew is aborted, guiding stopped) and waits for its end,
+    /// but not for a driver that has not answered the step's GoTo (#2503).</summary>
     public RigOccupancy RegisterGuidingStep(Func<GuidingTuneService?> step) =>
         Register(GuidingStep, RigHolding.Mount | RigHolding.GuideCamera,
             () => step()?.IsRunning == true,

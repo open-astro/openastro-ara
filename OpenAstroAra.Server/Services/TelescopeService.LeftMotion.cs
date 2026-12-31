@@ -67,7 +67,7 @@ public sealed partial class TelescopeService {
     private DeviceCommandStopTurn LeftMotionTurn(LeftMotion left, Func<bool, bool> isDue) {
         lock (_abortReasonsGate) {
             var newer = NewerMove(left.Note);
-            if (newer == NewerMotionState.Sent) {
+            if (newer == NewerMotionState.Sent || _otherMotionTaken > left.Note.Order) {
                 return new DeviceCommandStopTurn(IsOver: true); // somebody has moved the mount since
             }
             var callIsOver = !_pendingMotions.Values.Any(n => n.Order > 0 && n.Order <= left.Note.Order); // it, and one before it

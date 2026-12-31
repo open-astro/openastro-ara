@@ -1140,6 +1140,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // #1185 — the calls that move the mount, counted as they start, and the newest one the mount took (LeftMotionTurn).
     private long _motionOrder;
     private long _motionTaken;
+    private long _otherMotionTaken; // the newest one of NoteOtherMotionTaken, in the same order
     private long _motionUnanswered; // #2503 — the newest one with no answer
 
     /// <summary>How long a motion command waits for a raced GoTo's second abort, or a lease's stop, to reach the mount before
@@ -1331,10 +1332,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
-    /// <summary>#1185 — the mount took a move that is not noted on its way: the direction pad, or an unpark.</summary>
+    /// <summary>#1185 — the mount took a move that is not noted on its way: the direction pad, or an unpark. #2503 — it does not
+    /// replace a GoTo: on some mounts the GoTo goes on under it.</summary>
     private void NoteOtherMotionTaken() {
         lock (_abortReasonsGate) {
-            _motionTaken = ++_motionOrder;
+            _otherMotionTaken = ++_motionOrder;
         }
     }
 
