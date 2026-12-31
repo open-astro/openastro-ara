@@ -952,6 +952,7 @@ void main() {
         await _queue(phone, _m31, _oiii);
         list(phone).pickStart(nine);
         rig.whileReading = () {
+          if (!rig.blocks('seq-1').contains('M42')) return; // the hour is written after the target
           rig.whileReading = null;
           list(phone).pickStart(DateTime(2026, 12, 16, 23));
         };

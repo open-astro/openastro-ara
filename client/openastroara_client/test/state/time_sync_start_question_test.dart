@@ -63,7 +63,10 @@ class _Seq implements SequenceClient {
 
 class _Queued extends SimpleRunNotifier {
   @override
-  SimpleRun build() => const SimpleRun(sequenceId: 'seq-1');
+  SimpleRun build() => SimpleRun(
+    sequenceId: 'seq-1',
+    startPick: (at: null, made: DateTime.now()), // needs no site for dark
+  );
 }
 
 ({ProviderContainer c, _Seq seq}) _rig(double offset) {
