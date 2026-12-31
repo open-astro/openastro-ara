@@ -553,6 +553,30 @@ namespace OpenAstroAra.Test {
             Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.TrackingOn), Is.EqualTo((0, personSetsIt)));
         }
 
+        // Only a move since then needs the tracking, not one that ended before.
+        [Test]
+        public async Task A_goto_that_is_taken_back_turns_tracking_off_again_after_an_earlier_move([Values] bool earlierGotNoAnswer) {
+            using var rig = await StepRig.MakeAsync();
+            if (earlierGotNoAnswer) {
+                rig.Mount.Fake.OnSlew = (_, _) => throw Lost(behindTheBridge: false);
+            }
+            var earlier = rig.GoToAsync(MoveAsker.Session);
+            await rig.Mount.SlewedAsync();
+            rig.Mount.Fake.IsSlewing = false; // it arrives
+            await ((Task)earlier).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            using var step = new HeldGoTo(rig);
+            await rig.StartAsync();
+            await step.HeldAsync();
+
+            var stop = rig.Step.StopAsync();
+            await Task.Delay(200);
+            step.Go();
+            await stop.WaitAsync(TimeSpan.FromSeconds(20));
+            await Task.Delay(300); // the tracking write comes after the step's end
+
+            Assert.That((rig.Mount.Fake.Slews, rig.Mount.Fake.TrackingOn), Is.EqualTo((1, false)));
+        }
+
         [Test]
         public async Task A_goto_that_is_taken_back_before_it_turned_tracking_on_does_not_touch_it() {
             using var rig = await StepRig.MakeAsync();
