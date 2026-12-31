@@ -105,16 +105,17 @@ class PageOverBar extends StatelessWidget {
 
 /// Full's bottom bar: the link to the rig and Emergency Stop (§35.3), then
 /// [trailing].
-class StopStatusBar extends StatelessWidget {
+class StopStatusBar extends ConsumerWidget {
   const StopStatusBar({super.key, this.trailing = const []});
 
   final List<Widget> trailing;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context, WidgetRef ref) => Container(
     // 40px gives `TextButton.icon` enough breathing room at default
-    // and 110% text-scale; 32 was clipping the launchers.
-    height: 40,
+    // and 110% text-scale; 32 was clipping the launchers. On a phone or
+    // tablet 48, for a 44 px Emergency Stop.
+    height: ref.watch(simpleOnComputerProvider) ? 40 : 48,
     decoration: const BoxDecoration(
       color: AraColors.bgPanel,
       border: Border(top: BorderSide(color: AraColors.border)),

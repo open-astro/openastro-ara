@@ -105,7 +105,7 @@ import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/imaging/exposure_state.dart';
 import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
-import 'package:openastroara/state/server_state.dart' show discoveredServersProvider;
+import 'package:openastroara/state/server_state.dart' show discoveredServersProvider, lastRigServiceProvider;
 import 'package:openastroara/models/profile_list.dart';
 import 'package:openastroara/models/profile_meta.dart';
 import 'package:openastroara/screens/settings/settings_shell.dart';
@@ -141,6 +141,7 @@ import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_live_stack_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 
+import '../../helpers/fake_last_rig.dart';
 import '../../helpers/fake_session_live_stack_client.dart';
 import '../../helpers/no_update.dart';
 
@@ -269,6 +270,8 @@ Future<ProviderContainer> _pump(WidgetTester tester, Size size,
     // Without the link the Connect to your rig card takes the picture's room. Null: the test has its own.
     if (linkUp != null) serverLinkUpProvider.overrideWithValue(linkUp),
     if (linkUp == false) ...noUpdate().cast(),
+    // No rig was ever connected, whatever this computer's own app remembers.
+    lastRigServiceProvider.overrideWithValue(FakeLastRig()),
     // The Connect to your rig card scans while the link is down: no network in a test.
     discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
     // The Rig setup reads the profile once the link is up: no network either. The #1562

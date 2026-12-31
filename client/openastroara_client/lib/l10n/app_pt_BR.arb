@@ -838,6 +838,7 @@
   "estopConfirm": "PARADA DE EMERGÊNCIA",
   "estopNoServer": "Nenhum servidor conectado — nada para parar.",
   "estopFailed": "FALHA NA PARADA DE EMERGÊNCIA — {error} Verifique seu setup manualmente.",
+  "estopNotReached": "A parada não chegou a {rig}: o Ara não está conectado.",
   "estopSendAgain": "Enviar de novo",
   "estopUnderWay": "Parando a montagem e a câmera…",
   "estopActionReach": "contatar o setup",
