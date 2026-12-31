@@ -12,10 +12,12 @@
 
 
 using NUnit.Framework;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System.Threading;
 using System.Threading.Tasks;
+using AscomShutter = ASCOM.Common.DeviceInterfaces.ShutterState;
 
 namespace OpenAstroAra.Test {
 
@@ -88,21 +90,65 @@ namespace OpenAstroAra.Test {
             FrameInHand.Ends.SetResult();
             await PausedAsync();
 
+            Assert.That(rig.Notices[0].Message, Does.Contain("The plan stays paused until you press Resume").And.Not.Contain("No sequence was running"));
+
             await rig.WeatherAsync(safe: true);
             await StaysPausedAsync("the person asked for the pause");
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
 
             await ResumeAsync();
             await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "their Resume brings the mount out of the weather's park");
         }
 
-        // The mark goes with the person's Resume: the next bad weather pauses the run as Ara's again.
+        [Test]
+        public async Task A_run_the_person_paused_whose_frame_still_ran_in_the_rain_waits_behind_the_dome([Values] bool afterFrame) {
+            await StartAsync(withFrame: true);
+            await sequencer.PauseAsync(id, afterFrame, null, CancellationToken.None);
+            await rig.CloseForTheWeatherAsync();
+            Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.StillUnsafeLine), "the frame still runs");
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+            Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.StillUnsafeLine));
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.PlanStaysPausedTitle);
+            Assert.That((await RefusedAsync()).Message, Is.EqualTo(SafetyReactionService.DomeClosedLine));
+            await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
+            await rig.WeatherAsync(safe: true);
+            await StaysPausedAsync("the dome is open, and the person asked for the pause");
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        // The same with no weather in it: the closed dome is no reason to hold darks.
+        [Test]
+        public async Task A_run_the_person_paused_that_another_reaction_pauses_too_resumes_behind_the_closed_dome() {
+            await StartAsync(withFrame: true);
+            await gear.ByHandAsync(AscomShutter.Closed, DomeShutter.Closed);
+            await sequencer.PauseAsync(id, afterFrame: true, null, CancellationToken.None);
+            await sequencer.PauseActiveRunsAsync(CancellationToken.None);
+            FrameInHand.Ends.SetResult();
+            await PausedAsync();
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)));
+        }
+
+        // The mark goes with the person's tap, not only when the run moves: the rain that comes back meanwhile pauses the run as Ara's.
         [Test]
         public async Task A_run_the_person_paused_and_resumed_is_brought_back_after_the_next_bad_weather() {
             await StartAsync(withFrame: true, withDome: false);
             await sequencer.PauseAsync(id, afterFrame: true, null, CancellationToken.None);
-            await ResumeAsync();
-
             await ItIsUnsafeAndTheMountIsParkedAsync();
+            await rig.WeatherAsync(safe: true);
+            await ResumeAsync(); // waits for the frame before it moves the mount
+
+            await rig.WeatherAsync(safe: false);
+            Assert.That(sequencer.RunsPausedForTheWeather(), Is.EqualTo(new[] { id }));
             FrameInHand.Ends.SetResult();
             await PausedAsync();
             await rig.WeatherAsync(safe: true);

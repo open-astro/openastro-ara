@@ -138,17 +138,22 @@ public sealed partial class SafetyReactionService {
     [LoggerMessage(Level = LogLevel.Information, Message = "Auto-resume: a lost device was given up — the mount is not moved, and the run waits for the person's Resume")]
     private partial void LogResumeWithoutADevice();
 
-    /// <summary>It is safe again, and a plan that Ara paused does not go on by itself: the person hears it. False when there is none.</summary>
+    /// <summary>The sky is or was unsafe during a plan's pause, and only the person's Resume takes the plan on.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Best-effort notice: a sequencer that cannot say sends none; logged, never rethrown.")]
-    private async Task<bool> TellThatAPlanWaitsForThePersonAsync() {
+        Justification = "Best-effort words: a sequencer that cannot say counts as no such plan; logged, never rethrown.")]
+    private async Task<bool> APlanWaitsForThePersonAsync() {
         try {
-            if (_sequencerResolver?.Invoke() is not { } sequencer
-                    || !(await sequencer.ActiveRunIdsAsync(CancellationToken.None).ConfigureAwait(false)).Any(id => sequencer.WaitsForTheSky(id) == SkyHold.WaitsForThePerson)) {
-                return false;
-            }
+            return _sequencerResolver?.Invoke() is { } sequencer
+                && (await sequencer.ActiveRunIdsAsync(CancellationToken.None).ConfigureAwait(false)).Any(id => sequencer.WaitsForTheSky(id) == SkyHold.WaitsForThePerson);
         } catch (Exception ex) {
             LogRungFailed("plan_waits", ex);
+            return false;
+        }
+    }
+
+    /// <summary>It is safe again, and a paused plan does not go on by itself: the person hears it. False when there is none.</summary>
+    private async Task<bool> TellThatAPlanWaitsForThePersonAsync() {
+        if (!await APlanWaitsForThePersonAsync().ConfigureAwait(false)) {
             return false;
         }
         await NotifyQuietlyAsync(NotificationSeverity.Warning, PlanStaysPausedTitle,

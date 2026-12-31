@@ -491,7 +491,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 deviceName + " reports conditions are UNSAFE. " + (abortedRuns > 0 ? "The running sequence was aborted, " : "No sequence was running, ")
                 + "guiding was stopped, and the mount was told to park."),
             _ => (NotificationSeverity.Critical, "Unsafe — sequence paused, mount parking",
-                deviceName + " reports conditions are UNSAFE. " + (pausedRuns > 0 ? "The running sequence pauses at the current instruction, " : "No sequence was running, ")
+                deviceName + " reports conditions are UNSAFE. " + (pausedRuns > 0 ? "The running sequence pauses at the current instruction, "
+                    : await APlanWaitsForThePersonAsync().ConfigureAwait(false) ? "The plan stays paused until you press Resume, " : "No sequence was running, ")
                 + "guiding was stopped, and the mount was told to park." + domeSentence
                 + (!behindDome && policy is { AutoResumeWhenSafe: true } && pausedRuns > 0
                     ? " It will auto-resume after conditions stay safe for " + policy.ResumeDelayMin + " min."

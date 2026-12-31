@@ -888,6 +888,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // first) and the engine suspends; the state flip + sequence.paused event fire in OnPauseEntered.
         var paused = new System.Collections.Generic.List<Guid>();
         var goodSky = GoodSkyNow();
+        var safety = _safetyReactionResolver?.Invoke();
         foreach (var id in _runs.Keys) {
             ct.ThrowIfCancellationRequested();
             if (only is not null && !only.Contains(id)) {
@@ -904,7 +905,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // user (or a flip failure) owns — auto-resume must release only pauses this call
             // created. The one exception is a pause its owner marked adoptable (§42.2 star-lost
             // watch): that owner's release depends on guide steps a parked, stopped guider will
-            // never send, so a later daemon pause takes it over, and both may release it (not once only a person ends it).
+            // never send, so a later daemon pause takes it over, and both may release it. A pause that is
+            // left to a person since then is not taken over.
             if (state == SequenceRunState.Paused) {
                 if (run.IsTheDaemons && run.AdoptablePause && !run.OnlyAPersonEndsThePause) {
                     paused.Add(id);
@@ -914,7 +916,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // An adoptable pause is the star-lost watch's, and a guided link loss asks for the same (#2169):
             // a light in flight without guiding is stopped (not saved) and taken again on Resume. Every
             // other pause lets the frame finish.
-            if (run.TakeDaemonPause(adoptable, interruptFrames: adoptable || interruptFrames, goodSky)) {
+            if (run.TakeDaemonPause(adoptable, interruptFrames: adoptable || interruptFrames, goodSky, theWeatherParks: safety?.Has(id) == true)) {
                 paused.Add(id);
             }
         }
@@ -977,7 +979,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             var goodSky = run.GoodSkyAtPause;
             run.DaemonPaused = false; // custody ends with the release, whoever releases
             run.AdoptablePause = false;
-            run.OnlyAPersonEndsThePause = false; // the next pause is Ara's again
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.Running)) {
                 run.StoppedBeforeMeridian = false; // #2406 — the mount tracks again: the next Resume is an ordinary one
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
@@ -2270,7 +2271,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     return false;
                 }
                 Gate.Resume();
+                OnlyAPersonEndsThePause = false; // the mark goes with the pause: the next one is Ara's again
                 return true;
+            }
+        }
+
+        /// <summary>The daemon's pause that stands is the person's to end from now on.</summary>
+        public void LeaveToThePerson(bool alsoAdoptable) {
+            lock (_refinementEnd) {
+                if (DaemonPaused && (alsoAdoptable || !AdoptablePause)) {
+                    OnlyAPersonEndsThePause = true;
+                }
             }
         }
 
@@ -2285,8 +2296,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         private long? _goodSkyAtPause;
 
-        /// <summary>#2368 — the sky was unsafe during a daemon pause, and the reaction that made it wanted to let go: only the
-        /// person's Resume takes the run on.</summary>
+        /// <summary>#2368 — the sky was unsafe during a daemon pause, and the reaction that made it wanted to let go, or during a pause
+        /// that only a person ends (#2459): only the person's Resume takes the run on.</summary>
         public volatile bool LeftToThePersonByTheSky;
 
         /// <summary>A device was lost during this daemon pause, and Ara does not look for it any more: only the person's Resume takes
@@ -2309,7 +2320,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         private SequenceResumeRequestDto? _lastResume;
 
         /// <summary>#1901 — the weather paused this run, and only the person's Resume or a dome that is open takes it on: on a rig
-        /// with a dome, or when nothing watches the weather any more. Nobody has released it since.</summary>
+        /// with a dome, or when nothing watches the weather any more. Or the weather parked the mount while a pause that only a person
+        /// ends was on its way (#2459), with a dome or without. Nobody has released it since.</summary>
         public volatile bool PausedBehindDome;
 
         /// <summary>#1901 — a Resume that came while the last frame still runs holds the claim, and waits for the pause to land
@@ -2594,7 +2606,14 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 _pauseDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
                 // The gate itself answers last: a step that failed since the line above keeps it shut too.
-                return held is not null || Gate.TryResume() ? held : PauseForPendingKind(target);
+                if (held is not null) {
+                    return held;
+                }
+                if (!Gate.TryResume()) {
+                    return PauseForPendingKind(target);
+                }
+                OnlyAPersonEndsThePause = false; // as in OpenGateUnlessMountStopped
+                return null;
             }
         }
 
@@ -2630,10 +2649,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// <summary>A daemon pause of a run that is not paused yet. False = only a person ends the pause that is on its way (their own
         /// #2459, guiding that ran away, a full disk): the frame can still stop for this one, but the caller must not get the run,
         /// or auto-resume would let it go on after bad weather. One step with <see cref="RequestUserPause"/>.</summary>
-        public bool TakeDaemonPause(bool adoptable, bool interruptFrames, long? goodSky) {
+        /// <param name="theWeatherParks">The weather reaction parks the mount for this run: whoever ends the pause, their Resume asks
+        /// the dome and brings the mount out of that park.</param>
+        public bool TakeDaemonPause(bool adoptable, bool interruptFrames, long? goodSky, bool theWeatherParks) {
             lock (_refinementEnd) {
                 RequestDaemonPause(interruptFrames); // kept through a Resume's re-centre (#1589)
                 if (OnlyAPersonEndsThePause) {
+                    if (theWeatherParks) {
+                        PausedBehindDome = LeftToThePersonByTheSky = true;
+                    }
                     return false;
                 }
                 if (!DaemonPaused) {

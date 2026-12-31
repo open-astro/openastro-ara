@@ -710,7 +710,9 @@ Ara assumes you're asleep while it works:
   unparks, restores tracking, and resumes the paused run — verify pointing afterwards unless your
   sequence re-centers its target. If you resume the run and pause it again during that delay, it is
   yours: Ara leaves the mount as it is. A plan that you paused before the sky turned unsafe also
-  waits for your **Resume**, even if its last frame was still running then. With auto-resume off, a
+  waits for your **Resume**. If its last frame was still running when the sky turned unsafe, that
+  **Resume** brings the mount out of its park once it is safe, and waits for an open dome, as below.
+  If the plan already stood still by then, unpark the mount yourself first. With auto-resume off, a
   notice tells you when it is safe again that the plan stays paused. A run that is paused *awaiting you* (e.g. after a failed flip)
   is never auto-resumed. The same goes for a run that Ara paused for a lost device before the sky
   turned unsafe: the mount is parked, so Ara tells you when it is safe again and waits. Get the

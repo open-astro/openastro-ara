@@ -10,8 +10,11 @@
 
 #endregion "copyright"
 
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -53,6 +56,24 @@ namespace OpenAstroAra.Test {
             Assert.That(capture.IsCancellationRequested, Is.True, "a light without guiding is stopped");
             await WaitForStateAsync(svc, id, SequenceRunState.Paused);
             Assert.That(await svc.PauseActiveRunsAsync(CancellationToken.None), Is.Empty, "no later daemon pause adopts it");
+            await svc.AbortAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        // The gate drops that Pause, as before. Its mark must go with it, or no later bad weather would bring the run back.
+        [Test]
+        public async Task A_pause_that_a_resume_under_way_drops_leaves_the_next_pause_to_the_daemon() {
+            SequencerService? svc = null;
+            var id = Guid.Empty;
+            var telescope = new Mock<ITelescopeService>();
+            telescope.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>())).Returns(() => svc!.PauseAsync(id, null, CancellationToken.None));
+            (svc, id, _) = await TrackingHeldRunAsync(telescope.Object);
+
+            await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            telescope.Verify(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()), Times.Once);
+            Assert.That((await svc.GetRunStateAsync(id, CancellationToken.None))!.State, Is.EqualTo(SequenceRunState.Running), "it went on");
+
+            Assert.That(await svc.PauseActiveRunsAsync(CancellationToken.None), Is.EqualTo(new[] { id }));
             await svc.AbortAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }
