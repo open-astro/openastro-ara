@@ -16,6 +16,7 @@ import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/widgets/equipment/mount_home_question.dart';
 import 'package:openastroara/widgets/equipment/mount_pointing_readout.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 import '../../support/settings_values.dart';
 
@@ -178,6 +179,7 @@ Future<(_Mount, ProviderContainer)> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        serverLinkUpProvider.overrideWithValue(true),
         mountProvider.overrideWith(() => mount),
         siteSettingsProvider.overrideWith(() => _Site(latitude)),
         poseSolveCheckApiProvider.overrideWithValue(photo),

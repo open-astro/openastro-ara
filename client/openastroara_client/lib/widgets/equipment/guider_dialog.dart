@@ -51,8 +51,6 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
 
   @override
   Widget build(BuildContext context) {
-    // Nothing else in Standard reads the guider again while this page is open.
-    ref.watch(guiderPollProvider);
     final async = ref.watch(guiderStatusProvider);
     final notifier = ref.read(guiderStatusProvider.notifier);
     final busy = async.isLoading;

@@ -144,13 +144,6 @@ void main() {
       final shell = await showLook(tester, Look.phone, rig, socket: link.call);
       await _open(tester, shell, device);
       rig.silent.add(devicePath(device));
-      // The switches are read when something asks for them only.
-      if (device == 'switch') {
-        link.send('equipment.state_changed', {
-          'device_type': 'switch',
-          'state': 'connected',
-        });
-      }
       await passTime(tester, link, const Duration(seconds: 70));
       final window = _window(device);
       expect(find.descendant(of: window, matching: find.text(state)), findsNothing, reason: device);

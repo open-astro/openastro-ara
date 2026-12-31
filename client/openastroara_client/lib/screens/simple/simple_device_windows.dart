@@ -4922,7 +4922,7 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
   @override
   void initState() {
     super.initState();
-    // The list has no live updates: read it fresh as the window opens.
+    // The slow poll can be 15 s behind: read it fresh as the window opens.
     Future.microtask(() => ref.read(switchListProvider.notifier).refresh());
   }
 

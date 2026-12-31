@@ -8,6 +8,7 @@ import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/guider_api.dart';
+import '../equipment/live_poll.dart';
 import '../equipment/missed_reads.dart';
 import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
@@ -53,9 +54,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   // new server's result.
   int _generation = 0;
 
-  /// In the full UI nothing polls the guider, so a failed read asks for the
-  /// next one itself.
-  late final _missed = MissedReads(refresh);
+  final _missed = MissedReads();
+  late final _live = LivePoll(refresh, connected: () => state.value?.isConnected ?? false);
 
   /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
   /// the full UI reads the guider only when asked.
@@ -78,9 +78,13 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   Future<GuiderStatus?> build() async {
     _refreshing = false;
     _generation++;
-    ref.onDispose(_missed.clear);
+    _missed.clear();
+    _live.follow(ref);
     ref.onDispose(() => _followBootConnect(null));
-    listenSelf((_, next) => _followBootConnect(next.value));
+    listenSelf((_, next) {
+      _followBootConnect(next.value);
+      _live.again();
+    });
     // #1871 — the guide camera went, came back or did not reconnect: read it now,
     // also where nothing polls the guider.
     ref.listen(wsEventsProvider, (_, next) {
@@ -297,7 +301,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// by connect/disconnect so a mid-action server switch can't redirect the
   /// follow-up read); when omitted it reads the current active client.
   ///
-  /// A connected guider keeps its status through a blip ([MissedReads]).
+  /// The guider keeps its status through a blip ([MissedReads]).
   Future<void> refresh([GuiderClient? client]) async {
     if (!ref.mounted) return;
     // A manual refresh (no pinned client) serializes so rapid taps don't stack
@@ -328,13 +332,10 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
         if (!next.hasError) {
           _missed.clear();
           state = next;
-        } else if (_missed.missed(
-          known:
-              state is AsyncData<GuiderStatus?> &&
-              (state.value?.isConnected ?? false),
-        )) {
+        } else if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
           state = next;
         }
+        _live.again();
       }
     } finally {
       // Only clear the flag if this was the manual path and no rebuild happened —

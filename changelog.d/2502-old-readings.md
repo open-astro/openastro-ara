@@ -4,4 +4,6 @@
 - **The guiding lines go too when the guider stops answering or the link drops** (#2502): Simple's Guider panel, the guiding strip and the picture's corner in Standard's Live tab, and the guider line under a run no longer show an old "Guiding" and its RMS. Stop guiding stays.
 - **With a window open on a phone held sideways, the top strip says "Rig not connected"** (#2502): it showed hollow device icons and no words.
 - **The focuser window no longer names the target of an earlier move** (#2502): when a plan or another app moved the focuser, it said "Moving to" with the last position you had asked for.
-- **One guider or switch read that fails no longer shows an error** (#2502): as with the other devices, four in a row do. The guider is read again after a failed read, so Standard notices when it stays silent.
+- **One guider or switch read that fails no longer shows an error** (#2502): as with the other devices, four in a row do.
+- **A guider or a switch that stops answering is noticed on every screen** (#2502): both are now read every 15 seconds while the app shows them. Before, Standard could keep a blinking green guider chip and either look could keep an open Switches page, until something else made the app read the device.
+- **The camera's temperature in Standard's Live tab, the mount's position, the Checklist's "Mount and camera connected" and the plan's guiding figure go too when the reading is old** (#2502): the temperature buttons stay.

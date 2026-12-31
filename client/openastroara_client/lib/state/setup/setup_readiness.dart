@@ -7,6 +7,7 @@ import '../../models/autofocus_run.dart';
 import '../../models/polar_align.dart';
 import '../../util/observing_night.dart';
 import '../equipment/camera_state.dart';
+import '../equipment/live_reading.dart';
 import '../equipment/mount_state.dart';
 import '../focus/autofocus_live_state.dart';
 import '../polar_align/polar_align_state.dart';
@@ -117,8 +118,8 @@ SetupStepState focusStepState(AutofocusLive live, {DateTime? now}) {
 
 /// Live connect-equipment step state for the checklist glyph.
 final setupConnectStateProvider = Provider<SetupStepState>((ref) {
-  final mount = ref.watch(mountProvider).asData?.value;
-  final camera = ref.watch(cameraStatusProvider).asData?.value;
+  final mount = ref.watchReading(mountProvider).current;
+  final camera = ref.watchReading(cameraStatusProvider).current;
   return connectStepState(mount, camera);
 });
 

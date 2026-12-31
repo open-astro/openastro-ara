@@ -14,8 +14,10 @@ enum OldReading {
   readFailed,
 }
 
-/// What a screen may show of a device (#2502). Here, and only here, a reading
-/// becomes old. A device provider keeps its last status past a failed read, so
+/// What a window or a status line may show of a device (#2502): here its reading
+/// becomes old. The equipment chips, the connection card and Standard's Switches
+/// page take the same two facts themselves, the link and the failed read, as they
+/// also show a first read and the error's own words. A device provider keeps its last status past a failed read, so
 /// a window or a status line that took it from there showed a state that the
 /// rig no longer backs.
 @immutable
