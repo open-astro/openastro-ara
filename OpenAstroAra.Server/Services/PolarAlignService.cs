@@ -282,7 +282,7 @@ namespace OpenAstroAra.Server.Services {
         // A readout that something besides the knobs has spoiled (_mountShifted) is no result.
         private void RecordLastResultLocked() {
             if (!_mountShifted && _altErrorArcmin is double alt && _azErrorArcmin is double az) {
-                _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow);
+                _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow, _measurementCameraMoves);
             }
         }
 

@@ -347,9 +347,13 @@ class PolarAlignDriftCheck {
 class PolarAlignLastResult {
   final double errorArcmin;
   final DateTime completedUtc;
+
+  /// The camera moved while it was measured (#2519): too rough to count.
+  final bool cameraMoves;
   const PolarAlignLastResult({
     required this.errorArcmin,
     required this.completedUtc,
+    this.cameraMoves = false,
   });
 
   static PolarAlignLastResult? tryParse(Object? json) {
@@ -358,7 +362,11 @@ class PolarAlignLastResult {
     final t = json['completed_utc'];
     final at = t is String ? DateTime.tryParse(t) : null;
     return e is num && at != null
-        ? PolarAlignLastResult(errorArcmin: e.toDouble(), completedUtc: at)
+        ? PolarAlignLastResult(
+            errorArcmin: e.toDouble(),
+            completedUtc: at,
+            cameraMoves: json['camera_moves'] == true,
+          )
         : null;
   }
 }

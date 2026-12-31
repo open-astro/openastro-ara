@@ -168,6 +168,20 @@ void main() {
       SetupStepState step(PolarAlignLive live) => polarAlignStepState(live, last: last(4, tonight), now: now);
       expect(step(rough), SetupStepState.inProgress);
       expect(step(rough.copyWith(phase: PolarAlignStates.stopped)), SetupStepState.pending);
+      // The rig keeps such a result too, for an app that starts again.
+      SetupStepState kept({required bool moved}) => polarAlignStepState(
+        const PolarAlignLive(phase: PolarAlignStates.stopped),
+        last: PolarAlignStatus.fromJson({
+          'last_result': {
+            'error_arcmin': 2.3,
+            'completed_utc': tonight.toIso8601String(),
+            'camera_moves': moved,
+          },
+        }).lastResult,
+        now: now,
+      );
+      expect(kept(moved: true), SetupStepState.pending);
+      expect(kept(moved: false), SetupStepState.done);
       expect(
         step(const PolarAlignLive(
           phase: PolarAlignStates.checked,

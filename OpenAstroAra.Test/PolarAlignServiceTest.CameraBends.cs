@@ -61,6 +61,7 @@ namespace OpenAstroAra.Test {
             Assert.That(readout.GetProperty("total_error_arcmin").GetDouble(), Is.EqualTo(tight.TotalErrorArcmin).Within(0.5));
             Assert.That(readout.GetProperty("total_sigma_arcmin").GetDouble(), Is.GreaterThan(2.0));
             Assert.That(status.MeasurementCameraMoves, Is.True);
+            Assert.That(status.LastResult!.CameraMoves, Is.True, "no checklist may count it");
             var told = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignChecked).ConfigureAwait(false);
             Assert.That((told.GetProperty("camera_moves").GetBoolean(), told.GetProperty("verdict").GetString()), Is.EqualTo((true, "not_rated")));
             var row = log.Rows.Single(r => r.Outcome == "checked");
@@ -75,7 +76,7 @@ namespace OpenAstroAra.Test {
             using var svc = NewJudgedService(mount, ws, SixteenArcminOff(mount, bends: false), NewStore());
             var status = await RunThroughDoneAsync(svc).ConfigureAwait(false);
             Assert.That(status.State, Is.EqualTo("checked"), ErrorReason(ws));
-            Assert.That((status.CheckResult!.CameraMoves, status.CheckResult.Verdict, status.MeasurementCameraMoves), Is.EqualTo((false, "rough", false)));
+            Assert.That((status.CheckResult!.CameraMoves, status.CheckResult.Verdict, status.MeasurementCameraMoves, status.LastResult!.CameraMoves), Is.EqualTo((false, "rough", false, false)));
             Assert.That(ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignProgress).Select(e => e.Payload.GetProperty("measurement_camera_moves").GetBoolean()), Has.None.True);
             return status.CheckResult;
         }
@@ -100,7 +101,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(status.State, Is.EqualTo("checked"), ErrorReason(ws));
             Assert.That(status.Precision!.SpreadTotalArcmin, Is.LessThan(0.2), "the bend repeats");
-            Assert.That(status.Precision.CameraMoves, Is.EqualTo(bends));
+            Assert.That((status.Precision.CameraMoves, status.LastResult!.CameraMoves), Is.EqualTo((bends, bends)));
             var told = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignChecked).ConfigureAwait(false);
             Assert.That(told.GetProperty("precision").GetProperty("camera_moves").GetBoolean(), Is.EqualTo(bends));
         }

@@ -1211,8 +1211,9 @@ public sealed record PolarAlignCorrectionDto(
 
 /// <summary>#1565 the last polar-align routine's final error (total, arcmin) and when it ended (the adjust readout at Done, then the verdict); a Stop
 /// before the first solve records none. Simple Mode's Night Setup counts polar alignment as done tonight when this is under the green
-/// zone and ended in tonight's observing night.</summary>
-public sealed record PolarAlignLastResultDto(double ErrorArcmin, DateTimeOffset CompletedUtc);
+/// zone and ended in tonight's observing night, unless <paramref name="CameraMoves"/> says that the camera moved while it was measured (#2519):
+/// then the number is too rough to count.</summary>
+public sealed record PolarAlignLastResultDto(double ErrorArcmin, DateTimeOffset CompletedUtc, bool CameraMoves = false);
 
 /// <summary>§45 the most recent polar-align frame: its exposure, how long the capture (exposure +
 /// download) and the plate solve took, and the solved apparent-of-date pointing when it solved.</summary>

@@ -87,6 +87,7 @@ SetupStepState polarAlignStepState(
   }
   if (last != null &&
       now != null &&
+      !last.cameraMoves &&
       polarAlignZone(last.errorArcmin) == 'green' &&
       isTonight(last.completedUtc, now)) {
     return SetupStepState.done;
