@@ -40,7 +40,8 @@ public interface IGuidingTuneRig {
     /// the mount. Asked before the step starts.</summary>
     void ThrowIfMountHeld();
     /// <summary>A person's GoTo (the same path and refusals as the app's Go to), returning once the mount stopped. It aborts
-    /// its own slew when it is cancelled or the mount does not arrive; after a refusal the mount is not touched (#2503).</summary>
+    /// its own slew when it is cancelled or the mount does not arrive, and never another's: after a refusal, a stop or a newer
+    /// move the mount is not touched (#2503).</summary>
     Task SlewAsync(double raHours, double decDeg, CancellationToken ct);
     /// <summary>Item L — the ADR 0022 <c>mount-position-unverified</c> refusal a person's GoTo would get now, or null when
     /// the mount's position may be trusted. Asked before the step starts, so the app can ask "Is the mount at Home?".</summary>
@@ -951,7 +952,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
         try {
             await WaitForArrivalAsync(stops, ct).ConfigureAwait(false);
-        } catch (Exception ex) when (ex is not MountStoppedException) { // whoever stopped the mount has it now
+        } catch {
             await AbortSlewQuietlyAsync().ConfigureAwait(false);
             throw;
         }
@@ -965,13 +966,17 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         while (true) {
             await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
             var slewing = await _telescope.ReadSlewingNowAsync(ct).ConfigureAwait(false);
+            var has = _telescope.HeldSlewHasTheMount; // before the stop count: a stop makes it false too
             if (_telescope.AbortEpoch != stops) {
                 throw new MountStoppedException(); // #2067 — it stands still, but not at the spot: no calibration starts there
+            }
+            if (has == false) {
+                throw new InvalidOperationException("Something else moved the mount before it reached the tuning spot.");
             }
             var waited = DateTimeOffset.UtcNow - started;
             if (slewing == true) {
                 seenSlewing = true;
-            } else if (slewing == false && (seenSlewing || waited > TimeSpan.FromSeconds(5))) {
+            } else if (slewing == false && has == true && (seenSlewing || waited > TimeSpan.FromSeconds(5))) {
                 return;
             }
             if (waited > SlewTimeout) {
@@ -984,7 +989,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         Justification = "Best effort: a failed abort must not hide why the step ended.")]
     private async Task AbortSlewQuietlyAsync() {
         try {
-            await _telescope.AbortSlewAsync(MountStopReasons.GuidingStep, CancellationToken.None).ConfigureAwait(false);
+            await _telescope.AbortHeldSlewAsync(MountStopReasons.GuidingStep).ConfigureAwait(false);
         } catch (Exception ex) {
             OpenAstroAra.Core.Utility.Logger.Warning($"Guiding step: the slew to the tuning spot was not aborted: {ex.Message}");
         }

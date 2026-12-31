@@ -15,6 +15,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Astrometry;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
@@ -70,6 +72,15 @@ namespace OpenAstroAra.Test {
             public async Task<GuidingTuneDto> EndedAsync() {
                 await Step.RunTask.WaitAsync(TimeSpan.FromSeconds(20));
                 return await Step.GetAsync(CancellationToken.None);
+            }
+
+            /// <summary>The step's own slew is under way, then another routine's GoTo reaches the mount.</summary>
+            public async Task<Task<bool>> TakenOverAsync(MoveAsker by) {
+                await StartAsync();
+                await Mount.SlewedAsync();
+                var goTo = Mount.Service.SlewToCoordinatesAsync(new Coordinates(7, 20, Epoch.JNOW, Coordinates.RAType.Hours), by, CancellationToken.None);
+                await FakeMountRig.WaitForAsync(() => Mount.Fake.Slews == 2, "the other routine's slew");
+                return goTo;
             }
 
             /// <summary>Who stopped the mount since the rig was made.</summary>
@@ -156,6 +167,73 @@ namespace OpenAstroAra.Test {
             await rig.Mount.Service.AbortSlewAsync(CancellationToken.None);
 
             Assert.That((await rig.EndedAsync()).State, Is.EqualTo(GuidingTuneService.Failed));
+            Assert.That(rig.Mount.Fake.Aborts, Is.EqualTo(1));
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByStopMount));
+        }
+
+        // A plan's start and a person's Center do not look at the step, so their GoTo can replace the step's.
+        [TestCase(MoveAsker.Session)]
+        [TestCase(MoveAsker.Center)]
+        public async Task Stopping_the_step_after_another_routine_moved_the_mount_lets_that_slew_go_on(MoveAsker by) {
+            using var rig = await StepRig.MakeAsync();
+            var goTo = await rig.TakenOverAsync(by);
+
+            await rig.Step.StopAsync();
+
+            Assert.That(rig.Mount.Fake.Aborts, Is.Zero);
+            Assert.That(rig.StoppedBy, Is.Empty);
+            rig.Mount.Fake.IsSlewing = false; // it arrives
+            Assert.That(await goTo.WaitAsync(TimeSpan.FromSeconds(20)), Is.True);
+        }
+
+        [TestCase(MoveAsker.Session)]
+        [TestCase(MoveAsker.Center)]
+        public async Task The_step_ends_with_the_reason_when_another_routine_moved_the_mount(MoveAsker by) {
+            using var rig = await StepRig.MakeAsync();
+            var goTo = await rig.TakenOverAsync(by);
+            rig.Mount.Fake.IsSlewing = false; // it stands still, at the other routine's target
+
+            var ended = await rig.EndedAsync();
+
+            Assert.That((ended.State, ended.Error), Is.EqualTo((GuidingTuneService.Failed, "Something else moved the mount before it reached the tuning spot.")));
+            Assert.That(rig.Mount.Fake.Aborts, Is.Zero);
+            Assert.That(await goTo.WaitAsync(TimeSpan.FromSeconds(20)), Is.True);
+        }
+
+        // The newer GoTo decides first: refused, it moved nothing, and the step's own slew goes on until the step stops it.
+        [Test]
+        public async Task A_stop_of_the_step_waits_for_a_newer_goto_and_aborts_its_own_slew_when_the_mount_refuses_that_one() {
+            using var rig = await StepRig.MakeAsync();
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+            using var answer = new ManualResetEventSlim();
+            rig.Mount.Fake.OnSlew = (_, _) => {
+                answer.Wait(TimeSpan.FromSeconds(20));
+                throw new ASCOM.InvalidOperationException("refused");
+            };
+            var goTo = rig.Mount.Service.SlewToCoordinatesAsync(new Coordinates(7, 20, Epoch.JNOW, Coordinates.RAType.Hours), MoveAsker.Session, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => rig.Mount.Fake.Slews == 2, "the plan's GoTo on the wire");
+
+            var stop = rig.Step.StopAsync();
+            await Task.Delay(200);
+            var abortsMeanwhile = rig.Mount.Fake.Aborts;
+            answer.Set();
+            await stop.WaitAsync(TimeSpan.FromSeconds(20));
+            await ((Task)goTo).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            Assert.That((abortsMeanwhile, rig.Mount.Fake.Aborts), Is.EqualTo((0, 1)));
+            Assert.That(rig.StoppedBy, Is.EqualTo(OnceByTheStep));
+        }
+
+        [Test]
+        public async Task A_stop_of_the_step_right_after_Stop_Mount_sends_no_second_stop() {
+            using var rig = await StepRig.MakeAsync();
+            await rig.StartAsync();
+            await rig.Mount.SlewedAsync();
+
+            await rig.Mount.Service.AbortSlewAsync(CancellationToken.None);
+            await rig.Step.StopAsync();
+
             Assert.That(rig.Mount.Fake.Aborts, Is.EqualTo(1));
             Assert.That(rig.StoppedBy, Is.EqualTo(OnceByStopMount));
         }

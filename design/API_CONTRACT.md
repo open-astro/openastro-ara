@@ -4054,12 +4054,13 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Decision:**
 - The start answers the 409 of a person's GoTo while something else holds the mount, before anything is sent: the title `run_in_progress` for a plan, `mount_held` for any other holder, or the reason `polar-align-moving-mount`. The detail names the holder. No `force` gets past it.
 - The step aborts only a slew that the mount service accepted from it. After a refused move nothing is sent. When somebody else stopped the mount, the step ends and sends no stop of its own.
+- A plan or a Center can still start while the step moves the mount. Once its move has reached the mount, the step ends as `failed` with the error "Something else moved the mount before it reached the tuning spot.", and a stop of the step sends nothing.
 - The step's own abort has the reason `guiding_step`. It was `user_request`.
 
 **Reasoning:** the start was accepted during a plan. The move was then refused, and the clean-up aborted the plan's slew as if a person had pressed Stop Mount.
 
 **Compatibility:** a client that starts the step during a plan now gets a 409 at once, where it got a 200 and a failed step before. The app shows the detail. The new `reason` value is additive.
 
-**Spec ref:** `Services/GuidingTuneService.cs` (`StartAsync`, `GuidingTuneRig.SlewAsync`), `Services/TelescopeService.cs` (`ThrowIfMountHeld`), `Services/MoveAdmission.cs` (`MountHeldRefusal`), `Services/MountStopReasons.cs` (`GuidingStep`).
+**Spec ref:** `Services/GuidingTuneService.cs` (`StartAsync`, `GuidingTuneRig.SlewAsync`), `Services/TelescopeService.cs` (`ThrowIfMountHeld`), `Services/TelescopeService.HeldSlew.cs`, `Services/MoveAdmission.cs` (`MountHeldRefusal`), `Services/MountStopReasons.cs` (`GuidingStep`).
 
 **Related:** #2503, ADR 0025, ADR 0026; tests `GuidingTuneMoveTest`.

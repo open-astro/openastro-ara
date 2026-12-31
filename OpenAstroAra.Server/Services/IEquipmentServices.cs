@@ -149,6 +149,13 @@ public interface ITelescopeService : IMountMotionControl {
     /// <summary>#2503 — throws the refusal that <see cref="SlewWhileHoldingAsync"/> would get now because something other than
     /// <paramref name="holder"/> holds the mount: a routine asks before it starts.</summary>
     void ThrowIfMountHeld(string holder) { }
+    /// <summary>#2503 — whether the last <see cref="SlewWhileHoldingAsync"/> is still what moves the mount, or moved it last.
+    /// False once a stop was counted or a newer move (a plan's, a Center's, the direction pad's) reached the mount; null while
+    /// a newer move is on its way and the mount may still refuse it.</summary>
+    bool? HeldSlewHasTheMount => true;
+    /// <summary>#2503 — aborts the slew of the last <see cref="SlewWhileHoldingAsync"/>, and nothing once
+    /// <see cref="HeldSlewHasTheMount"/> is false. It waits while that is null.</summary>
+    Task AbortHeldSlewAsync(string reason) => AbortSlewAsync(reason, CancellationToken.None);
     /// <summary>The park that never yields to the mount's motion owner: the safety and fault parks call it (they end Polar
     /// Align through its takeover first). #2066 — the user's park is <see cref="ParkUnlessMotionOwnedAsync"/>.</summary>
     Task<OperationAcceptedDto> ParkAsync(ParkRequestDto request, string? idempotencyKey, CancellationToken ct);

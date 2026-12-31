@@ -480,7 +480,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     public Task<OperationAcceptedDto> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(request);
         ThrowIfMountHeld(holder);
-        return SlewAdmittedAsync(request, idempotencyKey: null, ct);
+        return SlewAdmittedAsync(request, idempotencyKey: null, ct, held: true);
     }
 
     public void ThrowIfMountHeld(string holder) => ThrowUnlessPersonAdmitted(MoveKind.Slew, "slew", asker: holder);
@@ -502,7 +502,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
-    private Task<OperationAcceptedDto> SlewAdmittedAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct) {
+    private Task<OperationAcceptedDto> SlewAdmittedAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct, bool held = false) {
         var sync = request.Sync ?? false;
         bool Binds(MoveRule rule) => sync || MoveAdmission.Binds(MoveAsker.Person, MoveKind.Slew, rule);
         // Dispose check first, then argument range, then connection state — aligned with the other
@@ -540,7 +540,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // #2071 — a clock push is running (the app's time sync just after it connects), or a host clock step is
             // about to start one: wait for it, as a sequencer GoTo does, instead of refusing a GoTo the push is about
             // to allow. A GoTo is noted as a move from its request (#2066), so a stop during the wait wins over it.
-            return SlewOnceMountClockSettledAsync(place, idempotencyKey, sync ? null : NoteMotionRequested().Token, ct);
+            return SlewOnceMountClockSettledAsync(place, idempotencyKey, sync ? null : NoteMotionRequested(held).Token, ct);
         }
         // A sync moves nothing, so guiding carries on, and it is allowed while the position is
         // unverified (#2070). The checks above still throw synchronously.
@@ -551,7 +551,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         // abort or an emergency stop that lands after this request must win over its goto. See SlewInBackground.
         // #2066 — noted as a move from here, not from its send: a raced GoTo's second abort must not go out while this
         // one waits for the guider and then race its PUT.
-        return SlewAfterGuidingStoppedAsync(client, place, idempotencyKey, NoteMotionRequested().Token, ct);
+        return SlewAfterGuidingStoppedAsync(client, place, idempotencyKey, NoteMotionRequested(held).Token, ct);
     }
 
     /// <summary>#2367 — the place a person's GoTo or sync names. With no <paramref name="Epoch"/> (a sync that names none) the
@@ -1145,11 +1145,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
-    /// <summary>#2066 — a REST move noted at its request: its reading and token, read and noted in one step.</summary>
-    private (long Token, long AbortEpoch) NoteMotionRequested() {
+    /// <summary>#2066 — a REST move noted at its request: its reading and token, read and noted in one step.
+    /// <paramref name="held"/>: the GoTo of a routine that holds the mount (<see cref="HeldSlewHasTheMount"/>).</summary>
+    private (long Token, long AbortEpoch) NoteMotionRequested(bool held = false) {
         lock (_abortReasonsGate) {
             var epoch = Interlocked.Read(ref _abortEpoch);
-            return (NoteMotionDispatched(epoch), epoch);
+            var token = NoteMotionDispatched(epoch);
+            if (held) {
+                _heldSlew = _pendingMotions[token];
+            }
+            return (token, epoch);
         }
     }
 
@@ -1922,8 +1927,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>The shared §57 abort flow — the user panic stop (<c>user_request</c>, throwing)
     /// and the flip watchdog's internal abort (<c>watchdog</c>, fire-and-forget) both run it, so
-    /// every abort source gets the same watch-noting races and lifecycle guarantees.</summary>
-    private async Task AbortSlewCoreAsync(ITelescopeDevice client, string reason, bool rethrow, bool counted = false) {
+    /// every abort source gets the same watch-noting races and lifecycle guarantees. <paramref name="onlyIf"/> is asked in the
+    /// step that counts the abort; false sends nothing.</summary>
+    private async Task AbortSlewCoreAsync(ITelescopeDevice client, string reason, bool rethrow, bool counted = false, Func<bool>? onlyIf = null) {
         // Before the lease goes: a routine's renewal must see the abort first. A renewal landing between the two only
         // extends a lease that is cancelled on the next line, and makes no driver call, so the order is safe. A stop that
         // is already counted (a move's abort again, StopAgainIfOvertaken) is not counted twice, and is on its way already.
@@ -1935,6 +1941,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         long stopEpoch;
         TaskCompletionSource sent;
         lock (_abortReasonsGate) { // #2067 — in one step: a move asked for after this stop goes out behind it (SendMotion)
+            if (onlyIf?.Invoke() == false) {
+                return;
+            }
             (stopEpoch, sent) = (BumpAbortEpoch(reason), ReAbortOnItsWayLocked(stops));
         }
         try {
