@@ -385,7 +385,6 @@ class _Running extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final busy = ref.watch(guidingTuneProvider.select((s) => s.busy));
     final part = tune.part ?? 1;
     final spot = tune.spot;
     final assistant = tune.assistant;
@@ -479,9 +478,7 @@ class _Running extends ConsumerWidget {
                 backgroundColor: AraColors.emergencyStop,
                 foregroundColor: AraColors.onEmergencyStop,
               ),
-              onPressed: busy
-                  ? null
-                  : ref.read(guidingTuneProvider.notifier).stop,
+              onPressed: ref.read(guidingTuneProvider.notifier).stop,
               child: Text(l10n.gsStop),
             ),
           ],

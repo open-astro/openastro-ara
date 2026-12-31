@@ -1075,7 +1075,7 @@ function renderMountButtons() {
   show('i-home', 'Home', true);
   var stop = document.getElementById('i-stop');
   stop.textContent = stopping ? stopping.text : 'Stop';
-  stop.disabled = !API || !!stopping;
+  stop.disabled = !API;                     // a stop waits for nothing, not even for a stop
 }
 
 // Another rig, or none: what the page asks and moves is that one from here on.
@@ -1339,20 +1339,38 @@ function sendGoto(m, force) {
   }, force);
 }
 
-// Stop: the mount of the rig that is there now. What its button says is of this
-// press; another rig's button is free at once (setApi).
-var stopping = null;
+// Stop: the mount of the rig that is there now. What its button says is of the
+// last press; another rig's button is free at once (setApi). It can be pressed
+// again at any time. How it went the app hears, which keeps a failed stop on
+// screen: this page's button has room for a word only, for 2 s.
+var stopping = null, stopPresses = 0;
 function pressStop() {
   if (!API) return;
-  var mine = stopping = { text: 'Stopping…' };
+  var mine = stopping = { text: 'Stopping…' }, api = API, over = false, press = ++stopPresses;
   stopMoves();
-  function says(text) { mine.text = text; renderMountButtons(); }
-  fetch(API + '/api/v1/equipment/telescope/abort', { method: 'POST' })
-    .then(function (r) { says(r.ok ? 'Stopped ✓' : 'No mount'); })
-    .catch(function () { says('No mount'); })
-    .then(function () {
-      setTimeout(function () { if (stopping === mine) { stopping = null; renderMountButtons(); } }, 2200);
-    });
+  renderMountButtons();
+  function ends(ok, status, answer) {
+    if (over) {
+      // Late, but it worked: the app takes its message away.
+      if (ok && press === stopPresses) say({ type: 'mountStop', ok: true, api: api });
+      return;
+    }
+    over = true;
+    clearTimeout(wait);
+    mine.text = ok ? 'Stopped ✓' : 'Stop failed';
+    renderMountButtons();
+    say({ type: 'mountStop', ok: ok, api: api, status: status, answer: answer });
+    setTimeout(function () { if (stopping === mine) { stopping = null; renderMountButtons(); } }, 2200);
+  }
+  // As long as the app gives a stop of its own.
+  var wait = setTimeout(function () { ends(false); }, 8000);
+  fetch(api + '/api/v1/equipment/telescope/abort', { method: 'POST' })
+    .then(function (r) {
+      if (r.ok) { ends(true); return; }
+      return r.json().catch(function () { return {}; })
+        .then(function (no) { ends(false, r.status, no); });
+    })
+    .catch(function () { ends(false); });
 }
 
 // Home: send the mount to its home position. Unpark first (a parked mount

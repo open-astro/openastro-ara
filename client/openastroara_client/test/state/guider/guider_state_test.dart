@@ -78,10 +78,12 @@ class _FakeGuiderApi implements GuiderClient {
   final guideCalls = <String>[];
   Object? throwOnGuide;
   String? startOperationId;
+  Completer<void>? startGate;
 
   @override
   Future<String?> startGuiding() async {
     guideCalls.add('start');
+    if (startGate != null) await startGate!.future;
     if (throwOnGuide != null) throw throwOnGuide!;
     return startOperationId;
   }
@@ -496,6 +498,20 @@ void main() {
       final notifier = c.read(guiderStatusProvider.notifier);
       await notifier.startGuiding();
       await notifier.stopGuiding();
+      ws.add(complete('op-1', ok: false, error: 'Stopped by the user'));
+      await settle();
+      expect(c.read(guideStartLateFailureProvider), isNull);
+    });
+
+    test('a Stop before the start is even answered is not reported as a failed start (#2500)', () async {
+      final (c, api, ws) = await calibratingRig();
+      final notifier = c.read(guiderStatusProvider.notifier);
+      api.startGate = Completer<void>();
+      final start = notifier.startGuiding();
+      await notifier.stopGuiding();
+      expect(api.guideCalls, ['start', 'stop']);
+      api.startGate!.complete();
+      await start;
       ws.add(complete('op-1', ok: false, error: 'Stopped by the user'));
       await settle();
       expect(c.read(guideStartLateFailureProvider), isNull);

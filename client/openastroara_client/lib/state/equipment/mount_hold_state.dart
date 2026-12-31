@@ -11,6 +11,7 @@ import '../alarm/safety_alarm_state.dart';
 import '../guider/guider_state.dart';
 import '../polar_align/polar_align_state.dart';
 import '../sequencer/sequence_list_state.dart';
+import '../stop_state.dart';
 import 'mount_state.dart';
 
 /// Moving the mount by hand (#1649): what both looks' direction pads share.
@@ -119,10 +120,10 @@ class MountHold with WidgetsBindingObserver {
     WidgetRef ref, {
     required this.onChanged,
     required this.onRefused,
-    required this.onStopFailed,
   }) // Read now: dispose may still have to stop a held move, and ref is gone by
      // then.
      : _mount = ref.read(mountProvider.notifier),
+       _stop = ref.read(stopProvider.notifier),
        _moving = ref.read(mountPadMovingProvider.notifier) {
     WidgetsBinding.instance.addObserver(this);
     ref.listenManual(safetyAlarmShowingProvider, (_, showing) {
@@ -135,6 +136,7 @@ class MountHold with WidgetsBindingObserver {
   }
 
   final MountNotifier _mount;
+  final StopNotifier _stop;
   final MountPadMovingNotifier _moving;
 
   /// The held direction changed: draw the pad again.
@@ -143,9 +145,6 @@ class MountHold with WidgetsBindingObserver {
   /// The rig refused to start a move: called once per press (a diagonal's two
   /// starts share it).
   final void Function(Object error) onRefused;
-
-  /// Stop did not reach the mount.
-  final void Function(Object error) onStopFailed;
 
   /// The held direction, a key of [kMountDirections].
   String? get held => _held;
@@ -227,15 +226,12 @@ class MountHold with WidgetsBindingObserver {
   }
 
   /// The pad's Stop: every motion of the mount ends, a GoTo too. It asks no
-  /// lock and waits for nothing.
+  /// lock and waits for nothing, and says itself when it fails.
   void stopAll() {
     // The arrow counts as let go, or the rig would take the next press for the
     // one this stop ended.
     release();
-    _mount.abortSlew().catchError((Object e) {
-      if (!_disposed) onStopFailed(e);
-      return false;
-    });
+    unawaited(_stop.mount());
   }
 
   void _end() {

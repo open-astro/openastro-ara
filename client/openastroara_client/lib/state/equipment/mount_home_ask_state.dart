@@ -7,6 +7,7 @@ import '../alarm/local_emergency_stop_state.dart';
 import '../saved_server_state.dart';
 import '../sequencer/sequence_list_state.dart' show planRunsOnRig;
 import '../simple_mode_state.dart';
+import '../stop_state.dart';
 import 'mount_home_state.dart';
 import 'mount_state.dart';
 import 'pose_solve_check_state.dart';
@@ -241,28 +242,34 @@ class MountHomeAskNotifier extends Notifier<MountHomeAsked?> {
     }
   }
 
-  /// Stops the mount. It never waits for another call. Null: the stop was sent,
-  /// or the open question shows why not. Otherwise the question is gone, and
-  /// the caller says what went wrong.
-  Future<MountHomeFailure?> stop() async {
+  /// Stops the mount. It never waits for another call. A failure shows in the
+  /// open question; with the question gone, in the message of every failed stop.
+  Future<void> stop() async {
     final id = state?.id;
     Object? error;
     try {
       if (await ref.read(mountProvider.notifier).abortSlew()) {
-        if (!ref.mounted) return null;
+        if (!ref.mounted) return;
+        ref.read(stopProvider.notifier).worked(StopOf.mount);
         ref.read(mountHomeProvider.notifier).clear();
         _rested();
-        return null;
+        return;
       }
     } catch (e) {
       error = e;
     }
-    if (!ref.mounted) return null;
+    if (!ref.mounted) return;
     if (id == null || state?.id != id) {
-      return (tried: MountHomeTry.stop, error: error);
+      ref
+          .read(stopProvider.notifier)
+          .failed(
+            StopOf.mount,
+            () => ref.read(mountProvider.notifier).abortSlew(),
+            error,
+          );
+      return;
     }
     _failed(id, MountHomeTry.stop, error);
-    return null;
   }
 
   /// A photo checks where the mount points; nothing moves.

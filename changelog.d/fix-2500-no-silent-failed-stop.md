@@ -1,0 +1,5 @@
+### Fixed
+- **A stop that fails says so, and stays on screen** (#2500): when a stop of the mount, a plan, calibration frames, polar alignment, the Polar Aligner, guiding, the Guiding step or the rotator is refused, gets no answer or cannot be sent, a message now says what may still move and why. It stays in both looks until you close it or a later stop works, and Send again sends the stop once more. Before, some of these said nothing, and others were gone after a few seconds.
+- **The sky card keeps its Stop until the mount has stopped** (#2500): in Simple Mode, a failed "Stop the mount" on the sky card brought the card back as if the mount had stopped. A Stop pressed while the mount is still unparking now also keeps the slew from being sent.
+- **The sky page's Stop no longer reads "No mount" when it failed** (#2500): in Standard Mode it reads "Stop failed", and the message stays.
+- **A stop no longer waits for another command** (#2500): Stop plan, Abort, Stop guiding, the Stop of the Guiding step and the sky page's Stop were off, or did nothing, while another command was on its way. Now they are sent at once.

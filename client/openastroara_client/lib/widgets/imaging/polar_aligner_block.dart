@@ -9,6 +9,7 @@ import '../../state/polar_align/polar_aligner_state.dart';
 import '../../state/settings/polar_align_settings_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../state/simple_mode_state.dart';
+import '../../state/stop_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
@@ -157,7 +158,15 @@ class PolarAlignerBlock extends ConsumerWidget {
           ),
         );
 
-    Widget stopMotors(Future<void> Function() op) => FilledButton(
+    Future<void> stop({required bool inRoutine}) async {
+      final stops = ref.read(stopProvider.notifier);
+      await ref
+          .read(polarAlignActionProvider.notifier)
+          .stop(() => stops.polarAligner(inRoutine: inRoutine));
+      if (!inRoutine) await aligner.refresh();
+    }
+
+    Widget stopMotors({required bool inRoutine}) => FilledButton(
           key: const Key('polar-aligner-stop'),
           style: FilledButton.styleFrom(
             backgroundColor: AraColors.emergencyStop,
@@ -165,7 +174,7 @@ class PolarAlignerBlock extends ConsumerWidget {
             minimumSize: const Size(0, 44),
           ),
           // Stop never waits on another call: it halts motors that turn the mount.
-          onPressed: () => command(l10n.polarAlignerActionStop, op),
+          onPressed: () => stop(inRoutine: inRoutine),
           child: Text(l10n.polarAlignerStopMotors),
         );
 
@@ -199,7 +208,7 @@ class PolarAlignerBlock extends ConsumerWidget {
           // #2069: the daemon refuses Resume until a Stop is confirmed, so the
           // person gets Stop to send again in its place.
           if (unconfirmed && !stopFirst)
-            Expanded(child: stopMotors(aligner.stopInRoutine))
+            Expanded(child: stopMotors(inRoutine: true))
           else if (!unconfirmed && !shifted)
             Expanded(
               child: FilledButton(
@@ -218,7 +227,7 @@ class PolarAlignerBlock extends ConsumerWidget {
         ],
       );
       body = [
-        if (unconfirmed && stopFirst) stopMotors(aligner.stopInRoutine),
+        if (unconfirmed && stopFirst) stopMotors(inRoutine: true),
         // The one line that must be heard: the motors stopped, and why.
         Semantics(
           liveRegion: true,
@@ -236,7 +245,7 @@ class PolarAlignerBlock extends ConsumerWidget {
       final settling = run.state == PolarAlignerStates.settling;
       final measuring = run.state == PolarAlignerStates.measuring;
       body = [
-        if (stopFirst) stopMotors(aligner.stopInRoutine),
+        if (stopFirst) stopMotors(inRoutine: true),
         status(
           polarAlignerWorkLine(l10n, run, southern: southern)!,
           settling ? AraColors.accentInfo : measuring ? AraColors.textSecondary : AraColors.accentConnected,
@@ -244,7 +253,7 @@ class PolarAlignerBlock extends ConsumerWidget {
           ring: settling,
         ),
         position,
-        if (!stopFirst) stopMotors(aligner.stopInRoutine),
+        if (!stopFirst) stopMotors(inRoutine: true),
       ];
     } else if (run?.state == PolarAlignerStates.converged) {
       // #2072 inside the tolerance, but not with twice its 1σ: the motors may
@@ -268,10 +277,10 @@ class PolarAlignerBlock extends ConsumerWidget {
     } else if (device.moving) {
       // Outside a correction only Home moves it (Ara has no jog pad).
       body = [
-        if (stopFirst) stopMotors(aligner.stop),
+        if (stopFirst) stopMotors(inRoutine: false),
         status(l10n.polarAlignerHoming, AraColors.accentConnected, working: true),
         position,
-        if (!stopFirst) stopMotors(aligner.stop),
+        if (!stopFirst) stopMotors(inRoutine: false),
       ];
     } else if (!live.isActive) {
       body = [

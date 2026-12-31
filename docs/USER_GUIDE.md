@@ -665,6 +665,10 @@ Ara assumes you're asleep while it works:
   never papered over). A panicked double-press is ignored while the first stop is running.
   If the stop did not reach the rig, or a step failed, the message has a **Send again** button: one press sends one
   more stop.
+- **When another stop fails**: the same goes for the stops of the mount, a plan, calibration frames,
+  polar alignment, the Polar Aligner's motors, guiding, the Guiding step and the rotator. When one is refused,
+  gets no answer or cannot be sent, a message says what may still move, and why. It stays, in both
+  looks, until you close it or a later stop works. **Send again** sends the stop once more.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
   rings), loops an alarm tone at full volume until you silence it or conditions clear. Press

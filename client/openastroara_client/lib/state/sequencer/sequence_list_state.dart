@@ -289,6 +289,8 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
   /// A real transport failure of the action itself is surfaced by the toolbar's
   /// own SnackBar, not here.
   Future<void> refresh() async {
+    // The page that asked is gone (a stop can answer after its tab closed).
+    if (!ref.mounted) return;
     final forId = ref.read(selectedSequenceIdProvider);
     final next = await AsyncValue.guard(_read);
     // Guard against disposal during the await (autoDispose + tab switch): writing

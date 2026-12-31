@@ -98,6 +98,8 @@ class _FakeSolveApi extends PlateSolveApi {
 }
 
 class _FakeSeqClient implements SequenceClient {
+  /// The run that refuses its stop.
+  String? refuseStopOf;
   @override
   Future<SequenceDetail> addRunItem(String id,
           {required List<int> parentPath,
@@ -158,6 +160,7 @@ class _FakeSeqClient implements SequenceClient {
   @override
   Future<String> stop(String id) async {
     lifecycle.add('stop:$id');
+    if (id == refuseStopOf) throw StateError('It said no.');
     return 'op';
   }
 
@@ -488,7 +491,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(container.read(simpleMessagesProvider).map((m) => m.title),
-        contains("Couldn't stop the mount. Try Stop Mount again."),
+        contains('The stop failed. The mount may still move.'),
         reason: 'friendly and localised, never the raw exception');
     expect(find.byType(SnackBar), findsNothing);
   });
@@ -605,6 +608,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(seqApi.lifecycle, ['stop:run-a', 'stop:run-b']);
+  });
+
+  testWidgets('End session that one of two runs refuses says so, though the other ended (#2500)', (tester) async {
+    await pump(tester);
+    await fire(tester, _event(WsEventTypes.telescopeSlewStarted));
+    await fire(tester, _event(WsEventTypes.telescopeSlewAborted));
+    for (final id in ['run-a', 'run-b']) {
+      await fire(tester, _event(SequenceWsEvents.paused, {'sequence_id': id}));
+    }
+    seqApi.refuseStopOf = 'run-a';
+    await tester.tap(find.byKey(const ValueKey('stop_modal_end')));
+    await tester.pumpAndSettle();
+    expect(seqApi.lifecycle, ['stop:run-a', 'stop:run-b']);
+    expect(
+      container.read(simpleMessagesProvider).single.title,
+      'The stop failed. The plan may still run and move the mount.',
+    );
   });
 
   testWidgets('the panic tap dispatches even while another command is acting', (

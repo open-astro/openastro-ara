@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +28,7 @@ import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
+import '../../../state/stop_state.dart';
 
 /// §37.5 Mount panel. Shows the connected mount's live RA/Dec + tracking/park
 /// state with tracking, park/unpark, and abort-slew controls (each gated on the
@@ -285,12 +288,7 @@ class _MountBody extends ConsumerWidget {
                 child: Text(l10n.deviceHome),
               ),
             OutlinedButton(
-              onPressed: () => _run(
-                context,
-                ref,
-                l10n.actionStopIt,
-                () => ref.read(mountProvider.notifier).abortSlew(),
-              ),
+              onPressed: () => unawaited(ref.read(stopProvider.notifier).mount()),
               child: Text(l10n.deviceStop),
             ),
           ],
@@ -670,7 +668,6 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
         '${context.l10n.errorCouldnt(context.l10n.actionNudgeMount)}: '
         '${failureReason(context.l10n, e)}',
       ),
-      onStopFailed: (_) => _say(context.l10n.estopFailStopMount),
     );
   }
 

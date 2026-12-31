@@ -44,12 +44,6 @@ class SimpleMountHomeSwap extends StatelessWidget {
   );
 }
 
-/// Tells in a message of its own why a stop failed after the question went.
-ValueChanged<String> _stopFailed(BuildContext context) {
-  final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
-  return (why) => notify(why, error: true);
-}
-
 class _Question extends ConsumerWidget {
   const _Question({super.key, required this.asked, required this.titled});
 
@@ -65,7 +59,6 @@ class _Question extends ConsumerWidget {
       notifier,
       l,
       asked,
-      stopFailed: _stopFailed(context),
       onSendHome: notifier.askSendHome,
     );
     void cancel() => asked.planAsked ? notifier.leavePlan() : notifier.cancel();
@@ -236,7 +229,6 @@ class _SimpleMountHomePillState extends ConsumerState<SimpleMountHomePill> {
       notifier,
       l,
       asked,
-      stopFailed: _stopFailed(context),
       onSendHome: notifier.askSendHome,
     );
     final buttons = [

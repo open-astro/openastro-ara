@@ -12,14 +12,12 @@ import 'simple_run_state.dart'
         simpleScheduleAllowedProvider;
 import '../models/polar_align.dart' show PolarAlignLastResult, PolarAlignStates;
 import '../models/autofocus_run.dart' show AutofocusRunStates;
-import '../util/friendly_error.dart';
-import 'app_locale_state.dart';
 import 'guider/guider_state.dart';
 import 'focus/autofocus_live_state.dart';
 import 'polar_align/polar_align_state.dart';
 import 'setup/setup_readiness.dart';
-import 'simple_messages_state.dart';
 import 'simple_mode_state.dart';
+import 'stop_state.dart';
 
 /// The one list of Simple Mode's modes, in the order of the night (#1911):
 /// the menu, search and the keys all follow it.
@@ -380,27 +378,6 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
     // on the mount, so it waits until Preflight is done. The plan starts it.
   }
 
-  /// Stops the polar routine; a stop that fails says why in a pill (the mount
-  /// may still be moving).
-  Future<void> _stepAction(
-    Future<void> Function() op,
-    String Function(AppLocalizations l10n) action,
-  ) async {
-    try {
-      await op();
-    } catch (e) {
-      if (!ref.mounted) return;
-      final l10n = l10nFor(ref.read(appLocaleProvider));
-      ref
-          .read(simpleMessagesProvider.notifier)
-          .show(
-            SimpleMessageKind.error,
-            friendlyError(l10n, e, action: action(l10n)),
-            origin: SimpleStatusOrigin.polar,
-          );
-    }
-  }
-
   // The plan always comes first; the fallback keeps a reordered list safe.
   void start() => _go(_next(null) ?? SimplePreflightStep.plan);
 
@@ -454,8 +431,7 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
   /// screen with the step. The result's Done finds it over: nothing to stop.
   void _endPolar() {
     if (!ref.read(polarAlignLiveProvider).isActive) return;
-    final api = ref.read(polarAlignApiProvider);
-    if (api != null) unawaited(_stepAction(api.stop, (l) => l.polarActionStop));
+    unawaited(ref.read(stopProvider.notifier).polarAlign());
   }
 }
 

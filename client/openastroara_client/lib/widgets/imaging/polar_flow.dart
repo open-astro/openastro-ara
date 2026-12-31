@@ -15,6 +15,7 @@ import '../../state/polar_align/polar_align_routine_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/simple_messages_state.dart' show SimpleStatusOrigin;
 import '../../state/settings/polar_align_settings_state.dart';
+import '../../state/stop_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
@@ -126,9 +127,10 @@ String polarVerdictTotal(AppLocalizations l, PolarAlignCheckResult r) =>
 };
 
 /// Stop while the mount goes Home: the Mount tab's own stop (abort the slew).
+/// The step stays, with its Stop, until one works.
 Future<void> polarStopGoingHome(WidgetRef ref) async {
-  ref.read(mountHomeProvider.notifier).clear();
-  await ref.read(mountProvider.notifier).abortSlew();
+  final home = ref.read(mountHomeProvider.notifier);
+  if (await ref.read(stopProvider.notifier).mount()) home.clear();
 }
 
 /// A run started the chosen way ([PolarAlignStartModes]; null = the
@@ -314,8 +316,7 @@ class PolarReadyControl extends ConsumerWidget {
           OutlinedButton(
             key: const Key('polar-align-home-stop'),
             // Stop never waits on another call: it halts a moving mount.
-            onPressed: () =>
-                run(l10n.polarActionStopMount, (_) => polarStopGoingHome(ref)),
+            onPressed: () => polarStopGoingHome(ref),
             child: Text(l10n.polarStop),
           ),
         ]),

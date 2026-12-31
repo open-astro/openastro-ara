@@ -137,6 +137,18 @@ class PolarAlignActionNotifier extends Notifier<PolarAlignAction> {
     }
   }
 
+  /// [send] is one of [StopNotifier]'s: it goes out whatever else is on its way,
+  /// and says itself when it fails.
+  Future<void> stop(Future<bool> Function() send) async {
+    final alive = ref.keepAlive();
+    _inFlight++;
+    state = (busy: true, error: null);
+    await send();
+    _inFlight--;
+    alive.close();
+    if (ref.mounted) state = (busy: _inFlight > 0, error: state.error);
+  }
+
   /// A refusal a panel finds itself (an exposure out of range).
   void fail(String message) => state = (busy: state.busy, error: message);
 }
