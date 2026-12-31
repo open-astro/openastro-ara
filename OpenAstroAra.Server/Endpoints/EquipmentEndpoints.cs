@@ -134,8 +134,9 @@ public static partial class EquipmentEndpoints {
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
-            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason.
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason. A held mount keeps the title of
+            // a person's GoTo (#2503).
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: (ex as MountHeldException)?.Title);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
@@ -887,7 +888,7 @@ public static partial class EquipmentEndpoints {
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile; dither_ra_only, Ara's own, turns on RA-only dither.");
         // The Checklist's Guiding step (2026-12-18): move to the tuning spot, calibrate, then the Guiding Assistant, run
-        // by the daemon, which applies its results itself (Undo puts the earlier values back). Start needs the person's "Move the mount" (400 without it), 409 while it runs or with no spot.
+        // by the daemon, which applies its results itself (Undo puts the earlier values back). Start needs the person's "Move the mount" (400 without it), 409 while it runs, while something else holds the mount or with no spot.
         guider.MapGet("/tuning", async (GuidingTuneService tune, CancellationToken ct) => Results.Ok(await tune.GetAsync(ct)))
             .Produces<GuidingTuneDto>(StatusCodes.Status200OK)
             .WithName("GetGuidingTune")

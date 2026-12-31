@@ -63,6 +63,9 @@ public static class MountStopReasons {
     /// the same text as before for Polar Align's log).</summary>
     public const string Shutdown = "shutdown";
 
+    /// <summary>The Guiding step aborts its own slew to the tuning spot: it was stopped, or the mount did not arrive (#2503).</summary>
+    public const string GuidingStep = "guiding_step";
+
     /// <summary>A plan starts, and Ara stops the last move of the twilight flats it had started by itself (#1185). Only on
     /// the <c>slew_aborted</c> event: it is not in the stop count.</summary>
     public const string SkyFlats = "sky_flats";
@@ -78,6 +81,7 @@ public static class MountStopReasons {
         PadStop => "the direction pad",
         FaultReaction => "the equipment-fault reaction",
         PoseUnverified => "the safety reaction, the mount's position unverified",
+        GuidingStep => RigOccupancy.GuidingStep,
         _ => "Stop Mount",
     };
 }

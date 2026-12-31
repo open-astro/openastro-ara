@@ -479,9 +479,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     public Task<OperationAcceptedDto> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(request);
-        ThrowUnlessPersonAdmitted(MoveKind.Slew, "slew", forced: request.Force == true, holder);
+        ThrowIfMountHeld(holder);
         return SlewAdmittedAsync(request, idempotencyKey: null, ct);
     }
+
+    public void ThrowIfMountHeld(string holder) => ThrowUnlessPersonAdmitted(MoveKind.Slew, "slew", asker: holder);
 
     /// <summary>#2139, #2140 — a person's park, home or GoTo: Polar Align turning the mount, a routine holding its motion
     /// owner, then anything that holds the mount in Rig Occupancy (record 0025; <paramref name="forced"/> skips only a
@@ -495,7 +497,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             MoveAdmission.ThrowIfPolarAlignMovesTheMount(null, what, this);
         }
         if (MoveAdmission.Binds(MoveAsker.Person, kind, MoveRule.MountHeld)
-                && MoveAdmission.MountHeldRefusal(_occupancyResolver?.Invoke()?.Holders(RigHolding.Mount).Where(h => h != asker) ?? [], forced, kind) is { } held) {
+                && MoveAdmission.MountHeldRefusal(_occupancyResolver?.Invoke()?.Holders(RigHolding.Mount) ?? [], forced, kind, asker) is { } held) {
             throw held;
         }
     }

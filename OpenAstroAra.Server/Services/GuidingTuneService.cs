@@ -36,9 +36,12 @@ public interface IGuidingTuneRig {
     /// <summary>Null when tonight's calibration may be reused; else why not ("none", "rig", "rotator").</summary>
     string? CalibrationTonightStale();
     string RigKey();
-    /// <summary>A person's GoTo (the same path and refusals as the app's Go to), returning once the mount stopped.</summary>
+    /// <summary>#2503 — throws the refusal that <see cref="SlewAsync"/> would get now because a plan or another routine holds
+    /// the mount. Asked before the step starts.</summary>
+    void ThrowIfMountHeld();
+    /// <summary>A person's GoTo (the same path and refusals as the app's Go to), returning once the mount stopped. It aborts
+    /// its own slew when it is cancelled or the mount does not arrive; after a refusal the mount is not touched (#2503).</summary>
     Task SlewAsync(double raHours, double decDeg, CancellationToken ct);
-    Task AbortSlewAsync();
     /// <summary>Item L — the ADR 0022 <c>mount-position-unverified</c> refusal a person's GoTo would get now, or null when
     /// the mount's position may be trusted. Asked before the step starts, so the app can ask "Is the mount at Home?".</summary>
     Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) => Task.FromResult<RefusalException?>(null);
@@ -242,13 +245,16 @@ public sealed partial class GuidingTuneService : IDisposable {
         }
     }
 
-    /// <summary>Item L — <see cref="Start"/>, refused first with the mount-position-unverified refusal (ADR 0022) while the
-    /// mount's position is not trusted: the move to the spot would be refused inside the run, where the app could only
-    /// show a sentence.</summary>
+    /// <summary><see cref="Start"/>, refused first with what would refuse the move to the spot inside the run, where the app
+    /// could only show a sentence: something else holds the mount (#2503), then the mount-position-unverified refusal (item L,
+    /// ADR 0022) while the mount's position is not trusted.</summary>
     public async Task<GuidingTuneDto> StartAsync(GuidingTuneStartRequestDto request, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.MoveConfirmed && await _rig.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified) {
-            throw unverified;
+        if (request.MoveConfirmed) {
+            _rig.ThrowIfMountHeld();
+            if (await _rig.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified) {
+                throw unverified;
+            }
         }
         return Start(request);
     }
@@ -741,10 +747,7 @@ public sealed partial class GuidingTuneService : IDisposable {
         Justification = "Best effort after a Stop or a fault: the step ends either way, and a failed abort is logged.")]
     private async Task UndoQuietlyAsync(string part) {
         try {
-            switch (part) {
-                case Moving:
-                    await _rig.AbortSlewAsync().ConfigureAwait(false);
-                    break;
+            switch (part) { // the move ends its own slew (IGuidingTuneRig.SlewAsync)
                 case Calibrating:
                     await _rig.StopGuidingAsync().ConfigureAwait(false);
                     break;
@@ -916,7 +919,7 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     private readonly Func<int, int, CancellationToken, Task<bool>> _allowGuideSwitch;
 
     /// <summary>How long a GoTo may take before the step gives up on it.</summary>
-    internal static readonly TimeSpan SlewTimeout = TimeSpan.FromMinutes(5);
+    internal TimeSpan SlewTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <param name="allowGuideSwitch">The guide darks' switch rule (binning, exposure ms); null allows every switch.</param>
     public GuidingTuneRig(GuiderService guider, IGuiderLiveService live, ITelescopeService telescope, IProfileStore store,
@@ -940,11 +943,23 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
     public string? CalibrationTonightStale() => _guider.CalibrationTonightStale();
     public string RigKey() => _guider.CurrentRigKey();
 
+    public void ThrowIfMountHeld() => _telescope.ThrowIfMountHeld(RigOccupancy.GuidingStep);
+
     public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
         // The step holds the mount in Rig Occupancy: its own hold must not refuse its own GoTo.
         var stops = _telescope.AbortEpoch;
         await _telescope.SlewWhileHoldingAsync(new SlewRequestDto(raHours, decDeg), RigOccupancy.GuidingStep, ct).ConfigureAwait(false);
-        // The GoTo is accepted at once and sent after guiding stopped: wait for the mount to start, then to stop.
+        try {
+            await WaitForArrivalAsync(stops, ct).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is not MountStoppedException) { // whoever stopped the mount has it now
+            await AbortSlewQuietlyAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>The GoTo is accepted at once and sent after guiding stopped: wait for the mount to start, then to stop.</summary>
+    /// <param name="stops">The stop count from before the GoTo.</param>
+    private async Task WaitForArrivalAsync(long stops, CancellationToken ct) {
         var started = DateTimeOffset.UtcNow;
         var seenSlewing = false;
         while (true) {
@@ -965,7 +980,15 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         }
     }
 
-    public Task AbortSlewAsync() => _telescope.AbortSlewAsync(CancellationToken.None);
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Best effort: a failed abort must not hide why the step ended.")]
+    private async Task AbortSlewQuietlyAsync() {
+        try {
+            await _telescope.AbortSlewAsync(MountStopReasons.GuidingStep, CancellationToken.None).ConfigureAwait(false);
+        } catch (Exception ex) {
+            OpenAstroAra.Core.Utility.Logger.Warning($"Guiding step: the slew to the tuning spot was not aborted: {ex.Message}");
+        }
+    }
 
     public Task<RefusalException?> PositionUnverifiedRefusalAsync(CancellationToken ct) =>
         _telescope.PositionUnverifiedRefusalAsync(ct);

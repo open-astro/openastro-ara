@@ -144,8 +144,11 @@ public interface ITelescopeService : IMountMotionControl {
     Task<OperationAcceptedDto> SlewAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct);
     /// <summary>A person's GoTo that <paramref name="holder"/> (its <see cref="RigOccupancy"/> name) sends while it holds the
     /// mount itself: the Guiding step's move to the tuning spot. Every rule of <see cref="SlewAsync"/> binds it, but its own
-    /// hold of the mount does not refuse it; any other holder does.</summary>
+    /// hold of the mount does not refuse it; any other holder does, and no <c>force</c> gets past one.</summary>
     Task<OperationAcceptedDto> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) => SlewAsync(request, idempotencyKey: null, ct);
+    /// <summary>#2503 — throws the refusal that <see cref="SlewWhileHoldingAsync"/> would get now because something other than
+    /// <paramref name="holder"/> holds the mount: a routine asks before it starts.</summary>
+    void ThrowIfMountHeld(string holder) { }
     /// <summary>The park that never yields to the mount's motion owner: the safety and fault parks call it (they end Polar
     /// Align through its takeover first). #2066 — the user's park is <see cref="ParkUnlessMotionOwnedAsync"/>.</summary>
     Task<OperationAcceptedDto> ParkAsync(ParkRequestDto request, string? idempotencyKey, CancellationToken ct);

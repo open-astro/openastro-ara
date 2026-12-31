@@ -268,7 +268,7 @@ namespace OpenAstroAra.Test {
             public string? CalibrationTonightStale() => "none";
             public string RigKey() => "rig";
             public Task SlewAsync(double raHours, double decDeg, CancellationToken ct) => Task.CompletedTask;
-            public Task AbortSlewAsync() => Task.CompletedTask;
+            public void ThrowIfMountHeld() { }
             public Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct) => Task.FromResult((true, (string?)null));
             public Task PrepareAssistantAsync(CancellationToken ct) => Task.CompletedTask;
             public Task<GuidingAssistantStatusDto> StartAssistantAsync(CancellationToken ct) => throw new NotSupportedException();
