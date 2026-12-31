@@ -178,7 +178,6 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
         if (mounted) setState(() {});
       },
       onRefused: _refuse,
-      onStopFailed: _refuse,
     );
   }
 

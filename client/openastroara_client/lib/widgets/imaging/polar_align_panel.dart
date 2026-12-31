@@ -22,6 +22,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
+import '../../state/stop_state.dart';
 import '../fit_pane.dart';
 import '../help_icon.dart';
 import 'polar_advanced_row.dart';
@@ -330,7 +331,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
 
   Future<void> _start() => _run(context.l10n.polarActionStart, (api) => api.start());
 
-  void _stop() => _run(context.l10n.polarActionStop, (api) => api.stop());
+  void _stop() => ref
+      .read(polarAlignActionProvider.notifier)
+      .stop(ref.read(stopProvider.notifier).polarAlign);
 
   /// Stop, in every running step: secondary, and never waiting on another call.
   Widget _stopButton() => TextButton(

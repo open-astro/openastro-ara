@@ -14,6 +14,7 @@ import 'calibration/calibration_state.dart';
 import 'equipment/flat_panel_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'simple_messages_state.dart';
+import 'stop_state.dart';
 import 'simple_preflight_state.dart';
 import 'simple_run_state.dart';
 import 'equipment/camera_state.dart';
@@ -336,13 +337,10 @@ class SimpleCalibrationNotifier extends Notifier<SimpleCalibrationRun?> {
 
   Future<void> stop() async {
     final run = state;
-    final sequences = ref.read(sequenceApiProvider);
-    if (run == null || sequences == null) return;
-    try {
-      await sequences.stop(run.sequenceId);
-    } catch (e) {
-      _fail(e, (l) => l.calibrationActionStop);
-    }
+    if (run == null) return;
+    await ref
+        .read(stopProvider.notifier)
+        .run(run.sequenceId, what: StopOf.calibration);
   }
 
   void _fail(Object e, String Function(AppLocalizations l) action) {

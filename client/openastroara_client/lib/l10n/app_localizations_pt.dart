@@ -997,9 +997,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceCouldntMoveRotator => 'Couldn\'t move the rotator';
 
   @override
-  String get deviceCouldntStopRotator => 'Couldn\'t stop the rotator';
-
-  @override
   String get deviceStopRotator => 'Stop the rotator';
 
   @override
@@ -1218,9 +1215,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarActionStart => 'start polar alignment';
-
-  @override
-  String get polarActionStop => 'stop polar alignment';
 
   @override
   String get polarActionSave => 'save the polar-align settings';
@@ -4238,9 +4232,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guideActionStart => 'start guiding';
 
   @override
-  String get guideActionStop => 'stop guiding';
-
-  @override
   String get guideTapShutter =>
       'Tap the shutter to start guiding. It calibrates first when needed.';
 
@@ -4298,11 +4289,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String guidingStripGuideFailed(String reason) {
     return 'Guide failed: $reason';
-  }
-
-  @override
-  String guidingStripStopFailed(String reason) {
-    return 'Stop guiding failed: $reason';
   }
 
   @override
@@ -5739,18 +5725,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceChooserFindAction => 'find devices';
 
   @override
-  String get stopMountAction => 'stop the mount';
-
-  @override
-  String get stopMountNoServer =>
-      'Stop Mount was not issued — no server connection.';
-
-  @override
-  String stopMountFailed(String reason) {
-    return '$reason Try Stop Mount again.';
-  }
-
-  @override
   String get stopMountSlewing => 'Mount is slewing';
 
   @override
@@ -6860,9 +6834,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get calibrationActionShoot => 'start the calibration frames';
-
-  @override
-  String get calibrationActionStop => 'stop the calibration frames';
 
   @override
   String get shellModeCalibration => 'Calibration';
@@ -9824,9 +9795,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get polarAlignerHandCaption =>
       'Polar align shows the turns and you make them.';
-
-  @override
-  String get polarAlignerActionStop => 'stop the motors';
 
   @override
   String get polarAlignerActionResume => 'resume the motors';
@@ -15042,6 +15010,40 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get targetPreviewHoldToAim => 'hold, then drag to aim';
+
+  @override
+  String get stopFailedMount => 'The stop failed. The mount may still move.';
+
+  @override
+  String get stopFailedPlan =>
+      'The stop failed. The plan may still run and move the mount.';
+
+  @override
+  String get stopFailedCalibration =>
+      'The stop failed. The calibration frames may still go on.';
+
+  @override
+  String get stopFailedPolarAlign =>
+      'The stop failed. Polar alignment may still move the mount.';
+
+  @override
+  String get stopFailedPolarAligner =>
+      'The stop failed. The Polar Aligner may still move.';
+
+  @override
+  String get stopFailedGuiding =>
+      'The stop failed. Guiding may still move the mount.';
+
+  @override
+  String get stopFailedGuidingStep =>
+      'The stop failed. The Guiding step may still move the mount.';
+
+  @override
+  String get stopFailedRotator =>
+      'The stop failed. The rotator may still turn.';
+
+  @override
+  String get stopNotSent => 'It was not sent: Ara is not connected to a rig.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -16054,9 +16056,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceCouldntMoveRotator => 'Não foi possível mover o rotador';
 
   @override
-  String get deviceCouldntStopRotator => 'Não foi possível parar o rotador';
-
-  @override
   String get deviceStopRotator => 'Parar o rotador';
 
   @override
@@ -16279,9 +16278,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarActionStart => 'iniciar o alinhamento polar';
-
-  @override
-  String get polarActionStop => 'parar o alinhamento polar';
 
   @override
   String get polarActionSave => 'salvar os ajustes do alinhamento polar';
@@ -19322,9 +19318,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get guideActionStart => 'iniciar a guiagem';
 
   @override
-  String get guideActionStop => 'parar a guiagem';
-
-  @override
   String get guideTapShutter =>
       'Toque no obturador para iniciar a guiagem. Ele calibra antes, quando preciso.';
 
@@ -19383,11 +19376,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String guidingStripGuideFailed(String reason) {
     return 'Não foi possível iniciar a guiagem: $reason';
-  }
-
-  @override
-  String guidingStripStopFailed(String reason) {
-    return 'Não foi possível parar a guiagem: $reason';
   }
 
   @override
@@ -20835,18 +20823,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceChooserFindAction => 'buscar dispositivos';
 
   @override
-  String get stopMountAction => 'parar a montagem';
-
-  @override
-  String get stopMountNoServer =>
-      'A parada da montagem não foi enviada — sem conexão com o servidor.';
-
-  @override
-  String stopMountFailed(String reason) {
-    return '$reason Tente Parar montagem de novo.';
-  }
-
-  @override
   String get stopMountSlewing => 'A montagem está se movendo';
 
   @override
@@ -21973,9 +21949,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationActionShoot => 'iniciar os quadros de calibração';
-
-  @override
-  String get calibrationActionStop => 'parar os quadros de calibração';
 
   @override
   String get shellModeCalibration => 'Calibração';
@@ -24968,9 +24941,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignerHandCaption =>
       'O alinhamento polar mostra os giros e você os faz.';
-
-  @override
-  String get polarAlignerActionStop => 'parar os motores';
 
   @override
   String get polarAlignerActionResume => 'retomar os motores';
@@ -30241,4 +30211,40 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get targetPreviewHoldToAim => 'segure e arraste para apontar';
+
+  @override
+  String get stopFailedMount =>
+      'A parada falhou. A montagem ainda pode se mover.';
+
+  @override
+  String get stopFailedPlan =>
+      'A parada falhou. A sessão pode continuar e mover a montagem.';
+
+  @override
+  String get stopFailedCalibration =>
+      'A parada falhou. Os quadros de calibração podem continuar.';
+
+  @override
+  String get stopFailedPolarAlign =>
+      'A parada falhou. O alinhamento polar ainda pode mover a montagem.';
+
+  @override
+  String get stopFailedPolarAligner =>
+      'A parada falhou. O Alinhador polar ainda pode se mover.';
+
+  @override
+  String get stopFailedGuiding =>
+      'A parada falhou. A guiagem ainda pode mover a montagem.';
+
+  @override
+  String get stopFailedGuidingStep =>
+      'A parada falhou. A etapa de Guiagem ainda pode mover a montagem.';
+
+  @override
+  String get stopFailedRotator =>
+      'A parada falhou. O rotador ainda pode girar.';
+
+  @override
+  String get stopNotSent =>
+      'Ela não foi enviada: o Ara não está conectado a um setup.';
 }

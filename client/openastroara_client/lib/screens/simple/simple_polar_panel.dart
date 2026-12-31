@@ -44,6 +44,7 @@ import 'simple_shell.dart'
         simpleRailScale,
         simpleStackText;
 import '../../state/simple_messages_state.dart';
+import '../../state/stop_state.dart';
 import '../../widgets/equipment/mount_home_question.dart';
 
 Duration _exposure(PolarAlignSettings s) =>
@@ -113,9 +114,9 @@ class SimplePolarShutter extends ConsumerWidget {
       onPressed: api == null
           ? null
           : active
-          ? () => run(l10n.polarActionStop, (api) => api.stop())
+          ? () => action.stop(ref.read(stopProvider.notifier).polarAlign)
           : goingHome
-          ? () => run(l10n.polarActionStopMount, (_) => polarStopGoingHome(ref))
+          ? () => polarStopGoingHome(ref)
           // It turns the mount: never under the main camera's frame.
           : startable && !busy && !ref.watch(mainCameraBusyProvider)
           ? () async {
@@ -701,7 +702,9 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
       PhoneLines(gap: AraSpace.s8, children: parts),
     ];
     // Never waits on another call: it halts a routine that moves the mount.
-    void stop() => _run(l10n.polarActionStop, (api) => api.stop());
+    void stop() => ref
+        .read(polarAlignActionProvider.notifier)
+        .stop(ref.read(stopProvider.notifier).polarAlign);
 
     switch (step) {
       case PolarFlowStep.ready:

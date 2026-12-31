@@ -20,6 +20,7 @@ import '../../state/setup/setup_readiness.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../../state/time_sync_state.dart';
 import '../../l10n/l10n.dart';
+import '../../state/stop_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
 import 'run_start_dialog.dart';
@@ -107,7 +108,8 @@ class SequencerToolbar extends ConsumerWidget {
     final canRunOrResume = hasSelection && (!isActive || isPaused);
     final canPause = hasSelection && isRunning;
     // Abort while a run is active, but not when it's already aborting.
-    final canAbort = hasSelection && isActive && !isAborting;
+    // A stop waits for no other command (#2500).
+    final canAbort = connected && selectedId != null && !isDraft && isActive && !isAborting;
     // Skip-current shares Abort's gate: both interrupt an active run. While
     // paused nothing is running to skip, so the daemon treats it as a harmless
     // accepted no-op.
@@ -1232,6 +1234,10 @@ Future<(bool recenter, bool refocus)?> askResume(BuildContext context) =>
 /// Aborting mid-run is destructive (the night's remaining plan dies with it)
 /// — confirm before dispatching, per the S2 design.
 Future<void> _confirmAbort(BuildContext context, WidgetRef ref) async {
+  // Before the question: the tab may be gone when it is answered.
+  final stops = ref.read(stopProvider.notifier);
+  final runState = ref.read(sequenceRunStateProvider.notifier);
+  final id = ref.read(selectedSequenceIdProvider);
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -1253,8 +1259,9 @@ Future<void> _confirmAbort(BuildContext context, WidgetRef ref) async {
       ],
     ),
   );
-  if (confirmed != true || !context.mounted) return;
-  await runSequenceLifecycle(context, ref.read, (api, id) => api.abort(id));
+  if (confirmed != true) return;
+  await stops.run(id, abort: true);
+  await runState.refresh();
 }
 
 /// Asks before the target goes, with Simple Mode's words: every frame left of

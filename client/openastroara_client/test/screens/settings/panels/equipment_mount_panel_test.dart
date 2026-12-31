@@ -19,6 +19,7 @@ import 'package:openastroara/state/equipment/mount_hold_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -801,10 +802,11 @@ void main() {
       await tester.tap(find.byIcon(Icons.stop));
       await tester.pump();
       await tester.pump();
-      expect(
-        find.text('MOUNT STOP FAILED — verify it manually'),
-        findsOneWidget,
-      );
+      // The app's messages show it, over every tab.
+      final messages = ProviderScope.containerOf(
+        tester.element(find.byIcon(Icons.stop)),
+      ).read(simpleMessagesProvider);
+      expect(messages.single.title, 'The stop failed. The mount may still move.');
     });
   });
 

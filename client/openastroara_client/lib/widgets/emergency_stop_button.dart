@@ -19,6 +19,7 @@ import '../state/server_state.dart' show autoPickRig, lastRigProvider, sameRig;
 import '../util/friendly_error.dart';
 import '../state/simple_messages_state.dart';
 import '../state/simple_mode_state.dart' show simpleOnComputerProvider;
+import '../state/stop_state.dart';
 import '../state/ws/client_session_state.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
@@ -450,6 +451,7 @@ Future<void> _send(
       unawaited(container.read(cameraStatusProvider.notifier).refresh());
     }
     final failed = result.failedRungs.isNotEmpty;
+    _tellFailedStops(container.read(stopProvider.notifier), server, result);
     final clear = notify(
       _summarize(l10n, result, failuresFirst: failuresFirst),
       error: failed,
@@ -470,6 +472,29 @@ Future<void> _send(
     );
   } finally {
     inFlight.end(clearFailure);
+  }
+}
+
+/// What Emergency Stop has stopped may no longer move: the message of an earlier
+/// Stop that failed goes (#2500). A device that is not connected is no failed
+/// rung, so the rotator's and the Polar Aligner's messages stay.
+void _tellFailedStops(
+  StopNotifier stops,
+  AraServer rig,
+  EmergencyStopResult result,
+) {
+  final asked = !result.alreadyInProgress;
+  for (final (what, ended) in [
+    (StopOf.mount, result.mountStopped),
+    (StopOf.guiding, result.guidingStopped),
+    for (final run in [StopOf.plan, StopOf.calibration])
+      (run, asked && !result.failedRungs.contains('abort_runs')),
+    (
+      StopOf.polarAlign,
+      asked && !result.failedRungs.contains('stop_polar_align'),
+    ),
+  ]) {
+    if (ended) stops.worked(what, rig: rig);
   }
 }
 

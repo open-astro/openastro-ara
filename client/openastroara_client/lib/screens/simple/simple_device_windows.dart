@@ -66,6 +66,7 @@ import '../../state/settings/imaging_defaults_state.dart';
 import '../../state/settings/loaded_section.dart';
 import '../../state/app_locale_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/stop_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/sky_tonight.dart' show moonPhase;
@@ -1490,17 +1491,6 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
     );
   }
 
-  /// As the pad's Stop: never locked by what else is under way.
-  Future<void> _stopMount(BuildContext context) async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
-    final l10n = context.l10n;
-    try {
-      await ref.read(mountProvider.notifier).abortSlew();
-    } catch (e) {
-      notify(l10n.estopFailStopMount, detail: failureReason(l10n, e), error: true);
-    }
-  }
-
   /// The rate line of [_sideways] is open.
   bool _rateOpen = false;
 
@@ -1671,7 +1661,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                       moving ||
                           homing ||
                           (m.isBusy && !ref.watch(mountPadMovingProvider))
-                      ? () => _stopMount(context)
+                      ? () => unawaited(ref.read(stopProvider.notifier).mount())
                       : null,
                 ),
                 if (_asking case final park?)
@@ -3898,17 +3888,8 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
   }
 
   Future<void> _halt() async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.rotator);
-    final l10n = context.l10n;
-    try {
-      await ref.read(rotatorProvider.notifier).halt();
-      if (mounted) ref.read(rotatorCommandProvider.notifier).stopped();
-    } catch (e) {
-      notify(
-        l10n.deviceCouldntStopRotator,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
+    if (await ref.read(stopProvider.notifier).rotator() && mounted) {
+      ref.read(rotatorCommandProvider.notifier).stopped();
     }
   }
 

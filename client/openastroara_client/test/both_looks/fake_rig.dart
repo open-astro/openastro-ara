@@ -31,6 +31,9 @@ class FakeRig extends HttpOverrides {
   /// Writes it says no to: the status and the reason, by their path.
   final refuse = <String, (int, String)>{};
 
+  /// Writes it takes at once and answers only when this is done, by their path.
+  final slow = <String, Future<void>>{};
+
   /// The next writes it refuses with a 409 and this whole body, by their path:
   /// one body a write, then it takes them again.
   final refuseNext = <String, List<Map<String, Object?>>>{};
@@ -469,6 +472,7 @@ class _Request implements HttpClientRequest {
     if (answer is Uint8List) return _Response(200, answer);
     if (method != 'GET') {
       _rig.told.add(path);
+      if (_rig.slow[path] case final answered?) await answered;
       if (_rig.lost[path] case final taken?) {
         taken();
         throw const SocketException('lost');

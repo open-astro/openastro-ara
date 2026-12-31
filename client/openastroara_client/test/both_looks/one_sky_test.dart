@@ -957,6 +957,36 @@ void main() {
     await closeLook(tester, c);
   });
 
+  for (final look in [Look.simple, Look.full]) {
+    testWidgets("${look.title}: the page's own Stop that failed says so until one works (#2500)", (tester) async {
+      const abort = '/api/v1/equipment/telescope/abort';
+      final rig = FakeRig();
+      final c = await _start(tester, look, rig: rig);
+      final api = c.read(activeServerProvider)!.baseUrl;
+      final words = find.textContaining('The mount may still move');
+      final again = find.text('Send again').hitTestable();
+      await _says(tester, 'mountStop', {
+        'ok': false, 'api': api, 'status': 409, 'answer': {'detail': 'The mount said no.'},
+      });
+      await tester.pump(const Duration(minutes: 10));
+      await settle(tester);
+      expect(words, findsOneWidget);
+      expect(find.textContaining('The mount said no.'), findsOneWidget);
+      await _says(tester, 'mountStop', {'ok': true, 'api': 'http://other.test:5555'});
+      expect(words, findsOneWidget, reason: "another rig's mount");
+      await _says(tester, 'mountStop', {'ok': true, 'api': api});
+      expect(words, findsNothing);
+      // Lost on the way: no status.
+      await _says(tester, 'mountStop', {'ok': false, 'api': api});
+      expect(words, findsOneWidget);
+      expect(rig.told, isNot(contains(abort)));
+      await _press(tester, again);
+      expect(rig.told, contains(abort));
+      expect(words, findsNothing);
+      await closeLook(tester, c);
+    });
+  }
+
   testWidgets('Emergency Stop takes a move that waits in the page away', (tester) async {
     final c = await _start(tester, Look.simple);
     await _told(tester);

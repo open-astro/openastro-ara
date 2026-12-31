@@ -172,14 +172,12 @@ class MountHomeFace {
   MountHomeFace._(this._l, this._asked, this._mount, this._run, this._homing)
     : _reason = _asked.refusal.mountPoseReason;
 
-  /// [read]: a widget's `ref.watch`, or `ref.read`. [stopFailed] tells why a
-  /// stop failed after the question went.
+  /// [read]: a widget's `ref.watch`, or `ref.read`.
   static MountHomeFace of(
     T Function<T>(ProviderListenable<T> provider) read,
     MountHomeAskNotifier notifier,
     AppLocalizations l,
     MountHomeAsked asked, {
-    required ValueChanged<String> stopFailed,
     required VoidCallback onSendHome,
   }) {
     final face = MountHomeFace._(
@@ -196,7 +194,6 @@ class MountHomeFace {
     face._buttons = face._offer(
       notifier,
       photoReady: photoReady,
-      stopFailed: stopFailed,
       onSendHome: onSendHome,
     );
     return face;
@@ -245,19 +242,13 @@ class MountHomeFace {
   List<MountHomeButton> _offer(
     MountHomeAskNotifier ask, {
     required bool photoReady,
-    required ValueChanged<String> stopFailed,
     required VoidCallback onSendHome,
   }) {
     final l = _l;
-    Future<void> stop() async {
-      final failed = await ask.stop();
-      if (failed != null) stopFailed(_failureText(l, failed));
-    }
-
     final stopIt = MountHomeButton(
       'home-ask-stop',
       l.padStopMount,
-      stop,
+      ask.stop,
       main: true,
       stop: true,
     );
@@ -612,22 +603,11 @@ class _MountHomeQuestionState extends ConsumerState<MountHomeQuestion> {
     final asked = _last = now?.id == id ? now : _last;
     if (asked == null) return const SizedBox.shrink();
     final notifier = ref.read(mountHomeAskProvider.notifier);
-    final notify = userNotifier(context);
-    final messenger = ScaffoldMessenger.of(context);
     final face = MountHomeFace.of(
       ref.watch,
       notifier,
       l,
       asked,
-      stopFailed: (why) {
-        // Before what a closed question says, not after it: the mount moves.
-        messenger.clearSnackBars();
-        notify(
-          why,
-          error: true,
-          snackBarDuration: const Duration(seconds: 10),
-        );
-      },
       onSendHome: () async {
         if (await mayMoveGear(context, GearMove.homeMount) && context.mounted) {
           await notifier.sendHome();

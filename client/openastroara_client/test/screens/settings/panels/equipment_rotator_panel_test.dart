@@ -19,7 +19,9 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/equipment/device_command_state.dart';
 import 'package:openastroara/state/equipment/rotator_command_state.dart';
 import 'package:openastroara/state/equipment/rotator_state.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 
 import '../../../support/refused_answer.dart';
@@ -104,6 +106,7 @@ Future<_FakeRotatorApi> _pump(WidgetTester tester, RotatorStatus? status,
       savedServerServiceProvider.overrideWithValue(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
       rotatorApiFactoryProvider.overrideWithValue((_) => api),
+      if (locale != null) appLocaleProvider.overrideWithBuild((_, _) => locale),
       sequenceRunStateProvider.overrideWith(() => _Run(planRunning)),
       sequenceApiProvider.overrideWithValue(null),
     ],
@@ -333,7 +336,14 @@ void main() {
       expect(sent(api, command), isTrue, reason: api.calls.toString());
       api.answer!.completeError(refusedAnswer('rotator-not-connected'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Nenhum rotador está conectado. Conecte-o'), findsOneWidget, reason: command);
+      const why = 'Nenhum rotador está conectado. Conecte-o';
+      if (command == 'halt') {
+        // The app's messages show it, over every tab.
+        final m = ProviderScope.containerOf(tester.element(find.byType(Scaffold))).read(simpleMessagesProvider).single;
+        expect((m.title, m.detail), ('A parada falhou. O rotador ainda pode girar.', '$why e tente de novo.'));
+      } else {
+        expect(find.textContaining(why), findsOneWidget, reason: command);
+      }
     }
   });
 

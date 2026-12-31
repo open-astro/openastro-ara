@@ -1,6 +1,6 @@
-import 'dart:math' as math;
-
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -20,6 +20,7 @@ import '../../state/settings/phd2_settings_state.dart';
 import '../../l10n/l10n.dart';
 import '../../screens/stats/guide_stats_screen.dart' show openGuideStats;
 import '../../services/guider_api.dart' show GuideStartFailed;
+import '../../state/stop_state.dart';
 import '../../util/friendly_error.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/guide_graph_stats.dart';
@@ -1023,19 +1024,16 @@ class _GuideButton extends ConsumerStatefulWidget {
 class _GuideButtonState extends ConsumerState<_GuideButton> {
   bool _busy = false;
 
-  Future<void> _run(bool guiding) async {
+  Future<void> _start() async {
     setState(() => _busy = true);
-    final notifier = ref.read(guiderStatusProvider.notifier);
     try {
-      await (guiding ? notifier.stopGuiding() : notifier.startGuiding());
+      await ref.read(guiderStatusProvider.notifier).startGuiding();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
           content: Text(e is GuideStartFailed
               ? friendlyError(context.l10n, e)
-              : guiding
-                  ? context.l10n.guidingStripStopFailed(failureReason(context.l10n, e))
-                  : context.l10n.guidingStripGuideFailed(failureReason(context.l10n, e)))));
+              : context.l10n.guidingStripGuideFailed(failureReason(context.l10n, e)))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1056,7 +1054,11 @@ class _GuideButtonState extends ConsumerState<_GuideButton> {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: Theme.of(context).textTheme.bodySmall,
       ),
-      onPressed: _busy || waits ? null : () => _run(guiding),
+      onPressed: guiding
+          ? () => unawaited(ref.read(stopProvider.notifier).guiding())
+          : _busy || waits
+          ? null
+          : _start,
       icon: Icon(guiding ? Icons.stop : Icons.play_arrow, size: 16),
       label: Text(guiding ? context.l10n.guideStop : context.l10n.guidingStripGuide),
     );

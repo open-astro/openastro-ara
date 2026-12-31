@@ -2501,8 +2501,9 @@ void main() {
       response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {'detail': 'The run is between targets.'}),
     );
     await c.read(simpleRunProvider.notifier).stop();
-    expect(c.read(simpleMessagesProvider).map((m) => (m.kind, m.title)),
-        [(SimpleMessageKind.error, 'The run is between targets.')]);
+    expect(c.read(simpleMessagesProvider).map((m) => (m.kind, m.title, m.detail)), [
+      (SimpleMessageKind.error, 'The stop failed. The plan may still run and move the mount.', 'The run is between targets.'),
+    ]);
   });
 
   testWidgets("a scheduled start the rig refuses says so in a pill too (Preflight's last Done has no sheet open)",

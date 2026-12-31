@@ -382,7 +382,7 @@ void main() {
     await tester.pump();
     expect(r.calls, ['halt']);
     final pill = c.read(simpleMessagesProvider).single;
-    expect((pill.kind, pill.title), (SimpleMessageKind.error, "Couldn't stop the rotator"));
+    expect((pill.kind, pill.title), (SimpleMessageKind.error, 'The stop failed. The rotator may still turn.'));
   });
 
   testWidgets('Sync anyway syncs the angle asked, not one turned to meanwhile', (tester) async {

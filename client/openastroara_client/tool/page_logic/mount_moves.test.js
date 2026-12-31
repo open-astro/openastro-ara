@@ -12,7 +12,7 @@ const M31 = 10.685 / 15, M42 = 83.822 / 15;
 
 // The full UI with M 31 picked, on a rig whose answers wait for [let_] to let
 // them through: `let_('sequences')`. [run]: the state of the run in progress.
-async function open({ run, slew = 202, problem = {}, waits = ['sequences', 'unpark', 'home'], app } = {}) {
+async function open({ run, slew = 202, stop = {}, problem = {}, waits = ['sequences', 'unpark', 'home'], app } = {}) {
   const sent = [], held = [];
   const p = await openPage({ api: A, optics: JSON.stringify(OPTICS), noAnswer: '{what}: no answer' }, {
     app,
@@ -21,7 +21,7 @@ async function open({ run, slew = 202, problem = {}, waits = ['sequences', 'unpa
       if (method === 'POST') sent.push(`${url.slice(0, A.length)} ${what}` + (body ? ` ${body.right_ascension_hours.toFixed(3)} ${body.force}` : ''));
       const a = what === 'sequences' ? { items: run ? [{ current_run_state: run }] : [] }
         : what === 'telescope' ? { runtime: { state: 'tracking' } }
-        : what === 'slew' ? { status: slew, ...problem } : what === 'optics' || what === 'site' ? undefined : {};
+        : what === 'slew' ? { status: slew, ...problem } : what === 'abort' ? (typeof stop === 'function' ? stop() : stop) : what === 'optics' || what === 'site' ? undefined : {};
       if (!waits.includes(what)) return a;
       return new Promise((r) => held.push({ what, go: () => r(a) }));
     },
@@ -458,7 +458,7 @@ test("Stop is free at once for another rig, and the last rig's answer says nothi
   const p = await open({ waits: ['abort'] });
   const stop = p.el('i-stop');
   await p.click('i-stop');
-  assert.deepEqual([stop.textContent, stop.disabled], ['Stopping…', true]);
+  assert.deepEqual([stop.textContent, stop.disabled], ['Stopping…', false]);
   await p.cmd({ type: 'api', url: B });
   assert.deepEqual([stop.textContent, stop.disabled], ['Stop', false]);
   await p.click('i-stop');
@@ -471,6 +471,53 @@ test("Stop is free at once for another rig, and the last rig's answer says nothi
   await p.pass(2500);
   assert.deepEqual([stop.textContent, stop.disabled], ['Stop', false]);
   assert.deepEqual(p.sent, [`${A} abort`, `${B} abort`]);
+});
+
+// #2500: the button has room for a word, for 2 s. The app keeps a failure on
+// screen, so it has to hear of each one.
+test('a Stop goes out also while one is on its way, and the app hears how each went', async () => {
+  const p = await open({ waits: ['abort'] });
+  await p.click('i-stop');
+  await p.click('i-stop');
+  assert.deepEqual(p.sent, [`${A} abort`, `${A} abort`]);
+  await p.let_('abort');
+  await p.let_('abort');
+  assert.deepEqual(p.said('mountStop').map((m) => [m.ok, m.api]), [[true, A], [true, A]]);
+});
+
+for (const [how, stop, status, why] of [
+  ['the rig refuses', { status: 409, detail: 'The mount said no.' }, 409, 'The mount said no.'],
+  ['gets lost', () => Promise.reject(new Error('lost')), undefined, undefined],
+]) {
+  test(`a Stop that ${how} reads "Stop failed", and the app hears why`, async () => {
+    const p = await open({ stop });
+    await p.click('i-stop');
+    assert.equal(p.el('i-stop').textContent, 'Stop failed');
+    const [m, ...more] = p.said('mountStop');
+    assert.deepEqual([m.ok, m.api, m.status, m.answer && m.answer.detail], [false, A, status, why]);
+    assert.deepEqual(more, []);
+  });
+}
+
+test('a Stop with no answer for 8 s has failed, and one that worked after all says so late', async () => {
+  const p = await open({ waits: ['abort'] });
+  await p.click('i-stop');
+  await p.pass(7900);
+  assert.deepEqual(p.said('mountStop'), []);
+  await p.pass(200);
+  assert.deepEqual(p.said('mountStop').map((m) => m.ok), [false]);
+  await p.let_('abort');
+  assert.deepEqual(p.said('mountStop').map((m) => m.ok), [false, true]);
+});
+
+test('a late answer to a Stop is no word about a newer one', async () => {
+  const p = await open({ waits: ['abort'] });
+  await p.click('i-stop');
+  await p.pass(8100);
+  await p.click('i-stop');
+  await p.pass(8100);
+  await p.let_('abort');
+  assert.deepEqual(p.said('mountStop').map((m) => m.ok), [false, false]);
 });
 
 test('everything the page says carries its number', async () => {

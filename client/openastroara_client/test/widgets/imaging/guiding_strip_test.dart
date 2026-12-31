@@ -33,6 +33,8 @@ import 'package:openastroara/state/guider/guide_graph_settings.dart';
 import 'package:openastroara/state/guider/guide_step_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
+import 'package:openastroara/state/app_locale_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
 import 'package:openastroara/widgets/imaging/guiding_strip.dart';
 import 'package:openastroara/widgets/imaging/guiding_tune_dialog.dart';
@@ -240,6 +242,7 @@ Future<ProviderContainer> _pump(WidgetTester tester,
     savedServerServiceProvider.overrideWithValue(
         _FakeSavedServerService(withServer ? const [_server] : const [])),
     rigCameraTakingFramesProvider.overrideWithValue(false),
+    if (locale != null) appLocaleProvider.overrideWithBuild((_, _) => locale),
     guiderApiFactoryProvider.overrideWithValue((_) => api),
     // The strip's guide-step buffer listens to the WS stream; a real stream
     // would try to dial the fake server.
@@ -332,9 +335,9 @@ void main() {
   testWidgets("the strip's Guide and Stop guiding, and their failures, are in the app's language", (tester) async {
     const locale = Locale('pt', 'BR');
     final l = lookupAppLocalizations(locale);
-    for (final (state, label, failed) in [
-      (GuiderRuntimeState.stopped, 'Guiar', l.guidingStripGuideFailed),
-      (GuiderRuntimeState.guiding, 'Parar guiagem', l.guidingStripStopFailed),
+    for (final (state, label) in [
+      (GuiderRuntimeState.stopped, 'Guiar'),
+      (GuiderRuntimeState.guiding, 'Parar guiagem'),
     ]) {
       final refused = StateError('no');
       final container = await _pump(
@@ -352,7 +355,13 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, label));
       await tester.pump();
       await tester.pump();
-      expect(find.text(failed(failureReason(l, refused))), findsOneWidget);
+      if (state == GuiderRuntimeState.stopped) {
+        expect(find.text(l.guidingStripGuideFailed(failureReason(l, refused))), findsOneWidget);
+      } else {
+        // The app's messages show it, over every tab, in the app's language.
+        final m = container.read(simpleMessagesProvider).single;
+        expect((m.title, m.detail), (l.stopFailedGuiding, failureReason(l, refused)));
+      }
       await _teardownPanel(tester, container);
     }
   });

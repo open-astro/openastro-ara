@@ -510,7 +510,12 @@ void main() {
         rig.lost[_abort] = c.read(mountHomeAskProvider.notifier).cancel;
         await _tap(tester, _button('Stop the mount'));
         expect(find.byKey(const Key('home-ask')), findsNothing);
-        expect(_failed.hitTestable(), findsOneWidget);
+        expect(
+          find
+              .textContaining('The stop failed. The mount may still move.')
+              .hitTestable(),
+          findsOneWidget,
+        );
         await closeLook(tester, c);
       },
     );

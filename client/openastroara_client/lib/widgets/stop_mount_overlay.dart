@@ -13,10 +13,10 @@ import '../state/plate_solve/plate_solve_api_state.dart';
 import '../state/sequencer/sequence_editor_state.dart'
     show resumeWithEdits, sequenceEditorProvider;
 import '../state/sequencer/sequence_list_state.dart';
-import '../state/simple_messages_state.dart';
 import '../state/ws/ws_providers.dart';
 import '../util/friendly_error.dart';
 import '../l10n/l10n.dart';
+import '../state/stop_state.dart';
 import '../theme/ara_colors.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
@@ -291,32 +291,10 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   Future<void> _stopMount() async {
     if (_stopRequested || !_slewing) return;
     setState(() => _stopRequested = true);
-    // abortSlew bypasses the per-device re-entrancy guard (#837 r3, the
-    // moveAxis pattern) so a panic tap can never be silently dropped while
-    // another mount command is in flight; false = no server, throw = the
-    // request failed in transit.
-    var ok = false;
-    Object? failure;
-    try {
-      ok = await ref.read(mountProvider.notifier).abortSlew();
-    } catch (e) {
-      failure = e;
-    }
-    if (!mounted) return;
-    if (!ok) {
-      setState(() => _stopRequested = false);
-      // A pill in Simple Mode, which has no popups (the Space key reaches here).
-      final l10n = context.l10n;
-      final why = failure == null
-          ? null
-          : friendlyError(l10n, failure, action: l10n.stopMountAction);
-      userNotifier(context)(
-        why == null
-            ? l10n.stopMountNoServer
-            : l10n.stopMountFailed(why.endsWith('.') ? why : '$why.'),
-        error: true,
-      );
-    }
+    // It goes out also while another mount command is in flight (#837 r3), and
+    // says itself when it fails.
+    final ok = await ref.read(stopProvider.notifier).mount();
+    if (!ok && mounted) setState(() => _stopRequested = false);
     // On success the daemon's slew_aborted event closes the overlay and
     // opens the post-stop modal — no optimistic hide, the event is truth.
   }
@@ -340,8 +318,13 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
   Future<void> _runSequenceAction(_StopModalAction action) async {
     final api = ref.read(sequenceApiProvider);
     final editor = ref.read(sequenceEditorProvider.notifier);
+    final stops = ref.read(stopProvider.notifier);
     final ids = List<String>.of(_pausedRunIds);
     final messenger = ScaffoldMessenger.of(context);
+    if (action == _StopModalAction.endSession && ids.isNotEmpty) {
+      await stops.runs(ids);
+      return;
+    }
     if (api == null || ids.isEmpty) {
       messenger.showSnackBar(
         SnackBar(content: Text(context.l10n.stopMountNoPausedRun)),
@@ -367,7 +350,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
             await api.skipTarget(id);
             await resumeWithEdits(editor, api, id, recenter: false, refocus: false);
           case _StopModalAction.endSession:
-            await api.stop(id);
+            break; // sent above, all at once
         }
       }
     } catch (e) {
