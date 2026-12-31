@@ -85,22 +85,16 @@ void main() {
       expect(b.telegramChatId, 'ch');
     });
 
-    test('all 7 triggers can be disabled individually', () {
+    test('the 4 triggers that send can be disabled individually', () {
       final n = container.read(notificationsSettingsProvider.notifier);
-      n.setOnSequenceComplete(false);
       n.setOnSequencePaused(false);
       n.setOnCriticalDiagnostic(false);
       n.setOnSafetyEvent(false);
-      n.setOnAutofocusFailed(false);
-      n.setOnPlateSolveFailed(false);
       n.setOnDiskSpaceLow(false);
       final s = container.read(notificationsSettingsProvider).value!;
-      expect(s.onSequenceComplete, isFalse);
       expect(s.onSequencePaused, isFalse);
       expect(s.onCriticalDiagnostic, isFalse);
       expect(s.onSafetyEvent, isFalse);
-      expect(s.onAutofocusFailed, isFalse);
-      expect(s.onPlateSolveFailed, isFalse);
       expect(s.onDiskSpaceLow, isFalse);
     });
 

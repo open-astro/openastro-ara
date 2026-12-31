@@ -603,13 +603,10 @@ const Map<String, Help> helpRegistry = {
     title: 'On guider lost',
     body:
         'Action when OpenAstro Guider reports lost lock — typically caused by clouds rolling in, a star drifting off the guide chip, or a calibration glitch.\n\n'
-        '* **Pause + retry**: pause exposure, restart guider, retry until `Guider retry timeout` expires. Recommended for clear-but-occasional-cloud nights.\n'
+        '* **Pause + retry**: pause the plan. After a lost star, the plan goes on when the guider has the star again. After a lost connection, Ara tries to connect again until `Guider retry timeout` is over. Recommended for clear-but-occasional-cloud nights.\n'
         '* **Skip target**: skip this target immediately and move on.\n'
         '* **Abort sequence**: stop the whole session.',
-    relatedSettings: [
-      'safety.policies.guider_retry_timeout',
-      'safety.policies.skip_target_if_recovery_fails',
-    ],
+    relatedSettings: ['safety.policies.guider_retry_timeout'],
   ),
   'safety.policies.on_disk_space_critical': Help(
     key: 'safety.policies.on_disk_space_critical',
@@ -842,10 +839,9 @@ const Map<String, Help> helpRegistry = {
     key: 'session.notifications.on_critical_diagnostic',
     title: 'Critical diagnostic events',
     body:
-        '"Critical" is the most serious level — events that indicate something is actively wrong inside Ara and may require intervention.'
-        'Examples: sensor cooler runaway, mount tracking deviation > 30″, guider RMS suddenly tripled, autofocus position drifted past the backlash budget.\n\n'
-        'Distinct from "Safety event" — safety events are environmental conditions (weather, altitude limits, guider loss) that already trigger automated park/pause actions.'
-        'Critical diagnostics surface in-app problems that don\'t themselves trigger safety actions.',
+        'Sends a message when something is wrong with a device or with Ara itself, also when it is only a warning. '
+        'Examples: the guider is lost, the camera or the mount loses its connection, the camera does not cool, the mount stops tracking. A critical fault in a plan is sent too.\n\n'
+        'Unsafe weather and the limits of the mount are sent under "Safety event".',
     relatedSettings: [
       'session.notifications.on_safety_event',
       'diagnostics.mode',
@@ -855,11 +851,11 @@ const Map<String, Help> helpRegistry = {
     key: 'session.notifications.on_safety_event',
     title: 'Safety event',
     body:
-        'Fires when the safety monitor reports a condition that triggers a safety action. Three classes of events qualify:\n\n'
-        '* **Unsafe weather** — rain, clouds, high wind, humidity past dew point\n'
-        '* **Altitude limit** — target is below the minimum-altitude policy\n'
-        '* **Guider lost** — guider stops reporting valid frames\n\n'
-        'These events trigger pause/park/abort actions configured per the safety policies. This toggle controls only whether you also get a notification when one fires; the underlying action runs regardless.',
+        'Sends a message when Ara acts to keep the rig safe, or cannot:\n\n'
+        '* **Unsafe weather**: the safety monitor or a weather limit says that the sky is not safe\n'
+        '* **The mount**: it reaches its clearance limit or the meridian, or a meridian flip needs you\n'
+        '* **A stop**: an emergency stop, the end of the night, or a shutdown while nobody is there\n\n'
+        'This switch controls only the message. What Ara does is set by the safety policies and does not change.',
     relatedSettings: [
       'session.notifications.on_critical_diagnostic',
       'safety.policies.on_unsafe',

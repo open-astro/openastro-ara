@@ -72,6 +72,31 @@ void main() {
     );
   });
 
+  test('help ties the guider retry time to a lost connection, not to a lost star', () {
+    final help = helpRegistry['safety.policies.on_guider_lost']!;
+    expect(help.body, contains('goes on when the guider has the star again'));
+    expect(help.body, isNot(contains('retry until')));
+    expect(
+      help.relatedSettings,
+      isNot(contains('safety.policies.skip_target_if_recovery_fails')),
+    );
+  });
+
+  test('help and search put a lost guider under Critical diagnostic, not Safety event', () {
+    const safety = 'session.notifications.on_safety_event';
+    const critical = 'session.notifications.on_critical_diagnostic';
+    for (final text in [helpRegistry[safety]!.body, _description(safety)]) {
+      expect(text.toLowerCase(), contains('unsafe'));
+      expect(text.toLowerCase(), isNot(contains('altitude')));
+      expect(text.toLowerCase(), isNot(contains('guider')));
+    }
+    for (final text in [helpRegistry[critical]!.body, _description(critical)]) {
+      expect(text.toLowerCase(), contains('guider'));
+      expect(text.toLowerCase(), isNot(contains('mount drift')));
+      expect(text, isNot(contains('tracking deviation')));
+    }
+  });
+
   test('help and search say that every device connects by itself by default', () {
     const key = 'eq.auto_connect_on_boot';
     expect(helpRegistry[key]!.body, contains('On by default for every device'));

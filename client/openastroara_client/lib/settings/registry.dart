@@ -2077,7 +2077,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.notifications.on_critical_diagnostic',
     tier: SettingTier.advanced,
     label: 'Trigger on critical diagnostic',
-    description: 'Notify on critical-severity diagnostic events (sensor temp out of range, mount drift, etc).',
+    description: 'Notify when something is wrong with a device or with Ara, for example a lost guider or a camera that does not cool.',
     keywords: [
       'diagnostic',
       'critical',
@@ -2095,7 +2095,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.notifications.on_safety_event',
     tier: SettingTier.advanced,
     label: 'Trigger on safety event',
-    description: 'Notify when the safety monitor reports unsafe weather, an altitude limit, or guider loss.',
+    description: 'Notify when Ara acts to keep the rig safe: unsafe weather, a mount limit, an emergency stop.',
     keywords: ['safety', 'weather', 'unsafe', 'park', 'alarm', 'trigger'],
     path: ['Settings', 'Your night', 'Notifications'],
     type: SettingType.bool(),

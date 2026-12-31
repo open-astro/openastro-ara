@@ -1178,7 +1178,7 @@
   },
   "deviceAfFilter": "AF filter",
   "@deviceAfFilter": {
-    "description": "Focuser window row: the filter autofocus runs through, one chip per filter in the wheel"
+    "description": "Focuser window row: the reference filter for focus offsets, one chip per filter in the wheel"
   },
   "deviceAfFilterHint": "Ara measures focus offsets against this filter. Autofocus does not switch to it.",
   "@deviceAfFilterHint": {
@@ -8665,7 +8665,7 @@
   "@focusOffsetsDiscard": {
     "description": "Simple Focus panel, Offsets results: throws the results away, the saved offsets stay"
   },
-  "focusOffsetsSaved": "Offsets saved. Autofocus after a filter change can now be turned off.",
+  "focusOffsetsSaved": "Offsets saved. Ara uses them while \"Move the focuser by each filter's offset\" is on.",
   "@focusOffsetsSaved": {
     "description": "Simple Focus panel, Offsets: the hint after Save"
   },
@@ -15038,7 +15038,7 @@
   },
   "deviceAutofocusFilter": "Autofocus filter",
   "@deviceAutofocusFilter": {
-    "description": "Focuser panel on a sideways phone: the filter that autofocus runs with"
+    "description": "Focuser panel on a sideways phone: the reference filter for focus offsets"
   },
   "previewShots": "Shots",
   "@previewShots": {

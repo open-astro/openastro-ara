@@ -70,8 +70,6 @@ class FilenamesSettings {
 }
 
 class FilenamesSettingsNotifier extends SectionNotifier<FilenamesSettings> {
-  void setDateSeparator(DateSeparator d) =>
-      edit((c) => c.copyWith(dateSeparator: d));
   void setCompressDarksAndBias(bool v) =>
       edit((c) => c.copyWith(compressDarksAndBias: v));
   void setHeaderIdentity(bool v) => edit((c) => c.copyWith(headerIdentity: v));

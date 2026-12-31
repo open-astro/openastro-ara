@@ -1614,7 +1614,7 @@ abstract class AppLocalizations {
   /// **'Keep focus sharp: {preset}'**
   String autofocusTriggerSetBy(String preset);
 
-  /// Focuser window row: the filter autofocus runs through, one chip per filter in the wheel
+  /// Focuser window row: the reference filter for focus offsets, one chip per filter in the wheel
   ///
   /// In en, this message translates to:
   /// **'AF filter'**
@@ -12171,7 +12171,7 @@ abstract class AppLocalizations {
   /// Simple Focus panel, Offsets: the hint after Save
   ///
   /// In en, this message translates to:
-  /// **'Offsets saved. Autofocus after a filter change can now be turned off.'**
+  /// **'Offsets saved. Ara uses them while \"Move the focuser by each filter\'s offset\" is on.'**
   String get focusOffsetsSaved;
 
   /// Simple Filter wheel window: the filter in place's saved focus offset, signed (e.g. Offset +42 steps)
@@ -22769,7 +22769,7 @@ abstract class AppLocalizations {
   /// **'Follow mount'**
   String get deviceFollowMount;
 
-  /// Focuser panel on a sideways phone: the filter that autofocus runs with
+  /// Focuser panel on a sideways phone: the reference filter for focus offsets
   ///
   /// In en, this message translates to:
   /// **'Autofocus filter'**

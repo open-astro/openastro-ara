@@ -7297,7 +7297,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get focusOffsetsSaved =>
-      'Offsets saved. Autofocus after a filter change can now be turned off.';
+      'Offsets saved. Ara uses them while \"Move the focuser by each filter\'s offset\" is on.';
 
   @override
   String deviceFocusOffset(String offset) {

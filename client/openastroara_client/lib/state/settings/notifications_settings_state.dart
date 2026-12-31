@@ -100,17 +100,11 @@ class NotificationsSettingsNotifier
       edit((c) => c.copyWith(telegramChatId: s.trim()));
   void setTelegramBotToken(String s) =>
       edit((c) => c.copyWith(telegramBotToken: s.trim()));
-  void setOnSequenceComplete(bool v) =>
-      edit((c) => c.copyWith(onSequenceComplete: v));
   void setOnSequencePaused(bool v) =>
       edit((c) => c.copyWith(onSequencePaused: v));
   void setOnCriticalDiagnostic(bool v) =>
       edit((c) => c.copyWith(onCriticalDiagnostic: v));
   void setOnSafetyEvent(bool v) => edit((c) => c.copyWith(onSafetyEvent: v));
-  void setOnAutofocusFailed(bool v) =>
-      edit((c) => c.copyWith(onAutofocusFailed: v));
-  void setOnPlateSolveFailed(bool v) =>
-      edit((c) => c.copyWith(onPlateSolveFailed: v));
   void setOnDiskSpaceLow(bool v) => edit((c) => c.copyWith(onDiskSpaceLow: v));
 
   @override

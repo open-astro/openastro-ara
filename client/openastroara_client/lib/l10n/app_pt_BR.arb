@@ -2012,7 +2012,7 @@
   "focusOffsetsDriftNotChecked": "Deriva não verificada: a segunda execução da referência não mediu.",
   "focusOffsetsSave": "Salvar offsets",
   "focusOffsetsDiscard": "Descartar",
-  "focusOffsetsSaved": "Offsets salvos. O foco automático após a troca de filtro já pode ser desligado.",
+  "focusOffsetsSaved": "Offsets salvos. O Ara os usa enquanto \"Mover o focalizador pelo offset de cada filtro\" estiver ligado.",
   "deviceFocusOffset": "Offset de {offset} passos",
   "searchFocusOffsetsWords": "offsets de foco offsets de filtro calibrar focus offsets filter offsets",
   "calibrationLightGroup": "Luz",
