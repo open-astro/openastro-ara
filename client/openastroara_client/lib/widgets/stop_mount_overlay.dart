@@ -20,6 +20,7 @@ import '../l10n/l10n.dart';
 import '../theme/ara_colors.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
+import 'sky_atlas/over_sky.dart';
 
 /// Whether [event] is a stop that a running plan pauses for. Not when Ara ended
 /// the last move of its own sky flats for a plan that starts (#1185): nobody
@@ -236,7 +237,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
             child: SafeArea(
               bottom: false,
               minimum: const EdgeInsets.only(top: 64),
-              child: Center(child: _slewBanner(context)),
+              child: Center(child: OverSky(child: _slewBanner(context))),
             ),
           ),
         ],

@@ -1,0 +1,3 @@
+### Fixed (Linux)
+- **The sky no longer covers Stop Mount, questions or messages on Linux** (#2464): in Standard Mode, the sky on the Planning tab now makes room for the Stop Mount button, for a message and for the question "Is it at Home?" with its Yes button, and takes the room back a second after they are gone. It also makes room for a message that Emergency Stop failed, and for Tonight's Sky and Rotate camera beside it. While the "Connect to your rig" card shows, the sky hides. In Simple Mode, the sky makes room for the question "Is it at Home?" too.
+- **The sky comes back after a window that Ara closes by itself on Linux** (#2464): in both looks it could stay hidden until you opened and closed another window.
