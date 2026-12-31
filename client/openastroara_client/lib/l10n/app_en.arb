@@ -683,7 +683,11 @@
   "@domePanelSlewing": {
     "description": "Full UI Dome panel: the moving line while the dome turns on its own (not following the mount)"
   },
-  "domePanelAutoConnectHint": "Off by default — dome connect actuates shutter",
+  "guiderPanelAutoConnectHint": "On by default. Ara connects to the guider when it starts.",
+  "@guiderPanelAutoConnectHint": {
+    "description": "Standard, the guider page: under equipmentAutoConnect"
+  },
+  "domePanelAutoConnectHint": "On by default, for a dome that was connected before. Ara only connects: it sends no shutter command.",
   "@domePanelAutoConnectHint": {
     "description": "Standard, the dome page: under equipmentAutoConnect"
   },
@@ -12484,6 +12488,28 @@
   "@safetyClearanceLimitHint": {"description": "Settings: the hint under the clearance limit switch (#1589)"},
   "safetyClearanceMaxAltitudeLabel": "Highest safe altitude (°)",
   "@safetyClearanceMaxAltitudeLabel": {"description": "Settings: the clearance limit's altitude in degrees, above 0 and under 90 (#1589)"},
+  "settingNotActedOn": "Ara does not act on this yet. {instead}",
+  "@settingNotActedOn": {"description": "Settings, under a row or a choice that cannot be changed because the rig only stores it (#2466). {instead} is one of the settingInstead sentences", "placeholders": {"instead": {"type": "String"}}},
+  "settingInsteadSkipTarget": "To skip a target when the guider is lost, choose \"Skip target\" under \"On guider lost\".",
+  "@settingInsteadSkipTarget": {"description": "Settings > Unattended running > When to stop, Skip target if recovery fails: after settingNotActedOn. The quoted names are English on the page"},
+  "settingInsteadNoMessage": "This switch sends no message.",
+  "@settingInsteadNoMessage": {"description": "Settings > Your night > Notifications, Sequence complete, Autofocus failed and Plate solve failed: after settingNotActedOn"},
+  "settingInsteadFocusMethod": "Ara picks the curve itself.",
+  "@settingInsteadFocusMethod": {"description": "Settings > Imaging > Autofocus, Method: after settingNotActedOn"},
+  "settingInsteadDateSeparator": "The file name template decides where the date goes.",
+  "@settingInsteadDateSeparator": {"description": "Settings > Your night > Files & headers, Date separator: after settingNotActedOn"},
+  "settingInsteadCritical": "What Ara does when the guider is lost or the drive is nearly full is set in \"When to stop\".",
+  "@settingInsteadCritical": {"description": "Settings > Unattended running > When something breaks, criticalPause and criticalAbort: after settingNotActedOn. When to stop is English in the list of pages"},
+  "settingsWhenSomethingBreaks": "When something breaks",
+  "@settingsWhenSomethingBreaks": {"description": "Settings > Unattended running: the page with the choice of what Ara does on a critical fault"},
+  "criticalNotifyOnly": "Notify only (default)",
+  "@criticalNotifyOnly": {"description": "Settings > Unattended running > When something breaks: first choice"},
+  "criticalNotifyOnlyHint": "Ara tells you what went wrong. It does not pause or stop a plan because of this choice.",
+  "@criticalNotifyOnlyHint": {"description": "Under criticalNotifyOnly"},
+  "criticalPause": "Pause on critical",
+  "@criticalPause": {"description": "Settings > Unattended running > When something breaks: second choice"},
+  "criticalAbort": "Abort on critical",
+  "@criticalAbort": {"description": "Settings > Unattended running > When something breaks: third choice"},
   "safetyPlanEndHeader": "At the end of a plan",
   "@safetyPlanEndHeader": {"description": "Settings > Unattended running > When to stop: the heading over the switch Park the mount at the end (runStartPark), #2456"},
   "safetyUseSideOfPierLabel": "Use telescope side of pier",

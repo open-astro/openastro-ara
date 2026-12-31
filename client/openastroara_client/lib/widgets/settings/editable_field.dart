@@ -168,6 +168,46 @@ class EditableNumberRow extends StatelessWidget {
   }
 }
 
+/// The label of a dropdown or switch row, with the info button beside it and
+/// the hint under it. For a screen reader both belong to the control.
+class _RowLabel extends StatelessWidget {
+  final String label;
+  final String? hint;
+  final String? helpKey;
+  const _RowLabel(this.label, {this.hint, this.helpKey});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: ExcludeSemantics(
+                child: Text(
+                  label,
+                  style: text.bodyMedium
+                      ?.copyWith(color: AraColors.textSecondary),
+                ),
+              ),
+            ),
+            if (helpKey != null) HelpIcon(helpKey: helpKey!),
+          ],
+        ),
+        if (hint != null)
+          ExcludeSemantics(
+            child: Text(
+              hint!,
+              style: text.labelSmall?.copyWith(color: AraColors.textTertiary),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// Shared enum-dropdown row for settings panels. Lifted from
 /// safety_policies_panel's local `_DropdownRow<T>` so panels with enum
 /// pickers share the layout.
@@ -175,7 +215,10 @@ class SettingsDropdownRow<T> extends StatelessWidget {
   final String label;
   final T value;
   final Map<T, String> items;
-  final ValueChanged<T?> onChanged;
+
+  /// Null disables the list, as for [SettingsSwitchRow.onChanged].
+  final ValueChanged<T?>? onChanged;
+  final String? hint;
   final String? helpKey;
   const SettingsDropdownRow({
     super.key,
@@ -183,6 +226,7 @@ class SettingsDropdownRow<T> extends StatelessWidget {
     required this.value,
     required this.items,
     required this.onChanged,
+    this.hint,
     this.helpKey,
   });
 
@@ -191,22 +235,11 @@ class SettingsDropdownRow<T> extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: SettingsLabelledField(
-        label: Row(
-          children: [
-            Flexible(
-              child: ExcludeSemantics(
-                child: Text(
-                  label,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: AraColors.textSecondary),
-                ),
-              ),
-            ),
-            if (helpKey != null) HelpIcon(helpKey: helpKey!),
-          ],
-        ),
+        label: _RowLabel(label, hint: hint, helpKey: helpKey),
         field: Semantics(
           label: label,
+          hint: hint,
+          enabled: onChanged != null,
           child: DropdownButtonFormField<T>(
             initialValue: value,
             isDense: true,
@@ -233,7 +266,8 @@ class SettingsSwitchRow extends StatelessWidget {
   final String label;
   final bool value;
 
-  /// Null disables the switch (a section that is not loaded yet).
+  /// Null disables the switch: a section that is not loaded yet, or a setting
+  /// that the rig only stores, whose [hint] is `settingNotActedOn` (#2466).
   final ValueChanged<bool>? onChanged;
   final String? hint;
   final String? helpKey;
@@ -252,34 +286,7 @@ class SettingsSwitchRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: SettingsLabelledField(
         beside: true,
-        label: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Flexible(
-                  // The switch carries the label as its name (below).
-                  child: ExcludeSemantics(
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: AraColors.textSecondary),
-                    ),
-                  ),
-                ),
-                if (helpKey != null) HelpIcon(helpKey: helpKey!),
-              ],
-            ),
-            if (hint != null)
-              ExcludeSemantics(
-                child: Text(
-                  hint!,
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: AraColors.textTertiary),
-                ),
-              ),
-          ],
-        ),
+        label: _RowLabel(label, hint: hint, helpKey: helpKey),
         field: Semantics(
           label: label,
           hint: hint,

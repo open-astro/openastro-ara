@@ -16,11 +16,11 @@ import 'package:openastroara/state/settings/settings_search.dart';
 /// Still English: how many entries start with each of these. A number only goes
 /// down. Translate the entries, lower the number, and drop the line at 0.
 const _stillEnglish = {
-  'safety.policies.': 24,
+  'safety.policies.': 23,
   'session.storage.': 13,
-  'session.filenames.': 13,
+  'session.filenames.': 12,
   'session.calibration.': 12,
-  'session.notifications.': 10,
+  'session.notifications.': 8,
   'img.platesolve.': 10,
   'imaging.defaults.': 8,
   'img.unguided.': 8,
@@ -32,7 +32,6 @@ const _stillEnglish = {
   'eq.mount.': 2,
   'eq.rotator.': 3,
   'eq.switch.': 2,
-  'diagnostics.mode': 1,
   'app.night_mode': 1,
 };
 
@@ -414,12 +413,12 @@ const _englishOnItsPage = <String, List<String>>{
   ],
   'lib/screens/settings/panels/imaging_autofocus_panel.dart': [
     'Automatic step size',
-    'HFR (V-curve)',
-    'Brightest-star HFR',
-    'FWHM (Gaussian fit)',
     'Refractor',
     'Newtonian',
     'Other / unknown',
+  ],
+  'lib/screens/settings/panels/session_notifications_panel.dart': [
+    'Critical diagnostic', 'Sequence paused', //
   ],
   'lib/screens/settings/panels/imaging_defaults_panel.dart': [
     'Recalibrate from recent frames',
@@ -439,6 +438,9 @@ const _englishElsewhere = {
 
 /// The files that show what a help text names, beside the ones with its button.
 const _otherPages = <String, List<String>>{
+  'diagnostics.mode': [
+    'lib/screens/settings/panels/diagnostics_mode_panel.dart',
+  ],
   'eq.auto_connect_on_boot': [
     'lib/screens/settings/panels/equipment_filter_wheel_panel.dart',
   ],

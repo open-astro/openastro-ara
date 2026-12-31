@@ -60,6 +60,7 @@ class SettingsPanelInfo {
 }
 
 String _updates(AppLocalizations l10n) => l10n.softwareTitle;
+String _whenSomethingBreaks(AppLocalizations l10n) => l10n.settingsWhenSomethingBreaks;
 
 class SettingsGroup {
   final String id;
@@ -211,7 +212,7 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
   ),
   // "Policies" and "Diagnostics mode" were our words for these. What the user
   // is actually deciding is when Ara should stop on its own while they sleep,
-  // and how much it should write down when something goes wrong.
+  // and what it should do when something breaks.
   SettingsGroup(
     id: 'safety',
     label: 'Unattended running',
@@ -223,7 +224,7 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
       ),
       SettingsPanelInfo(
         id: 'safety.diagnostics',
-        label: 'Extra logging',
+        words: _whenSomethingBreaks,
         groupId: 'safety',
       ),
     ],

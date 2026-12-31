@@ -462,8 +462,11 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         ),
         SettingsSwitchRow(
           label: 'Skip target if recovery fails',
+          hint: context.l10n.settingNotActedOn(
+            context.l10n.settingInsteadSkipTarget,
+          ),
           value: s.skipTargetIfRecoveryFails,
-          onChanged: n.setSkipTargetIfRecoveryFails,
+          onChanged: null,
         ),
         const SettingsSectionHeader('When the drive is nearly full'),
         SettingsDropdownRow<DiskSpaceCriticalAction>(

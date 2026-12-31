@@ -418,7 +418,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
         ),
         AutoConnectRow(
           EquipmentDeviceType.guider,
-          hint: 'Off by default — guider connect starts the OpenAstro Guider client',
+          hint: context.l10n.guiderPanelAutoConnectHint,
         ),
         const SettingsSectionHeader('Dithering'),
         SettingsSwitchRow(

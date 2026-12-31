@@ -298,15 +298,15 @@ const features = <Feature>[
     full: Way(['tip:Settings', 'Logs & bug report'], shows: 'Restart now…'),
   ),
   Feature(
-    'Extra logging',
+    'When something breaks',
     simple: Way([
       'tip:Settings',
       '#simple-all-settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
     full: Way([
       'tip:Settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
     covers: ['safety.diagnostics', 'DiagnosticsModePanel'],
   ),

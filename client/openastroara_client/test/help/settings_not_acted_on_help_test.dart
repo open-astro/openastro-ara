@@ -1,0 +1,92 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/help/registry.dart';
+import 'package:openastroara/l10n/help_pt_br.dart';
+import 'package:openastroara/settings/registry.dart';
+import 'package:openastroara/state/settings/settings_search.dart';
+
+// #2466: what help and search say of a setting is what the rig does with it.
+
+String _description(String id) =>
+    settingsRegistry.singleWhere((s) => s.id == id).description;
+
+void main() {
+  test('search says that Ara does not act on a setting it only stores', () {
+    for (final id in [
+      'diagnostics.mode',
+      'safety.policies.skip_target_if_recovery_fails',
+      'session.notifications.on_sequence_complete',
+      'session.notifications.on_autofocus_failed',
+      'session.notifications.on_plate_solve_failed',
+      'img.autofocus.method',
+      'session.filenames.date_separator',
+    ]) {
+      expect(_description(id), contains('Ara does not act on'), reason: id);
+    }
+  });
+
+  test('help says that Ara does not act on a setting it only stores', () {
+    for (final key in [
+      'diagnostics.mode',
+      'session.notifications.on_plate_solve_failed',
+      'img.autofocus.method',
+      'session.filenames.date_separator',
+    ]) {
+      expect(helpRegistry[key]!.body, contains('Ara does not act on'), reason: key);
+      expect(
+        helpPtBr[key]!.body,
+        contains('O Ara ainda não faz nada com'),
+        reason: key,
+      );
+    }
+  });
+
+  test('the Pushover app token comes from an application, not from the user key', () {
+    const id = 'session.notifications.pushover_token';
+    final body = helpRegistry[id]!.body;
+    expect(body, contains('create an application'));
+    expect(body, isNot(contains('copy the User Key')));
+    expect(helpPtBr[id]!.body, contains('crie um aplicativo'));
+    expect(_description(id), contains('application'));
+    expect(_description(id), isNot(contains('user key for')));
+  });
+
+  test('no help or search text ties the guider retry time to plate solving', () {
+    for (final key in [
+      'safety.policies.guider_retry_timeout',
+      'session.notifications.on_plate_solve_failed',
+      'eq.guider.settle_timeout_sec',
+    ]) {
+      final help = helpRegistry[key]!;
+      expect(help.body, isNot(contains('plate-solve-failed')), reason: key);
+      expect(help.body, isNot(contains('guider-retry-timeout')), reason: key);
+    }
+    expect(
+      _description('safety.policies.guider_retry_timeout'),
+      isNot(contains('plate-solve')),
+    );
+    expect(
+      _description('session.notifications.on_plate_solve_failed'),
+      isNot(contains('guider')),
+    );
+  });
+
+  test('help and search say that every device connects by itself by default', () {
+    const key = 'eq.auto_connect_on_boot';
+    expect(helpRegistry[key]!.body, contains('On by default for every device'));
+    expect(helpRegistry[key]!.body, isNot(contains('Manual-connect')));
+    expect(helpPtBr[key]!.body, contains('Ligado por padrão em todos'));
+    for (final s in settingsRegistry.where((s) => s.id.endsWith('.auto_connect'))) {
+      expect(s.description.toLowerCase(), isNot(contains('defaults off')), reason: s.id);
+      expect(s.description, isNot(contains('tracking comes on')), reason: s.id);
+    }
+  });
+
+  test('search finds When something breaks by critical, pause and abort', () {
+    final index = buildSearchIndex();
+    for (final query in ['critical', 'pause', 'abort']) {
+      final page = searchSettings(index, query)
+          .where((e) => e.panelId == 'safety.diagnostics' && e.settingId == null);
+      expect(page.map((e) => e.label), ['When something breaks'], reason: query);
+    }
+  });
+}

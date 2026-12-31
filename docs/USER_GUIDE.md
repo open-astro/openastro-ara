@@ -124,7 +124,10 @@ the connection to AlpacaBridge, your equipment, guiding, and a review that saves
 The top bar shows a button per device (Camera, Mount, Guider, Focuser, Filter Wheel, Rotator, …),
 with a status dot that blinks green while the device is working. Tap one to open its Settings page,
 where you connect/disconnect it and use its controls. Everything speaks **ASCOM Alpaca**;
-devices are discovered on the LAN, and the daemon remembers your choices for auto-connect on boot.
+devices are discovered on the LAN. **Auto-connect on boot** is on by default for every device: when Ara
+starts on the rig it connects each device that was connected before, and the guider at the address in
+your profile. It only connects. For a dome it sends no shutter command. Turn it off on the page of a
+device that you want to connect by hand.
 
 A device that does not answer yet when the rig's computer starts has a blue ring and reads **Waiting
 for the mount** (or whatever it is): a mount often joins the rig's Wi-Fi a minute or two late. Ara
@@ -1008,7 +1011,8 @@ Ara assumes you're asleep while it works:
   Emergency Stop. It goes by itself when the trouble is over. Close puts it away until the trouble
   comes back.
 - **Notifications** escalate in severity during astronomical darkness so the alarm-worthy ones
-  reach you; the §35 alarm loops on Critical until acknowledged.
+  reach you; the §35 alarm loops on Critical until acknowledged. For Pushover, Ara needs two values: the API
+  token of an application that you create on pushover.net, and the user key from your account page there.
 
 ### Shutting down at the end of the night
 
@@ -1122,7 +1126,20 @@ in Standard it is a line under the top bar. On the start screens it is a line at
 
 The **health pill** at the top of the **Live** tab aggregates open diagnostics (green/amber/red) and
 survives reconnects — tap it for the panel with each issue, what the daemon did about it, and the
-recommended action. In Simple Mode the same panel is in the bell's list. Diagnostics mode (notify-only vs auto-correct) is a profile setting.
+recommended action. In Simple Mode the same panel is in the bell's list. Ara tells you about a critical fault. What it does when the
+guider is lost or the drive is nearly full is set in **Settings → Unattended running → When to stop**.
+
+**Settings that Ara does not act on yet.** They stay in their place, cannot be changed and say so. Your profile
+keeps what it holds.
+
+- **Pause on critical** and **Abort on critical** (Unattended running → When something breaks). If your profile
+  has one of them, you can go back to **Notify only**.
+- **Skip target if recovery fails** (Unattended running → When to stop). To skip a target when the guider is
+  lost, choose **Skip target** under **On guider lost**.
+- **Sequence complete**, **Autofocus failed** and **Plate solve failed** (Your night → Notifications): these
+  switches send no message.
+- **Method** (Imaging → Autofocus): Ara picks the curve itself.
+- **Date separator** (Your night → Files & headers): the file name template decides where the date goes.
 
 To report a bug, open Settings → **Logs & bug report** (Settings → Rig → **Logs & bug report** in Simple Mode).
 **Prepare & download** makes a ZIP file with the logs and your profile. Your private details stay out unless you choose

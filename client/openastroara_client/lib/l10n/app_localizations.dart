@@ -1002,10 +1002,16 @@ abstract class AppLocalizations {
   /// **'Slewing…'**
   String get domePanelSlewing;
 
+  /// Standard, the guider page: under equipmentAutoConnect
+  ///
+  /// In en, this message translates to:
+  /// **'On by default. Ara connects to the guider when it starts.'**
+  String get guiderPanelAutoConnectHint;
+
   /// Standard, the dome page: under equipmentAutoConnect
   ///
   /// In en, this message translates to:
-  /// **'Off by default — dome connect actuates shutter'**
+  /// **'On by default, for a dome that was connected before. Ara only connects: it sends no shutter command.'**
   String get domePanelAutoConnectHint;
 
   /// Standard, the dome page: button
@@ -17156,6 +17162,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Highest safe altitude (°)'**
   String get safetyClearanceMaxAltitudeLabel;
+
+  /// Settings, under a row or a choice that cannot be changed because the rig only stores it (#2466). {instead} is one of the settingInstead sentences
+  ///
+  /// In en, this message translates to:
+  /// **'Ara does not act on this yet. {instead}'**
+  String settingNotActedOn(String instead);
+
+  /// Settings > Unattended running > When to stop, Skip target if recovery fails: after settingNotActedOn. The quoted names are English on the page
+  ///
+  /// In en, this message translates to:
+  /// **'To skip a target when the guider is lost, choose \"Skip target\" under \"On guider lost\".'**
+  String get settingInsteadSkipTarget;
+
+  /// Settings > Your night > Notifications, Sequence complete, Autofocus failed and Plate solve failed: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'This switch sends no message.'**
+  String get settingInsteadNoMessage;
+
+  /// Settings > Imaging > Autofocus, Method: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'Ara picks the curve itself.'**
+  String get settingInsteadFocusMethod;
+
+  /// Settings > Your night > Files & headers, Date separator: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'The file name template decides where the date goes.'**
+  String get settingInsteadDateSeparator;
+
+  /// Settings > Unattended running > When something breaks, criticalPause and criticalAbort: after settingNotActedOn. When to stop is English in the list of pages
+  ///
+  /// In en, this message translates to:
+  /// **'What Ara does when the guider is lost or the drive is nearly full is set in \"When to stop\".'**
+  String get settingInsteadCritical;
+
+  /// Settings > Unattended running: the page with the choice of what Ara does on a critical fault
+  ///
+  /// In en, this message translates to:
+  /// **'When something breaks'**
+  String get settingsWhenSomethingBreaks;
+
+  /// Settings > Unattended running > When something breaks: first choice
+  ///
+  /// In en, this message translates to:
+  /// **'Notify only (default)'**
+  String get criticalNotifyOnly;
+
+  /// Under criticalNotifyOnly
+  ///
+  /// In en, this message translates to:
+  /// **'Ara tells you what went wrong. It does not pause or stop a plan because of this choice.'**
+  String get criticalNotifyOnlyHint;
+
+  /// Settings > Unattended running > When something breaks: second choice
+  ///
+  /// In en, this message translates to:
+  /// **'Pause on critical'**
+  String get criticalPause;
+
+  /// Settings > Unattended running > When something breaks: third choice
+  ///
+  /// In en, this message translates to:
+  /// **'Abort on critical'**
+  String get criticalAbort;
 
   /// Settings > Unattended running > When to stop: the heading over the switch Park the mount at the end (runStartPark), #2456
   ///

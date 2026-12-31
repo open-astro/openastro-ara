@@ -525,8 +525,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get domePanelSlewing => 'Slewing…';
 
   @override
+  String get guiderPanelAutoConnectHint =>
+      'On by default. Ara connects to the guider when it starts.';
+
+  @override
   String get domePanelAutoConnectHint =>
-      'Off by default — dome connect actuates shutter';
+      'On by default, for a dome that was connected before. Ara only connects: it sends no shutter command.';
 
   @override
   String get domePanelOpenShutter => 'Open shutter';
@@ -10582,6 +10586,45 @@ class AppLocalizationsPt extends AppLocalizations {
   String get safetyClearanceMaxAltitudeLabel => 'Highest safe altitude (°)';
 
   @override
+  String settingNotActedOn(String instead) {
+    return 'Ara does not act on this yet. $instead';
+  }
+
+  @override
+  String get settingInsteadSkipTarget =>
+      'To skip a target when the guider is lost, choose \"Skip target\" under \"On guider lost\".';
+
+  @override
+  String get settingInsteadNoMessage => 'This switch sends no message.';
+
+  @override
+  String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
+
+  @override
+  String get settingInsteadDateSeparator =>
+      'The file name template decides where the date goes.';
+
+  @override
+  String get settingInsteadCritical =>
+      'What Ara does when the guider is lost or the drive is nearly full is set in \"When to stop\".';
+
+  @override
+  String get settingsWhenSomethingBreaks => 'When something breaks';
+
+  @override
+  String get criticalNotifyOnly => 'Notify only (default)';
+
+  @override
+  String get criticalNotifyOnlyHint =>
+      'Ara tells you what went wrong. It does not pause or stop a plan because of this choice.';
+
+  @override
+  String get criticalPause => 'Pause on critical';
+
+  @override
+  String get criticalAbort => 'Abort on critical';
+
+  @override
   String get safetyPlanEndHeader => 'At the end of a plan';
 
   @override
@@ -15690,8 +15733,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get domePanelSlewing => 'Girando…';
 
   @override
+  String get guiderPanelAutoConnectHint =>
+      'Ligado por padrão. O Ara se conecta ao guia quando inicia.';
+
+  @override
   String get domePanelAutoConnectHint =>
-      'Desligado por padrão — conectar a cúpula move a janela';
+      'Ligado por padrão, para uma cúpula que já foi conectada antes. O Ara só conecta: ele não manda nenhum comando para a janela.';
 
   @override
   String get domePanelOpenShutter => 'Abrir a janela';
@@ -25849,6 +25896,46 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get safetyClearanceMaxAltitudeLabel => 'Altitude máxima segura (°)';
+
+  @override
+  String settingNotActedOn(String instead) {
+    return 'O Ara ainda não faz nada com isto. $instead';
+  }
+
+  @override
+  String get settingInsteadSkipTarget =>
+      'Para pular um alvo quando o guia se perde, escolha \"Skip target\" em \"On guider lost\".';
+
+  @override
+  String get settingInsteadNoMessage =>
+      'Esta opção não envia nenhuma mensagem.';
+
+  @override
+  String get settingInsteadFocusMethod => 'O Ara escolhe a curva sozinho.';
+
+  @override
+  String get settingInsteadDateSeparator =>
+      'O modelo do nome do arquivo decide onde a data fica.';
+
+  @override
+  String get settingInsteadCritical =>
+      'O que o Ara faz quando o guia se perde ou o disco está quase cheio é definido em \"When to stop\".';
+
+  @override
+  String get settingsWhenSomethingBreaks => 'Quando algo quebra';
+
+  @override
+  String get criticalNotifyOnly => 'Só avisar (padrão)';
+
+  @override
+  String get criticalNotifyOnlyHint =>
+      'O Ara diz a você o que deu errado. Ele não pausa nem para um plano por causa desta escolha.';
+
+  @override
+  String get criticalPause => 'Pausar em falha crítica';
+
+  @override
+  String get criticalAbort => 'Abortar em falha crítica';
 
   @override
   String get safetyPlanEndHeader => 'No fim de um plano';

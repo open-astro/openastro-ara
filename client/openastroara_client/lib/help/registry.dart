@@ -629,22 +629,18 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.guider_retry_timeout',
     title: 'Guider retry timeout',
     body:
-        'How long to keep retrying guider re-acquisition before giving up. When the timeout expires, the plate-solve-failed notification fires and the `Skip target if recovery fails` policy decides next.\n\n'
-        '60s is a good default — long enough to ride out a passing cloud but short enough to skip a target if guiding is genuinely broken.',
-    relatedSettings: [
-      'safety.policies.on_guider_lost',
-      'session.notifications.on_plate_solve_failed',
-    ],
+        'How long Ara tries to connect to the guider again after the connection to it is lost. When the time is over, Ara stops trying and tells you: connect the guider yourself, then resume a plan that waits.\n\n'
+        '60 s is a good default. A lost guide star does not use this time.',
+    relatedSettings: ['safety.policies.on_guider_lost'],
   ),
   'diagnostics.mode': Help(
     key: 'diagnostics.mode',
     title: 'Diagnostics mode',
     body:
-        'Controls how Ara responds to critical-severity diagnostic events (sensor temp out of range, mount drift > 30″, guider RMS triple, autofocus position lost, etc).\n\n'
-        '* **Notify only** (default): events surface in the Diagnostic Panel + as notifications, but sequence execution is never auto-paused by diagnostics alone.\n'
-        '* **Pause on critical**: critical-severity events auto-pause the running sequence and ring the alarm. You decide whether to resume.\n'
-        '* **Abort on critical**: critical-severity events trigger Abort + Park instead of pause. Use only for unattended observatory automation where you trust the safety policies to recover safely.\n\n'
-        'Lower-severity diagnostic events (warnings, infos) never trigger automated action regardless of this setting.',
+        'What Ara does on a critical fault, for example when the drive is full or the guider does not come back.\n\n'
+        '* **Notify only** (default): Ara tells you what went wrong. It does not pause or stop a plan because of this choice.\n'
+        '* **Pause on critical** and **Abort on critical**: Ara does not act on these two yet, so you cannot choose them. A profile that has one of them keeps it until you choose Notify only.\n\n'
+        'What Ara does when the guider is lost or the drive is nearly full is set in Settings → Unattended running → When to stop.',
     relatedSettings: ['session.notifications.on_critical_diagnostic'],
   ),
   // §37.9 Imaging Defaults — help only on the non-obvious controls (per
@@ -823,10 +819,14 @@ const Map<String, Help> helpRegistry = {
     title: 'Pushover token',
     body:
         'Pushover is a paid (one-time \$5) push-notification service that delivers messages to your phone or desktop. '
-        'To use: sign up at pushover.net, then copy the User Key from your dashboard into this field.\n\n'
+        'It needs two values. For this one, log in at pushover.net, create an application there (any name, for example Ara) and paste its API token here. '
+        'Your user key, from the first page after you log in, goes in the field below.\n\n'
         'Leave empty to disable Pushover delivery entirely. The sound alert works independently.',
     learnMoreUrl: 'https://pushover.net/',
-    relatedSettings: ['session.notifications.telegram_bot_token'],
+    relatedSettings: [
+      'session.notifications.pushover_user_key',
+      'session.notifications.telegram_bot_token',
+    ],
   ),
   'session.notifications.telegram_bot_token': Help(
     key: 'session.notifications.telegram_bot_token',
@@ -869,11 +869,11 @@ const Map<String, Help> helpRegistry = {
     key: 'session.notifications.on_plate_solve_failed',
     title: 'Plate solve failed (×N)',
     body:
-        'Fires after N consecutive plate-solve failures — single-try failures are common (clouds, blooming, framing issue) and not worth alerting on. '
-        'The retry count N is set by the guider-retry-timeout in Safety Policies; the default is 3 tries before giving up.',
+        'Ara does not act on this yet: this switch sends no message. '
+        'A plate solve that fails still shows in the app, and it can reach your phone through "Critical diagnostic" or "Sequence paused".',
     relatedSettings: [
-      'session.notifications.on_plate_solve_failed',
-      'safety.policies.guider_retry_timeout',
+      'session.notifications.on_critical_diagnostic',
+      'session.notifications.on_sequence_paused',
     ],
   ),
   'session.notifications.on_disk_space_low': Help(
@@ -998,10 +998,7 @@ const Map<String, Help> helpRegistry = {
     key: 'session.filenames.date_separator',
     title: 'Date separator',
     body:
-        'Determines how `\$\$DATETIME\$\$` and `\$\$DATEMINUS12\$\$` tokens render in output paths.\n\n'
-        '* **`/` forward slash**: dates like `2026-05-29` become actual subdirectories. Cleanest organization, plays well with file managers.\n'
-        '* **`_` underscore**: dates stay inline (`2026-05-29_M31_L_60s.fits`). Flat output; good if you sort + organize externally later.\n'
-        '* **`-` dash**: same as underscore, but uses `-` between date components. Maximally Windows-safe (no characters reserved by NTFS).',
+        'Ara does not act on this yet. The file name template decides where the date goes. A date always reads like `2026-05-29`, and each `/` in the template starts a folder.',
     relatedSettings: ['session.storage.filename_template'],
   ),
   'session.filenames.observer': Help(
@@ -1118,20 +1115,17 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.auto_connect_on_boot',
     title: 'Auto-connect on boot',
     body:
-        'Whether to automatically open the Alpaca connection to this device when Ara starts. A device that does not answer yet, such as a mount that joins the Wi-Fi late, is tried again until it does.\n\n'
-        '**Defaults split by side-effect risk:**\n\n'
-        '*Connect-by-default* (minor or no actuation):\n'
-        '* Camera — USB link power-up only\n'
-        '* Mount — sidereal tracking comes on\n'
+        'Whether Ara connects to this device by itself when it starts. On by default for every device. Ara only tries a device that was connected before; for the guider it uses the address in the profile. A device that does not answer yet, such as a mount that joins the Wi-Fi late, is tried again until it does.\n\n'
+        '**What happens on connect:**\n\n'
+        '* Camera — only the connection opens\n'
+        '* Mount — Ara moves nothing and does not turn tracking on\n'
         '* Focuser, rotator — position read on connect, no movement\n'
         '* Filter wheel — the first time the wheel connects after Ara starts up on the rig (auto or manual) Ara itself parks it on slot 0, conventionally L, unless a filter change is requested first or "Park on slot 0 on first connect" is off; a later reconnect leaves the wheel where it is. Drivers may also reposition on connect (driver-dependent).\n'
         '* Flat panel (CoverCalibrator) — does not change cover position\n'
-        '* Safety monitor — recommended on for unattended observatories\n\n'
-        '*Manual-connect by default* (driver may actuate hardware on connect):\n'
-        '* Guider — starts the OpenAstro Guider client process\n'
-        '* Dome — some drivers move shutter or rotate to home on connect\n'
-        '* Weather station — keeps the polling loop quiet until you opt in\n\n'
-        'Override per device based on your hardware\'s behaviour.',
+        '* Guider — Ara connects to the guider program\n'
+        '* Dome — Ara sends no shutter command\n'
+        '* Weather station, safety monitor — Ara starts to read them\n\n'
+        'Turn it off for a device that you want to connect by hand.',
   ),
 
   // #1075 — the first-connect home as a profile policy.
@@ -1260,9 +1254,7 @@ const Map<String, Help> helpRegistry = {
     key: 'img.autofocus.method',
     title: 'Autofocus method',
     body:
-        '* **HFR V-curve** (recommended): samples N positions across the focuser range, computes Half-Flux Radius at each, fits a V-shaped parabola, and picks the position at the V\'s minimum. Robust for CMOS + small refractors.\n'
-        '* **Brightest-star HFR**: same algorithm but uses only the single brightest star in the frame (vs the median across all detected stars). Faster on sparse fields but noise-sensitive.\n'
-        '* **FWHM (Gaussian fit)**: fits a 2D Gaussian to star profiles. More accurate at the focus point but slower; benefits from longer exposures.',
+        'Ara does not act on this yet. It measures the size of the stars (HFR) at several focuser positions, fits a parabola and, when that does not fit well, a hyperbola. It uses the better curve and moves to its lowest point.',
     relatedSettings: ['img.autofocus.steps', 'img.autofocus.step_size'],
   ),
   'img.autofocus.telescope_type': Help(
@@ -1440,12 +1432,9 @@ const Map<String, Help> helpRegistry = {
     key: 'eq.guider.settle_timeout_sec',
     title: 'Settle timeout',
     body:
-        'How long to wait for the settle. If the guider has not settled by then, Ara waits once more while it guides; still unsettled, the next exposure starts and is marked "started unsettled". The plate-solve-failed notification (and guider-lost retry budget) take over from here if guide quality stays bad.\n\n'
+        'How long to wait for the settle. If the guider has not settled by then, Ara waits once more while it guides; still unsettled, the next exposure starts and is marked "started unsettled".\n\n'
         '60s is the default. Bump to 120-180s on slow mounts; drop to 30s if you\'d rather skip frames than burn time on a stuck guider.',
-    relatedSettings: [
-      'eq.guider.settle_arcsec',
-      'safety.policies.guider_retry_timeout',
-    ],
+    relatedSettings: ['eq.guider.settle_arcsec'],
   ),
   // §63.5 guider-engine config — pushed to the guider daemon on connect.
   'eq.guider.guide_focal_length': Help(

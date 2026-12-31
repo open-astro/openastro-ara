@@ -195,15 +195,14 @@ class _ImagingAutofocusPanelState extends ConsumerState<ImagingAutofocusPanel>
             'img.autofocus.method': SettingsDropdownRow<AutofocusMethod>(
               label: 'Method',
               helpKey: 'img.autofocus.method',
+              hint: l10n.settingNotActedOn(l10n.settingInsteadFocusMethod),
               value: s.method,
               items: const {
                 AutofocusMethod.hfrVCurve: 'HFR (V-curve)',
                 AutofocusMethod.brightestStarHfr: 'Brightest-star HFR',
                 AutofocusMethod.fwhm: 'FWHM (Gaussian fit)',
               },
-              onChanged: (v) {
-                if (v != null) n.setMethod(v);
-              },
+              onChanged: null,
             ),
             'img.autofocus.telescope_type': SettingsDropdownRow<TelescopeType>(
               label: 'Telescope type',
