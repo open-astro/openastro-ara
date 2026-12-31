@@ -16,6 +16,7 @@ import 'package:openastroara/state/equipment/safety_monitor_state.dart';
 import 'package:openastroara/state/equipment/weather_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import '../../support/settings_values.dart';
 
@@ -95,6 +96,7 @@ Future<void> _pump(
   await tester.pumpWidget(const SizedBox());
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       safetyMonitorProvider.overrideWith(() => _Monitor(wire)),
       deviceDriverProvider.overrideWith(
         (ref, type) async => type == 'safetymonitor' ? driver : null,

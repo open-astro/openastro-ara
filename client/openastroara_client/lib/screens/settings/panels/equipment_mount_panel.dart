@@ -48,11 +48,12 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
     final status = ref.watch(mountProvider);
     final notifier = ref.read(mountProvider.notifier);
     // The live mount when connected — gates the manual-control section (GoTo + the
-    // direction pad), which only makes sense for a connected, capable mount.
-    final mount = status.maybeWhen(
-      data: (s) => (s != null && s.isConnected) ? s : null,
-      orElse: () => null,
-    );
+    // direction pad), which only makes sense for a connected, capable mount. A
+    // held arrow keeps its pad.
+    final known = ref.watch(mountPadMovingProvider)
+        ? status.value
+        : status.asData?.value;
+    final mount = known != null && known.isConnected ? known : null;
 
     final page = ListView(
       padding: const EdgeInsets.all(24),
@@ -69,6 +70,7 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           onForget: notifier.forget,
           onRetry: notifier.refresh,
           connectedBody: (context, s) => _MountBody(status: s),
+          stop: (_) => const _MountStop(),
         ),
         AutoConnectRow(EquipmentDeviceType.mount),
         if (mount != null) ...[
@@ -103,6 +105,19 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           SimpleMountHomeSwap(asked: asked, titled: true, child: page),
     );
   }
+}
+
+/// Stops the mount, whatever its reading says.
+class _MountStop extends ConsumerWidget {
+  const _MountStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => StopsMount(
+    child: OutlinedButton(
+      onPressed: () => unawaited(ref.read(stopProvider.notifier).mount()),
+      child: Text(context.l10n.deviceStop),
+    ),
+  );
 }
 
 /// The connected mount's live body: RA/Dec + tracking/park/home state, with
@@ -288,12 +303,7 @@ class _MountBody extends ConsumerWidget {
                       ),
                 child: Text(l10n.deviceHome),
               ),
-            StopsMount(
-              child: OutlinedButton(
-                onPressed: () => unawaited(ref.read(stopProvider.notifier).mount()),
-                child: Text(l10n.deviceStop),
-              ),
-            ),
+            const _MountStop(),
           ],
         ),
       ],

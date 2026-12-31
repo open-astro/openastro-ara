@@ -1,0 +1,51 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+
+import '../ws/ws_providers.dart' show serverLinkUpProvider;
+
+/// Why a reading is old.
+enum OldReading {
+  /// The app has no link to the rig.
+  linkDown,
+
+  /// The rig is there, and the device's own reads fail: more in a row than a
+  /// device notifier lets pass (`EquipmentDeviceNotifier.staleAfterFailures`).
+  readFailed,
+}
+
+/// What a screen may show of a device (#2502). Here, and only here, a reading
+/// becomes old. A device provider keeps its last status past a failed read, so
+/// a window or a status line that took it from there showed a state that the
+/// rig no longer backs.
+@immutable
+class LiveReading<T extends Object> {
+  LiveReading(AsyncValue<T?> read, {required bool linkUp})
+    : last = read.value,
+      old = !linkUp
+          ? OldReading.linkDown
+          : read is AsyncError
+          ? OldReading.readFailed
+          : null;
+
+  /// What the device said last, however long ago: to keep a Stop on the screen
+  /// and for a name. Never a state, a colour or a blink.
+  final T? last;
+
+  /// Null while [last] is what the device says now.
+  final OldReading? old;
+
+  /// What the device says now; null when that is not known.
+  T? get current => old == null ? last : null;
+
+  /// [current], or [last] while [held]: a control in somebody's hand stays under
+  /// it, so that a reading that gets old ends no move.
+  T? currentOrHeld(bool held) => held ? last : current;
+}
+
+extension WatchReading on WidgetRef {
+  /// [device] as a screen may show it.
+  LiveReading<T> watchReading<T extends Object>(
+    ProviderListenable<AsyncValue<T?>> device,
+  ) => LiveReading(watch(device), linkUp: watch(serverLinkUpProvider));
+}

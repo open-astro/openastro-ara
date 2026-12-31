@@ -8,6 +8,7 @@ import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
 import '../../state/equipment/focuser_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/equipment/rotator_state.dart';
 import '../../state/equipment/safety_monitor_state.dart';
@@ -43,6 +44,14 @@ StatusLevel equipmentStatusLevel(EquipmentDeviceStatus? status) {
       StatusLevel.disconnected,
   };
 }
+
+/// The dot of a reading that may be old: grey with no link to the rig, red when
+/// the device does not answer, else [level], the one of its state.
+StatusLevel readingLevel(OldReading? old, StatusLevel level) => switch (old) {
+  OldReading.linkDown => StatusLevel.disconnected,
+  OldReading.readFailed => StatusLevel.error,
+  null => level,
+};
 
 /// Maps a device's async status (any [EquipmentDeviceStatus] subtype) to the
 /// chip dot: loading → info (a connect/poll is in flight), error → error,

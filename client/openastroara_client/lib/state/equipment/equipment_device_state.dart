@@ -346,18 +346,14 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
           if (wasConnected) {
             _consecutiveReadFailures++;
             if (_consecutiveReadFailures >= staleAfterFailures) {
-              // The last status goes with it — that's the point: a panel must
-              // not keep rendering a green "connected" body sourced from a
-              // reading that's now a minute stale. Panels show their read-
-              // failed treatment until a good read lands.
+              // The last status stays in the error's `value`, and is a minute
+              // old: a screen takes a state from [LiveReading], which knows
+              // that, and shows its read-failed treatment until a good read
+              // lands.
               state = AsyncError<T?>(error, stackTrace);
             }
           } else {
-            // Not connected as far as we know — including AFTER this watchdog
-            // has tripped, since the AsyncError above carries no value, so
-            // `last` is null from then on and the counter sits at 0. That's
-            // fine: the device is already showing as offline, and a good read
-            // is what restores it, not the counter.
+            // Not connected as far as we know: nothing to keep up.
             _consecutiveReadFailures = 0;
           }
           // Leave the poll armed — a transient error must keep retrying; the

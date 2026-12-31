@@ -50,6 +50,7 @@ class EquipmentRotatorPanel extends ConsumerWidget {
           onForget: notifier.forget,
           onRetry: notifier.refresh,
           connectedBody: (context, s) => _RotatorBody(status: s),
+          stop: (_) => const _RotatorStop(),
         ),
         AutoConnectRow(EquipmentDeviceType.rotator),
         SettingsSectionHeader(context.l10n.planFramingRow),
@@ -65,6 +66,22 @@ class EquipmentRotatorPanel extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Stops the rotator, whatever its reading says.
+class _RotatorStop extends ConsumerWidget {
+  const _RotatorStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
+    key: const Key('rotator-stop'),
+    onPressed: () async {
+      if (await ref.read(stopProvider.notifier).rotator() && context.mounted) {
+        ref.read(rotatorCommandProvider.notifier).stopped();
+      }
+    },
+    child: Text(context.l10n.deviceStop),
+  );
 }
 
 /// The connected rotator's live body: sky + mechanical angle, a reverse toggle,
@@ -223,11 +240,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
               child: Text(l10n.deviceSync),
             ),
             // Never disabled and never asks, as the dome's and the mount's.
-            OutlinedButton(
-              key: const Key('rotator-stop'),
-              onPressed: _halt,
-              child: Text(context.l10n.deviceStop),
-            ),
+            const _RotatorStop(),
             HelpIcon(helpKey: 'eq.rotator.move', device: s.name),
           ],
         ),
@@ -289,12 +302,6 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
     ref
         .read(rotatorCommandProvider.notifier)
         .request(RotatorTarget.sync(angle), by: this);
-  }
-
-  Future<void> _halt() async {
-    if (await ref.read(stopProvider.notifier).rotator() && mounted) {
-      ref.read(rotatorCommandProvider.notifier).stopped();
-    }
   }
 
   Future<void> _setReverse(bool reverse) async {

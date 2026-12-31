@@ -101,6 +101,7 @@ Future<(ProviderContainer, _Rig)> _pump(
   final rig = _Rig([?heater]);
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       switchApiProvider.overrideWithValue(rig),
       wsEventStreamProvider.overrideWith((ref) => null),
       simpleModeActiveProvider.overrideWithValue(true),

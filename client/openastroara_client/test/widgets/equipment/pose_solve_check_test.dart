@@ -9,6 +9,7 @@ import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/pose_solve_check_api.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/equipment/pose_solve_check_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/equipment/pose_solve_check.dart';
 
 /// #2173 — the "Check position with a plate solve" button and its result texts.
@@ -97,6 +98,7 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        serverLinkUpProvider.overrideWithValue(true),
         mountProvider.overrideWith(() => _Mount(unverified: unverified)),
         poseSolveCheckApiProvider.overrideWithValue(client),
       ],

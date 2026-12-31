@@ -15,6 +15,7 @@ import 'package:openastroara/state/equipment/rotator_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
 import '../../support/refused_answer.dart';
@@ -84,6 +85,7 @@ Future<(ProviderContainer, _Rotator)> _pump(WidgetTester tester, Map<String, dyn
   await tester.pump();
   final rotator = _Rotator(wire);
   final c = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     rotatorProvider.overrideWith(() => rotator),
     simpleModeActiveProvider.overrideWithValue(true), // errors go to a pill
     deviceDriverProvider.overrideWith((ref, type) async => type == 'rotator' ? driver : null),
