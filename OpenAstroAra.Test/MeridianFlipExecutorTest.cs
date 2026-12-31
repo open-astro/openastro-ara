@@ -2184,8 +2184,9 @@ namespace OpenAstroAra.Test {
         /// <param name="measuredBefore">What Ara saw the guider measure before the flip, and on which side; null = nothing.</param>
         /// <param name="measuredAfter">The same after the flip.</param>
         /// <param name="heldBefore">What the guider holds before the flip, when that is not what Ara saw being measured.</param>
+        /// <param name="stoppedBefore">The guider was stopped before the flip, and guiding is brought back after it.</param>
         private async Task<(GuiderAdvancedSettingsDto Kept, List<bool> Calibrations)> FlipAndLearn(bool? known, string mode, bool guiderTakesIt,
-                MeasuredGuiderCalibration? measuredBefore, MeasuredGuiderCalibration? measuredAfter, GuiderCalibrationData? heldBefore = null) {
+                MeasuredGuiderCalibration? measuredBefore, MeasuredGuiderCalibration? measuredAfter, GuiderCalibrationData? heldBefore = null, bool stoppedBefore = false) {
             var sut = PolicySUT(Safety() with { MeridianRefocus = "never", MeridianGuiderRecal = mode }, AutofocusLogging(), null, 10);
             var kept = new GuiderAdvancedSettingsDto() with { CalFlipRequiresDecFlip = known };
             profileStore.Setup(p => p.GetGuiderAdvancedSettings()).Returns(() => kept);
@@ -2203,7 +2204,14 @@ namespace OpenAstroAra.Test {
             var calibrations = new List<bool>();
             guider.Setup(g => g.StartGuidingAsync(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, IProgress<ApplicationStatus>, CancellationToken>((force, _, _) => calibrations.Add(force)).Returns(() => Answer(true));
+            if (stoppedBefore) {
+                guider.SetupStatus(() => new GuiderStatus(true, false));
+            }
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            if (stoppedBefore) {
+                Assert.That(calibrations, Is.Empty, "the flip leaves a guider alone that does not guide");
+                Assert.That(await sut.RestoreGuiding(false, Progress, CancellationToken.None), Is.True);
+            }
             return (kept, calibrations);
         }
 
@@ -2253,6 +2261,15 @@ namespace OpenAstroAra.Test {
             Assert.That(calibrations, Is.EqualTo(OnlyTrue));
             Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
             Assert.That(callLog, Does.Contain("SetFlipReversesDec(True)"), "the running guider gets it too");
+        }
+
+        /// <summary>#2449 — Resume stopped the guider to center again, and the flip was due right after it.</summary>
+        [Test]
+        public async Task A_flip_that_found_the_guider_stopped_learns_the_Dec_direction_when_guiding_comes_back() {
+            var (kept, calibrations) = await FlipAndLearn(known: null, "auto_restore", guiderTakesIt: true,
+                new(Calibration(-80.1, 12.1), "West"), new(Calibration(99.0, -168.5), "East"), stoppedBefore: true);
+            Assert.That(calibrations, Is.EqualTo(OnlyTrue));
+            Assert.That(kept.CalFlipRequiresDecFlip, Is.True);
         }
 
         [Test]

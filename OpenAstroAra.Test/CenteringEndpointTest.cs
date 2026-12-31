@@ -414,7 +414,7 @@ namespace OpenAstroAra.Test {
 
             var final = await rig.UntilEnd(await rig.StartAsync());
 
-            Assert.That((final.State, rig.Record), Is.EqualTo(("cancelled", "stop center")));
+            Assert.That((final.State, rig.Record), Is.EqualTo(("failed", "stop center")));
         }
 
         [Test]

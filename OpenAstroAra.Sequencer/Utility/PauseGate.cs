@@ -62,7 +62,7 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// <summary>#2344 — what the run asks about the camera's angle, and what the person settled for.</summary>
         public CameraTurns CameraTurns { get; } = new();
 
-        /// <summary>#2362 — guiding that a step stopped and that the run still has to start again; null when none.</summary>
+        /// <summary>#2362 — guiding that was stopped for a move of the mount and that the run still has to start again; null when none.</summary>
         public OwedGuiding? GuidingOwed {
             get { lock (_lock) { return _guidingOwed; } }
             set { lock (_lock) { _guidingOwed = value; } }

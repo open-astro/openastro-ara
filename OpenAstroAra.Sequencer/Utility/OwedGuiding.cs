@@ -26,7 +26,8 @@ namespace OpenAstroAra.Sequencer.Utility {
 
     /// <summary>#2362 — guiding that was on was stopped for a move of the mount, and the run has to start it again. It hangs off
     /// the run's <see cref="PauseGate"/>, because a Pause or a Skip can end a step before it does so. That step pays it when it
-    /// runs again, otherwise the next light frame does. Nothing else pays it, so a Stop never starts guiding.</summary>
+    /// runs again, otherwise the next light frame does, or a meridian flip that is due before it. Nothing else pays it, so a Stop
+    /// never starts guiding.</summary>
     /// <param name="guider">The guider that was stopped just now.</param>
     /// <param name="stoppedBy">The step that stopped it; null when no step did (a trigger, a Resume): only a light pays it then.</param>
     public sealed class OwedGuiding(IGuiderRole guider, ISequenceItem? stoppedBy) {
@@ -95,7 +96,10 @@ namespace OpenAstroAra.Sequencer.Utility {
             return true;
         }
 
-        /// <summary>The plan ends guiding here for good, so nothing starts it again but a step that is there for it.</summary>
+        /// <summary>The run around <paramref name="block"/> has guiding to start again.</summary>
+        internal static bool IsOwedBy(ISequenceContainer? block) => ItemUtility.GetPauseGate(block)?.GuidingOwed is { IsOver: false };
+
+        /// <summary>Nothing is owed any more: the plan ends guiding here for good, or a flip has seen to it.</summary>
         internal static void Forget(ISequenceContainer? parent) {
             if (ItemUtility.GetPauseGate(parent) is { } gate) {
                 gate.GuidingOwed = null;

@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Sequencer.SequenceItem.Guider;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -196,8 +197,7 @@ public static class PlateSolveEndpoints {
                 stop.ThrowIfStopped();
                 result = await centering.CenterOnTarget(target, new CenterOptions(RefocusWhenBlurred: true), solveProgress, progress: null, ct);
                 if (stopped is not null && result?.Success == true) {
-                    stop.ThrowIfStopped();
-                    await StartGuiding.RestartWithoutRun(stopped, new Progress<ApplicationStatus>(), stop.Token);
+                    await GuideAgainAsync(stopped, stop);
                 }
             } catch (OperationCanceledException) {
                 throw; // a cancelled job must record "cancelled", not "failed"
@@ -215,6 +215,32 @@ public static class PlateSolveEndpoints {
             }
             tick(attempts); // settle at total; the job service's tick guard makes this final
         };
+
+    /// <summary>Longer than a guider that works takes to say that it stopped.</summary>
+    private static readonly TimeSpan GuiderStopLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>Starts guiding after a person's Center. When the job is cancelled or the mount is stopped meanwhile, the guider is
+    /// stopped again before the job ends: the guider program goes on with a start that is cancelled, and its client can then
+    /// even return as if it guided.</summary>
+    private static async Task GuideAgainAsync(IGuiderPort guider, MountStopWatch stop) {
+        stop.ThrowIfStopped();
+        try {
+            await StartGuiding.RestartWithoutRun(guider, new Progress<ApplicationStatus>(), stop.Token);
+        } catch (OperationCanceledException) when (stop.Token.IsCancellationRequested) {
+            // seen to below
+        }
+        if (!stop.Stopped && !stop.Token.IsCancellationRequested) {
+            return;
+        }
+        guider.EndStartAfterMountStop(); // one that still looks for its star, which the stop below leaves alone
+        try {
+            await StopGuiding.BeforeMountMoveAsync(guider, CancellationToken.None).WaitAsync(GuiderStopLimit);
+        } catch (TimeoutException) {
+            Logger.Warning($"The guider did not say within {GuiderStopLimit.TotalSeconds:0} s that it stopped after a center that was ended.");
+        }
+        stop.ThrowIfStopped();
+        stop.Token.ThrowIfCancellationRequested();
+    }
 
     /// <summary>Why a centering failed: what the picture's stars say, a picture that did not match the sky, or a mount that
     /// did not settle on the target.</summary>

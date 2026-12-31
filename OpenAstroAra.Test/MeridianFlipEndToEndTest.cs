@@ -290,7 +290,8 @@ namespace OpenAstroAra.Test {
         private readonly TelescopeService _telescope;
         private readonly GuiderService? _guiderService;
         private bool _guiding;
-        private volatile bool _guiderRuns; // asked to start and not stopped since: a start that failed leaves the guider looping
+        private volatile bool _guiderRuns; // asked to start and not stopped since. A stop is then on record
+        // also when the start failed, to show that the flip asked for it; the real service sends nothing to a guider that only loops.
 
         public FakeNightClock Clock { get; }
         public FakeFlippingGemMount Mount { get; }
