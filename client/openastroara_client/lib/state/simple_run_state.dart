@@ -2235,6 +2235,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     return true;
   }
 
+  /// The start that the rig took while its run is not read yet: a second one of
+  /// the same list would write into the plan that runs.
+  _Press? _unread;
+
   /// Takes the list for the start of [press]: one at a time.
   bool _take(_Press press) {
     if (!_shows(press) ||
@@ -2242,7 +2246,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         ref.read(sequenceApiProvider) == null) {
       return false;
     }
-    if (state.busy) {
+    if (state.busy ||
+        (_unread?.rig, _unread?.list) == (press.rig, press.list)) {
       ref
           .read(simpleMessagesProvider.notifier)
           .show(
@@ -2550,11 +2555,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         }
         await op(api, id);
       }
-      if (press == null) {
-        state = state.copyWith(busy: false);
-      } else {
-        ref.read(selectedSequenceIdProvider.notifier).select(id);
-      }
+      _unread = press ?? _unread;
+      state = state.copyWith(busy: false);
+      if (press != null) ref.read(selectedSequenceIdProvider.notifier).select(id);
     } catch (e) {
       if (press != null && !_shows(press)) return false;
       if (e is _PressGone) {
@@ -2573,8 +2576,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     try {
       await ref.read(sequenceRunStateProvider.notifier).refresh();
     } finally {
-      // Not before the run is known: a second tap would write into its plan.
-      if (press != null && _shows(press)) state = state.copyWith(busy: false);
+      if (_unread == press) _unread = null;
     }
     return true;
   }

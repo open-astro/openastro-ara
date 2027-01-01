@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'dart:convert';
+import 'package:openastroara/screens/simple/phone_page.dart';
+import 'package:openastroara/state/simple_preflight_state.dart' show SimplePage;
+import 'package:openastroara/screens/simple/simple_monitor_screen.dart';
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
@@ -252,7 +255,13 @@ class _Seq implements SequenceClient {
   }
 
   @override
-  Future<SequenceRunStateInfo?> getRunState(String id) async => runState?.sequenceId == id ? runState : null;
+  Future<SequenceRunStateInfo?> getRunState(String id) async {
+    await runGate?.future;
+    return runState?.sequenceId == id ? runState : null;
+  }
+
+  /// Holds every read of the run until completed (a slow link).
+  Completer<void>? runGate;
   @override
   Future<SequencePage> list({int limit = 50, String? cursor}) async => const SequencePage(items: []);
   @override
@@ -3928,6 +3937,39 @@ void main() {
       expect(seq.calls.where((call) => call.startsWith('start ')), hasLength(1));
       expect(_clockQuestions(c), isEmpty, reason: 'Start anyway does not ask again');
     });
+
+    for (final (where, page, size, taps, sent) in <(String, Widget, Size, List<String>, String)>[
+      ('Pause on the shutter', const SimpleRunShutter(), const Size(390, 844), ['simple-shutter'], 'pause seq-1'),
+      ('Pause on Monitor', PhonePageFrame(page: SimplePage.monitor, child: SimpleMonitorScreen(onOpen: (_) {})),
+          const Size(844, 390), ['simple-monitor-pause'], 'pause seq-1'),
+      ('Skip this target', SimpleRunPanel(onAdd: () {}, onEdit: (_) {}), const Size(390, 3200),
+          ['simple-run-skip', 'simple-run-skip-confirm'], 'skip-target seq-1'),
+    ]) {
+      testWidgets('$where works as soon as the run is known, while its start is still being read', (tester) async {
+        final seq = _Seq();
+        final c = await _pump(tester, seq, page);
+        tester.view.physicalSize = size;
+        final plan = c.read(simpleRunProvider.notifier);
+        await plan.create();
+        await tester.pumpAndSettle();
+        seq.runGate = Completer();
+        final started = plan.start();
+        await tester.pumpAndSettle();
+        expect(seq.calls.last, 'start seq-1');
+        // The event of the run comes in before the read.
+        c.read(sequenceRunStateProvider.notifier).state = AsyncData(_imaging(0, block: 'M31'));
+        await tester.pumpAndSettle();
+        for (final key in taps) {
+          await tester.tap(find.byKey(Key(key)));
+          await tester.pumpAndSettle();
+        }
+        expect(seq.calls.last, sent);
+        seq.runGate!.complete();
+        await tester.pumpAndSettle();
+        expect(await started, isTrue);
+        expect(c.read(simpleRunProvider).busy, isFalse);
+      });
+    }
 
     testWidgets('nothing picked: no tracker, and the shutter does nothing but say why', (tester) async {
       final (_, seq) = await run(tester, sel: null);

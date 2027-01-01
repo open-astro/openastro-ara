@@ -1323,6 +1323,38 @@ void main() {
         expect(phone.read(simpleRunProvider).busy, isFalse);
       });
 
+      test('a start whose run is not read yet holds no start on another rig', () async {
+        final other = _Rig()..now = rig.now;
+        await _queue(phone, _m31, _oiii);
+        await _queue(_device(other, site: site), _m42, _oiii);
+        final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+        final c = _device(rig, site: site, server: server, otherRig: other);
+        await _open(c);
+        rig.holdRun = Completer();
+        final first = list(c).start();
+        while (rig.starts.isEmpty) {
+          await pumpEventQueue();
+        }
+        c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+        await _open(c);
+        expect(await list(c).start(), isTrue);
+        expect(other.starts, hasLength(1));
+        rig.holdRun!.complete();
+        expect(await first, isTrue);
+      });
+
+      test('a run that cannot be read holds no later start', () async {
+        await _queue(phone, _m31, _oiii);
+        rig.holdRun = Completer();
+        final first = list(phone).start();
+        await pumpEventQueue();
+        rig.holdRun!.completeError(StateError('link dropped'));
+        expect(await first, isTrue);
+        rig.holdRun = null;
+        expect(await list(phone).start(), isTrue);
+        expect(rig.starts, hasLength(2));
+      });
+
       test('a double tap with Now picked: the plan that runs gets no pick', () async {
         at(16, 15);
         await _queue(phone, _m31, _oiii);
