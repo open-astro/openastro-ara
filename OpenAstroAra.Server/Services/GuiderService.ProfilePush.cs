@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using Microsoft.Extensions.Logging;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -52,6 +53,48 @@ public sealed partial class GuiderService {
         return PushTuningAsync(guider, idempotencyKey, ct);
     }
 
+    internal const string DecTuningNotTaken = " The Guider did not take these settings: open Guider settings and press Apply.";
+    internal const string DecTuningOnConnect = " The Guider is not connected: it gets these settings when it connects.";
+    private static readonly string[] DecTuningNames = ["Dec guide mode", "Backlash compensation", "Dither settings"]; // as LastPushNotApplied names them
+
+    /// <summary>#2518 — send the Dec mode, backlash and dither that Ara reset for another mount. Returns what to tell the
+    /// person when the guider does not have them now, or null. A fault of the push itself is the caller's.</summary>
+    internal async Task<string?> PushResetDecTuningAsync(CancellationToken ct) {
+        if (ConnectedGuiderOrNull() is not { } guider) {
+            return DecTuningOnConnect;
+        }
+        await PushTuningAsync(guider, null, ct).ConfigureAwait(false);
+        return guider.LastPushNotApplied.Any(n => DecTuningNames.Contains(n.Setting, StringComparer.Ordinal)) ? DecTuningNotTaken : null;
+    }
+
+    private (Guid? Profile, Phd2SettingsDto? Phd2, GuiderAdvancedSettingsDto? Advanced) TuningInProfile() =>
+        (ActiveProfileId, _profileStore?.GetPhd2Settings(), _profileStore?.GetGuiderAdvancedSettings());
+
+    /// <summary>#2518 — a tuning value that Ara or the person changed while the guider connected found it "not connected", and
+    /// the connect's own push had gone out: send it now. After a switch of the profile, whose own push found it "not connected"
+    /// too, all of it goes, into that profile's own guider profile. False when that push failed:
+    /// the guider is out of step then, and stays so.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs after a good connect and must not turn it into a failure; logged.")]
+    private async Task<bool> SendTuningChangedWhileConnectingAsync(PHD2Guider guider,
+            (Guid? Profile, Phd2SettingsDto? Phd2, GuiderAdvancedSettingsDto? Advanced) atStart, CancellationToken ct) {
+        try {
+            var now = TuningInProfile();
+            if (now.Profile != atStart.Profile) {
+                await PushAsync(guider, null, refuseUnservedSelection: false, ct).ConfigureAwait(false);
+            } else if (now != atStart) {
+                await PushTuningAsync(guider, null, ct, keepNotApplied: true).ConfigureAwait(false);
+            }
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            LogTuningChangedWhileConnectingNotSent(ex);
+            return ActiveProfileId == atStart.Profile;
+        }
+        return true;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The guider settings changed while the guider connected could not be sent (#2518)")]
+    private partial void LogTuningChangedWhileConnectingNotSent(Exception exception);
+
     /// <summary>#1592 — see <see cref="IGuiderService.ApplyGuiderMultiStarAsync"/>.</summary>
     public async Task ApplyGuiderMultiStarAsync(CancellationToken ct) {
         var guider = RequireConnectedGuider();
@@ -64,8 +107,8 @@ public sealed partial class GuiderService {
     }
 
     private async Task<OperationAcceptedDto> PushTuningAsync(
-            OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PHD2Guider guider, string? idempotencyKey, CancellationToken ct) {
-        var methods = await guider.RepushGuiderTuningAsync(ct).ConfigureAwait(false);
+            OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.PHD2Guider guider, string? idempotencyKey, CancellationToken ct, bool keepNotApplied = false) {
+        var methods = await guider.RepushGuiderTuningAsync(ct, keepNotApplied).ConfigureAwait(false);
         var payload = new JsonObject {
             ["methods"] = new JsonArray(methods.Select(m => (JsonNode)JsonValue.Create(m)).ToArray()),
             ["scope"] = "tuning",

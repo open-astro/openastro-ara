@@ -300,4 +300,33 @@ void main() {
       expect(snap.events.first.message, 'low');
     });
   });
+
+  group('the list of open issues (#2502)', () {
+    test('an issue whose own event was missed gets its line, once, at its own time', () {
+      final acc = DiagnosticsAccumulator();
+      final snap = acc.apply(_ev(DiagnosticsWsEvents.snapshot, {
+        'open_issues': [
+          {'event_type': 'disk.low', 'severity': 'yellow', 'description': 'Low disk', 'recommended_action': 'free some', 'detected_utc': '2026-06-08T03:00:00Z'},
+          {'event_type': 'dew', 'severity': 'red', 'description': 'Dew', 'detected_utc': '2026-06-08T01:00:00Z'},
+        ],
+      }))!;
+      expect(snap.events.map((e) => e.message), ['Low disk — free some', 'Dew']);
+      expect(snap.events.last.timestamp, DateTime.utc(2026, 6, 8, 1));
+      // The same two, as the state read names them.
+      expect(acc.resync([
+        {'issue_type': 'dew', 'severity': 'red', 'description': 'Dew'},
+        {'issue_type': 'disk.low', 'severity': 'yellow', 'description': 'Low disk'},
+      ]), isNull);
+    });
+
+    test('an issue that an event just told of stays as it is', () {
+      final acc = DiagnosticsAccumulator();
+      acc.apply(_ev(DiagnosticsWsEvents.issueDetected, {'event_type': 'new', 'severity': 'red'}));
+      final snap = acc.resync([
+        {'issue_type': 'just_cleared', 'severity': 'red'},
+        {'issue_type': 'dew', 'severity': 'yellow'},
+      ], live: {'new', 'just_cleared'})!;
+      expect(snap.openTypes, {'new', 'dew'});
+    });
+  });
 }

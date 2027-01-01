@@ -123,6 +123,19 @@ namespace OpenAstroAra.Test {
             Assert.That(page1.Items.Concat(page2.Items).Select(f => f.Id), Is.EquivalentTo(ids));
         }
 
+        [Test]
+        public async Task The_newest_frame_is_the_one_captured_last_whatever_was_filed_last() {
+            var repo = new SqliteFrameRepository(_db, new InMemoryProfileStore());
+            var session = Guid.NewGuid();
+            await InsertSessionAsync(session);
+            Guid oldest = Guid.NewGuid(), newest = Guid.NewGuid(), filedLast = Guid.NewGuid();
+            await repo.InsertAsync(Frame(oldest, session, minute: 0), CancellationToken.None);
+            await repo.InsertAsync(Frame(newest, session, minute: 2), CancellationToken.None);
+            await repo.InsertAsync(Frame(filedLast, session, minute: 1), CancellationToken.None);
+
+            Assert.That((await repo.GetNewestAsync(CancellationToken.None))?.Id, Is.EqualTo(newest));
+        }
+
         private static FrameDto Frame(Guid id, Guid session, int minute) => new(
             Id: id,
             SessionId: session,

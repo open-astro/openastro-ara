@@ -83,6 +83,8 @@ public interface IGuidingTuneRig {
     /// <summary>Apply the named Guiding Assistant results (and Ara's <c>dither_ra_only</c>); the guider takes them and
     /// they are written back into the profile (#1448). Returns what was applied.</summary>
     Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct);
+    /// <summary>Send just the profile's Dec guide mode to the guider.</summary>
+    Task SendDecModeAsync();
     /// <summary>Send the profile's tuning values to the guider (exposure, min move, Dec mode, algorithms, backlash, dither).</summary>
     Task PushTuningAsync(CancellationToken ct);
     /// <summary>The guided check: guide on tonight's calibration for <paramref name="duration"/> once settled, and return
@@ -113,6 +115,8 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     public const string Idle = "idle", Moving = "moving", Calibrating = "calibrating", Assistant = "assistant",
         Checking = "checking", Done = "done", Failed = "failed", Stopped = "stopped";
+
+    private const string Applying = "applying"; // for UndoQuietlyAsync, no state of the step
 
     /// <summary>The assistant's drift leg, seconds: PHD2's own default.</summary>
     public const double AssistantDurationSec = 600;
@@ -150,8 +154,44 @@ public sealed partial class GuidingTuneService : IDisposable {
     private UndoState? _undo; // guarded by _gate
     private IReadOnlyList<GuidingTuneCheckDto> _checks = Array.Empty<GuidingTuneCheckDto>(); // guarded by _gate
 
-    /// <summary>The profile's values before an auto-apply, and the names it applied.</summary>
-    private sealed record UndoState(Phd2SettingsDto Phd2, GuiderAdvancedSettingsDto Advanced, IReadOnlyList<string> Applied);
+    /// <summary>The profile's values before an auto-apply, and the names it applied. #2518 — with the Dec mode and RA-only
+    /// dither as applied, the profile and mount they are for, and the flips so far.</summary>
+    private sealed record UndoState(Phd2SettingsDto Phd2, GuiderAdvancedSettingsDto Advanced, IReadOnlyList<string> Applied,
+        string DecGuideMode, bool? DitherRaOnly, Guid? Profile, DeviceIdentityDto? Mount, int Flips);
+
+    private DeviceIdentityDto? Mount() => ReadQuietly(() =>
+        _store?.GetEquipmentIdentity().Devices.GetValueOrDefault(EquipmentIdentityReconcile.Key(GearSlot.Telescope)));
+
+    // As the identity check judges it: a bridge can give another mount the same id.
+    private static bool SameMount(DeviceIdentityDto then, DeviceIdentityDto? now) => now is not null
+        && EquipmentIdentityReconcile.Decide(GearSlot.Telescope, then, new AlpacaConfiguredDevice(now.Name, now.UniqueId)) != EquipmentIdentityOutcome.Changed;
+
+    /// <summary>#2518 — the values before belong to the mount and the profile that the step ran with: with another one there
+    /// is nothing to undo. After a flip, a one-way Dec mode from before it is not put back, nor the RA-only dither that went
+    /// with it: on this side the same drift can need the other direction. The profile and the store are asked outside the gate.</summary>
+    private void DropStaleUndo() {
+        UndoState? undo;
+        lock (_gate) {
+            undo = _undo;
+        }
+        if (undo is null) {
+            return;
+        }
+        UndoState? left = undo;
+        if (undo.Profile != _activeProfileId?.Invoke() || (undo.Mount is not null && !SameMount(undo.Mount, Mount()))) {
+            left = null;
+        } else if (undo.Flips != Flips() && OneWayDecMode.Is(undo.Phd2.DecGuideMode)) {
+            var names = undo.Applied.Where(n => n != "dec_guide_mode"
+                && !(n == GuiderLiveService.DitherRaOnlySuggestion && undo.Advanced.DitherRaOnly == true)).ToList();
+            left = names.Count > 0 ? undo with { Applied = names } : null;
+        }
+        lock (_gate) {
+            if (ReferenceEquals(_undo, undo)) {
+                _undo = left;
+                _applied = _applied is { } a && left is null ? a with { CanUndo = false } : _applied;
+            }
+        }
+    }
 
     internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(1);
     /// <summary>The assistant's backlash test runs until the backlash is measured: ten minutes on a mount with a lot of it.</summary>
@@ -159,12 +199,19 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     private readonly Func<CancellationToken, Task<string?>>? _guideDarksMissing;
     private readonly Action? _throwIfDarkBuild;
+    private readonly Func<Guid?>? _activeProfileId;
+    private readonly Func<int>? _flipsStarted;
+
+    private int Flips() => _flipsStarted?.Invoke() ?? 0;
 
     /// <param name="guideDarksMissing">Why guide darks are missing (<see cref="GuideDarksService.MissingReasonAsync(CancellationToken)"/>),
     /// null when they are there; the step's card offers the build.</param>
     /// <param name="throwIfDarkBuild">Throws the refusal while a guide dark build has the guide camera.</param>
     public GuidingTuneService(IGuidingTuneRig rig, IProfileStore? store, Func<DateTimeOffset>? clock = null, ILogger<GuidingTuneService>? logger = null,
-            Func<CancellationToken, Task<string?>>? guideDarksMissing = null, Action? throwIfDarkBuild = null) {
+            Func<CancellationToken, Task<string?>>? guideDarksMissing = null, Action? throwIfDarkBuild = null, Func<Guid?>? activeProfileId = null,
+            Func<int>? flipsStarted = null) {
+        _flipsStarted = flipsStarted;
+        _activeProfileId = activeProfileId;
         _guideDarksMissing = guideDarksMissing;
         _throwIfDarkBuild = throwIfDarkBuild;
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
@@ -200,6 +247,7 @@ public sealed partial class GuidingTuneService : IDisposable {
     public bool ReadyTonight() => _rig.CalibrationTonightStale() is null && AssistantRunOnThisRig() is not null;
 
     public async Task<GuidingTuneDto> GetAsync(CancellationToken ct) {
+        DropStaleUndo();
         string state;
         string? error;
         bool assistantThisRun;
@@ -332,6 +380,7 @@ public sealed partial class GuidingTuneService : IDisposable {
     /// profile left one to it) and they are sent to the guider. Refused (409) while the step runs or with nothing to undo.
     /// A guider that is not connected gets them on its next connect, as every profile value.</summary>
     public async Task<GuidingTuneDto> UndoAsync(CancellationToken ct) {
+        DropStaleUndo();
         UndoState undo;
         lock (_gate) {
             if (_state is Moving or Calibrating or Assistant or Checking) {
@@ -343,9 +392,9 @@ public sealed partial class GuidingTuneService : IDisposable {
             throw new InvalidOperationException("There is no profile to put the settings back in.");
         }
         _store.PutPhd2Settings(Restored(_store.GetPhd2Settings(), undo));
-        _store.PutGuiderAdvancedSettings(Restored(_store.GetGuiderAdvancedSettings(), undo));
+        _store.PutGuiderAdvancedSettings(Restored(_store.GetGuiderAdvancedSettings(), undo, _store.GetPhd2Settings().DecGuideMode));
         try {
-            await _rig.PushTuningAsync(ct).ConfigureAwait(false);
+            await PushTuningAsync().ConfigureAwait(false); // the profile has them already
         } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
             LogUndoNotPushed(ex);
         }
@@ -363,11 +412,13 @@ public sealed partial class GuidingTuneService : IDisposable {
     private static Phd2SettingsDto Restored(Phd2SettingsDto now, UndoState undo) {
         var was = undo.Phd2;
         bool Did(string name) => undo.Applied.Contains(name, StringComparer.Ordinal);
+        var decMode = Did("dec_guide_mode") && now.DecGuideMode == undo.DecGuideMode; // #2518 — not one set since, by a flip or the person
         return now with {
             GuideExposureMs = Did("exposure") ? was.GuideExposureMs : now.GuideExposureMs,
             MinimumMove = Did("min_move_ra") ? was.MinimumMove : now.MinimumMove,
             DecMinimumMove = Did("min_move_dec") ? was.DecMinimumMove : now.DecMinimumMove,
-            DecGuideMode = Did("dec_guide_mode") ? was.DecGuideMode : now.DecGuideMode,
+            DecGuideMode = decMode ? was.DecGuideMode : now.DecGuideMode,
+            DecGuideModeSetBy = decMode ? was.DecGuideModeSetBy : now.DecGuideModeSetBy,
             SettleArcsec = Did(CheckSettle) ? was.SettleArcsec : now.SettleArcsec,
             RaAggressiveness = Did(CheckRaAggressiveness) ? was.RaAggressiveness : now.RaAggressiveness,
             DecAggressiveness = Did(CheckDecAggressiveness) ? was.DecAggressiveness : now.DecAggressiveness,
@@ -377,8 +428,9 @@ public sealed partial class GuidingTuneService : IDisposable {
     }
 
     /// <summary>The advanced block with the applied values put back. RA-only dither that was unset goes back to off, so
-    /// the push turns it off in the guider. Pure.</summary>
-    private static GuiderAdvancedSettingsDto Restored(GuiderAdvancedSettingsDto now, UndoState undo) {
+    /// the push turns it off in the guider. #2518 — where the Dec mode is not the one from before, dither goes back only when it
+    /// suits the mode: RA only with a one-way mode, else both axes. Pure.</summary>
+    private static GuiderAdvancedSettingsDto Restored(GuiderAdvancedSettingsDto now, UndoState undo, string decGuideMode) {
         var was = undo.Advanced;
         bool Did(string name) => undo.Applied.Contains(name, StringComparer.Ordinal);
         var next = now;
@@ -393,8 +445,9 @@ public sealed partial class GuidingTuneService : IDisposable {
                 BacklashCeilingMs = was.BacklashCeilingMs,
             };
         }
-        if (Did(GuiderLiveService.DitherRaOnlySuggestion)) {
-            next = next with { DitherRaOnly = was.DitherRaOnly ?? false };
+        if (Did(GuiderLiveService.DitherRaOnlySuggestion) && now.DitherRaOnly == undo.DitherRaOnly
+                && (decGuideMode == undo.Phd2.DecGuideMode || OneWayDecMode.Is(decGuideMode) == (was.DitherRaOnly ?? false))) {
+            next = next with { DitherRaOnly = was.DitherRaOnly ?? false, DitherRaOnlySetBy = was.DitherRaOnlySetBy };
         }
         return next;
     }
@@ -604,7 +657,7 @@ public sealed partial class GuidingTuneService : IDisposable {
 
     /// <summary>The names to apply from the assistant's results: every value it worked out, and Ara's RA-only dither when
     /// the Dec mode it suggests is one-way (North or South), unless the guide camera is flagged for strong fixed-pattern
-    /// noise or dither is RA-only already. Pure.</summary>
+    /// noise or dither is RA-only already (#2518: and it is known who set it; else this makes it Ara's). Pure.</summary>
     public static IReadOnlyList<string> NamesToApply(GuidingAssistantRecommendationsDto? r, GuiderAdvancedSettingsDto advanced) {
         ArgumentNullException.ThrowIfNull(advanced);
         var which = new List<string>();
@@ -630,11 +683,19 @@ public sealed partial class GuidingTuneService : IDisposable {
             which.Add("dec_algorithm");
         }
         var oneWay = r.DecGuideMode?.Trim().ToUpperInvariant() is "NORTH" or "SOUTH";
-        if (oneWay && advanced.GuideCameraFixedPatternNoise != true && advanced.DitherRaOnly != true) {
+        if (oneWay && advanced.GuideCameraFixedPatternNoise != true
+                && advanced is not { DitherRaOnly: true, DitherRaOnlySetBy: not null }) {
             which.Add(GuiderLiveService.DitherRaOnlySuggestion);
         }
         return which;
     }
+
+    /// <summary>#2518 — the backlash was measured to the end and is not too large: the guider then names no Dec mode. An
+    /// "impaired" test gives only a lower limit. A guider that does not say how the test ended says it with a
+    /// compensation. Pure.</summary>
+    internal static bool BacklashIsGood(GuidingAssistantStatusDto status) =>
+        status.Recommendations is { } r && string.IsNullOrWhiteSpace(r.DecGuideMode)
+        && (status.BacklashResult is { } result ? result == "valid" : r.DecBacklashMs is > 0);
 
     /// <summary>Apply everything the assistant worked out, remembering the profile's values first for Undo. The values the
     /// guider now holds are read back into the profile by the apply path (#1448); the summary is read from there.</summary>
@@ -645,7 +706,13 @@ public sealed partial class GuidingTuneService : IDisposable {
         var phd2Before = _store.GetPhd2Settings();
         var advancedBefore = _store.GetGuiderAdvancedSettings();
         var which = NamesToApply(status.Recommendations, advancedBefore);
-        if (which.Count == 0) {
+        // #2518 — what Ara set for a backlash that was too large goes back; what a person set stays.
+        var good = BacklashIsGood(status);
+        var decBackToAuto = good && OneWayDecMode.SetByAra(phd2Before);
+        // The dither stays with a one-way mode that stays: the guider could not correct a dither the other way.
+        var ditherBack = good && (decBackToAuto || !OneWayDecMode.Is(phd2Before.DecGuideMode))
+            && advancedBefore is { DitherRaOnly: true, DitherRaOnlySetBy: SettingSetBy.Ara };
+        if (which.Count == 0 && !decBackToAuto && !ditherBack) {
             lock (_gate) {
                 _applied = null;
                 _undo = null;
@@ -662,15 +729,26 @@ public sealed partial class GuidingTuneService : IDisposable {
             BacklashCeilingMs = advancedBefore.BacklashCeilingMs ?? guider?.BacklashCeilingMs,
             DitherRaOnly = advancedBefore.DitherRaOnly ?? guider?.DitherRaOnly,
         };
-        IReadOnlyList<string> applied;
+        var applied = new List<string>();
         try {
-            applied = await _rig.ApplyAssistantAsync(which, ct).ConfigureAwait(false);
+            if (which.Count > 0) {
+                applied.AddRange(await _rig.ApplyAssistantAsync(which, ct).ConfigureAwait(false));
+            }
         } catch (Exception ex) when (ex is not OperationCanceledException) {
+            await UndoQuietlyAsync(Applying).ConfigureAwait(false);
             throw new InvalidOperationException($"The Guiding Assistant's settings could not be saved: {ex.Message}", ex);
+        }
+        bool Did(string name) => applied.Contains(name, StringComparer.Ordinal);
+        if (decBackToAuto && OneWayDecMode.TakeBack(_store) is not null) {
+            applied.Add("dec_guide_mode");
+        }
+        ditherBack = ditherBack && !OneWayDecMode.Is(_store.GetPhd2Settings().DecGuideMode); // as it is now: a person can save one in between
+        if (ditherBack) {
+            _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { DitherRaOnly = false, DitherRaOnlySetBy = SettingSetBy.Ara });
+            applied.Add(GuiderLiveService.DitherRaOnlySuggestion);
         }
         var phd2 = _store.GetPhd2Settings();
         var advanced = _store.GetGuiderAdvancedSettings();
-        bool Did(string name) => applied.Contains(name, StringComparer.Ordinal);
         var summary = new GuidingTuneAppliedDto(
             AtUtc: _clock(),
             ExposureMs: Did("exposure") && phd2.GuideExposureMs > 0 ? phd2.GuideExposureMs : null,
@@ -680,14 +758,48 @@ public sealed partial class GuidingTuneService : IDisposable {
             BacklashEnabled: Did("dec_backlash") ? advanced.BacklashEnabled : null,
             BacklashPulseMs: Did("dec_backlash") ? advanced.BacklashPulseMs : null,
             DecAlgorithm: Did("dec_algorithm") ? advanced.DecAlgorithm : null,
-            DitherRaOnly: Did(GuiderLiveService.DitherRaOnlySuggestion),
-            CanUndo: applied.Count > 0);
+            DitherRaOnly: Did(GuiderLiveService.DitherRaOnlySuggestion) && !ditherBack,
+            CanUndo: applied.Count > 0,
+            DitherBothAxes: ditherBack);
+        var undo = applied.Count > 0
+            ? new UndoState(phd2Before, before, applied, phd2.DecGuideMode, advanced.DitherRaOnly, _activeProfileId?.Invoke(), Mount(), Flips()) : null;
         lock (_gate) {
             _applied = summary;
-            _undo = applied.Count > 0 ? new UndoState(phd2Before, before, applied.ToList()) : null;
+            _undo = undo;
         }
         LogApplied(applied);
+        // The assistant's own apply does not know these. Also when the guider took the recommended mode and did not say so: the
+        // profile does not have it then, and no flip would take it back. A Stop here must not leave the two apart.
+        var recommended = decBackToAuto ? phd2.DecGuideMode : GuiderService.DecGuideModeFromGuider(status.Recommendations?.DecGuideMode);
+        if (decBackToAuto || ditherBack || (Did("dec_guide_mode") && phd2.DecGuideMode != recommended)) {
+            try {
+                await PushTuningAsync().ConfigureAwait(false);
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
+                LogPushFailed(ex); // the profile has them, and the next connect sends them
+            }
+        }
     }
+
+    /// <summary>How long the step waits for the guider to take a push. Internal so tests can shorten it.</summary>
+    internal TimeSpan PushWait { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Sends what the profile has now. No Stop cuts it short, and a guider that went silent does not hold a Stop: after
+    /// <see cref="PushWait"/> only the wait ends.</summary>
+    private async Task PushTuningAsync() {
+        var push = _rig.PushTuningAsync(CancellationToken.None);
+        try {
+            await push.WaitAsync(PushWait).ConfigureAwait(false);
+        } catch (TimeoutException ex) {
+            LogPushSlow(ex);
+            _ = push.ContinueWith(t => LogPushFailed(t.Exception!), CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The guider has not taken the settings of the Guiding step yet; going on (#2518)")]
+    private partial void LogPushSlow(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The guider did not take the settings of the Guiding step; the profile has them, and its next connect sends them (#2518)")]
+    private partial void LogPushFailed(Exception exception);
 
     /// <summary>What the guided check may set, by name (for Undo).</summary>
     internal const string CheckSettle = "settle", CheckRaAggressiveness = "ra_aggressiveness",
@@ -728,6 +840,8 @@ public sealed partial class GuidingTuneService : IDisposable {
             changed.Add(CheckDitherEvery);
         }
         bool Did(string name) => changed.Contains(name, StringComparer.Ordinal);
+        var advanced = _store.GetGuiderAdvancedSettings();
+        var undo = new UndoState(phd2, advanced, changed, phd2.DecGuideMode, advanced.DitherRaOnly, _activeProfileId?.Invoke(), Mount(), Flips());
         lock (_gate) {
             var applied = _applied ?? new GuidingTuneAppliedDto(_clock(), null, null, null, null, null, null, null, false, false);
             _applied = applied with {
@@ -742,14 +856,14 @@ public sealed partial class GuidingTuneService : IDisposable {
             if (changed.Count > 0) {
                 _undo = _undo is { } u
                     ? u with { Applied = u.Applied.Concat(changed).ToList() }
-                    : new UndoState(phd2, _store.GetGuiderAdvancedSettings(), changed);
+                    : undo;
             }
         }
         if (changed.Count == 0) {
             return;
         }
         _store.PutPhd2Settings(next);
-        await _rig.PushTuningAsync(ct).ConfigureAwait(false);
+        await PushTuningAsync().ConfigureAwait(false);
         LogCheckApplied(r.RmsArcsec, changed);
     }
 
@@ -760,7 +874,11 @@ public sealed partial class GuidingTuneService : IDisposable {
         Justification = "Best effort after a Stop or a fault: the step ends either way, and a failed abort is logged.")]
     private async Task UndoQuietlyAsync(string part) {
         try {
-            switch (part) { // the move ends its own slew (IGuidingTuneRig.SlewAsync)
+            switch (part) {
+                case Applying: // the guider may have taken it without an answer. Not a whole push: a silent guider would hold a Stop
+                    await _rig.SendDecModeAsync().ConfigureAwait(false);
+                    break;
+                // the move ends its own slew (IGuidingTuneRig.SlewAsync)
                 case Calibrating:
                     await _rig.StopGuidingAsync().ConfigureAwait(false);
                     break;
@@ -1188,6 +1306,8 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
 
     public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) =>
         _live.ApplyGuidingAssistantAsync(which, ct);
+
+    public Task SendDecModeAsync() => _guider.SendDecGuideModeAsync(CancellationToken.None);
 
     public Task PushTuningAsync(CancellationToken ct) => _guider.PushGuiderTuningAsync(null, ct);
 }

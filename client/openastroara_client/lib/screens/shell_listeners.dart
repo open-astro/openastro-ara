@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/auto_flats_prompt_listener.dart';
-import '../widgets/companion_resume_refresh_listener.dart';
 import '../widgets/companion_time_offer_listener.dart';
 import '../widgets/connection_policy_listener.dart';
 import '../widgets/cooling_fan_prompt_listener.dart';
@@ -49,25 +48,24 @@ class ShellListeners extends StatelessWidget {
             // connected (no-ops when the daemon already holds a fresh,
             // trustworthy sync).
             child: TimeSyncOnConnectListener(
-              // §41.1 / §41.3 — Companion Mode only: the phone's location and
-              // time offer, and the REST snapshot re-read on resume.
+              // §41.1 — Companion Mode only: the phone's location and time
+              // offer.
               child: CompanionTimeOfferListener(
-                child: CompanionResumeRefreshListener(
-                  child: AutoFlatsPromptListener(
-                    // §57 — the Stop Mount panic overlay surfaces over every
-                    // tab while the daemon reports an autonomous slew.
-                    child: StopMountListener(
+                child: AutoFlatsPromptListener(
+                  // §57 — the Stop Mount panic overlay surfaces over every
+                  // tab while the daemon reports an autonomous slew.
+                  child: StopMountListener(
+                    quiet: quiet,
+                    child: CoolingFanPromptListener(
                       quiet: quiet,
-                      child: CoolingFanPromptListener(
-                        quiet: quiet,
-                        // #1644 — keeps multi-device preference sync alive.
-                        child: PreferenceSyncListener(
-                          // #1846 — the rig's live warnings over every tab;
-                          // Simple Mode has them as pills.
-                          child: MonitorTrendsListener(
-                            // Item L — "Is the mount at Home?" once after
-                            // it connects saying Home, in both looks.
-                            child: MountHomeConnectBanner(
+                      // #1644 — keeps multi-device preference sync alive.
+                      child: PreferenceSyncListener(
+                        // #1846 — the rig's live warnings over every tab;
+                        // Simple Mode has them as pills.
+                        child: MonitorTrendsListener(
+                          // Item L — "Is the mount at Home?" once after
+                          // it connects saying Home, in both looks.
+                          child: MountHomeConnectBanner(
                             // The Guiding Assistant's tips (focus the
                             // guide scope…), once per run, in both looks.
                             child: GuidingAssistantTipListener(
@@ -78,7 +76,6 @@ class ShellListeners extends StatelessWidget {
                                         child: child,
                                       ),
                                     ),
-                            ),
                             ),
                           ),
                         ),

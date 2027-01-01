@@ -126,11 +126,20 @@ public sealed partial class FileProfileRepository : IProfileRepository, IDisposa
             var meta = new ProfileMetaDto(Guid.NewGuid(), NormalizeName(name), now, now);
             // A profile cloned from the live store is usually for another rig (#1362 review): its devices are
             // unknown until they connect, so its first connect must be a quiet sighting, not a swap notice.
-            var snap = settings ?? ProfileStoreSnapshot.Capture(_liveStore) with { EquipmentIdentity = EquipmentIdentityDto.Empty };
+            // #2518 — except the mount: the copy holds values measured on it (Dec mode, backlash, flip direction), which
+            // another mount must not take over.
+            var snap = settings ?? CloneOfLive();
             // §58.8 (#1589 review) — no flip has run on a new profile, so it starts unconfirmed with no completed
             // flip, from a clone or from a body: only the flip executor and the confirm endpoint write these fields.
             if (snap.SafetyPolicies is not null) {
                 snap = snap with { SafetyPolicies = ProfileSections.WithoutFirstFlip(snap.SafetyPolicies) };
+            }
+            // #2518 — who set a value is the daemon's to say, so a body cannot.
+            if (settings is not null) {
+                snap = snap with {
+                    Phd2 = snap.Phd2 is { } phd2 ? phd2 with { DecGuideModeSetBy = null } : snap.Phd2!,
+                    GuiderAdvanced = snap.GuiderAdvanced is { } advanced ? advanced with { DitherRaOnlySetBy = null } : null,
+                };
             }
             if (!WriteFile(new StoredProfileDto(meta, snap))) {
                 // Don't register a profile we couldn't persist — it would vanish on restart.
@@ -146,6 +155,16 @@ public sealed partial class FileProfileRepository : IProfileRepository, IDisposa
             }
             return meta;
         }
+    }
+
+    private ProfileSnapshotDto CloneOfLive() {
+        var live = ProfileStoreSnapshot.Capture(_liveStore);
+        var mount = EquipmentIdentityReconcile.Key(GearSlot.Telescope);
+        return live with {
+            EquipmentIdentity = live.EquipmentIdentity?.Devices.TryGetValue(mount, out var seen) == true
+                ? new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { [mount] = seen })
+                : EquipmentIdentityDto.Empty,
+        };
     }
 
     public bool Rename(Guid id, string name) {

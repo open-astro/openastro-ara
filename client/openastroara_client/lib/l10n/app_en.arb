@@ -14145,6 +14145,8 @@
   "@stepBacklashOff": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepDitherRaOnly": "dither in RA only",
   "@stepDitherRaOnly": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
+  "stepDitherBothAxes": "dither in RA and Dec",
+  "@stepDitherBothAxes": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepUndone": "Put back the guider settings from before.",
   "@stepUndone": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "stepUndo": "Undo",

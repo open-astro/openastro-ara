@@ -10,8 +10,11 @@ import 'package:openastroara/models/sequence/sequence_share_export.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/ws_event_stream.dart' show WsConnectionState;
+import 'package:openastroara/state/rig_read.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+
+import '../../support/rig_errors.dart';
 
 /// Fake whose `list()` returns a future the test completes by hand, so the
 /// refresh-race ordering is fully controllable. Lifecycle ops are unused here.
@@ -59,9 +62,14 @@ class _FakeSeqClient implements SequenceClient {
   Completer<SequenceRunStateInfo?>? runStateGate;
   // When true, getRunState throws — to exercise the refresh-failure path.
   bool throwOnRead = false;
+  int runReads = 0;
+  Object readError = rigNoAnswer;
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async {
-    if (throwOnRead) throw Exception('transient');
+    runReads++;
+    if (throwOnRead) {
+      throw readError;
+    }
     // The gate only holds the read in flight; its completion value is unused.
     if (runStateGate != null) await runStateGate!.future;
     return runStateById != null ? runStateById![id] : runState;
@@ -675,6 +683,163 @@ void main() {
         async.elapse(const Duration(seconds: 2));
         expect(answer, isTrue);
       });
+    });
+  });
+
+  group('coming back to the app (#2502)', () {
+    late StreamController<WsEvent> events;
+    void say(String state) => events.add(WsEvent(
+        type: 'sequence.$state',
+        ts: DateTime.now(),
+        seq: 1,
+        payload: {'sequence_id': 'a', 'run_id': 'r', 'state': state}));
+    ProviderContainer rig(_FakeSeqClient fake) {
+      events = StreamController<WsEvent>.broadcast();
+      addTearDown(events.close);
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(fake),
+        wsEventsProvider.overrideWith((ref) => events.stream),
+        wsConnectionStateProvider.overrideWith((ref) => const Stream.empty()),
+      ]);
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test('an event that came during the read of the run stands over its answer', () async {
+      final fake = _FakeSeqClient();
+      final container = rig(fake);
+      container.read(selectedSequenceIdProvider.notifier).select('a');
+      final running = SequenceRunStateInfo(
+          sequenceId: 'a', runId: 'r', state: SequenceRunState.running, startedUtc: DateTime.utc(2026));
+      fake.runState = running;
+      container.listen(sequenceRunStateProvider, (_, _) {});
+      await pumpEventQueue();
+
+      fake.runStateGate = Completer();
+      final read = container.read(sequenceRunStateProvider.notifier).refresh();
+      say('paused');
+      await pumpEventQueue();
+      fake.runStateGate!.complete(null);
+      await read;
+      final run = container.read(sequenceRunStateProvider).value!;
+      expect(run.state, SequenceRunState.paused);
+      expect(run.startedUtc, DateTime.utc(2026), reason: 'the answer still fills in the rest');
+    });
+
+    test('a new run that is first heard of by its progress is read for its start', () async {
+      final fake = _FakeSeqClient();
+      final container = rig(fake);
+      container.read(selectedSequenceIdProvider.notifier).select('a');
+      SequenceRunStateInfo run(String id, int day) => SequenceRunStateInfo(
+          sequenceId: 'a', runId: id, state: SequenceRunState.running, startedUtc: DateTime.utc(2026, 1, day));
+      fake.runState = run('before', 1);
+      container.listen(sequenceRunStateProvider, (_, _) {});
+      container.listen(rigRunProvider('a'), (_, _) {});
+      await pumpEventQueue();
+      fake.runState = run('r', 2);
+      say('progress');
+      await pumpEventQueue();
+      expect(container.read(sequenceRunStateProvider).value!.startedUtc, DateTime.utc(2026, 1, 2));
+      expect(container.read(rigRunProvider('a')).value!.startedUtc, DateTime.utc(2026, 1, 2));
+    });
+
+    test('a failed read of the run is tried again while the link is up', () => fakeAsync((time) {
+      final fake = _FakeSeqClient();
+      final link = StreamController<WsConnectionState>.broadcast();
+      final container = ProviderContainer(overrides: [
+        sequenceApiProvider.overrideWithValue(fake),
+        wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+        wsConnectionStateProvider.overrideWith((ref) => link.stream),
+      ]);
+      container.read(selectedSequenceIdProvider.notifier).select('a');
+      fake.runState = const SequenceRunStateInfo(sequenceId: 'a', runId: 'r');
+      container.listen(sequenceRunStateProvider, (_, _) {});
+      link.add(WsConnectionState.connected);
+      time.elapse(Duration.zero);
+      void failARead() {
+        fake.throwOnRead = true;
+        unawaited(container.read(sequenceRunStateProvider.notifier).refresh());
+        time.elapse(Duration.zero);
+        fake.throwOnRead = false;
+      }
+
+      DateTime? started() => container.read(sequenceRunStateProvider).value!.startedUtc;
+      SequenceRunStateInfo from(int year) => SequenceRunStateInfo(
+          sequenceId: 'a', runId: 'r', startedUtc: DateTime.utc(year));
+      failARead();
+      fake.runState = from(2026);
+      final asked = fake.runReads;
+      time.elapse(kRigReadRetry - const Duration(milliseconds: 1));
+      expect(fake.runReads, asked, reason: 'Riverpod asks no second time of its own');
+      time.elapse(const Duration(milliseconds: 1));
+      expect(fake.runReads, asked + 1);
+      expect(started(), DateTime.utc(2026));
+
+      fake.readError = rigAnswers(404);
+      failARead();
+      final refused = fake.runReads;
+      time.elapse(kRigReadRetry * 2);
+      expect(fake.runReads, refused, reason: 'a later try is refused too');
+      fake.readError = rigNoAnswer;
+
+      failARead();
+      link.add(WsConnectionState.reconnecting);
+      fake.runState = from(2027);
+      time.elapse(kRigReadRetry * 2);
+      expect(started(), DateTime.utc(2026), reason: 'no link: nobody to ask');
+
+      link.add(WsConnectionState.connected);
+      time.elapse(Duration.zero);
+      failARead();
+      container.dispose();
+      expect(time.pendingTimers, isEmpty);
+    }));
+
+    test('an earlier read of the run that answers late never replaces a later one', () async {
+      final fake = _FakeSeqClient();
+      final container = rig(fake);
+      container.read(selectedSequenceIdProvider.notifier).select('a');
+      container.listen(sequenceRunStateProvider, (_, _) {});
+      await pumpEventQueue();
+      final notifier = container.read(sequenceRunStateProvider.notifier);
+      final gate = fake.runStateGate = Completer();
+      final early = notifier.refresh();
+      fake
+        ..runStateGate = null
+        ..runState = const SequenceRunStateInfo(sequenceId: 'a', state: SequenceRunState.paused);
+      await notifier.refresh();
+      fake.runState = const SequenceRunStateInfo(sequenceId: 'a', state: SequenceRunState.running);
+      gate.complete(null);
+      await early;
+      expect(container.read(sequenceRunStateProvider).value?.state, SequenceRunState.paused);
+    });
+
+    test('an app that lost no event keeps the runs while it asks, and an event stands over the list', () async {
+      final fake = _FakeSeqClient();
+      final container = rig(fake);
+      container.listen(planImagingProvider, (_, _) {});
+      container.listen(rigRunsProvider, (_, _) {});
+      await pumpEventQueue();
+      for (final call in fake.calls) {
+        call.complete(const SequencePage(items: [
+          SequenceListItem(id: 'b', name: 'b', currentRunState: SequenceRunState.completed),
+        ]));
+      }
+      await pumpEventQueue();
+      expect(container.read(planImagingProvider), isFalse);
+
+      final read = container.read(rigRunsProvider.notifier).refresh(keep: true);
+      expect(container.read(planImagingProvider), isFalse, reason: 'the arrows stay on');
+      say('running');
+      await pumpEventQueue();
+      expect(container.read(planImagingProvider), isTrue);
+      fake.calls.last.complete(const SequencePage(items: []));
+      await read;
+      expect(container.read(rigRunsProvider), {'a': SequenceRunState.running},
+          reason: 'b is gone from the rig; a began after the list was made');
+
+      unawaited(container.read(rigRunsProvider.notifier).refresh());
+      expect(container.read(rigRunsProvider), isEmpty, reason: 'after a sleep nobody knows');
     });
   });
 }

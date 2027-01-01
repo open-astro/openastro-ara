@@ -14,6 +14,8 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/status_indicator.dart';
 
+import '../../support/equipment_events.dart';
+
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(List<AraServer> stored) : _stored = [...stored];
   final List<AraServer> _stored;
@@ -49,7 +51,8 @@ class _FakeConnector {
 
 class _FakeFaultsClient implements FaultsClient {
   _FakeFaultsClient(this.rows);
-  final List<FaultRow> rows;
+  List<FaultRow> rows;
+  Completer<void>? gate;
   int listCalls = 0;
   bool? lastUnresolvedOnly;
 
@@ -64,7 +67,9 @@ class _FakeFaultsClient implements FaultsClient {
   }) async {
     listCalls++;
     lastUnresolvedOnly = unresolvedOnly;
-    return CursorPage(items: rows, nextCursor: null, hasMore: false);
+    final answer = rows;
+    await gate?.future;
+    return CursorPage(items: answer, nextCursor: null, hasMore: false);
   }
 
   @override
@@ -119,6 +124,8 @@ void main() {
       final sub = container.listen(activeFaultsProvider, (_, _) {});
       addTearDown(sub.close);
       await pumpEventQueue();
+      conn.legs.first.incoming.add(_frame('hello', const {}, 0)); // the link is up
+      await pumpEventQueue();
 
       expect(fakeApi.listCalls, 1);
       expect(fakeApi.lastUnresolvedOnly, isTrue);
@@ -157,6 +164,8 @@ void main() {
       final sub = container.listen(activeFaultsProvider, (_, _) {});
       addTearDown(sub.close);
       await pumpEventQueue();
+      conn.legs.first.incoming.add(_frame('hello', const {}, 0)); // the link is up
+      await pumpEventQueue();
       expect(container.read(activeFaultsProvider).worstFor(const {'camera'}),
           StatusLevel.error);
 
@@ -166,6 +175,92 @@ void main() {
 
       expect(container.read(activeFaultsProvider).worstFor(const {'camera'}),
           isNull, reason: 'the live episode outcome clears the seeded fault');
+    });
+  });
+
+  group('an event of a device during a read (#2502)', () {
+    FaultRow row(String kind) => FaultRow.fromJson({
+          'id': kind,
+          'equipment_type': 'camera',
+          'fault_type': kind,
+          'detected_utc': DateTime.now()
+              .toUtc()
+              .subtract(const Duration(minutes: 1))
+              .toIso8601String(),
+        });
+    Map<String, dynamic> action(String action) =>
+        {'device_type': 'camera', 'kind': 'disconnected', 'action': action};
+
+    /// What the app holds of the camera when [event] comes during a read that
+    /// answers [answer], after it [held] a fault.
+    Future<String?> after(
+      (String, Map<String, dynamic>) event, {
+      required List<FaultRow> answer,
+      bool held = false,
+    }) async {
+      final conn = _FakeConnector();
+      final api = _FakeFaultsClient([if (held) row('disconnected')]);
+      final container = ProviderContainer(overrides: [
+        savedServerServiceProvider.overrideWithValue(
+            _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)])),
+        wsEventStreamFactoryProvider
+            .overrideWithValue((s) => WsEventStream(s, connect: conn.connect)),
+        faultsApiFactoryProvider.overrideWithValue((server) => api),
+      ]);
+      addTearDown(container.dispose);
+      await container.read(savedServersProvider.future);
+      container.listen(activeFaultsProvider, (_, _) {});
+      await pumpEventQueue();
+      conn.legs.first.incoming.add(_frame('hello', const {}, 0));
+      await pumpEventQueue();
+
+      api
+        ..rows = answer
+        ..gate = Completer();
+      final read = container.read(activeFaultsProvider.notifier).readFromRig();
+      conn.legs.first.incoming.add(_frame(event.$1, event.$2, 1));
+      await pumpEventQueue();
+      api.gate!.complete();
+      await read;
+      return container.read(activeFaultsProvider).byDeviceType['camera']?.kind;
+    }
+
+    test('hides no worse fault whose own event was missed', () async {
+      final missed = [row('disconnected')];
+      expect(
+          await after(('equipment.fault_action_taken', action('reconnecting')),
+              answer: missed),
+          'disconnected');
+      expect(
+          await after(('equipment.fault', equipmentFault('camera', 'op_error')),
+              answer: missed),
+          'disconnected');
+    });
+
+    test('keeps no fault whose end was missed', () async {
+      expect(
+          await after(('equipment.fault', equipmentFault('camera', 'op_error')),
+              answer: const [], held: true),
+          'op_error',
+          reason: 'the event is newer than the answer');
+      expect(
+          await after(('equipment.fault_action_taken', action('reconnecting')),
+              answer: const [], held: true),
+          isNull);
+    });
+
+    test('a fault or an end that it tells stands over the answer', () async {
+      expect(
+          await after(('equipment.fault', equipmentFault('camera', 'disconnected')),
+              answer: const []),
+          'disconnected');
+      for (final end in ['recovered', 'released']) {
+        expect(
+            await after(('equipment.fault_action_taken', action(end)),
+                answer: [row('disconnected')], held: true),
+            isNull,
+            reason: end);
+      }
     });
   });
 }

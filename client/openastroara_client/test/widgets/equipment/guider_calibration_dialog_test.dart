@@ -29,6 +29,9 @@ class _FakeSavedServerService implements SavedServerService {
 }
 
 class _FakeCalibrationClient implements GuiderCalibrationClient {
+  @override
+  Future<String?> getBuildRunning() async => null;
+
   _FakeCalibrationClient(this.response, {this.throwOnStatus = false, this.refusal});
   CalibrationStatusResponse response;
   final bool throwOnStatus;

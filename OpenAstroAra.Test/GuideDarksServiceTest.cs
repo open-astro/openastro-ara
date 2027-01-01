@@ -263,6 +263,7 @@ namespace OpenAstroAra.Test {
         }
 
         private sealed class NoTuneRig : IGuidingTuneRig {
+            public Task SendDecModeAsync() => Task.CompletedTask;
             public (GuidingTuneSpotDto? Spot, string? Refusal) PickSpot(DateTimeOffset atUtc) => (null, "none");
             public GuidingTuneRecordDto? CalibrationTonight() => null;
             public string? CalibrationTonightStale() => "none";

@@ -368,7 +368,8 @@ public partial class Program {
             () => sp.GetService<IGuiderLiveService>(),
             ct => sp.GetService<GuiderService>()?.ReconcileGuideCameraIfConnectedAsync(ct) ?? Task.CompletedTask,
             sp.GetRequiredService<EquipmentEventPublisher>(),
-            sp.GetService<ILogger<EquipmentIdentityReconciler>>()));
+            sp.GetService<ILogger<EquipmentIdentityReconciler>>(),
+            pushGuiderTuning: ct => sp.GetService<GuiderService>()?.PushResetDecTuningAsync(ct) ?? Task.FromResult<string?>(null)));
         // §42.2 — the one place detected equipment faults converge (log + equipment.fault WS
         // broadcast). The §42.3 connection probes in the device services below publish into it via
         // their optional IEquipmentFaultSink ctor param — injected by constructor activation
@@ -688,7 +689,10 @@ public partial class Program {
             sp.GetRequiredService<IProfileStore>(),
             logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
             guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync,
-            throwIfDarkBuild: () => sp.GetRequiredService<GuideDarksService>().ThrowIfBuilding("The Guiding step can't start")));
+            throwIfDarkBuild: () => sp.GetRequiredService<GuideDarksService>().ThrowIfBuilding("The Guiding step can't start"),
+            activeProfileId: () => sp.GetRequiredService<GuiderService>().ActiveProfileId,
+            flipsStarted: () => (sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
+                as OpenAstroAra.Server.Services.MeridianFlipExecutor)?.FlipsStarted ?? 0));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control

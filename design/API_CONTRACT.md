@@ -4165,6 +4165,30 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-31 — Who set the Dec guide mode and RA-only dither: `dec_guide_mode_set_by`, `dither_ra_only_set_by` (#2518)
+
+**Endpoint(s) or area:** `GET`/`PUT /api/v1/profile/phd2` gains `dec_guide_mode_set_by`, `GET`/`PUT /api/v1/profile/guider-advanced` gains `dither_ra_only_set_by`: `ara`, `person` or null (not known, which counts as a person's). `POST /api/v1/profiles` without settings. The notices after a meridian flip and after a mount change. No new route or event.
+
+**Decision:**
+- The daemon keeps both fields; a `PUT` or the settings of a `POST /api/v1/profiles` cannot set them (the latter gives null). A `PUT` that changes the value makes it `person`; any other `PUT` leaves it as it was. A value applied from the Guiding Assistant is `ara`, by the Guiding step or by a person's Apply, because it comes from a measurement. One that a person had set to the same stays `person`; one with null becomes `ara`, so a mode that an older Ara set is Ara's once it is measured again. It is written once, with the value, so a step that fails or is stopped in between leaves the right one. A share file carries null.
+- The Guiding step sets a one-way mode and RA-only dither that are `ara` back (`auto`, false) when the guider's backlash test is `valid` and names no Dec mode. The dither stays RA only while a one-way mode stays, whoever set it. `applied.dec_guide_mode` is then `auto`, and the new `applied.dither_both_axes` is true when the dither went back; Undo puts back the values and who set them, for the Dec mode and the dither only while they are still what the step applied. Where the Dec mode is then not the one from before, the dither goes back only when it suits the mode: RA only with a one-way mode, else both axes. Once a flip ran since the apply, Undo leaves out a one-way mode from before it and the RA-only dither that went with it. `applied.can_undo` is false, and an Undo is the usual 409, once nothing else is left, or once the mount (also another one under the same id) or the active profile is another one. A guider that is gone before it got these values does not fail the step: the profile has them, and the next connect sends them.
+- A meridian flip sets a one-way mode that is `ara` to `auto`, in the profile and in the guider, before the mount turns, so no stop, park or fault during the flip leaves it. It stays `auto` when the flip fails. One that is `person` or null stays, and the person gets a warning.
+- Once the guider took the Guiding Assistant's results, a stop of the step does not keep them out of the profile, nor the profile's Dec mode out of the guider.
+- Another mount sets the Dec mode to `auto`, RA-only dither to false and the Dec backlash compensation to false with its values cleared, whoever set them, also when the profile left one to the guider. They are sent to the guider. The notice gives the old pulse, and says so when the guider does not have the new settings.
+- Only one `set_dec_guide_mode` is on its way to the guider at a time, and a push reads the mode when it sends it.
+- Guider settings that change while the guider connects are sent once more when it is connected. After a switch of the profile in that time, all of the new profile's are, into its own guider profile.
+- A profile copied from the active one keeps the mount's entry of `equipment_identity`, so another mount on the copy is a change. The other devices still start as not seen.
+
+**Reasoning:** a mode set for one mount's backlash guided another mount, and after its flip every Dec correction was dropped. Null is a warning at a flip and not a change, because the mode may be the person's; with another mount everything is reset, because the reason for it is gone.
+
+**Compatibility:** additive. An older app does not send the fields, which changes nothing, and does not show `dither_both_axes`. A profile from before reads as null.
+
+**Spec ref:** `Contracts/ProfileDtos.cs` (`SettingSetBy`), `Services/OneWayDecMode.cs`, `Services/GuiderService.ProfilePush.cs` (`SendTuningChangedWhileConnectingAsync`), `Services/GuidingTuneService.cs` (`ApplyAssistantResultsAsync`), `Services/MeridianFlipExecutor.cs` (`LookAtOneWayDecMode`), `Services/EquipmentIdentityReconciler.cs` (`ResetDecGuiding`), `Services/FileProfileRepository.cs` (`CloneOfLive`).
+
+**Related:** #2518, #1448, #1362, #1589; tests `GuidingTuneServiceTest`, `MeridianFlipExecutorTest`, `MeridianFlipGuiderEndToEndTest`, `EquipmentIdentityReconcilerTest`, `FileProfileRepositoryTest`, `DaemonProfileWriteEventTest`, `GuiderLiveFakeIntegrationTest`.
+
+---
+
 ## 2026-12-31 — A rough Polar Align result gives no `above_align` (#2525)
 
 **Endpoint(s) or area:** `PaResidualDto.above_align` (`guider.pa_residual`, `runtime.pa_residual`, `GET /api/v1/equipment/guider/pa-residuals`).
@@ -4178,3 +4202,21 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/GuiderService.PaResidual.cs` (`AlignTooRough`); client `lib/models/pa_residual.dart` (`alignTooRough`).
 
 **Related:** #2525, #2524, #2072; tests `GuiderFakeIntegrationTest`, `PolarAlignServiceTest`, `pa_residual_test`.
+
+---
+
+## 2026-12-31 — The newest frame, and the guider build that runs now (#2502)
+
+**Endpoint(s) or area:** the new read `GET /api/v1/frames/newest`, and the new read `GET /api/v1/equipment/guider/calibrationbuild`.
+
+**Decision:**
+- `GET /api/v1/frames/newest` gives the frame with the latest `captured_utc` as a `FrameDto`, or a 404 when the catalog has none. A frame that was filed late, such as a recovered one, does not count as newer.
+- `GET /api/v1/equipment/guider/calibrationbuild` gives `{"running": ...}`: `dark_library`, `defect_map` or `none`. The guider runs one build at a time. It is Ara's own state, so it answers also while the guider is slow or not connected; `GET …/darklibrary/status` asks the guider and can take up to a minute. Putting back the darks of a build that was cut off is no build, so it reads `none`.
+
+**Reasoning:** the client learned of both by events alone. An app that was closed, or away for longer than the replay, showed no frame until the next one, and showed "Building" for a build that had ended. The list `GET /api/v1/frames` is ordered oldest first, with an offset as its cursor. A new sort option there would be ignored by an older daemon, which would then give the oldest frame as the newest.
+
+**Compatibility:** additive. An older daemon answers 404 to both: the client then changes nothing.
+
+**Spec ref:** `Endpoints/ImageEndpoints.cs`, `Services/SqliteFrameRepository.cs` (`GetNewestAsync`), `Contracts/EquipmentDtos.cs` (`CalibrationBuildDto`, `CalibrationBuilds`), `Endpoints/EquipmentEndpoints.cs` (`CalibrationBuildAsked`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildNow`); client `lib/state/rig_read.dart`, `lib/state/imaging/newest_frame_state.dart`, `lib/state/guider/guider_build_activity_state.dart`.
+
+**Related:** #2502, #2467; tests `SqlitePaginationHasMoreTest`, `GuideDarksOnGuiderTest`, `read_again_on_return_test`, `newest_frame_state_test`, `guider_build_activity_test`.

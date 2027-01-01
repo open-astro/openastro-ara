@@ -92,6 +92,8 @@ namespace OpenAstroAra.Test {
             public EquipmentEventPublisher Publisher = new(Mock.Of<IWsBroadcaster>());
             public Dictionary<DeviceType, DiscoveredDeviceDto?> Retained = new();
             public List<NotificationDto> Posted = new();
+            public int GuiderPushes;
+            public Func<Task<string?>> GuiderAnswer = () => Task.FromResult<string?>(null);
             public int GuideCameraRuns;
             public EquipmentIdentityReconciler Svc = null!;
 
@@ -105,7 +107,8 @@ namespace OpenAstroAra.Test {
                     type => rig.Retained.TryGetValue(type, out var d) ? d : null,
                     rig.Notifications.Object, withGuider ? () => rig.GuiderLive.Object : null,
                     ct => { Interlocked.Increment(ref rig.GuideCameraRuns); return Task.CompletedTask; },
-                    rig.Publisher, clock: () => Now);
+                    rig.Publisher, clock: () => Now,
+                    pushGuiderTuning: _ => { Interlocked.Increment(ref rig.GuiderPushes); return rig.GuiderAnswer(); });
                 return rig;
             }
 
@@ -245,6 +248,73 @@ namespace OpenAstroAra.Test {
 
             Assert.That(rig.Store.GetCalibrationState().GuiderCalibration, Is.Null);
             Assert.That(rig.Store.GetCalibrationState().GuidingAssistant, Is.Null, "the assistant measured the old mount");
+        }
+
+        /// <summary>#2518 — the CGX's values, on a rig whose mount is then changed to an AM5.</summary>
+        private static async Task ChangeTheMountAsync(Rig rig, string mode, string? setBy) {
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            rig.Store.PutPhd2Settings(rig.Store.GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = setBy });
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with {
+                BacklashEnabled = true, BacklashPulseMs = 420, BacklashFloorMs = 20, BacklashCeilingMs = 800, DitherRaOnly = true, DitherRaOnlySetBy = setBy,
+            });
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [TestCase("north", SettingSetBy.Ara)]
+        [TestCase("north", null)] // from before Ara kept who set it
+        [TestCase("north", SettingSetBy.Person)]
+        [TestCase("off", SettingSetBy.Person)]
+        public async Task Another_mount_resets_the_Dec_mode_the_backlash_values_and_RA_only_dither_whoever_set_them(string mode, string? setBy) {
+            using var rig = Rig.Start();
+            await ChangeTheMountAsync(rig, mode, setBy).ConfigureAwait(false);
+
+            Assert.That(rig.Store.GetPhd2Settings().DecGuideMode, Is.EqualTo("auto"));
+            var a = rig.Store.GetGuiderAdvancedSettings();
+            Assert.That((a.BacklashEnabled, a.BacklashPulseMs, a.BacklashFloorMs, a.BacklashCeilingMs), Is.EqualTo(((bool?)false, (int?)null, (int?)null, (int?)null)));
+            Assert.That(a.DitherRaOnly, Is.False);
+            Assert.That(rig.GuiderPushes, Is.EqualTo(1), "a connected guider gets them too");
+            Assert.That(rig.Posted.Single().Message, Does.Contain($"Dec guide mode went from {mode} to auto").And.Contain("backlash compensation is off (its pulse was 420 ms)").And.Contain("both axes"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_mount_notice_says_when_the_guider_does_not_have_the_reset_settings(bool throws) {
+            using var rig = Rig.Start();
+            rig.GuiderAnswer = throws ? () => Task.FromException<string?>(new TimeoutException()) : () => Task.FromResult<string?>(GuiderService.DecTuningOnConnect);
+            await ChangeTheMountAsync(rig, "north", SettingSetBy.Ara).ConfigureAwait(false);
+            Assert.That(rig.Posted.Single().Message, Does.EndWith(throws ? GuiderService.DecTuningNotTaken : GuiderService.DecTuningOnConnect));
+        }
+
+        [Test]
+        public async Task A_guider_that_does_not_answer_holds_a_mount_change_only_for_a_short_time() {
+            using var rig = Rig.Start();
+            rig.Svc.GuiderPushTimeout = TimeSpan.FromMilliseconds(50);
+            var answer = new TaskCompletionSource<string?>();
+            rig.GuiderAnswer = () => answer.Task;
+            await ChangeTheMountAsync(rig, "north", SettingSetBy.Ara).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+            Assert.That(rig.Posted.Single().Message, Does.EndWith(GuiderService.DecTuningNotTaken));
+        }
+
+        [Test]
+        public async Task Another_mount_turns_off_a_backlash_compensation_that_only_the_guider_holds() {
+            using var rig = Rig.Start();
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().BacklashEnabled, Is.Null, "precondition: left to the guider");
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().BacklashEnabled, Is.False);
+            Assert.That(rig.GuiderPushes, Is.EqualTo(1));
+        }
+
+        [TestCase("auto", false)]
+        [TestCase("auto", null)] // the guider's own, which was the old mount's
+        public async Task Another_mount_writes_the_dither_out_and_sends_it_also_when_the_rest_was_right(string mode, bool? raOnly) {
+            using var rig = Rig.Start();
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            rig.Store.PutPhd2Settings(rig.Store.GetPhd2Settings() with { DecGuideMode = mode });
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with { BacklashEnabled = false, DitherRaOnly = raOnly });
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().DitherRaOnly, Is.False);
+            Assert.That(rig.GuiderPushes, Is.EqualTo(raOnly is null ? 1 : 0));
         }
 
         [Test]

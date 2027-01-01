@@ -285,7 +285,7 @@ internal static class ProfileSections {
             DecAggressiveness: 1.0, MinimumMove: GuidingUnits.FallbackMinMovePx, DecGuideMode: "auto",
             DecMinimumMove: GuidingUnits.FallbackMinMovePx),
         kept: ["DitherEnabled", "DitherEveryNFrames", "DitherMainPx", "SettleArcsec", "SettleTimeSec", "SettleTimeoutSec", "RaAggressiveness", "DecAggressiveness", "MinimumMove", "DecGuideMode", "GuideExposureMinMs", "GuideExposureMaxMs", "GuideExposureMs", "DecMinimumMove", "GuideCameraGain"],
-        stripped: ["Host", "Port", "Phd2Profile", "GuideFocalLength", "GuidePixelSize", "GuiderCamera", "GuiderCameraId", "GuiderCameraAlpacaUniqueId", "GuiderMount", "GuiderAuxMount", "GuiderRotator", "GuiderAlpacaHost", "GuiderAlpacaPort", "GuiderSetupType", "Phd2ProfileId"],
+        stripped: ["Host", "Port", "Phd2Profile", "GuideFocalLength", "GuidePixelSize", "GuiderCamera", "GuiderCameraId", "GuiderCameraAlpacaUniqueId", "GuiderMount", "GuiderAuxMount", "GuiderRotator", "GuiderAlpacaHost", "GuiderAlpacaPort", "GuiderSetupType", "Phd2ProfileId", "DecGuideModeSetBy"],
         strip: v => v with {
             Host = "",
             Port = DefaultPhd2Port,
@@ -293,6 +293,7 @@ internal static class ProfileSections {
             // Guider profile ids are small per-rig integers: the donor's id can name a different
             // profile on the recipient's guider, so the share falls back to Automatic.
             Phd2ProfileId = null,
+            DecGuideModeSetBy = null, // nobody on the recipient's rig set it
             GuideFocalLength = 0,
             GuidePixelSize = 0,
             GuiderCamera = "",
@@ -477,7 +478,8 @@ internal static class ProfileSections {
         (st, v) => st.PutGuiderAdvancedSettings(v!),
         new(),
         kept: ["MultiStarEnabled", "FastRecenter", "TolerateJumps", "TolerateJumpsThresholdPx", "MinStarHfd", "MaxStarHfd", "MinStarSnr", "MassChangeThresholdEnabled", "MassChangeThreshold", "SearchRegionPx", "AutoExposureMinMs", "AutoExposureMaxMs", "AutoExposureTargetSnr", "NoiseReduction", "UseSubframes", "MaxRaDurationMs", "MaxDecDurationMs", "BacklashEnabled", "BacklashPulseMs", "BacklashFloorMs", "BacklashCeilingMs", "AssumeOrthogonal", "StopGuidingWhenSlewing", "CalFlipRequiresDecFlip", "VariableDelayEnabled", "VariableDelayShortS", "VariableDelayLongS", "DitherScaleFactor", "DitherRaOnly", "RaAlgorithm", "DecAlgorithm", "GuideCameraFixedPatternNoise", "AraTunesGuiding"],
-        stripped: []);
+        stripped: ["DitherRaOnlySetBy"],
+        strip: v => v with { DitherRaOnlySetBy = null });
 
     /// <summary>Home on first connect is on by default. Both fields are the donor's tuning judgement, so a share keeps them.</summary>
     public static readonly ProfileSection<FilterWheelPolicyDto> FilterWheelPolicy = new(

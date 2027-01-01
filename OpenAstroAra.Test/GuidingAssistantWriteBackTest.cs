@@ -47,6 +47,18 @@ namespace OpenAstroAra.Test {
                 "what Ara stores passes its own write boundary");
         }
 
+        [TestCase("auto", null, SettingSetBy.Ara)]
+        [TestCase("south", SettingSetBy.Person, SettingSetBy.Ara)] // also when a person pressed Apply: it comes from a measurement
+        [TestCase("north", SettingSetBy.Person, SettingSetBy.Person)] // picked in the settings, and the assistant only agrees
+        [TestCase("north", null, SettingSetBy.Ara)] // an older Ara set it, and the measurement says it again
+        public void A_Dec_mode_from_the_assistant_is_Aras_unless_a_person_had_picked_the_same(string before, string? setBy, string? expected) {
+            var applied = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideMode = before, DecGuideModeSetBy = setBy },
+                new GuidingAssistantAppliedValues { DecGuideMode = "North" });
+            Assert.That(applied.DecGuideModeSetBy, Is.EqualTo(expected));
+            var other = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideModeSetBy = setBy }, new GuidingAssistantAppliedValues { ExposureMs = 2000 });
+            Assert.That(other.DecGuideModeSetBy, Is.EqualTo(setBy), "the mode was not applied");
+        }
+
         [Test]
         public void Without_a_store_the_active_profile_takes_the_tuning_values() {
             // A headless service (no profile store) writes the live guider settings; the advanced block has
