@@ -458,6 +458,39 @@ void main() {
     expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
   });
 
+  testWidgets('a yes at Home after the time to cool drops the wait for it: the rig would wait until tomorrow', (tester) async {
+    final dark = darkStart(_site, _day)!;
+    final plan = _plan();
+    final cooled = withChildren(plan, [instructionForType(coolCameraType)!.build(), ...childrenOf(plan)]);
+    await pressRun(tester, now: dark.subtract(const Duration(minutes: 30)), plan: cooled, mount: _HomeMount());
+    await tester.tap(find.textContaining('At dark'));
+    await tester.pump();
+    rig.poseUnknown = true;
+    await answer(tester, 'Start at ${_hhmm(dark.toLocal())}');
+    expect(childrenOf(rig.stored).where((c) => isType(c, waitForTimeType)), hasLength(2));
+    later = dark.subtract(const Duration(minutes: 8));
+    await tester.tap(find.byKey(const Key('home-ask-yes')));
+    await tester.pumpAndSettle();
+    expect(rig.calls, ['save', 'save', 'start']);
+    final waits = childrenOf(rig.stored).where((c) => isType(c, waitForTimeType)).toList();
+    expect([for (final w in waits) (w['Hours'], w['Minutes'])], [(dark.hour, dark.minute)]);
+  });
+
+  testWidgets('a yes at Home a minute before the hour starts the plan then, not tomorrow', (tester) async {
+    final dark = darkStart(_site, _day)!;
+    await pressRun(tester, now: dark.subtract(const Duration(minutes: 30)), mount: _HomeMount());
+    await tester.tap(find.textContaining('At dark'));
+    await tester.pump();
+    rig.poseUnknown = true;
+    await answer(tester, 'Start at ${_hhmm(dark.toLocal())}');
+    later = dark.subtract(const Duration(minutes: 1));
+    await tester.tap(find.byKey(const Key('home-ask-yes')));
+    await tester.pumpAndSettle();
+    expect(rig.calls, ['save', 'save', 'start']);
+    expect(_steps(rig.stored), isNot(contains('WaitForTime')));
+    expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
+  });
+
   testWidgets('at midnight the hour of the plan says tomorrow no more', (tester) async {
     final day = DateTime(2026, 9, 25);
     // The sun is lowest about an hour after midnight, in each zone of the computer.
@@ -563,20 +596,16 @@ void main() {
       expect(_steps(rig.stored), _steps(_plan()));
     });
 
-    testWidgets('a wait for later in the night can be changed to another hour', (tester) async {
+    testWidgets('a wait for later in the night can be chosen again, but no new hour', (tester) async {
       final plan = waitFor(26, 4);
       await pressRun(tester, now: now, site: site, plan: plan);
-      await tester.tap(find.text('Pick a time'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.keyboard_outlined));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, '5');
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-      await answer(tester, 'Start at 05:00');
-      final wait = childrenOf(rig.stored).lastWhere((s) => '${s[r'$type']}'.contains('WaitForTime'));
-      final was = childrenOf(plan).lastWhere((s) => '${s[r'$type']}'.contains('WaitForTime'));
-      expect(wait['Hours'], ((was['Hours'] as int) + 1) % 24);
+      await tester.tap(find.text('Now'));
+      await tester.pump();
+      await tester.tap(find.text('Starts at 04:00'));
+      await tester.pump();
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Pick a time')).onPressed, isNull);
+      await answer(tester, 'Start at 04:00');
+      expect(_steps(rig.stored), _steps(plan));
     });
 
     testWidgets('a wait for the next evening is Now', (tester) async {

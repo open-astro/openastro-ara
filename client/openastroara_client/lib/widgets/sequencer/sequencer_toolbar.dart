@@ -720,16 +720,16 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
           context,
           MountHomeAction.plan,
           () async {
-            // The hour can come while a question is open: the rig would wait
-            // for it until tomorrow.
-            final now = read(clockProvider)();
-            if (hour != null && !hour!.isAfter(now)) {
-              hour = null;
-              if (!context.mounted ||
-                  !await _saveBeforeRun(context, read, id,
-                      from: run, to: scheduleRunBody(run, null, now: now))) {
-                return ''; // no operation: nothing started
-              }
+            // The hour, or the time to cool before it, can come while a
+            // question is open: the rig would wait for it until tomorrow.
+            final again = hour == null
+                ? run
+                : scheduleRunBody(run, hour,
+                    now: read(clockProvider)(), daemonUtcOffsetMinutes: utcOffset);
+            if (!const DeepCollectionEquality().equals(again, run) &&
+                (!context.mounted ||
+                    !await _saveBeforeRun(context, read, id, from: run, to: again))) {
+              return ''; // no operation: nothing started
             }
             return api.start(id);
           },

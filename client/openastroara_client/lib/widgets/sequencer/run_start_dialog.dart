@@ -170,8 +170,8 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     ref.watch(skyClockProvider); // dark comes, and midnight ends "tomorrow"
     final now = ref.read(clockProvider)();
     final dark = darkStart(site, now.toUtc())?.toLocal();
-    // As Simple Mode: no later start while the night ends, but an hour that the
-    // plan has and that is still to come stays.
+    // As Simple Mode: no new hour while the night ends, but one that the plan
+    // has and that is still to come stays.
     final canSchedule = scheduleAllowed(site, now.toUtc());
 
     final when = (!canSchedule && _picked == null) ||
@@ -267,7 +267,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                               ),
                       ),
                       secondary: TextButton(
-                        onPressed: () => _pick(dark),
+                        onPressed: canSchedule ? () => _pick(dark) : null,
                         child: Text(l.planPickATime),
                       ),
                     ),
