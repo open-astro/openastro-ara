@@ -65,9 +65,9 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A light: with one still to come the plan needs a mount that tracks.</summary>
-        private sealed class Light : SequenceItem, IExposureItem {
+        internal class Light : SequenceItem, IExposureItem {
             public Light() { }
-            private Light(Light cloneMe) : base(cloneMe) { }
+            protected Light(Light cloneMe) : base(cloneMe) { }
             public double ExposureTime { get; set; }
             public int Gain { get; set; }
             public int Offset { get; set; }
@@ -103,7 +103,7 @@ namespace OpenAstroAra.Test {
         }
 
         private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false, (DeepSkyObjectContainer Plan, int WaitsAt)? nested = null) {
-            var factory = nested is not null ? FactoryThatSlews() : HeadlessSequencerFactory.WithDefaults();
+            var factory = nested is not null ? HeadlessSequencerFactory.WithDefaults(telescopeMediator: NestedBlocks.Mount(_ => { })) : HeadlessSequencerFactory.WithDefaults();
             factory.Items.Add(new FrameInHand());
             factory.Items.Add(new Light());
             var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };

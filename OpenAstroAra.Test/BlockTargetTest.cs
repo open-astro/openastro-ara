@@ -206,6 +206,19 @@ namespace OpenAstroAra.Test {
             Assert.That(ItemUtility.BlockTargetCoordinates(block)?.RA, Is.EqualTo(M31Ra).Within(1e-3));
         }
 
+        // The mount did not move, so a flip in the block around it does not have to take the place where the mount points.
+        [Test]
+        public void A_go_to_that_failed_without_a_target_leaves_the_mount_on_the_target_of_the_block_around_it() {
+            var goTo = GoTo("slew", null, inherited: true);
+            var inner = Block("New block", null);
+            inner.Add(goTo);
+            var outer = Block("M31", At(M31Ra, M31Dec));
+            outer.Add(inner);
+            goTo.Status = inner.Status = SequenceEntityStatus.FAILED;
+
+            Assert.That(ItemUtility.RetrieveTargetCoordinates(outer)?.RA, Is.EqualTo(M31Ra).Within(1e-3));
+        }
+
         // The app writes a copy of the target into the step ("Go to M31 instead"), and the plan has an $id on each object.
         // NINA writes Items before Target.
         [Test]
@@ -446,13 +459,6 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Center_after_drift_measures_nothing_after_a_move_to_no_target() {
-            var (due, centeredOn) = await DriftOnThePlan(Set(ToThePanel()), At(HelixRa, HelixDec));
-
-            Assert.That((due, centeredOn), Is.EqualTo((false, (Coordinates?)null)));
-        }
-
-        [Test]
         public async Task A_drift_measured_before_a_move_to_no_target_centers_nothing_after_it() {
             var (due, centeredOn) = await DriftOnThePlan(Set(GoTo("slew", At(M31Ra, M31Dec), inherited: false)), null, then: ToThePanel());
 
@@ -460,8 +466,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Center_after_drift_uses_its_own_coordinates_in_a_plan_that_moves_nothing() {
-            var (due, centeredOn) = await DriftOnThePlan(Set(), At(HelixRa, HelixDec));
+        public async Task Center_after_drift_uses_its_own_coordinates_in_a_plan_without_a_target([Values] bool afterAMoveToNoTarget) {
+            var (due, centeredOn) = await DriftOnThePlan(afterAMoveToNoTarget ? Set(ToThePanel()) : Set(), At(HelixRa, HelixDec));
 
             Assert.That(due, Is.True);
             Assert.That(centeredOn?.RA, Is.EqualTo(HelixRa).Within(1e-3));

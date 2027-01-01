@@ -77,16 +77,15 @@ namespace OpenAstroAra.Sequencer.Utility {
             return null;
         }
 
-        /// <summary>A step of the plan moved the mount before what runs now in <paramref name="block"/>, also to no target
-        /// (alt/az, park, home).</summary>
-        public static bool HasMovedTheMount(ISequenceContainer? block) {
-            ISequenceContainer? inner = null;
-            for (var c = block; c != null; inner = c, c = c.Parent) {
-                if (LastMove(c, inner) is not null) {
-                    return true;
-                }
+        /// <summary>#2501 — where a re-center in <paramref name="block"/> takes the mount: as <see cref="RetrieveTargetCoordinates"/>, else, after a
+        /// move to another target or to none, to the target of the nearest deep-sky container that has one. The same place as a Resume
+        /// (<see cref="BlockTargetCoordinates"/>). Null = the plan names no target.</summary>
+        public static Coordinates? RecenterTarget(ISequenceContainer? block) {
+            var target = RetrieveTargetCoordinates(block);
+            for (var c = block; target is null && c is not null; c = c.Parent) {
+                target = DeepSkyTarget(c);
             }
-            return false;
+            return target;
         }
 
         /// <summary>The target to go back to for a block, running or still to run: the go-to that ran last in it, else the first one to
@@ -175,14 +174,14 @@ namespace OpenAstroAra.Sequencer.Utility {
             onlyIfSeenToRun |= item.Status == SequenceEntityStatus.SKIPPED;
             if (item is ISequenceContainer container) {
                 var move = LastMove(container, null, finished: container.Status != SequenceEntityStatus.RUNNING, onlyIfSeenToRun);
-                // Another target's own block: its coordinates are not the asking block's.
-                return move is not null && (DeepSkyTarget(container) ?? HorizonTarget(container)) is not null ? new MountMove(null) : move;
+                // Another target's own block: its coordinates are not the asking block's, nor are those on a step in any deep-sky container.
+                return move is not null && (container is IDeepSkyObjectContainer || HorizonTarget(container) is not null) ? new MountMove(null) : move;
             }
             if (onlyIfSeenToRun && (item as SequenceItem.SequenceItem)?.LastRunFinished is null) {
                 return null;
             }
             return item switch {
-                ISkyTargetStep => new MountMove(GoToTarget(item)),
+                ISkyTargetStep step => BlockTarget.Find(step) is { } place ? new MountMove(place) : null, // without a place it fails before it moves
                 SlewScopeToAltAz or ParkScope or FindHome => new MountMove(null),
                 _ => null,
             };

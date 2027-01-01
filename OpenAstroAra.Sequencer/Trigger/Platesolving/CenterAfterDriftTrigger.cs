@@ -110,13 +110,10 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         private Coordinates? Own => Coordinates?.Coordinates is { } set && !ItemUtility.IsUnset(set) ? set : null;
 
-        /// <summary>#2501 — the place to stay on while <paramref name="context"/> runs: where the plan has the mount, as for a flip
-        /// and a Resume, for a go-to in a block can have coordinates of its own. Null: nobody named a place, so there is no drift
-        /// from it. The trigger's own coordinates do not count in a block with a target, where NINA stores a copy of that one, nor
-        /// after a move to no target (<see cref="ItemUtility.HasMovedTheMount"/>).</summary>
-        private Coordinates? PlaceIn(ISequenceContainer? context) =>
-            ItemUtility.RetrieveTargetCoordinates(context)
-                ?? (ItemUtility.RetrieveContextCoordinates(context) is null && !ItemUtility.HasMovedTheMount(context) ? Own : null);
+        /// <summary>#2501 — the place to stay on while <paramref name="context"/> runs: where the plan has the mount, for a go-to in a block can
+        /// have coordinates of its own. The trigger's own coordinates count only when the plan names no target: in a block with a target NINA
+        /// stores a copy of that one. Null: nobody named a place, so there is no drift from it.</summary>
+        private Coordinates? PlaceIn(ISequenceContainer? context) => ItemUtility.RecenterTarget(context) ?? Own;
 
         private double distanceArcMinutes;
 
