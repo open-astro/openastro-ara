@@ -2,10 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/ws_event_types.dart';
 import '../../services/frames_api.dart';
 import '../saved_server_state.dart';
-import '../ws/ws_providers.dart';
+import 'newest_frame_state.dart';
 
 /// The id of the most-recently-captured frame, set by the Imaging tab's
 /// "Take One" once the daemon has finished writing it. The [FrameViewer]
@@ -13,17 +12,15 @@ import '../ws/ws_providers.dart';
 class LastCapturedFrameId extends Notifier<String?> {
   @override
   String? build() {
-    // Every `frame.complete` the daemon announces — a sequence's lights
-    // included — so the viewer follows a running sequence instead of sitting
-    // on the last manual shot (it showed nothing while the first real run
-    // imaged, 2026-10-03). "Take One" still sets it directly below.
-    ref.listen(wsEventsProvider, (prev, next) {
-      final event = next.asData?.value;
-      if (event == null || event.type != WsEventTypes.frameComplete) return;
-      final frameId = event.payloadAs(FrameCompletePayload.fromJson)?.frameId ?? '';
-      if (frameId.isNotEmpty) state = frameId;
+    // The rig's newest frame — a sequence's lights included — so the viewer
+    // follows a running sequence instead of sitting on the last manual shot (it
+    // showed nothing while the first real run imaged, 2026-10-03). "Take One"
+    // still sets it directly below.
+    ref.listen(newestFrameProvider, (_, frame) {
+      if (frame != null) state = frame.id;
     });
-    return null;
+    // It can be there already: another page asked first.
+    return ref.read(newestFrameProvider)?.id;
   }
 
   void set(String id) => state = id;

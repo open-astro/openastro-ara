@@ -11,6 +11,7 @@ import '../../models/ws_event.dart';
 import '../../services/refusal.dart';
 import '../../services/sequence_api.dart';
 import '../../services/ws_event_stream.dart' show WsConnectionState;
+import '../rig_read.dart' show kRigReadRetry, rigCanAnswerLater;
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -169,6 +170,12 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
   bool _adopted = false;
   SequenceClient? _adoptedFor;
 
+  // What the rig told of the run while a refresh is on its way: newer than its
+  // answer. One list per refresh, so an earlier one that answers late is known
+  // by its own.
+  List<WsEvent>? _since;
+  Timer? _readAgain;
+
   Future<SequenceRunStateInfo?> _read() async {
     var id = ref.read(selectedSequenceIdProvider);
     final api = ref.read(sequenceApiProvider);
@@ -230,6 +237,8 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
     // watch (not read) so a selection/server change rebuilds the run state.
     final selectedId = ref.watch(selectedSequenceIdProvider);
     ref.watch(sequenceApiProvider);
+    _since = null;
+    ref.onDispose(() => _readAgain?.cancel());
 
     // Live updates: fold `sequence.*` WS frames for the selected sequence onto
     // the current run state so the toolbar/status line track a run in real time
@@ -240,6 +249,7 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
     });
     // What happened while the link was down may never be replayed.
     ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (next.value != WsConnectionState.connected) _readAgain?.cancel();
       if (_cameUp(prev, next)) unawaited(refresh());
     });
 
@@ -252,27 +262,34 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
   void _applyWsEvent(WsEvent event, String? selectedId) {
     if (selectedId == null) return;
     if (!event.type.startsWith(SequenceWsEvents.prefix)) return;
+    // Require the frame to name the selected sequence. The daemon stamps
+    // sequence_id on every sequence.* event, so a missing/non-String id is
+    // treated as "not for us" and dropped — defensive against ever applying a
+    // stray frame to the wrong sequence's displayed state.
+    if (event.payload['sequence_id'] != selectedId) return;
+    if (!event.replayed) _since?.add(event);
     // Apply only when settled on a value (AsyncData). This skips both the
     // initial in-flight read AND the AsyncLoading-with-previous-value window
     // when build() re-runs on a selection change — applying then could flash the
     // outgoing sequence's data. A refresh failure deliberately keeps the prior
     // AsyncData (see refresh()), so live tracking still survives a REST hiccup.
     if (state is! AsyncData) return;
-    // Require the frame to name the selected sequence. The daemon stamps
-    // sequence_id on every sequence.* event, so a missing/non-String id is
-    // treated as "not for us" and dropped — defensive against ever applying a
-    // stray frame to the wrong sequence's displayed state.
-    if (event.payload['sequence_id'] != selectedId) return;
     // Use whatever value we currently hold: a refresh failure leaves the prior
     // AsyncData in place (see refresh()), so this is the last good snapshot.
     final current = state.value ?? const SequenceRunStateInfo();
-    state = AsyncData(current.applyWsProgress(event.payload));
+    final next = current.applyWsProgress(event.payload);
+    state = AsyncData(next);
     // A start/terminal frame carries only the state flip; re-read once to
     // backfill the REST-only fields it omits — startedUtc + target name on
     // `started` (so an externally-started run shows them), completedUtc on a
     // terminal event. The daemon keeps active and (retained) terminal runs, so
-    // getRunState returns the full DTO rather than null in both cases.
-    if (_backfillsRestFields(event.type)) unawaited(refresh());
+    // getRunState returns the full DTO rather than null in both cases. A new
+    // run whose `started` was missed is read as well (#2502).
+    final runId = current.runId;
+    if (_backfillsRestFields(event.type) ||
+        runId.isNotEmpty && next.runId != runId) {
+      unawaited(refresh());
+    }
   }
 
   static bool _backfillsRestFields(String type) =>
@@ -288,10 +305,15 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
   /// updating the status line instead of freezing on a transient REST hiccup.
   /// A real transport failure of the action itself is surfaced by the toolbar's
   /// own SnackBar, not here.
+  ///
+  /// The last refresh asked for is the one that counts, and an event that came
+  /// while it was on its way stands over its answer (#2502).
   Future<void> refresh() async {
     // The page that asked is gone (a stop can answer after its tab closed).
     if (!ref.mounted) return;
+    _readAgain?.cancel();
     final forId = ref.read(selectedSequenceIdProvider);
+    final since = _since = <WsEvent>[];
     final next = await AsyncValue.guard(_read);
     // Guard against disposal during the await (autoDispose + tab switch): writing
     // `state` after the notifier is gone throws StateError.
@@ -300,13 +322,25 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
     // (the same notifier instance survives a selection change), so applying it
     // would flash the old sequence's state over the newly-selected one.
     if (ref.read(selectedSequenceIdProvider) != forId) return;
+    if (!identical(since, _since)) return;
+    _since = null;
     if (next.hasError) {
       // developer.log (not debugPrint) so the failure survives release builds —
       // it can be the only signal that e.g. completedUtc never reloaded.
       developer.log('run-state refresh failed',
           name: 'sequencer', error: next.error, stackTrace: next.stackTrace);
-    } else {
+      if (ref.read(serverLinkUpProvider) && rigCanAnswerLater(next.error)) {
+        _readAgain = Timer(kRigReadRetry, refresh);
+      }
+    } else if (since.isEmpty) {
       state = next;
+    } else {
+      state = AsyncData(
+        since.fold<SequenceRunStateInfo>(
+          next.value ?? const SequenceRunStateInfo(),
+          (run, event) => run.applyWsProgress(event.payload),
+        ),
+      );
     }
   }
 }
@@ -337,6 +371,8 @@ class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
   bool? _listed;
   Timer? _retry;
   int _load = 0; // only the last one asked for may answer
+  // What the rig told since the last read asked: newer than its answer.
+  final _heard = <String, SequenceRunState>{};
 
   @override
   Map<String, SequenceRunState> build() {
@@ -358,7 +394,10 @@ class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
       }
       final id = event.payload['sequence_id'];
       final run = SequenceRunState.fromWire(event.payload['state']);
-      if (id is String && run != null) state = {...state, id: run};
+      if (id is String && run != null) {
+        _heard[id] = run;
+        state = {...state, id: run};
+      }
     });
     if (api != null) unawaited(_read(api));
     return const {};
@@ -372,17 +411,19 @@ class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
     state = {};
   }
 
-  /// Forgets what is known and asks the rig again.
-  Future<void> refresh() async {
+  /// Asks the rig again. What is known is forgotten first, unless [keep]: for
+  /// an app that lost no event, as one whose window was only behind another.
+  Future<void> refresh({bool keep = false}) async {
     final api = ref.read(sequenceApiProvider);
     if (api == null) return;
-    _forget();
+    if (!keep) _forget();
     await _read(api);
   }
 
   Future<void> _read(SequenceClient api) async {
     final load = ++_load;
     _retry?.cancel();
+    _heard.clear();
     try {
       final items = await loadSequencePages(api);
       if (!ref.mounted || load != _load) return;
@@ -391,7 +432,7 @@ class RigRunsNotifier extends Notifier<Map<String, SequenceRunState>> {
       state = {
         for (final s in items)
           s.id: ?s.currentRunState,
-        ...state,
+        ..._heard,
       };
     } catch (e) {
       debugPrint('[sequencer] could not read the runs on the rig: $e');
@@ -428,7 +469,13 @@ class RigRunNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
         return;
       }
       final known = state.value;
-      if (known != null) state = AsyncData(known.applyWsProgress(event.payload));
+      if (known == null) return;
+      final now = known.applyWsProgress(event.payload);
+      state = AsyncData(now);
+      // A new run: its start is read, no event has it.
+      if (known.runId.isNotEmpty && now.runId != known.runId) {
+        ref.invalidateSelf();
+      }
     });
     return api?.getRunState(id);
   }

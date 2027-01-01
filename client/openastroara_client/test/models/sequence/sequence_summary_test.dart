@@ -225,4 +225,20 @@ void main() {
     expect(a == b, isFalse);
     expect(a.hashCode == b.hashCode, isFalse);
   });
+
+  test('a new run takes no start or end over from the one before it (#2502)', () {
+    final before = SequenceRunStateInfo(
+      runId: 'r1',
+      state: SequenceRunState.completed,
+      startedUtc: DateTime.utc(2026, 12, 15, 20),
+      completedUtc: DateTime.utc(2026, 12, 15, 22),
+    );
+    final again = before.applyWsProgress(const {'run_id': 'r2', 'state': 'running'});
+    expect(again.startedUtc, isNull);
+    expect(again.completedUtc, isNull);
+    for (final same in [const {'run_id': 'r1'}, const <String, dynamic>{}]) {
+      expect(before.applyWsProgress(same).startedUtc, before.startedUtc);
+      expect(before.applyWsProgress(same).completedUtc, before.completedUtc);
+    }
+  });
 }

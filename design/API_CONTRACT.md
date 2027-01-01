@@ -4178,3 +4178,21 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/GuiderService.PaResidual.cs` (`AlignTooRough`); client `lib/models/pa_residual.dart` (`alignTooRough`).
 
 **Related:** #2525, #2524, #2072; tests `GuiderFakeIntegrationTest`, `PolarAlignServiceTest`, `pa_residual_test`.
+
+---
+
+## 2026-12-31 — The newest frame, and the guider build that runs now (#2502)
+
+**Endpoint(s) or area:** the new read `GET /api/v1/frames/newest`, and the new read `GET /api/v1/equipment/guider/calibrationbuild`.
+
+**Decision:**
+- `GET /api/v1/frames/newest` gives the frame with the latest `captured_utc` as a `FrameDto`, or a 404 when the catalog has none. A frame that was filed late, such as a recovered one, does not count as newer.
+- `GET /api/v1/equipment/guider/calibrationbuild` gives `{"running": ...}`: `dark_library`, `defect_map` or `none`. The guider runs one build at a time. It is Ara's own state, so it answers also while the guider is slow or not connected; `GET …/darklibrary/status` asks the guider and can take up to a minute. Putting back the darks of a build that was cut off is no build, so it reads `none`.
+
+**Reasoning:** the client learned of both by events alone. An app that was closed, or away for longer than the replay, showed no frame until the next one, and showed "Building" for a build that had ended. The list `GET /api/v1/frames` is ordered oldest first, with an offset as its cursor. A new sort option there would be ignored by an older daemon, which would then give the oldest frame as the newest.
+
+**Compatibility:** additive. An older daemon answers 404 to both: the client then changes nothing.
+
+**Spec ref:** `Endpoints/ImageEndpoints.cs`, `Services/SqliteFrameRepository.cs` (`GetNewestAsync`), `Contracts/EquipmentDtos.cs` (`CalibrationBuildDto`, `CalibrationBuilds`), `Endpoints/EquipmentEndpoints.cs` (`CalibrationBuildAsked`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildNow`); client `lib/state/rig_read.dart`, `lib/state/imaging/newest_frame_state.dart`, `lib/state/guider/guider_build_activity_state.dart`.
+
+**Related:** #2502, #2467; tests `SqlitePaginationHasMoreTest`, `GuideDarksOnGuiderTest`, `read_again_on_return_test`, `newest_frame_state_test`, `guider_build_activity_test`.

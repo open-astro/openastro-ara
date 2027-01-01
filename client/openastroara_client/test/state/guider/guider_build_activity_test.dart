@@ -94,4 +94,33 @@ void main() {
       expect(started.fraction, isNull);
     });
   });
+
+  group('foldBuildRunning (#2502)', () {
+    const building = CalibrationBuildActivity(phase: CalibrationBuildPhase.building);
+    const dark = CalibrationArtifact.darkLibrary, defects = CalibrationArtifact.defectMap;
+    Map<CalibrationArtifact, CalibrationBuildPhase>? phases(
+            Map<CalibrationArtifact, CalibrationBuildActivity>? m) =>
+        m?.map((k, v) => MapEntry(k, v.phase));
+
+    test('a build that is over no longer builds, and one that began does', () {
+      expect(phases(foldBuildRunning(const {dark: building}, 'none')), isEmpty);
+      expect(phases(foldBuildRunning(const {dark: building}, 'defect_map')),
+          {defects: CalibrationBuildPhase.building});
+    });
+
+    test('an older rig, the same build and a finished one change nothing', () {
+      const failed = CalibrationBuildActivity(phase: CalibrationBuildPhase.failed, error: 'x');
+      expect(foldBuildRunning(const {dark: building}, null), isNull);
+      expect(foldBuildRunning(const {dark: building}, 'dark_library'), isNull);
+      expect(foldBuildRunning(const {dark: failed}, 'none'), isNull);
+    });
+
+    test('an artifact that an event just told of stays as it is', () {
+      // Started after the rig wrote its answer; the other one is over.
+      expect(phases(foldBuildRunning(const {dark: building, defects: building}, 'none', live: {dark})),
+          {dark: CalibrationBuildPhase.building});
+      // One build at a time: the dark event ended the defect map's.
+      expect(foldBuildRunning(const {dark: building}, 'defect_map', live: {dark}), isNull);
+    });
+  });
 }

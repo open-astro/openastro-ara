@@ -4,9 +4,26 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/server.dart';
 import '../../models/ws_event.dart';
+import '../../services/diagnostics_api.dart';
 import '../../widgets/status_indicator.dart';
+import '../rig_read.dart';
+import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
+
+/// Builds a [DiagnosticsApi] for a server. Overridable in tests.
+final diagnosticsApiFactoryProvider =
+    Provider<DiagnosticsApi Function(AraServer)>((ref) => DiagnosticsApi.new);
+
+/// [DiagnosticsApi] bound to the active server, or null when none is saved.
+final diagnosticsApiProvider = Provider.autoDispose<DiagnosticsApi?>((ref) {
+  final server = ref.watch(activeServerProvider);
+  if (server == null) return null;
+  final api = ref.watch(diagnosticsApiFactoryProvider)(server);
+  ref.onDispose(api.close);
+  return api;
+});
 
 /// §60.9 `diagnostics.*` WS event-type tokens the §51 panel consumes (mirrors
 /// `WsEventCatalog` on the server). Routing is by these strings.
@@ -119,7 +136,12 @@ class DiagnosticsAccumulator {
       case DiagnosticsWsEvents.cleared:
         changed = _applyCleared(event);
       case DiagnosticsWsEvents.snapshot:
-        changed = _applySnapshot(event);
+        final issues = event.payload['open_issues'];
+        // A snapshot without a well-formed list is malformed — ignore it rather
+        // than treating it as "no open issues" and wrongly clearing real state.
+        // An EMPTY list is meaningful (all clear).
+        if (issues is! List) return null;
+        return resync(issues);
       default:
         return null;
     }
@@ -142,19 +164,7 @@ class DiagnosticsAccumulator {
   void _applyIssue(WsEvent event) {
     final p = event.payload;
     final eventType = _string(p['event_type']);
-    final source = eventType ?? 'unknown';
-    final level = severityToLevel(_string(p['severity']));
-    final description = _string(p['description']) ?? source;
-    final autoTaken = p['auto_action_taken'] == true;
-    final autoDesc = _string(p['auto_action_description']);
-    final recommended = _string(p['recommended_action']);
-    // Prefer the action context (what was done / what to do) over the bare
-    // description when present, so the one-line log entry is actionable.
-    final message = autoTaken && autoDesc != null
-        ? '$description — $autoDesc'
-        : recommended != null
-            ? '$description — $recommended'
-            : description;
+    final entry = _entryOf(p, eventType ?? 'unknown', event.ts);
     // Only identifiable issues enter the open roll-up. An event_type-less issue
     // is unclearable (see _applyCleared), so tracking it would permanently
     // inflate the count and grow _open without bound under a misbehaving server
@@ -164,7 +174,7 @@ class DiagnosticsAccumulator {
       // map orders by *most-recently-seen* and the cap below evicts LRU (not the
       // type's stale original position).
       _open.remove(eventType);
-      _open[eventType] = level;
+      _open[eventType] = entry.level;
       // Defence-in-depth: real daemons emit a small, fixed vocabulary of types,
       // but cap _open too so a server flooding many *distinct* valid types can't
       // grow it without bound. Evict the least-recently-seen key (the head), and
@@ -177,12 +187,23 @@ class DiagnosticsAccumulator {
             'evicted least-recently-seen type "$evicted"');
       }
     }
-    _append(DiagnosticEvent(
-      timestamp: event.ts,
-      level: level,
+    _append(entry);
+  }
+
+  /// The log line of one issue, as an event or a list of open issues has it.
+  static DiagnosticEvent _entryOf(Map<dynamic, dynamic> p, String source, DateTime at) {
+    final description = _string(p['description']) ?? source;
+    final autoDesc = _string(p['auto_action_description']);
+    final recommended = _string(p['recommended_action']);
+    // Prefer the action context (what was done / what to do) over the bare
+    // description when present, so the one-line log entry is actionable.
+    final more = p['auto_action_taken'] == true && autoDesc != null ? autoDesc : recommended;
+    return DiagnosticEvent(
+      timestamp: at,
+      level: severityToLevel(_string(p['severity'])),
       source: source,
-      message: message,
-    ));
+      message: more == null ? description : '$description — $more',
+    );
   }
 
   /// Returns whether the clear changed state (a matching open issue was
@@ -206,41 +227,44 @@ class DiagnosticsAccumulator {
     return true;
   }
 
-  /// Folds a `diagnostics.snapshot` resync: replaces the open roll-up with the
-  /// server's authoritative open-issue set. This is what heals the stuck-pill
-  /// case — a `cleared` missed while the socket was down leaves a type in
-  /// [_open] that the snapshot (sent on every reconnect) no longer lists.
-  /// Returns whether the roll-up actually changed, so an identical snapshot
-  /// (every reconnect where nothing was missed) doesn't churn watchers.
+  /// Folds the rig's full list of open issues, from a `diagnostics.snapshot`
+  /// or from the read of its state (#2502): it replaces the open roll-up. This
+  /// is what heals the stuck-pill case — a `cleared` missed while the socket
+  /// was down leaves a type in [_open] that the list no longer has.
+  /// Returns null when nothing changed, so an identical list (every reconnect
+  /// where nothing was missed) doesn't churn watchers.
   ///
-  /// The event log is deliberately untouched: a resync is transport
-  /// bookkeeping, not a new happening — entries for the issues themselves
-  /// arrived (or were missed) as their own events.
-  bool _applySnapshot(WsEvent event) {
-    final issues = event.payload['open_issues'];
-    // A snapshot without a well-formed list is malformed — ignore it rather
-    // than treating it as "no open issues" and wrongly clearing real state.
-    // An EMPTY list is meaningful (all clear) and falls through below.
-    if (issues is! List) return false;
-    final next = <String, StatusLevel>{};
-    for (final entry in issues) {
-      if (entry is! Map) continue;
-      final eventType = _string(entry['event_type']);
+  /// An issue that was not known to be open gets its line in the log, at the
+  /// time it was detected: its own event was missed, and the panel would count
+  /// an issue it does not show. A type in [live] was told of by an event that
+  /// can be newer than the list, so it stays as it is.
+  DiagnosticsSnapshot? resync(List<dynamic> issues, {Set<Object> live = const {}}) {
+    final next = <String, StatusLevel>{
+      for (final e in _open.entries)
+        if (live.contains(e.key)) e.key: e.value,
+    };
+    final missed = <DiagnosticEvent>[];
+    for (final issue in issues) {
+      if (issue is! Map) continue;
+      final type = _string(issue['event_type']) ?? _string(issue['issue_type']);
       // Same rule as _applyIssue: an event_type-less issue is unclearable, so
       // it never enters the roll-up. Same bound too — a misbehaving server
       // can't grow the map past the cap (keep the FIRST maxEvents; there is
-      // no recency to preserve inside one snapshot).
-      if (eventType == null || next.length >= maxEvents) continue;
-      next[eventType] = severityToLevel(_string(entry['severity']));
+      // no recency to preserve inside one list).
+      if (type == null || live.contains(type) || next.length >= maxEvents) continue;
+      final at = DateTime.tryParse(_string(issue['detected_utc']) ?? '');
+      final entry = _entryOf(issue, type, at ?? DateTime.now().toUtc());
+      if (!_open.containsKey(type) && !next.containsKey(type)) missed.add(entry);
+      next[type] = entry.level;
     }
-    if (next.length == _open.length &&
-        next.entries.every((e) => _open[e.key] == e.value)) {
-      return false; // identical roll-up — no churn
-    }
+    if (mapEquals(next, _open)) return null;
     _open
       ..clear()
       ..addAll(next);
-    return true;
+    missed
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp))
+      ..forEach(_append);
+    return snapshot;
   }
 
   void _append(DiagnosticEvent entry) {
@@ -285,10 +309,13 @@ class DiagnosticsAccumulator {
 /// switch resets the roll-up); when no server is saved the panel reads as
 /// "not connected".
 class DiagnosticsNotifier extends Notifier<DiagnosticsSnapshot> {
+  RigRead<List<dynamic>>? _fromRig;
+
   @override
   DiagnosticsSnapshot build() {
     final stream = ref.watch(wsEventStreamProvider);
     if (stream == null) {
+      _fromRig = null;
       return const DiagnosticsSnapshot(
         level: StatusLevel.disconnected,
       );
@@ -298,11 +325,9 @@ class DiagnosticsNotifier extends Notifier<DiagnosticsSnapshot> {
     // wsEventsProvider is a StreamProvider — it delivers asynchronously (next
     // microtask), never synchronously inside this build(), so `state` is always
     // assigned after build() has returned the initial snapshot below.
-    // Reconnect resync: events emitted while the socket was down are still
-    // lost from the LOG, but the open-issue roll-up self-heals — the server
-    // sends a `diagnostics.snapshot` (the full open set) on every WS accept,
-    // and _applySnapshot replaces _open from it. A missed cleared can no
-    // longer leave the §51 pill stuck amber/red.
+    // Reconnect resync: the server sends a `diagnostics.snapshot` (the full open
+    // set) on every WS accept. It comes once per link, so an app whose link
+    // stayed up while it was away, or a panel opened later, asks instead.
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
       // Cheap early-out for the non-diagnostics majority by routing prefix
@@ -313,14 +338,32 @@ class DiagnosticsNotifier extends Notifier<DiagnosticsSnapshot> {
       if (event == null || !event.type.startsWith(DiagnosticsWsEvents.prefix)) {
         return;
       }
+      if (event.payload['event_type'] case final String type when !event.replayed) {
+        _fromRig?.heard(type);
+      }
       // apply() returns non-null only on a real change — that's the change
       // signal (DiagnosticsSnapshot has reference identity, no value ==), so
       // never assign `acc.snapshot` here unconditionally or watchers will churn.
       final folded = acc.apply(event);
       if (folded != null) state = folded;
     });
+    final api = ref.watch(diagnosticsApiProvider);
+    _fromRig = api == null
+        ? null
+        : RigRead(
+            ref,
+            what: 'diagnostics',
+            ask: api.openIssues,
+            show: (issues, live) {
+              final folded = acc.resync(issues, live: live);
+              if (folded != null) state = folded;
+            },
+          );
     return acc.snapshot;
   }
+
+  /// Asks the rig again: the app comes back.
+  Future<void> readFromRig() async => _fromRig?.again();
 }
 
 /// §51 diagnostics snapshot for the active server. Intentionally **not**

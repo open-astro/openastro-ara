@@ -38,6 +38,7 @@ import 'state/pending_profile_drafts_state.dart';
 import 'theme/ara_theme.dart';
 import 'widgets/sky_atlas/sky_slot.dart';
 import 'widgets/flip_alert_layer.dart';
+import 'widgets/resume_refresh_listener.dart';
 import 'widgets/stop_under_windows.dart';
 import 'widgets/window_observer.dart';
 import 'widgets/night_filter.dart';
@@ -144,12 +145,14 @@ class OpenAstroAraApp extends StatelessWidget {
               // The safety alarm of either look, and Simple Mode's message
               // pills, over every screen; every snackbar there is a pill.
               child: SimpleScaffoldMessenger(
-                child: SafetyAlarmLayer(
-                  // Under the safety alarm, which has an Emergency Stop itself.
-                  child: StopUnderWindows(
-                    // Over the Navigator, in both shells.
-                    child: FlipAlertLayer(
-                      child: child ?? const SizedBox.shrink(),
+                child: ResumeRefreshListener(
+                  child: SafetyAlarmLayer(
+                    // Under the safety alarm, which has an Emergency Stop itself.
+                    child: StopUnderWindows(
+                      // Over the Navigator, in both shells.
+                      child: FlipAlertLayer(
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),

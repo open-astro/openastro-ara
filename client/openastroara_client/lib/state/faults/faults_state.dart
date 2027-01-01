@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/cursor_page.dart';
 import '../../models/fault_row.dart';
 import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/faults_api.dart';
 import '../../widgets/status_indicator.dart';
+import '../rig_read.dart';
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -153,7 +155,12 @@ class ActiveFaultsAccumulator {
   // still seeds (review finding on #797).
   final Map<String, DateTime> _clearedAt = <String, DateTime>{};
 
+  // The last fault of each device that its worse standing one hid. It shows if
+  // the rig's answer then ends that one ([resync]).
+  final Map<String, ActiveFault> _hidden = <String, ActiveFault>{};
+
   void _recordClear(String deviceType, DateTime at) {
+    _hidden.remove(deviceType);
     final prev = _clearedAt[deviceType];
     if (prev == null || at.isAfter(prev)) {
       _clearedAt[deviceType] = at;
@@ -182,6 +189,14 @@ class ActiveFaultsAccumulator {
     final kind = _string(p?.kind);
     if (p == null || deviceType == null || kind == null) return false;
     final level = faultKindLevel(kind);
+    final fault = ActiveFault(
+      deviceType: deviceType,
+      deviceName: _string(p.deviceName),
+      kind: kind,
+      details: _string(p.details),
+      at: event.ts,
+      level: level,
+    );
     final existing = _active[deviceType];
     // Worst-standing wins: an advisory arriving while a recovery-tracked red
     // fault is mid-episode must not soften the chip — the red one still owns
@@ -191,19 +206,13 @@ class ActiveFaultsAccumulator {
     // fails with op_error must stay degraded, or the TTL prune would turn the
     // chip green ten minutes into the outage (review on #1384).
     if (existing != null && !_mayReplace(existing, kind, level)) {
+      _hidden[deviceType] = fault;
       return false;
     }
     if (existing == null && _active.length >= maxDevices) {
       return false; // cap defence — unreachable under a conformant server
     }
-    _active[deviceType] = ActiveFault(
-      deviceType: deviceType,
-      deviceName: _string(p.deviceName),
-      kind: kind,
-      details: _string(p.details),
-      at: event.ts,
-      level: level,
-    );
+    _active[deviceType] = fault;
     return true;
   }
 
@@ -294,6 +303,38 @@ class ActiveFaultsAccumulator {
     return changed ? snapshot : null;
   }
 
+  /// Fold the rig's whole answer (#2502): a held fault that [page] no longer
+  /// has was resolved while its event could not be heard, so it goes; the rest
+  /// is [seed]ed. A fault in [live], by its device type and kind, came by an
+  /// event that can be newer than the answer, so it does not go; a worse row
+  /// still takes its place. A cut-off page says nothing of faults older than its last row.
+  ActiveFaultsSnapshot? resync(
+    CursorPage<FaultRow> page,
+    DateTime now, {
+    Set<Object> live = const {},
+  }) {
+    final rows = page.items;
+    final open = {for (final r in rows) (r.equipmentType, r.faultType)};
+    final oldest = page.hasMore && rows.isNotEmpty
+        ? rows.last.detectedUtc
+        : null;
+    final held = {..._active};
+    _active.removeWhere(
+      (type, fault) =>
+          !live.contains((type, fault.kind)) &&
+          !open.contains((type, fault.kind)) &&
+          (oldest == null || fault.at.isAfter(oldest)),
+    );
+    final gone = held.keys.where((type) => !_active.containsKey(type)).toList();
+    for (final type in gone) {
+      final hidden = _hidden.remove(type);
+      if (hidden != null && live.contains((type, hidden.kind))) {
+        _active[type] = hidden;
+      }
+    }
+    return seed(rows, now) ?? (gone.isEmpty ? null : snapshot);
+  }
+
   /// Drop advisory faults older than [advisoryTtl]. Standing kinds (red, and
   /// the amber `degraded`) wait for their clear signal. Returns the new
   /// snapshot when anything was dropped, else null. The notifier drives this
@@ -317,38 +358,44 @@ class ActiveFaultsNotifier extends Notifier<ActiveFaultsSnapshot> {
   /// Test seam — how often the advisory-TTL prune runs.
   static const pruneInterval = Duration(minutes: 1);
 
-  // The accumulator owned by the CURRENT build — an async seed that resolves
-  // after a rebuild (server switch) must not write a stale server's faults
-  // into the fresh state.
-  ActiveFaultsAccumulator? _acc;
-  int _seedGen = 0;
+  RigRead<CursorPage<FaultRow>>? _fromRig;
 
   @override
   ActiveFaultsSnapshot build() {
     final stream = ref.watch(wsEventStreamProvider);
     if (stream == null) {
-      _acc = null;
+      _fromRig = null;
       return const ActiveFaultsSnapshot();
     }
     final acc = ActiveFaultsAccumulator();
-    _acc = acc;
     // Safe to assign state from the listener: wsEventsProvider delivers
     // asynchronously (next microtask), never synchronously inside this build().
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
       if (event == null || !event.type.startsWith('equipment.')) return;
+      // The end of a fault needs no note: [ActiveFaultsAccumulator.seed] knows it.
+      if (!event.replayed && event.type == WsEventTypes.equipmentFault) {
+        _fromRig?.heard((event.payload['device_type'], event.payload['kind']));
+      }
       final folded = acc.apply(event);
       if (folded != null) state = folded;
     });
     // The fault WS events are transition-edge one-shots — a fault that fired
     // while the client was closed (or while the socket was down past the resume
-    // window) never re-broadcasts. Seed the standing set from the §42.5 fault
-    // log now, and re-seed whenever the server link comes back.
+    // window) never re-broadcasts, and neither does its end. The §42.5 fault
+    // log tells both.
     final api = ref.watch(faultsApiProvider);
-    _seed(acc, api);
-    ref.listen(serverLinkUpProvider, (prev, next) {
-      if (prev == false && next == true) _seed(acc, api);
-    });
+    _fromRig = api == null
+        ? null
+        : RigRead(
+            ref,
+            what: 'faults',
+            ask: () => api.list(unresolvedOnly: true),
+            show: (page, live) {
+              final folded = acc.resync(page, DateTime.now(), live: live);
+              if (folded != null) state = folded;
+            },
+          );
     // Advisory faults have no clear signal — age them out so a one-shot
     // mismatch from hours ago doesn't hold a chip amber all night.
     final timer = Timer.periodic(pruneInterval, (_) {
@@ -359,20 +406,8 @@ class ActiveFaultsNotifier extends Notifier<ActiveFaultsSnapshot> {
     return acc.snapshot;
   }
 
-  Future<void> _seed(ActiveFaultsAccumulator acc, FaultsClient? api) async {
-    if (api == null) return;
-    final gen = ++_seedGen;
-    try {
-      final page = await api.list(unresolvedOnly: true);
-      // Superseded by a newer seed or a rebuild (server switch) — drop it.
-      if (gen != _seedGen || !identical(acc, _acc)) return;
-      final folded = acc.seed(page.items, DateTime.now());
-      if (folded != null) state = folded;
-    } on Exception {
-      // Best-effort: live events still fold, and the next link-up re-seeds.
-      // A failed REST read must never break the WS-driven overlay.
-    }
-  }
+  /// Asks the rig again: the app comes back.
+  Future<void> readFromRig() async => _fromRig?.again();
 }
 
 /// §42 standing faults for the active server. Intentionally **not**

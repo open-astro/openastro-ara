@@ -543,11 +543,14 @@ class SequenceRunStateInfo {
   /// and target name); the slower fields the REST `getRunState` provides —
   /// start/complete times — and anything a frame omits are preserved so a live
   /// update doesn't blank them. An unparseable/absent `state` keeps the current
-  /// one rather than degrading a running sequence to "no state".
+  /// one rather than degrading a running sequence to "no state". The times of an
+  /// earlier run are not those of a new one (#2502): null until they are read.
   SequenceRunStateInfo applyWsProgress(Map<String, dynamic> payload) {
+    final run = _str(payload['run_id']) ?? runId;
+    final sameRun = runId.isEmpty || run == runId;
     return SequenceRunStateInfo(
       sequenceId: _str(payload['sequence_id']) ?? sequenceId,
-      runId: _str(payload['run_id']) ?? runId,
+      runId: run,
       state: SequenceRunState.fromWire(payload['state']) ?? state,
       // `?? <current>` (not `_int`'s 0-fallback) so a present-but-unparseable
       // count preserves the last-known value instead of flashing 0/0.
@@ -555,8 +558,8 @@ class SequenceRunStateInfo {
           _intOrNull(payload['current_instruction_index']) ??
               currentInstructionIndex,
       currentTargetName: _str(payload['current_target_name']) ?? currentTargetName,
-      startedUtc: startedUtc,
-      completedUtc: completedUtc,
+      startedUtc: sameRun ? startedUtc : null,
+      completedUtc: sameRun ? completedUtc : null,
       // An older daemon omits it; a rebuild without it read 0 frames mid-run.
       framesCaptured: _intOrNull(payload['frames_captured']) ?? framesCaptured,
       instructionsCompleted:

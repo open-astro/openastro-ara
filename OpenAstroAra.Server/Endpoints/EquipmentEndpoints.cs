@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
@@ -33,6 +34,8 @@ namespace OpenAstroAra.Server.Endpoints;
 /// ops return 202 with operation accepted; progress arrives via WS.
 /// </summary>
 public static partial class EquipmentEndpoints {
+    internal static Ok<CalibrationBuildDto> CalibrationBuildAsked(IGuiderService svc) =>
+        TypedResults.Ok(new CalibrationBuildDto(svc.CalibrationBuildNow));
 
     /// <summary><c>POST /equipment/telescope/slew</c>: a person's GoTo or sync. #2139 — the Telescope service admits it (Move
     /// Admission, record 0026): the <c>polar-align-moving-mount</c>, <c>below-horizon-limit</c>, <c>above-clearance-limit</c>
@@ -959,6 +962,8 @@ public static partial class EquipmentEndpoints {
             var dto = await svc.GetCalibrationFilesStatusAsync(ct);
             return Results.Ok(new CalibrationFilesStatusResponseDto(Connected: dto is not null, Status: dto));
         });
+        // #2502: Ara's own state. It does not ask the guider, which can be slow to answer.
+        guider.MapGet("/calibrationbuild", CalibrationBuildAsked);
         // §63.6 defect map: build (202, long-running; WS guider.defect_map.started, §63.8
         // guider.defect_map.progress ticks, then complete/failed). Shares the
         // single calibration-build gate with the dark-library build; the status read above already covers the

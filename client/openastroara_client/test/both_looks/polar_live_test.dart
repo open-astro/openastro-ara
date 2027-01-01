@@ -12,7 +12,7 @@ import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
-import 'package:openastroara/widgets/companion_resume_refresh_listener.dart';
+import 'package:openastroara/widgets/resume_refresh_listener.dart';
 import 'package:openastroara/widgets/imaging/polar_flow.dart' show PolarStale;
 import 'package:openastroara/widgets/sky_atlas/sky_slot.dart';
 

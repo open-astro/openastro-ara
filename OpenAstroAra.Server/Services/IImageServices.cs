@@ -84,6 +84,10 @@ public interface IFrameRepository {
     /// silent no-op. Default no-op so fakes keep compiling.</summary>
     Task UpdateBackgroundAsync(Guid frameId, double backgroundAdu, double medianAdu, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>#2502 — the frame captured last, or null when there is none: what an app that was away shows first.
+    /// Default null so fakes keep compiling.</summary>
+    Task<FrameDto?> GetNewestAsync(CancellationToken ct) => Task.FromResult<FrameDto?>(null);
+
     /// <summary>
     /// §14e — id of the lazily-created "manual capture" session that REST-initiated exposures
     /// attach to. Idempotent per daemon lifetime. Sequence runs do NOT use this — they open

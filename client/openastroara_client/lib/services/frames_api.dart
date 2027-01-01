@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../models/frame_histogram.dart';
+import '../models/library/live_library.dart';
 import '../models/server.dart';
 
 /// Client-side wrapper around the §65 frame endpoints. The preview is a POST
@@ -31,6 +32,18 @@ class FramesApi {
       // and must propagate, so the caller surfaces it instead of spinning the
       // poll loop to a bogus timeout.
       if (e.response?.statusCode == 404) return false;
+      rethrow;
+    }
+  }
+
+  /// The frame captured last. Null when the rig has none, or is too old to say.
+  Future<LibraryFrameItem?> newest() async {
+    try {
+      final res =
+          await _dio.get<Map<String, dynamic>>('/api/v1/frames/newest');
+      return LibraryFrameItem.fromJson(res.data!);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
       rethrow;
     }
   }
