@@ -525,8 +525,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get domePanelSlewing => 'Slewing…';
 
   @override
+  String get guiderPanelAutoConnectHint =>
+      'On by default. Ara connects to the guider when it starts.';
+
+  @override
   String get domePanelAutoConnectHint =>
-      'Off by default — dome connect actuates shutter';
+      'On by default, for a dome that was connected before. Connecting sends no shutter command. If \"Follow the mount\" is on, Ara can then turn the dome.';
 
   @override
   String get domePanelOpenShutter => 'Open shutter';
@@ -873,7 +877,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String deviceKeepSharpHint(String temp, String hfr, String hours) {
-    return 'Refocus after a filter change, when the temperature changes by $temp, when stars grow $hfr %, or every $hours h.';
+    return 'Refocus when the temperature changes by $temp, when stars grow $hfr %, or every $hours h.';
   }
 
   @override
@@ -911,7 +915,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get deviceAfFilterHint =>
-      'Luminance is brightest, so autofocus finishes fastest.';
+      'Ara measures focus offsets against this filter. Autofocus does not switch to it.';
 
   @override
   String get devicePosition => 'Position';
@@ -7293,7 +7297,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get focusOffsetsSaved =>
-      'Offsets saved. Autofocus after a filter change can now be turned off.';
+      'Offsets saved. Ara uses them while \"Move the focuser by each filter\'s offset\" is on.';
 
   @override
   String deviceFocusOffset(String offset) {
@@ -8842,9 +8846,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String wizardReviewStepsEachSide(int count) {
     return '$count on each side of focus';
   }
-
-  @override
-  String get wizardReviewRowAfterFilterChange => 'After a filter change';
 
   @override
   String get wizardReviewRowFolder => 'Folder';
@@ -10580,6 +10581,53 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get safetyClearanceMaxAltitudeLabel => 'Highest safe altitude (°)';
+
+  @override
+  String settingNotActedOn(String instead) {
+    return 'Ara does not act on this yet. $instead';
+  }
+
+  @override
+  String get settingInsteadSkipTarget =>
+      'To skip a target when the guider is lost, choose \"Skip target\" under \"On guider lost\".';
+
+  @override
+  String get settingInsteadNoMessage => 'This switch sends no message.';
+
+  @override
+  String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
+
+  @override
+  String get settingInsteadFilterChange =>
+      'In a plan, the three triggers below refocus.';
+
+  @override
+  String get settingInsteadFocusFailure =>
+      'When autofocus fails again and again, Ara pauses the plan and waits for you.';
+
+  @override
+  String get settingInsteadDateSeparator =>
+      'The file name template decides where the date goes.';
+
+  @override
+  String get settingInsteadCritical =>
+      'What Ara does when the guider is lost or the drive is nearly full is set in \"When to stop\".';
+
+  @override
+  String get settingsWhenSomethingBreaks => 'When something breaks';
+
+  @override
+  String get criticalNotifyOnly => 'Notify only (default)';
+
+  @override
+  String get criticalNotifyOnlyHint =>
+      'Ara tells you what went wrong. It does not pause or stop a plan because of this choice.';
+
+  @override
+  String get criticalPause => 'Pause on critical';
+
+  @override
+  String get criticalAbort => 'Abort on critical';
 
   @override
   String get safetyPlanEndHeader => 'At the end of a plan';
@@ -15690,8 +15738,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get domePanelSlewing => 'Girando…';
 
   @override
+  String get guiderPanelAutoConnectHint =>
+      'Ligado por padrão. O Ara se conecta ao guia quando inicia.';
+
+  @override
   String get domePanelAutoConnectHint =>
-      'Desligado por padrão — conectar a cúpula move a janela';
+      'Ligado por padrão, para uma cúpula que já foi conectada antes. Conectar não manda nenhum comando para a janela. Se \"Seguir a montagem\" estiver ligado, o Ara pode girar a cúpula em seguida.';
 
   @override
   String get domePanelOpenShutter => 'Abrir a janela';
@@ -16042,7 +16094,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String deviceKeepSharpHint(String temp, String hfr, String hours) {
-    return 'Refocar após trocar de filtro, quando a temperatura varia $temp, quando as estrelas crescem $hfr % ou a cada $hours h.';
+    return 'Refocar quando a temperatura varia $temp, quando as estrelas crescem $hfr % ou a cada $hours h.';
   }
 
   @override
@@ -16081,7 +16133,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceAfFilterHint =>
-      'A luminância é a mais brilhante, então o autofoco termina mais rápido.';
+      'O Ara mede os offsets de foco em relação a este filtro. O autofoco não troca para ele.';
 
   @override
   String get devicePosition => 'Posição';
@@ -22534,7 +22586,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get focusOffsetsSaved =>
-      'Offsets salvos. O foco automático após a troca de filtro já pode ser desligado.';
+      'Offsets salvos. O Ara os usa enquanto \"Mover o focalizador pelo offset de cada filtro\" estiver ligado.';
 
   @override
   String deviceFocusOffset(String offset) {
@@ -24099,9 +24151,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String wizardReviewStepsEachSide(int count) {
     return '$count de cada lado do foco';
   }
-
-  @override
-  String get wizardReviewRowAfterFilterChange => 'Após trocar de filtro';
 
   @override
   String get wizardReviewRowFolder => 'Pasta';
@@ -25849,6 +25898,54 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get safetyClearanceMaxAltitudeLabel => 'Altitude máxima segura (°)';
+
+  @override
+  String settingNotActedOn(String instead) {
+    return 'O Ara ainda não faz nada com isto. $instead';
+  }
+
+  @override
+  String get settingInsteadSkipTarget =>
+      'Para pular um alvo quando o guia se perde, escolha \"Skip target\" em \"On guider lost\".';
+
+  @override
+  String get settingInsteadNoMessage =>
+      'Esta opção não envia nenhuma mensagem.';
+
+  @override
+  String get settingInsteadFocusMethod => 'O Ara escolhe a curva sozinho.';
+
+  @override
+  String get settingInsteadFilterChange =>
+      'Em um plano, os três gatilhos abaixo refocam.';
+
+  @override
+  String get settingInsteadFocusFailure =>
+      'Quando o foco automático falha várias vezes, o Ara pausa o plano e espera por você.';
+
+  @override
+  String get settingInsteadDateSeparator =>
+      'O modelo do nome do arquivo decide onde a data fica.';
+
+  @override
+  String get settingInsteadCritical =>
+      'O que o Ara faz quando o guia se perde ou o disco está quase cheio é definido em \"When to stop\".';
+
+  @override
+  String get settingsWhenSomethingBreaks => 'Quando algo quebra';
+
+  @override
+  String get criticalNotifyOnly => 'Só avisar (padrão)';
+
+  @override
+  String get criticalNotifyOnlyHint =>
+      'O Ara diz a você o que deu errado. Ele não pausa nem para um plano por causa desta escolha.';
+
+  @override
+  String get criticalPause => 'Pausar em falha crítica';
+
+  @override
+  String get criticalAbort => 'Abortar em falha crítica';
 
   @override
   String get safetyPlanEndHeader => 'No fim de um plano';

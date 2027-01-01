@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../state/settings/filenames_settings_state.dart';
 import '../../../state/settings/optics_settings_state.dart';
 import '../../../state/settings/panel_save_registry.dart';
@@ -272,15 +273,16 @@ class _SessionFilenamesPanelState extends ConsumerState<SessionFilenamesPanel>
               SettingsDropdownRow<DateSeparator>(
                 label: 'Date separator',
                 helpKey: 'session.filenames.date_separator',
+                hint: context.l10n.settingNotActedOn(
+                  context.l10n.settingInsteadDateSeparator,
+                ),
                 value: fs.dateSeparator,
                 items: const {
                   DateSeparator.forwardSlash: '/  (real directories)',
                   DateSeparator.underscore: '_  (flat filenames)',
                   DateSeparator.dash: '-  (flat, Windows-safe)',
                 },
-                onChanged: (v) {
-                  if (v != null) fn.setDateSeparator(v);
-                },
+                onChanged: null,
               ),
             ],
           ),

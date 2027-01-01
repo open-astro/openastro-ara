@@ -114,6 +114,7 @@ const renamedFeatures = <String, String>{
   'Switch between Simple and Full': 'Switch between Simple and Standard',
   'STOP MOUNT banner, then resume, skip, end or verify position':
       'After a stop of the mount: resume, skip, end or verify position',
+  'Extra logging': 'When something breaks',
 };
 
 /// One the app no longer has goes here as name: reason.
@@ -298,15 +299,15 @@ const features = <Feature>[
     full: Way(['tip:Settings', 'Logs & bug report'], shows: 'Restart now…'),
   ),
   Feature(
-    'Extra logging',
+    'When something breaks',
     simple: Way([
       'tip:Settings',
       '#simple-all-settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
     full: Way([
       'tip:Settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
     covers: ['safety.diagnostics', 'DiagnosticsModePanel'],
   ),

@@ -442,7 +442,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           helpKey: 'safety.policies.on_guider_lost',
           value: s.onGuiderLost,
           items: const {
-            GuiderLostAction.pauseAndRetry: 'Pause + retry until timeout',
+            GuiderLostAction.pauseAndRetry: 'Pause + retry',
             GuiderLostAction.skipTarget: 'Skip target',
             GuiderLostAction.abortSequence: 'Abort sequence',
           },
@@ -462,8 +462,11 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
         ),
         SettingsSwitchRow(
           label: 'Skip target if recovery fails',
+          hint: context.l10n.settingNotActedOn(
+            context.l10n.settingInsteadSkipTarget,
+          ),
           value: s.skipTargetIfRecoveryFails,
-          onChanged: n.setSkipTargetIfRecoveryFails,
+          onChanged: null,
         ),
         const SettingsSectionHeader('When the drive is nearly full'),
         SettingsDropdownRow<DiskSpaceCriticalAction>(

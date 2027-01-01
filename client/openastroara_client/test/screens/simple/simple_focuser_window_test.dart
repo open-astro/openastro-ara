@@ -804,7 +804,7 @@ void main() {
       );
       expect(
         find.text(
-          'Refocus after a filter change, when the temperature changes by 2 °C, when stars grow 15 %, or every 2 h.',
+          'Refocus when the temperature changes by 2 °C, when stars grow 15 %, or every 2 h.',
         ),
         findsOneWidget,
       );
@@ -812,7 +812,7 @@ void main() {
   );
 
   testWidgets(
-    'a Keep focus sharp preset sets all four triggers and is kept (#1544)',
+    'a Keep focus sharp preset sets the three triggers a plan has and is kept (#1544)',
     (tester) async {
       await _pump(tester, _wire());
       await tester.tap(chipFor('simple-focuser-sharp-tight'));
@@ -857,7 +857,7 @@ void main() {
           s.triggerHfrDriftPct,
           s.everyNHours,
         ),
-        (false, 0.0, 0.0, 0),
+        (true, 0.0, 0.0, 0),
       );
       expect(
         find.text(
@@ -924,6 +924,12 @@ void main() {
       await tester.pump();
       expect(find.text('AF filter'), findsOneWidget);
       expect(chipFor('simple-focuser-af-filter-L'), findsOneWidget);
+      expect(
+        find.text(
+          'Ara measures focus offsets against this filter. Autofocus does not switch to it.',
+        ),
+        findsOneWidget,
+      );
       await tester.tap(chipFor('simple-focuser-af-filter-G'));
       await tester.pump();
       expect(_c.read(autofocusSettingsProvider).value!.afFilter, 'G');

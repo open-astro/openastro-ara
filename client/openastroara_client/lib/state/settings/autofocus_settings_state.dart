@@ -127,8 +127,6 @@ class AutofocusSettings {
 /// Mode's Focuser window and Focus screen, the focus cards and plans read it
 /// with no Settings panel open first.
 class AutofocusSettingsNotifier extends SelfLoadingSection<AutofocusSettings> {
-  void setMethod(AutofocusMethod m) => edit((c) => c.copyWith(method: m));
-
   void setSteps(int v) {
     // V-curve needs at least 3 points to fit; 31 is the practical upper
     // bound to keep AF runs under a few minutes.
@@ -159,9 +157,6 @@ class AutofocusSettingsNotifier extends SelfLoadingSection<AutofocusSettings> {
     edit((c) => c.copyWith(afFilter: v));
   }
 
-  void setRunAfterFilterChange(bool v) =>
-      edit((c) => c.copyWith(runAfterFilterChange: v));
-
   void setTriggerTempDeltaC(double v) {
     if (v < 0) return;
     edit((c) => c.copyWith(triggerTempDeltaC: v));
@@ -177,19 +172,17 @@ class AutofocusSettingsNotifier extends SelfLoadingSection<AutofocusSettings> {
     edit((c) => c.copyWith(everyNHours: v));
   }
 
-  void setAbortSequenceOnAfFailure(bool v) =>
-      edit((c) => c.copyWith(abortSequenceOnAfFailure: v));
   void setRestorePositionOnFailure(bool v) =>
       edit((c) => c.copyWith(restorePositionOnFailure: v));
   void setTelescopeType(TelescopeType v) =>
       edit((c) => c.copyWith(telescopeType: v));
 
-  /// #1544 — Simple Mode's "Keep focus sharp": all four triggers at once.
+  /// #1544 — Simple Mode's "Keep focus sharp": all three triggers at once.
   void applyKeepFocusSharp(KeepFocusSharp p) =>
       edit((c) => withKeepFocusSharp(c, p));
 
   /// #1544 — Simple Mode's "Autofocus during plans". On from off applies the
-  /// Normal preset (today's defaults); off clears all four triggers.
+  /// Normal preset (today's defaults); off clears all three triggers.
   void setAutofocusDuringPlans(bool on) =>
       edit((c) => withAutofocusDuringPlans(c, on));
 

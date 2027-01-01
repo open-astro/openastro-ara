@@ -9,10 +9,9 @@ lib/screens/library/image_library_screen.dart 25
 lib/screens/library/live_frame_viewer_screen.dart 4
 lib/screens/settings/panels/about_panel.dart 15
 lib/screens/settings/panels/camera_electronics_panel.dart 16
-lib/screens/settings/panels/diagnostics_mode_panel.dart 12
-lib/screens/settings/panels/equipment_guider_panel.dart 49
+lib/screens/settings/panels/equipment_guider_panel.dart 48
 lib/screens/settings/panels/filter_set_panel.dart 15
-lib/screens/settings/panels/imaging_autofocus_panel.dart 18
+lib/screens/settings/panels/imaging_autofocus_panel.dart 17
 lib/screens/settings/panels/imaging_defaults_panel.dart 26
 lib/screens/settings/panels/imaging_plate_solve_panel.dart 19
 lib/screens/settings/panels/imaging_unguided_panel.dart 26
@@ -38,7 +37,7 @@ lib/services/target_resolve_api.dart 1
 lib/settings/registry.dart 420
 lib/state/diagnostics/diagnostics_state.dart 1
 lib/state/sequencer/create_imaging_run.dart 7
-lib/state/settings/settings_nav.dart 41
+lib/state/settings/settings_nav.dart 40
 lib/state/settings/settings_search.dart 25
 lib/widgets/auto_flats_prompt_listener.dart 5
 lib/widgets/backup/backup_restore_modal.dart 27
