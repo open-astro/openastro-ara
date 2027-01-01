@@ -4107,3 +4107,25 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/SafetyReactionService.Verdict.cs`, `Endpoints/SafetyEndpoints.cs`, `Contracts/SafetyVerdictDtos.cs`; client `lib/services/safety_verdict_api.dart`, `lib/state/alarm/safety_alarm_state.dart` (`readFromRig`).
 
 **Related:** #2467, #1901, ADR 0014, ADR 0027; tests `SafetyVerdictTest`, `safety_alarm_follows_rig_test`, `alarm_after_a_gap_test`.
+
+---
+
+## 2026-12-31 — The Guiding step is refused while something else holds the mount (#2503)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/tuning/start` and `/stop`, and the `reason` of the `telescope.slew_aborted` event.
+
+**Decision:**
+- The start answers the 409 of a person's GoTo while something else holds the mount, before anything is sent: the title `run_in_progress` for a plan, `mount_held` for any other holder, or the reason `polar-align-moving-mount`. The detail names the holder. No `force` gets past it.
+- The step aborts only a slew that the mount took from it, or may have taken: a move with no answer, or with a driver error that is no refusal, counts as one. When the mount refused the move, or the move was dropped before it was sent, the step sends nothing and ends as `failed` with the error "The mount did not take the move to the tuning spot.". When somebody else stopped the mount, the step ends and sends no stop of its own.
+- `POST /api/v1/equipment/guider/tuning/stop` answers 204 once the step has ended. A move of the step that is not sent yet is taken back. While the mount has not answered the step's move, or a newer one, the request waits for that answer, with no limit of its own. A driver that answers a move only at its end holds the request up that long. `POST /api/v1/equipment/telescope/abort` works meanwhile and ends the wait.
+- Emergency Stop, a safety or fault park and the shutdown do not wait for that answer: they take the mount over, whoever's slew it makes.
+- A plan or a Center can still start while the step moves the mount. Once its move has reached the mount, or may have, the step ends as `failed` with the error "Something else moved the mount before it reached the tuning spot.", and a stop of the step sends nothing.
+- The step's own abort has the reason `guiding_step`. It was `user_request`.
+
+**Reasoning:** the start was accepted during a plan. The move was then refused, and the clean-up aborted the plan's slew as if a person had pressed Stop Mount.
+
+**Compatibility:** a client that starts the step during a plan now gets a 409 at once, where it got a 200 and a failed step before. The app shows the detail. The new `reason` value is additive.
+
+**Spec ref:** `Services/GuidingTuneService.cs` (`StartAsync`, `GuidingTuneRig.SlewAsync`), `Services/TelescopeService.cs` (`ThrowIfMountHeld`), `Services/TelescopeService.HeldSlew.cs`, `Services/MoveAdmission.cs` (`MountHeldRefusal`), `Services/MountStopReasons.cs` (`GuidingStep`).
+
+**Related:** #2503, ADR 0025, ADR 0026; tests `GuidingTuneMoveTest`.

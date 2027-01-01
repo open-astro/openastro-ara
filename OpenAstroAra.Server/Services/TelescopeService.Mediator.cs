@@ -721,8 +721,7 @@ public sealed partial class TelescopeService : ITelescopeMediator, IPlateSolveMo
         // on the call's thread, waits first for one already on its way).
         PendingMotion? noted = null;
         if (motion is long sending) {
-            _ = NoteMotionOnTheWire(sending, client);
-            noted = PendingMotionOf(sending);
+            noted = NoteMotionOnTheWire(sending, client);
         }
         // #2173 — the move (its call and the wait for its end) is Ara's own: no change it makes reads as a jump,
         // however long a slew, park or Home runs, and the quiet window counts from its end. A GoTo's target Dec stays

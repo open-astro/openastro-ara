@@ -310,6 +310,44 @@ namespace OpenAstroAra.Test {
             Assert.That((it.Found?.Slewing, it.Rig.Fake.Aborts), Is.EqualTo(((bool?)true, 0)));
         }
 
+        // The person's GoTo was ready before the flats' one was sent, and read the tracking that the flats' one had turned on.
+        [Test]
+        public async Task A_persons_GoTo_that_was_ready_before_the_flats_GoTo_was_sent_keeps_its_tracking_and_is_not_stopped() {
+            using var goFlats = new ManualResetEventSlim();
+            using var goPerson = new ManualResetEventSlim();
+            using var flatsReady = new ManualResetEventSlim();
+            using var personReady = new ManualResetEventSlim();
+            using var it = await FlatsThatMove.BeginAsync(GoTo, fake => fake.OnTrackingWrite = on => {
+                if (on && !flatsReady.IsSet) {
+                    flatsReady.Set();
+                    goFlats.Wait(TimeSpan.FromSeconds(20));
+                }
+            });
+            await FakeMountRig.WaitForAsync(() => flatsReady.IsSet, "the flats' GoTo before its call");
+            it.Rig.Fake.OnRead = what => {
+                if (what == "tracking") {
+                    personReady.Set();
+                    goPerson.Wait(TimeSpan.FromSeconds(20));
+                }
+            };
+            await it.Rig.Service.SlewAsync(new SlewRequestDto(12, 45), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => personReady.IsSet, "the person's GoTo before its call");
+            await Task.Delay(200); // the refresh reads tracking too: the GoTo's own read has come by then
+            goFlats.Set();
+            await FakeMountRig.WaitForAsync(() => it.Rig.Fake.Slews == 1, "the flats' slew");
+            var tracksAtTheGoTo = false;
+            it.Rig.Fake.OnSlew = (_, _) => tracksAtTheGoTo = it.Rig.Fake.TrackingOn;
+
+            await it.StartThePlan();
+            await Task.Delay(300);
+            var abortsBefore = it.Rig.Fake.Aborts;
+            goPerson.Set();
+            await FakeMountRig.WaitForAsync(() => it.Rig.Fake.Slews == 2, "the person's slew");
+            await it.ThePlanEnds();
+
+            Assert.That((abortsBefore, it.Rig.Fake.Aborts, tracksAtTheGoTo), Is.EqualTo((0, 0, true)));
+        }
+
         // The stop is on its way when the person asks: it must not land on their GoTo, nor drop it, nor take its tracking.
         [Test]
         public async Task A_GoTo_a_person_asks_for_during_the_stop_of_the_sky_flats_reaches_the_mount_after_it() {
