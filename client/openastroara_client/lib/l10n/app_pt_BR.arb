@@ -2845,7 +2845,6 @@
   "settingNotActedOn": "O Ara ainda não faz nada com isto. {instead}",
   "settingInsteadSkipTarget": "Para pular um alvo quando o guia se perde, escolha \"Skip target\" em \"On guider lost\".",
   "settingInsteadNoMessage": "Esta opção não envia nenhuma mensagem.",
-  "settingSequencePausedHint": "Envia problemas de um plano. Um plano que espera por você, por exemplo depois que o foco automático falha, vem em \"Safety event\", só enquanto \"Put the rig to bed if nobody responds\" está ligado.",
   "settingInsteadFocusMethod": "O Ara escolhe a curva sozinho.",
   "settingInsteadFilterChange": "Em um plano, os três gatilhos abaixo refocam.",
   "settingInsteadFocusFailure": "Quando o foco automático falha várias vezes, o Ara pausa o plano e espera por você.",

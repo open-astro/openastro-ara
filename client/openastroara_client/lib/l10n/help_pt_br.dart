@@ -1065,20 +1065,6 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'entra, vai no campo abaixo.\n\n'
         'Deixe vazio para desligar o Pushover. O alerta sonoro funciona à parte.',
   ),
-  'session.notifications.on_sequence_paused': const HelpWords(
-    title: 'Problemas do plano',
-    body:
-        'Envia uma mensagem quando um plano tem um problema: uma etapa falha, um quadro não é salvo, um movimento até '
-        'o alvo é recusado, a câmera precisa ser girada à mão, o tempo máximo é atingido ou o plano terminou sem '
-        'aviso.\n\n'
-        'A maioria das pausas não é enviada aqui:\n\n'
-        '* Uma pausa sua, ou uma etapa que espera de propósito, não envia nada.\n'
-        '* Quando um plano não pode continuar, por exemplo depois que o foco automático falha 3 vezes ou a guiagem '
-        'não começa, ele espera por você. Isso é enviado em "Safety event", e só enquanto "Put the rig to bed if '
-        'nobody responds" está ligado.\n'
-        '* Uma pausa por causa do tempo é enviada em "Safety event", e uma por um dispositivo perdido em "Critical '
-        'diagnostic".',
-  ),
   'session.notifications.on_critical_diagnostic': const HelpWords(
     title: 'Falhas de dispositivos e do Ara',
     body:
@@ -1095,9 +1081,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'cúpula não fecha\n'
         '* **A montagem**: ela chega ao limite de folga ou ao meridiano, ou uma virada de meridiano precisa de você\n'
         '* **Uma parada**: uma parada de emergência, um fim de noite com problemas ou que para antes da hora, ou um '
-        'desligamento enquanto ninguém está presente\n'
-        '* **Um plano que espera por você**, por exemplo depois que o foco automático falha 3 vezes: só enquanto '
-        '"Put the rig to bed if nobody responds" está ligado. A mensagem diz a hora do desligamento\n\n'
+        'desligamento enquanto ninguém está presente\n\n'
         'Esta opção controla só a mensagem. O que o Ara faz é definido pelas políticas de segurança e não muda.',
   ),
   'session.notifications.on_plate_solve_failed': const HelpWords(

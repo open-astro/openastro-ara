@@ -251,29 +251,6 @@ void main() {
     }
   });
 
-  for (final (locale, line) in const [
-    (_en, 'A plan that waits for you'),
-    (_pt, 'Um plano que espera por você'),
-  ]) {
-    testWidgets('"Sequence paused" says in $locale what it sends (#2466)', (
-      tester,
-    ) async {
-      await _pump(
-        tester,
-        _rig(),
-        const SessionNotificationsPanel(),
-        size: const Size(390, 7000),
-        locale: locale,
-      );
-      expect(tester.takeException(), isNull);
-      final hint = find.textContaining(line);
-      expect(hint, findsOneWidget);
-      final text = tester.widget<Text>(hint).data!;
-      expect(text, contains('"Safety event"'));
-      expect(text, contains('"Put the rig to bed if nobody responds"'));
-    });
-  }
-
   testWidgets('"On guider lost" promises no time limit for a lost star (#2466)', (
     tester,
   ) async {

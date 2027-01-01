@@ -10595,10 +10595,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingInsteadNoMessage => 'This switch sends no message.';
 
   @override
-  String get settingSequencePausedHint =>
-      'Sends problems of a plan. A plan that waits for you, for example after failed autofocus, comes under \"Safety event\", only while \"Put the rig to bed if nobody responds\" is on.';
-
-  @override
   String get settingInsteadFocusMethod => 'Ara picks the curve itself.';
 
   @override

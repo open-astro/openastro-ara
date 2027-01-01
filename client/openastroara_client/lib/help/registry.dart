@@ -835,21 +835,6 @@ const Map<String, Help> helpRegistry = {
     learnMoreUrl: 'https://core.telegram.org/bots#how-do-i-create-a-bot',
     relatedSettings: ['session.notifications.pushover_token'],
   ),
-  'session.notifications.on_sequence_paused': Help(
-    key: 'session.notifications.on_sequence_paused',
-    title: 'Sequence paused',
-    body:
-        'Sends a message when a plan has a problem: a step fails, a frame is not saved, a go-to is refused, the camera must be turned by hand, the maximum runtime is reached or the plan ended unexpectedly.\n\n'
-        'Most pauses are not sent here:\n\n'
-        '* A pause of your own, or a step that waits for you on purpose, sends nothing.\n'
-        '* When a plan cannot go on, for example after autofocus failed 3 times or guiding did not start, it waits for you. That is sent under "Safety event", and only while "Put the rig to bed if nobody responds" is on.\n'
-        '* A pause for weather is sent under "Safety event", and one for a lost device under "Critical diagnostic".',
-    relatedSettings: [
-      'session.notifications.on_safety_event',
-      'session.notifications.on_critical_diagnostic',
-      'safety.policies.unattended_shutdown_enabled',
-    ],
-  ),
   'session.notifications.on_critical_diagnostic': Help(
     key: 'session.notifications.on_critical_diagnostic',
     title: 'Critical diagnostic events',
@@ -869,8 +854,7 @@ const Map<String, Help> helpRegistry = {
         'Sends a message when Ara acts to keep the rig safe, or cannot:\n\n'
         '* **Unsafe weather**: the safety monitor or a weather limit says that the sky is not safe, or the dome does not close\n'
         '* **The mount**: it reaches its clearance limit or the meridian, or a meridian flip needs you\n'
-        '* **A stop**: an emergency stop, an End Night that has problems or stops early, or a shutdown while nobody is there\n'
-        '* **A plan that waits for you**, for example after autofocus failed 3 times: only while "Put the rig to bed if nobody responds" is on. The message gives the time of the shutdown\n\n'
+        '* **A stop**: an emergency stop, an End Night that has problems or stops early, or a shutdown while nobody is there\n\n'
         'This switch controls only the message. What Ara does is set by the safety policies and does not change.',
     relatedSettings: [
       'session.notifications.on_critical_diagnostic',

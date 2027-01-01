@@ -422,7 +422,6 @@ const _englishOnItsPage = <String, List<String>>{
   ],
   'lib/screens/settings/panels/safety_policies_panel.dart': [
     'Pause + retry', 'Skip target', 'Abort sequence', 'Retry timeout (s)', //
-    'Put the rig to bed if nobody responds',
   ],
   'lib/screens/settings/panels/imaging_defaults_panel.dart': [
     'Recalibrate from recent frames',

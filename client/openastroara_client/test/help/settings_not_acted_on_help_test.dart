@@ -1,5 +1,8 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/help/registry.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n/help_pt_br.dart';
 import 'package:openastroara/settings/registry.dart';
 import 'package:openastroara/state/settings/settings_search.dart';
@@ -103,32 +106,10 @@ void main() {
     expect(body, isNot(contains('the end of the night')));
   });
 
-  test('search says which problems of a plan Sequence paused sends', () {
+  test('search says what Sequence paused sends, not a pause of your own', () {
     final text = _description('session.notifications.on_sequence_paused');
-    expect(text, contains('a step fails'));
-    expect(text, contains('A pause of your own sends nothing'));
-    expect(text, contains('a pause for weather comes under Safety event'));
+    expect(text, contains('a step that fails'));
     expect(text, isNot(contains('user request')));
-  });
-
-  test('help and search put a plan that waits for you under Safety event', () {
-    const bed = 'Put the rig to bed if nobody responds';
-    const safety = 'session.notifications.on_safety_event';
-    const paused = 'session.notifications.on_sequence_paused';
-    for (final text in [
-      helpRegistry[safety]!.body,
-      helpRegistry[paused]!.body,
-      _description(safety),
-      _description(paused),
-    ]) {
-      expect(text, contains('waits for you'));
-      expect(text, contains(bed));
-    }
-    for (final key in [safety, paused]) {
-      expect(helpPtBr[key]!.body, contains('espera por você'), reason: key);
-      expect(helpPtBr[key]!.body, contains(bed), reason: key);
-    }
-    expect(_description(paused), contains('Safety event'));
   });
 
   test('search ties the low disk alert to your own limit', () {
@@ -171,12 +152,15 @@ void main() {
     }
   });
 
-  test('search finds When something breaks by critical, pause and abort', () {
-    final index = buildSearchIndex();
-    for (final query in ['critical', 'pause', 'abort']) {
-      final page = searchSettings(index, query)
-          .where((e) => e.panelId == 'safety.diagnostics' && e.settingId == null);
-      expect(page.map((e) => e.label), ['When something breaks'], reason: query);
+  test('search finds When something breaks by its words and its old name', () {
+    for (final locale in [const Locale('en'), const Locale('pt', 'BR')]) {
+      final l10n = lookupAppLocalizations(locale);
+      final index = buildSearchIndex(l10n: l10n);
+      for (final query in ['critical', 'pause', 'abort', 'extra logging']) {
+        final page = searchSettings(index, query)
+            .where((e) => e.panelId == 'safety.diagnostics' && e.settingId == null);
+        expect(page.map((e) => e.label), [l10n.settingsWhenSomethingBreaks], reason: '$locale $query');
+      }
     }
   });
 }

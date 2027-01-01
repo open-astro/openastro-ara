@@ -12490,8 +12490,6 @@
   "@settingInsteadSkipTarget": {"description": "Settings > Unattended running > When to stop, Skip target if recovery fails: after settingNotActedOn. The quoted names are English on the page"},
   "settingInsteadNoMessage": "This switch sends no message.",
   "@settingInsteadNoMessage": {"description": "Settings > Your night > Notifications, Sequence complete, Autofocus failed and Plate solve failed: after settingNotActedOn"},
-  "settingSequencePausedHint": "Sends problems of a plan. A plan that waits for you, for example after failed autofocus, comes under \"Safety event\", only while \"Put the rig to bed if nobody responds\" is on.",
-  "@settingSequencePausedHint": {"description": "Settings > Your night > Notifications, under Sequence paused: what the switch sends. The quoted names are English on the page"},
   "settingInsteadFocusMethod": "Ara picks the curve itself.",
   "@settingInsteadFocusMethod": {"description": "Settings > Imaging > Autofocus, Method: after settingNotActedOn"},
   "settingInsteadFilterChange": "In a plan, the three triggers below refocus.",
