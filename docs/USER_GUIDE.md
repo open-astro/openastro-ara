@@ -335,6 +335,28 @@ The **Sequence** tab is where the night gets defined.
 - **Calibration frames** — the Calibration screen generates flats/darks plans as sequences and
   tracks your library's coverage against what your lights need.
 
+### When the filter does not change
+
+When a filter change fails, the plan does not go on with the old filter. This is the same for lights and for flats.
+There are two exceptions: a step that you set to skip its block on an error, and a rig with no filter wheel.
+
+- When the filter wheel was lost (its USB cable, its power), the plan waits up to 2 minutes for it and then
+  changes the filter. The status line says that it waits.
+- When the filter still does not change, the plan **pauses**. The status line says which filter did not change and
+  why, for example that its connection was lost, that it is disconnected, or that it does not have that filter.
+  A plan keeps a filter that the wheel does not have, also when you change something else in the plan. Correct
+  that, then press **Resume**: Ara tries the change again. If nobody answers, the countdown to the shutdown
+  runs as for each pause that needs you (section 7).
+- Ara looks for the filter by the name that the wheel gives its slots. When no slot has that name, Ara uses the
+  position that the plan gives. If the plan gives no position of the wheel, Ara looks among the names in Settings of
+  the slots that the wheel does not name.
+- When Ara uses the position, and the filter there has another name or none, the status line says so, and you get one
+  warning in each run. If that is the wrong filter, choose the filter again in the step.
+- A step that you set to stop, or to skip its block, on an error does that instead of the pause.
+- A **Manual filter wheel** waits for you to change the filter, with no time limit. If you cancel that
+  question, the plan pauses.
+- On a rig with no filter wheel, a **Switch Filter** step fails and the plan goes on.
+
 ### Automatic refocusing (autofocus triggers)
 
 Add autofocus **triggers** to a sequence container and ARA refocuses on its own when it matters:

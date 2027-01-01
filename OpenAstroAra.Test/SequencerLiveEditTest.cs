@@ -483,7 +483,9 @@ namespace OpenAstroAra.Test {
 
             public ExposureRig(OpenAstroAra.Profile.Interfaces.IProfileService? profile = null,
                     IFilterWheelRole? wheel = null) {
-                Factory = HeadlessSequencerFactory.WithDefaults(filterWheel: wheel, profileService: profile);
+                var connections = new Moq.Mock<IEquipmentConnections>();
+                connections.Setup(c => c.IsKnown(EquipmentRole.FilterWheel)).Returns(wheel is not null);
+                Factory = HeadlessSequencerFactory.WithDefaults(filterWheel: wheel, profileService: profile, equipmentConnections: connections.Object);
                 var camera = new Moq.Mock<OpenAstroAra.Sequencer.Connections.ICameraRole>();
                 camera.Setup(c => c.GetReading()).Returns(() => new OpenAstroAra.Sequencer.Connections.CameraReading(CameraConnected));
                 var imaging = new Moq.Mock<OpenAstroAra.Sequencer.Connections.IImagingRole>();
@@ -652,9 +654,9 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Filter_change_uses_the_wheel_filter_of_that_name() {
-            // NINA lets a pending Switch Filter change mid-run. The client sends a copy of the filter;
-            // the run must use the profile's own Ha (its wheel position), not the copy.
+        public async Task Filter_change_asks_for_the_filter_that_was_sent_also_after_the_profile_names_its_own_anew() {
+            // NINA lets a pending Switch Filter change mid-run. The client sends a copy of the filter, and the wheel finds
+            // it. The profile's own Ha gets another name when the person renames the slot in Settings (#2450).
             var profile = new HeadlessProfileService();
             var filters = profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
             filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
@@ -666,7 +668,7 @@ namespace OpenAstroAra.Test {
                     Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<CancellationToken>()))
                 .Returns((OpenAstroAra.Core.Model.Equipment.FilterInfo f, IProgress<OpenAstroAra.Core.Model.ApplicationStatus>? _, CancellationToken _) => {
                     changedTo.Enqueue(f);
-                    return Task.CompletedTask;
+                    return Task.FromResult<OpenAstroAra.Core.Model.Equipment.FilterInfo?>(null);
                 });
             var id = Guid.NewGuid();
             var rig = new ExposureRig(profile, wheel.Object);
@@ -685,11 +687,44 @@ namespace OpenAstroAra.Test {
             var result = await svc.SetRunFieldsAsync(id, Fields(new SequenceRunFieldChangeDto(
                 Path: [1], Target: "item", Index: null, Key: "Filter", Value: sent)), null, CancellationToken.None);
             Assert.That(result.Outcome, Is.EqualTo(SequenceLiveEditOutcome.Applied), result.Reason);
+            filters[1].Name = "OIII";
 
             await svc.ResumeAsync(id, null, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
-            Assert.That(changedTo, Has.Count.EqualTo(1));
-            Assert.That(changedTo.Single(), Is.SameAs(filters[1]), "the profile's own Ha, not the client's copy");
+            Assert.That(changedTo.Select(f => (f.Name, f.Position)), Is.EqualTo(new[] { ("Ha", (short)4) }));
+        }
+
+        /// <summary>#2450: an import from the wheel changes the profile's filters under this lock. A read in the middle of it can throw,
+        /// and the plan kept half of the edit.</summary>
+        [Test]
+        public async Task A_filter_change_waits_while_the_filters_of_the_wheel_are_imported() {
+            var profile = new HeadlessProfileService();
+            var filters = profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
+            filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
+            filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("Ha", 0, 4));
+            var id = Guid.NewGuid();
+            var rig = new ExposureRig(profile);
+            var (svc, store) = rig.Service(id, iterations: 1, after: root => {
+                var sw = (OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter)rig.Factory.Items
+                    .OfType<OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter>().First().Clone();
+                sw.Filter = filters[0];
+                root.Add(sw);
+            });
+            await PauseAfterFirstFrameAsync(svc, id, rig);
+            var change = Fields(new SequenceRunFieldChangeDto(Path: [1], Target: "item", Index: null, Key: "Filter",
+                Value: JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["_name"] = "Ha", ["_position"] = 4 })));
+
+            Task<SequenceLiveEditResult> edit;
+            lock (FilterWheelService.ProfileFiltersLock) {
+                edit = Task.Run(() => svc.SetRunFieldsAsync(id, change, null, CancellationToken.None));
+                Assert.That(((IAsyncResult)edit).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(2)), Is.False, "the edit read the list during an import");
+            }
+
+            var result = await edit.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(result.Outcome, Is.EqualTo(SequenceLiveEditOutcome.Applied), result.Reason);
+            Assert.That(store.ReplacedBody!.Value.GetRawText().Replace(" ", "", StringComparison.Ordinal), Does.Contain("\"_name\":\"Ha\""));
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
         }
 
         [Test]
@@ -713,6 +748,49 @@ namespace OpenAstroAra.Test {
             Assert.That(result.Outcome, Is.EqualTo(SequenceLiveEditOutcome.InvalidItem));
             Assert.That(result.Reason, Does.Contain("OIII isn't one of the filter wheel's filters"));
             Assert.That(store.ReplacedBody, Is.Null);
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
+        /// <summary>#2450: the plan asks for a filter that the profile does not have. Neither a refused change of it nor a change of
+        /// something else may lose it: the step would be skipped, and the frames after it would go through the old filter.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task An_edit_keeps_the_filter_that_the_profile_does_not_have_and_the_plan_pauses_there(bool refused) {
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
+            var wheel = new Moq.Mock<IFilterWheelRole>();
+            wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
+            wheel.Setup(w => w.ChangeFilter(Moq.It.Is<OpenAstroAra.Core.Model.Equipment.FilterInfo>(f => f.Name == "Ha"),
+                    Moq.It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(), Moq.It.IsAny<CancellationToken>()))
+                .Returns(Task.FromException<OpenAstroAra.Core.Model.Equipment.FilterInfo?>(new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "The wheel has no Ha.")));
+            var id = Guid.NewGuid();
+            var rig = new ExposureRig(profile, wheel.Object);
+            var (svc, store) = rig.Service(id, iterations: 1, after: root => {
+                var sw = (OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter)rig.Factory.Items
+                    .OfType<OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter>().First().Clone();
+                sw.Filter = new OpenAstroAra.Core.Model.Equipment.FilterInfo("Ha", 0, -1);
+                root.Add(sw);
+            });
+            await PauseAfterFirstFrameAsync(svc, id, rig);
+
+            var change = refused
+                ? new SequenceRunFieldChangeDto(Path: [1], Target: "item", Index: null, Key: "Filter",
+                    Value: JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["_name"] = "OIII", ["_position"] = 7 }))
+                : ExposureField("ExposureTime", 180.0);
+            var result = await svc.SetRunFieldsAsync(id, Fields(change), null, CancellationToken.None);
+            Assert.That(result.Outcome, Is.EqualTo(refused ? SequenceLiveEditOutcome.InvalidItem : SequenceLiveEditOutcome.Applied), result.Reason);
+            if (refused) {
+                await svc.ResumeAsync(id, null, null, CancellationToken.None);
+            } else {
+                await svc.StopAsync(id, null, CancellationToken.None);
+                await WaitForTerminalAsync(svc, id);
+                var saved = new RecordingSequenceStore(id, store.ReplacedBody!.Value);
+                svc = new SequencerService(new SequenceBodyDeserializer(rig.Factory), ws: null, sequencesResolver: () => saved, checkpoint: null);
+                await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+            }
+
+            await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
             await svc.StopAsync(id, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
         }

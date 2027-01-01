@@ -108,8 +108,12 @@ public sealed class FilterWheelRouter : IFilterWheelService, IFilterWheelPort, I
 
     FilterInfo? IPlateSolveFilterWheel.SelectedFilter => Wheel.GetReading().Filter;
 
-    public Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+    public Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
         Wheel.ChangeFilter(filter, progress, token);
+
+    // #2450 — without the name: a plate solve means the slot, and only the plan's step looks for a name. Another slot can have it by now.
+    Task IPlateSolveFilterWheel.ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress, CancellationToken token) =>
+        Wheel.ChangeFilter(new FilterInfo(string.Empty, filter.FocusOffset, filter.Position), progress, token);
 
     // The two wheels are DI singletons the container disposes; only the switch lock is ours.
     public void Dispose() => _switch.Dispose();

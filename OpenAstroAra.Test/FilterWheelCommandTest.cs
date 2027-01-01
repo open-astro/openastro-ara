@@ -15,10 +15,12 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -92,7 +94,7 @@ namespace OpenAstroAra.Test {
         }
 
         // The wheel reads position 1 until a test scripts it, so slot 0 is a real change.
-        private static Task Run(FilterWheelService svc, CancellationToken ct = default) =>
+        private static Task<FilterInfo?> Run(FilterWheelService svc, CancellationToken ct = default) =>
             svc.ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
 
         [Test]
@@ -168,6 +170,113 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_wheel_that_does_not_answer_after_a_failed_change_is_lost_at_once() {
+            using var wheel = new FakeFilterWheelDevice();
+            using var svc = await ConnectedAsync(wheel, Policy());
+            wheel.OnSetPosition = _ => { wheel.Answers = false; throw new InvalidOperationException("gone"); };
+            await Assert.ThrowsAsync<EquipmentRefusedException>(() => Run(svc));
+            Assert.That(svc.GetReading(), Is.EqualTo(new FilterWheelReading(false, null, MayComeBack: true)));
+            Assert.That(_faults.Faults.Select(f => f.Kind), Is.EqualTo(new[] { EquipmentFaultKind.OpError, EquipmentFaultKind.Disconnected }));
+        }
+
+        [Test]
+        public async Task A_change_whose_wheel_was_connected_again_before_it_failed_is_refused_as_not_connected() {
+            using var release = new ManualResetEventSlim();
+            using var wheel = new FakeFilterWheelDevice { OnSetPosition = _ => { release.Wait(TimeSpan.FromSeconds(10)); throw new InvalidOperationException("timed out"); } };
+            using var again = new FakeFilterWheelDevice();
+            var next = wheel;
+            using var svc = new FilterWheelService(faults: _faults) { DeviceFactory = _ => next, CommandPolicy = Policy(), RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            await svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => svc.GetReading().Filter is not null, "the wheel's filter");
+            next = again;
+            var refused = await Assert.ThrowsAsync<EquipmentRefusedException>(async () => {
+                var change = Run(svc);
+                wheel.Answers = false;
+                await FakeMountRig.WaitForAsync(() => svc.GetReading().MayComeBack, "the loss");
+                svc.TryRecover(Device);
+                await FakeMountRig.WaitForAsync(() => svc.GetReading().Filter is not null, "the wheel again");
+                release.Set();
+                await change;
+            });
+            Assert.That(refused!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
+            Assert.That(svc.GetReading().Connected, Is.True, "the new connection is not touched");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_wheel_that_keeps_the_question_open_is_lost_at_the_limit_and_a_cancel_ends_the_question(bool cancel) {
+            using var never = new SemaphoreSlim(0);
+            using var wheel = new FakeFilterWheelDevice { ProbePermits = never };
+            using var svc = await ConnectedAsync(wheel, Policy());
+            svc.AnswerLimit = cancel ? TimeSpan.FromMinutes(1) : TimeSpan.FromMilliseconds(100);
+            wheel.OnSetPosition = _ => { wheel.Answers = false; throw new InvalidOperationException("gone"); };
+            var began = Stopwatch.StartNew();
+            if (cancel) {
+                using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+                await Assert.ThrowsAsync<TaskCanceledException>(() => Run(svc, stop.Token));
+            } else {
+                await Assert.ThrowsAsync<EquipmentRefusedException>(() => Run(svc));
+            }
+            Assert.That(began.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the wheel itself answers after 10 s");
+            Assert.That(svc.GetReading().Connected, Is.EqualTo(cancel));
+            never.Release(10);
+        }
+
+        /// <summary>#2450 — a person turned the wheel right before the step: Ara still has the position from before that.</summary>
+        [Test]
+        public async Task A_wheel_that_refuses_a_position_while_it_turns_gets_it_once_more_when_it_rests() {
+            using var wheel = new FakeFilterWheelDevice();
+            using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
+            var (sent, reads, slot) = (0, 0, (short)-1);
+            wheel.PositionScript = () => ++reads == 4 ? slot = 1 : slot; // it rests at the fourth look
+            wheel.OnSetPosition = to => {
+                sent++;
+                slot = slot < 0 ? throw new InvalidOperationException("the wheel is moving") : to;
+            };
+
+            await Run(svc, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.That((sent, (int)slot), Is.EqualTo((2, 0)));
+            Assert.That(_faults.Faults, Is.Empty);
+        }
+
+        /// <summary>#2450 — what ends the wait for a wheel that refuses a position while it turns: the limit, a Stop, a loss. It is
+        /// not asked again meanwhile.</summary>
+        [TestCase("limit")]
+        [TestCase("stop")]
+        [TestCase("loss")]
+        public async Task A_wheel_that_refuses_a_position_while_it_turns_is_asked_again_only_when_it_rests(string end) {
+            using var wheel = new FakeFilterWheelDevice();
+            using var svc = await ConnectedAsync(wheel, Policy(maxPolls: end == "limit" ? 10 : 100_000));
+            var (sent, reads) = (0, 0);
+            wheel.OnSetPosition = _ => {
+                Interlocked.Increment(ref sent);
+                throw new InvalidOperationException("the wheel is moving");
+            };
+            wheel.PositionScript = () => { Interlocked.Increment(ref reads); return -1; };
+            var ex = await Assert.CatchAsync<Exception>(async () => {
+                using var stop = new CancellationTokenSource();
+                var change = Run(svc, stop.Token);
+                if (end != "limit") {
+                    await FakeMountRig.WaitForAsync(() => Volatile.Read(ref reads) > 3, "the wait");
+                }
+                if (end == "stop") {
+                    await stop.CancelAsync();
+                } else if (end == "loss") {
+                    (wheel.Answers, wheel.ReadFails) = (false, true);
+                }
+                await change.WaitAsync(TimeSpan.FromSeconds(20), CancellationToken.None);
+            });
+
+            Assert.That(ex, end == "stop" ? Is.InstanceOf<OperationCanceledException>()
+                : end == "loss" ? Is.InstanceOf<EquipmentRefusedException>() : Is.InstanceOf<SequenceEntityFailedException>());
+            if (end == "limit") {
+                Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.StallTimeout));
+            }
+            Assert.That(sent, Is.EqualTo(1));
+        }
+
+        [Test]
         public async Task A_sequencer_cancel_during_the_wait_propagates_with_no_fault() {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
@@ -184,7 +293,7 @@ namespace OpenAstroAra.Test {
         public async Task A_disconnect_mid_wait_fails_the_change_with_no_fault() {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(async () => {
+            await Assert.ThrowsAsync<EquipmentRefusedException>(async () => {
                 var change = await ChangeUnderWayAsync(svc, wheel);
                 await svc.DisconnectAsync(null, CancellationToken.None);
                 await change;

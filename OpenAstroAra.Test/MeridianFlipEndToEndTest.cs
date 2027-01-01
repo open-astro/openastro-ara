@@ -534,7 +534,7 @@ namespace OpenAstroAra.Test {
             filterWheel.Setup(f => f.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Returns((FilterInfo filter, IProgress<ApplicationStatus> _, CancellationToken _) => {
                     Note("filter " + filter.Name);
-                    return Task.CompletedTask;
+                    return Task.FromResult<FilterInfo?>(null);
                 });
             if (plan.FilterFrames is not null) {
                 for (short slot = 0; slot < Filters.Count; slot++) {

@@ -26,6 +26,7 @@ using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,10 +37,11 @@ namespace OpenAstroAra.Server.Services;
 /// and the daemon's own <see cref="IFilterWheelPort"/>: one singleton backs the REST service and both, so a plan's
 /// <c>SwitchFilter</c> drives the live wheel.
 ///
-/// <c>SwitchFilter</c> resolves its target filter by name/position against
-/// <c>ActiveProfile.FilterWheelSettings.FilterWheelFilters</c>, so on the first slot read of each
-/// connection the service imports the device's filter list into the active profile (NINA's
-/// import-on-connect semantics): entries at positions the device still has are preserved (they may
+/// <c>SwitchFilter</c> passes on the filter that the plan asks for, and <see cref="ChangeFilter"/> finds it among the
+/// wheel's own slots. The active profile (<c>FilterWheelSettings.FilterWheelFilters</c>) holds what a slot does not: the
+/// autofocus settings, and the filters while no wheel is connected. So on the first slot read of each connection the
+/// service imports the device's filter list into it (NINA's import-on-connect semantics): entries at positions the
+/// device still has are preserved (they may
 /// carry user-edited autofocus settings), entries beyond the device's slot count are removed, and
 /// missing positions are added from the device's names/offsets. The instruction then reads
 /// <see cref="GetReading"/> (Validate → <c>Connected</c>) and calls <see cref="ChangeFilter"/>
@@ -62,6 +64,8 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         get => CommandPolicy.MaxPolls;
         set => CommandPolicy = CommandPolicy with { MaxPolls = value };
     }
+    // How long a wheel that failed a change may take to say that it is still there. A field of its own for the tests.
+    internal TimeSpan AnswerLimit { get; set; } = TimeSpan.FromSeconds(5);
     private DeviceCommand Command => new(CommandPolicy, _faults, _logger);
     // Guards every access to the active profile's FilterWheelFilters collection within the daemon:
     // ObservableCollection is not safe for concurrent read+write, the import-on-connect mutates it
@@ -79,7 +83,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         var profileSnapshot = SnapshotProfileFilters();
         lock (_gate) {
             return _lifecycle.Live is null
-                ? default
+                ? new FilterWheelReading(Connected: false, Filter: null, _lifecycle.MayComeBack)
                 : new FilterWheelReading(Connected: true,
                     _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, _slots, position) : null);
         }
@@ -92,11 +96,11 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     /// until the device reports it (ASCOM reads <c>Position == -1</c> while rotating). An UNCONFIRMED change (jam / stalled write /
     /// dropped link) throws <see cref="SequenceEntityFailedException"/> so the instruction's §42.2
     /// retry/failure machinery engages — safe to retry, since re-issuing the same target against a
-    /// wheel that did reach it settles immediately. A change that cannot be sent throws
-    /// <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
+    /// wheel that did reach it settles immediately. A change that cannot be sent, or whose connection was lost,
+    /// throws <see cref="EquipmentRefusedException"/> (record 0023): the frames after it would go through
     /// whatever filter is in. Genuine sequencer cancellation propagates.
     /// </summary>
-    public async Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
+    public async Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(filter);
         IFilterWheelDevice? client;
         IReadOnlyList<FilterSlotDto>? slots;
@@ -105,7 +109,6 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             slots = _slots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
-        var target = filter.Position;
         if (client is not null) {
             // #1066/#1079 — a sequence's SwitchFilter is a deliberate position: retire the
             // first-connect home (and any in-flight one) FIRST, before the slot-list wait below
@@ -128,14 +131,33 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         if (slots is null) {
             throw NoFilterChange(filter, EquipmentRefusalCause.NotKnown, "the filter wheel does not say which filters it has");
         }
-        if (target < 0 || target >= slots.Count) {
+        if (FindSlot(slots, _savedLabels, filter) is not { } found) {
             throw NoSuchFilter(filter, slots.Count);
+        }
+        var target = found.Position;
+        var other = AskedFilter.Other(found, filter);
+        if (other is not null) {
+            var what = other.Name.Length > 0 ? $"the {other.Name} filter: it is in" : $"position {target + 1}, which has no name: it is";
+            progress?.Report(new ApplicationStatus { Status = $"Switching to {what} the position that the plan gives for {filter.Name}" });
+        }
+        lock (_gate) {
+            _focusOwed = true;
         }
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
         // Safe to retry: re-issuing the same target against a wheel that DID land settles immediately.
-        await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
+        try {
+            await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
+        } catch (SequenceEntityFailedException) {
+            // #2450 — a wheel that dropped off a moment ago still reads as connected. The step waits only for one that is lost.
+            await _lifecycle.TripIfSilentAsync(client, "stopped answering during a filter change", AnswerLimit, token).ConfigureAwait(false);
+            if (!_lifecycle.IsLive(client)) { // also when the wheel is connected again by now: this was not a jam
+                throw NoFilterChange(filter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
+            }
+            throw;
+        }
         await ApplyFocusOffsetAsync(target, token).ConfigureAwait(false); // before the run's next exposure
+        return other;
     }
 
     // Why a filter change did not go out; the hand-turned wheel says it the same way.
@@ -155,6 +177,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         lock (_gate) {
             from = _focusBaseline;
             _focusBaseline = target;
+            _focusOwed = false;
             slots = _slots;
         }
         var profile = SnapshotProfileFilters();
@@ -203,22 +226,50 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     // The module owns the race, the settle poll and the faults. The terminal condition is the wheel's own
     // position read (ASCOM: -1 while rotating) equal to the target. A failed read keeps the wait polling.
-    private Task RunFilterChangeAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
-        var loggedReadFailure = false;
-        short? polled = null;
-        return Command.RunAsync(new DeviceCommandRequest($"filter change to position {target}",
-            Call: () => SendPosition(client, target),
-            IsLive: () => _lifecycle.IsLive(client),
-            CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
-            Terminal: () => {
-                polled = PollPosition(client);
-                if (polled is null && !loggedReadFailure) {
-                    LogPositionPollFailed();
-                    loggedReadFailure = true;
+    // #2450 — a wheel can still turn for the first-connect home, after a connect or for a change by the person, and some refuse
+    // a position then. That is no jam: the change is sent once more when the wheel rests, or fails at the bound of a change.
+    private async Task RunFilterChangeAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
+        bool turns;
+        lock (_gate) {
+            _focusBaseline ??= _runtime.CurrentSlot; // it can have come since the change began
+            turns = _runtime.CurrentSlot is null;
+        }
+        await RunAsync(() => {
+            try {
+                if (!turns) {
+                    SendPosition(client, target);
                 }
-                return polled is short position ? position == target : null;
-            },
-            Rests: () => polled >= 0), ct);
+            } catch (Exception) {
+                if (PollPosition(client) is not < 0) {
+                    throw;
+                }
+                turns = true;
+            }
+        }, position => turns ? position >= 0 : position == target).ConfigureAwait(false);
+        if (turns) {
+            lock (_gate) {
+                _focusBaseline ??= _runtime.CurrentSlot; // not known before
+            }
+            await RunAsync(() => SendPosition(client, target), position => position == target).ConfigureAwait(false);
+        }
+
+        Task RunAsync(Action call, Func<short, bool> isDone) {
+            var loggedReadFailure = false;
+            short? polled = null;
+            return Command.RunAsync(new DeviceCommandRequest($"filter change to position {target}",
+                Call: call,
+                IsLive: () => _lifecycle.IsLive(client),
+                CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
+                Terminal: () => {
+                    polled = PollPosition(client);
+                    if (polled is null && !loggedReadFailure) {
+                        LogPositionPollFailed();
+                        loggedReadFailure = true;
+                    }
+                    return polled is short position ? isDone(position) : null;
+                },
+                Rests: () => polled >= 0), ct);
+        }
     }
 
     // One Position read of a change that waits for the wheel (null: it failed), folded straight into the §32.4 runtime
@@ -309,6 +360,17 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     private OpenAstroAra.Core.Utility.ObserveAllCollection<FilterInfo>? ProfileFilters() =>
         _profileService?.ActiveProfile?.FilterWheelSettings?.FilterWheelFilters;
 
+    /// <summary>#2450 — the slot for a plan, with the name that it has: by a name that the wheel gives, else by the plan's position, else
+    /// by a name from Settings. Nobody need have typed those, so they do not overrule a position. Null: no such filter.</summary>
+    internal static FilterInfo? FindSlot(IReadOnlyList<FilterSlotDto> own, IReadOnlyList<string>? labels, FilterInfo asked) {
+        var named = FiltersOf(WithNames(own, labels));
+        return (AskedFilter.Find(FiltersOf(own), asked) ?? AskedFilter.Find(named, asked)) is { } found ? named[found.Position] : null;
+    }
+
+    private static FilterInfo FilterOf(FilterSlotDto slot) => new(slot.Name, slot.FocusOffset, (short)slot.Position);
+
+    internal static List<FilterInfo> FiltersOf(IReadOnlyList<FilterSlotDto> slots) => slots.Select(FilterOf).ToList();
+
     // Resolves a wheel position to its FilterInfo: the active profile's entry wins (it carries the
     // user-edited autofocus settings SwitchFilter round-trips), then the device slot name, then null
     // ("unknown position"). Extracted (internal) for direct sim-free unit testing.
@@ -321,8 +383,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             }
         }
         if (slots is not null && position >= 0 && position < slots.Count) {
-            var slot = slots[position];
-            return new FilterInfo(slot.Name, slot.FocusOffset, (short)slot.Position);
+            return FilterOf(slots[position]);
         }
         return null;
     }

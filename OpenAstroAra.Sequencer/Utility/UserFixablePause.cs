@@ -65,9 +65,13 @@ namespace OpenAstroAra.Sequencer.Utility {
             }, progress, token);
 
         /// <summary>Pause the run awaiting the user and wait for Resume.</summary>
-        internal static async Task WaitAsync(PauseGate gate, string step, Exception ex, IProgress<ApplicationStatus>? progress, CancellationToken token) {
-            Logger.Warning($"{step}: {(ex is CameraUnavailableException camera ? camera.Cause : ex.Message)} — pausing the run awaiting the user");
-            progress?.Report(new ApplicationStatus() { Status = Prompt(ex) });
+        internal static Task WaitAsync(PauseGate gate, string step, Exception ex, IProgress<ApplicationStatus>? progress, CancellationToken token) =>
+            WaitAsync(gate, step, ex is CameraUnavailableException camera ? camera.Cause : ex.Message, Prompt(ex), progress, token);
+
+        /// <summary>The same with <paramref name="why"/> for the log and <paramref name="prompt"/> for the user.</summary>
+        internal static async Task WaitAsync(PauseGate gate, string step, string why, string prompt, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+            Logger.Warning($"{step}: {why} — pausing the run awaiting the user");
+            progress?.Report(new ApplicationStatus() { Status = prompt });
             gate.RequestPause(PauseKind.AwaitingUser);
             await gate.WaitWhilePausedAsync(token);
             Logger.Info($"{step}: resumed — trying again");
