@@ -1,11 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/state/app_locale_state.dart';
+import 'package:openastroara/state/equipment/flat_panel_state.dart';
+import 'package:openastroara/state/equipment/focuser_state.dart';
+import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/guider/guiding_assistant_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -27,12 +32,22 @@ const _abort = '$_mount/abort';
 const _guider = '/api/v1/equipment/guider';
 const _polar = '/api/v1/equipment/polaralign';
 const _run = '/api/v1/sequences/run';
+const _focuser = '/api/v1/equipment/focuser';
+const _flat = '/api/v1/equipment/flatdevice';
+const _autofocus = '/api/v1/autofocus';
 
 final _again = find.text('Send again').hitTestable();
 
 /// How a stop fails: its name, and what the rig does with a write to a path.
 final _failures = <(String, void Function(FakeRig rig, String path))>[
-  ('is refused', (rig, path) => rig.refuse[path] = (409, 'The mount said no.')),
+  (
+    'is refused',
+    // A 409 to a Cancel of autofocus only says that none runs.
+    (rig, path) => rig.refuse[path] = (
+      path.startsWith(_autofocus) ? 500 : 409,
+      'The mount said no.',
+    ),
+  ),
   ('is lost', (rig, path) => rig.lost[path] = () {}),
 ];
 
@@ -196,6 +211,24 @@ Future<void> _polarRuns(WidgetTester tester, Look look, RigLink link) async {
 }
 
 final _slews = _with(_mount, {'state': 'slewing'});
+
+final _focuserMoves = _with(_focuser, {'state': 'moving'});
+final _coverMoves = _with(_flat, {'state': 'cover_moving', 'cover_open': false});
+const _autofocusRuns = <String, Object?>{
+  '$_autofocus/state': {'state': 'running'},
+};
+
+const _focuserWindow = Way([
+  'tip:Settings',
+  '#simple-menu-nav-Focuser',
+], shows: '#simple-device-focuser');
+const _focuserPage = Way(['tip:Focuser'], shows: '#focuser-stop');
+const _flatWindow = Way([
+  'tip:Settings',
+  '#simple-menu-nav-Flat panel',
+], shows: '#simple-device-flat');
+const _flatPage = Way(['tip:Flat Panel'], shows: '#flat-cover-stop');
+const _smartFocus = Way(['Checklist', 'Smart Focus'], shows: 'Main telescope');
 
 final _stops = <_Stop>[
   _Stop(
@@ -425,6 +458,58 @@ final _stops = <_Stop>[
     },
     setUp: (tester, look, _, link) => _polarRuns(tester, look, link),
   ),
+  for (final (looks, way, key) in [
+    (const [Look.simple, Look.phone], _focuserWindow, 'simple-focuser-stop'),
+    (const [Look.full], _focuserPage, 'focuser-stop'),
+  ])
+    _Stop(
+      'Stop of the focuser ($key)',
+      looks,
+      '$_focuser/halt',
+      'The focuser may still move',
+      (tester) => _press(tester, _key(key)),
+      rig: _focuserMoves,
+      setUp: (tester, look, _, _) => _open(tester, look, way),
+    ),
+  _Stop(
+    "the Bahtinov mask's Stop of the focuser",
+    const [Look.full],
+    '$_focuser/halt',
+    'The focuser may still move',
+    (tester) => _press(tester, _key('manual-focus-stop')),
+    rig: _focuserMoves,
+    setUp: (tester, look, _, _) async {
+      await _open(tester, look, _smartFocus);
+      await _press(tester, find.text('Bahtinov mask'));
+    },
+  ),
+  for (final (looks, way, key) in [
+    (const [Look.simple, Look.phone], _focuserWindow, 'simple-focuser-autofocus'),
+    (const [Look.full], _focuserPage, 'focuser-autofocus-cancel'),
+    (const [Look.full], _smartFocus, 'smart-focus-cancel'),
+  ])
+    _Stop(
+      'Cancel of autofocus ($key)',
+      looks,
+      '$_autofocus/cancel',
+      'Autofocus may still move the focuser',
+      (tester) => _press(tester, _key(key)),
+      rig: _autofocusRuns,
+      setUp: (tester, look, _, _) => _open(tester, look, way),
+    ),
+  for (final (looks, way, key) in [
+    (const [Look.simple, Look.phone], _flatWindow, 'simple-flat-cover-stop'),
+    (const [Look.full], _flatPage, 'flat-cover-stop'),
+  ])
+    _Stop(
+      'Stop of the cover ($key)',
+      looks,
+      '$_flat/halt',
+      'The cover may still move',
+      (tester) => _press(tester, _key(key)),
+      rig: _coverMoves,
+      setUp: (tester, look, _, _) => _open(tester, look, way),
+    ),
 ];
 
 void main() {
@@ -508,6 +593,229 @@ void main() {
       },
     );
   }
+
+  // Another command of the same device is out, and has no answer yet.
+  for (final (name, path, busy) in <(String, String, Future<void> Function(ProviderContainer))>[
+    (
+      'Stop of the focuser',
+      '$_focuser/move',
+      (shell) => shell.read(focuserProvider.notifier).move(700),
+    ),
+    (
+      'Cancel of autofocus',
+      '$_focuser/autofocus',
+      (shell) => shell.read(autofocusLiveProvider.notifier).start(),
+    ),
+    (
+      'Stop of the cover',
+      '$_flat/apply',
+      (shell) => shell.read(flatPanelProvider.notifier).apply(openCover: true),
+    ),
+  ]) {
+    for (final look in Look.values) {
+      testWidgets(
+        '${look.title}: $name goes out while another command is on its way',
+        (tester) async {
+          final stop = _stops.firstWhere(
+            (s) => s.name.startsWith(name) && s.looks.contains(look),
+          );
+          final rig = FakeRig(stop.rig);
+          final shell = await showLook(tester, look, rig);
+          await stop.setUp!(tester, look, shell, RigLink());
+          final answer = Completer<void>();
+          rig.slow[path] = answer.future;
+          unawaited(busy(shell));
+          await settle(tester);
+          expect(rig.told, contains(path));
+          await stop.press(tester);
+          expect(rig.told, contains(stop.path));
+          answer.complete();
+          await settle(tester);
+          await closeLook(tester, shell);
+        },
+      );
+    }
+  }
+
+  for (final look in Look.values) {
+    final full = look == Look.full;
+    final focuser = _focuserMoves[_focuser]! as Map<String, Object?>;
+    for (final (what, rigSays, way, words, stop) in [
+      (
+        'focuser',
+        {
+          _focuser: {
+            ...focuser,
+            'capabilities': {
+              ...focuser['capabilities']! as Map<String, Object?>,
+              'can_halt': false,
+            },
+          },
+        },
+        full ? const Way(['tip:Focuser'], shows: 'Target') : _focuserWindow,
+        'This focuser cannot be stopped.',
+        full ? 'focuser-stop' : 'simple-focuser-stop',
+      ),
+      (
+        'cover',
+        _with(_flat, {'state': 'cover_moving', 'cover_can_stop': false}),
+        full
+            ? const Way(['tip:Flat Panel'], shows: '#flat-light-switch')
+            : _flatWindow,
+        'This cover cannot be stopped.',
+        full ? 'flat-cover-stop' : 'simple-flat-cover-stop',
+      ),
+    ]) {
+      testWidgets(
+        '${look.title}: a $what that cannot be stopped says so in place of Stop',
+        (tester) async {
+          final shell = await showLook(tester, look, FakeRig(rigSays));
+          await _open(tester, look, way);
+          expect(find.text(words), findsOneWidget);
+          expect(_key(stop), findsNothing);
+          await closeLook(tester, shell);
+        },
+      );
+    }
+
+    testWidgets(
+      '${look.title}: a cover that was stopped part way is not called closed, and opens or closes from there',
+      (tester) async {
+        final rig = FakeRig(
+          _with(_flat, {
+            'state': 'cover_closed',
+            'cover_open': false,
+            'cover_stopped': true,
+          }),
+        );
+        final shell = await showLook(tester, look, rig);
+        await _open(tester, look, full ? _flatPage : _flatWindow);
+        expect(
+          find.text(full ? 'Cover stopped part way' : 'Stopped part way'),
+          findsOneWidget,
+        );
+        expect(find.text('Cover closed'), findsNothing);
+        final close = full
+            ? find.text('Close')
+            : _key('simple-flat-cover-closed');
+        await _press(tester, close);
+        expect(rig.told, contains('$_flat/apply'));
+        await closeLook(tester, shell);
+      },
+    );
+  }
+
+  // Each on a phone upright and sideways, and in a narrow window of Standard.
+  for (final (look, size) in [
+    (Look.phone, const Size(360, 640)),
+    (Look.phone, const Size(667, 375)),
+    (Look.full, const Size(900, 700)),
+  ]) {
+    for (final (way, stops) in [
+      if (look == Look.full) ...[
+        (_focuserPage, ['focuser-stop', 'focuser-autofocus-cancel']),
+        (_flatPage, ['flat-cover-stop']),
+      ] else ...[
+        (_focuserWindow, ['simple-focuser-stop', 'simple-focuser-autofocus']),
+        (_flatWindow, ['simple-flat-cover-stop']),
+      ],
+    ]) {
+      testWidgets(
+        '${look.title}, ${size.width.round()} by ${size.height.round()}: at 2x text ${stops.first} fits in both languages, whole and big enough',
+        (tester) async {
+          final shell = await showLook(
+            tester,
+            look,
+            FakeRig({..._focuserMoves, ..._coverMoves, ..._autofocusRuns}),
+            size: size,
+          );
+          await _open(tester, look, way);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+            shell.read(appLocaleProvider.notifier).set(locale);
+            await settle(tester);
+            for (final stop in locale.languageCode == 'en' ? stops : stops.reversed) {
+              // The page builds its rows as they come into view.
+              for (var i = 0; !tester.any(_key(stop)) && i < 9; i++) {
+                await tester.drag(_key(stops.first), const Offset(0, -150));
+                await settle(tester);
+              }
+              await Scrollable.ensureVisible(
+                tester.element(_key(stop)),
+                alignment: 0.5,
+              );
+              await settle(tester);
+              expect(tester.takeException(), isNull, reason: '$locale $stop');
+              final button = tester.getRect(_key(stop));
+              expect(_key(stop).hitTestable(), findsOneWidget);
+              if (look != Look.full) {
+                expect(button.height, greaterThanOrEqualTo(44));
+              }
+              expect(button.width, greaterThanOrEqualTo(44));
+              for (final words in tester.renderObjectList<RenderParagraph>(
+                find.descendant(
+                  of: _key(stop),
+                  matching: find.byType(RichText),
+                ),
+              )) {
+                expect(words.didExceedMaxLines, isFalse);
+                expect(
+                  button.inflate(0.5).contains(
+                    words.localToGlobal(Offset.zero),
+                  ),
+                  isTrue,
+                );
+                expect(
+                  words.size.width + 0.01,
+                  greaterThanOrEqualTo(words.getMinIntrinsicWidth(0)),
+                  reason: 'no word breaks: $locale $stop',
+                );
+              }
+            }
+          }
+          await closeLook(tester, shell);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'Simple: an Emergency Stop that stopped the focuser and the cover takes their messages away, and only then',
+    (tester) async {
+      const stopAll = '/api/v1/server/emergency-stop';
+      final rig = FakeRig();
+      final shell = await showLook(tester, Look.simple, rig);
+      for (final path in ['$_focuser/halt', '$_flat/halt']) {
+        rig.refuse[path] = (409, 'No.');
+      }
+      await tester.runAsync(shell.read(stopProvider.notifier).focuser);
+      await tester.runAsync(shell.read(stopProvider.notifier).flatCover);
+      final focuser = find.textContaining('The focuser may still move');
+      final cover = find.textContaining('The cover may still move');
+      for (final (focuserStopped, coverStopped) in [
+        (false, false),
+        (true, false),
+        (true, true),
+      ]) {
+        rig.replies[stopAll] = {
+          'mount_stopped': true,
+          'focuser_stopped': focuserStopped,
+          'flat_cover_stopped': coverStopped,
+          'failed_rungs': <String>[],
+        };
+        final press = await tester.startGesture(
+          tester.getCenter(find.byType(EmergencyStopButton).hitTestable()),
+        );
+        await tester.pump(const Duration(milliseconds: 2100));
+        await press.up();
+        await settle(tester);
+        expect(focuser, focuserStopped ? findsNothing : findsOneWidget);
+        expect(cover, coverStopped ? findsNothing : findsOneWidget);
+      }
+      await closeLook(tester, shell);
+    },
+  );
 
   // The Stops that halt the mount with one tap, in Simple Mode.
   for (final stop in _stops.where(

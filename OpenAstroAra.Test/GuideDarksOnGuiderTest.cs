@@ -576,15 +576,32 @@ namespace OpenAstroAra.Test {
         [TestCase("cover_open", true, true)]
         [TestCase("cover_closed", false, false)]
         [TestCase("light_on", false, false)]
-        public async Task The_covers_place_is_read_once_it_stands_still(string state, bool open, bool said) {
+        [TestCase("cover_closed", false, true, true, Description = "a stop left it part way (#2500)")]
+        public async Task The_covers_place_is_read_once_it_stands_still(string state, bool open, bool said, bool stopped = false) {
             await using var b = await Bench.StartAsync(knowsCancel: true);
             var flat = new Mock<IFlatDeviceService>();
             var reads = 0;
             flat.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new FlatDeviceDto("cover-1", "Cover", EquipmentConnectionState.Connected,
-                ++reads == 1 ? new FlatDeviceStateDto("cover_moving", false, false, 0) : new FlatDeviceStateDto(state, open, state == "light_on", 0)));
+                ++reads == 1 ? new FlatDeviceStateDto("cover_moving", false, false, 0) : new FlatDeviceStateDto(state, open, state == "light_on", 0, CoverStopped: stopped)));
             var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), flat.Object, b.Store);
             Assert.That(await rig.CoverOpenAsync(CancellationToken.None), Is.EqualTo(said));
             Assert.That(reads, Is.EqualTo(2));
+        }
+
+        // #2500 — a cover that closes for the darks, and a person stops it.
+        [Test]
+        public async Task A_cover_that_was_stopped_part_way_counts_as_not_closed_and_the_build_does_not_open_it() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var flat = new Mock<IFlatDeviceService>();
+            var reads = 0;
+            flat.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new FlatDeviceDto("cover-1", "Cover", EquipmentConnectionState.Connected,
+                ++reads == 1 ? new FlatDeviceStateDto("cover_moving", false, false, 0) : new FlatDeviceStateDto("cover_closed", false, false, 0, CoverStopped: true)));
+            var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), flat.Object, b.Store);
+
+            Assert.That(await rig.SetCoverAsync(open: false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)), Is.False);
+            Assert.That(await rig.SetCoverAsync(open: true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)), Is.False);
+
+            flat.Verify(f => f.ApplyFlatPanelAsync(It.IsAny<FlatPanelRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         // The guider's fields are in seconds; guiders before 3.0.0 put milliseconds in them.

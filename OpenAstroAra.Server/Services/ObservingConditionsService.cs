@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Threading;
@@ -60,6 +61,7 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
     private Func<DiscoveredDeviceDto, IObservingConditionsDevice> _createDevice = AlpacaObservingConditionsDevice.Create;
     // Guarded by the lifecycle's gate, like the connection state.
     private Readings _cached = EmptyReadings;
+    private HashSet<string> _lacking = [];
     private DateTimeOffset _capturedAt = DateTimeOffset.UtcNow;
 
     public ObservingConditionsService(ILogger<ObservingConditionsService>? logger = null, EquipmentEventPublisher? events = null,
@@ -129,6 +131,8 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
         }
     }
 
+    public bool Lacks(string sensor) { lock (_gate) { return _lacking.Contains(sensor); } }
+
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Device);
@@ -144,6 +148,7 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
     // (otherwise GetAsync could serve the PRIOR device's readings under the NEW device's identity).
     private void ResetSessionLocked() {
         _cached = EmptyReadings;
+        _lacking = [];
         _capturedAt = DateTimeOffset.UtcNow;
     }
 
@@ -157,6 +162,7 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
         var readError = outcome.Answered == 0 ? outcome.FirstError : null;
         return new DeviceRead(readError, CommitLocked: () => {
             _cached = readings;
+            _lacking = outcome.Lacking;
             _capturedAt = at;
         });
     }
@@ -164,6 +170,7 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
     private sealed class SensorOutcome {
         public int Answered { get; set; }
         public string? FirstError { get; set; }
+        public HashSet<string> Lacking { get; } = [];
     }
 
     // Reads all eleven sensors, each independently: an ObservingConditions device implements only
@@ -192,7 +199,9 @@ public sealed partial class ObservingConditionsService : IObservingConditionsSer
             outcome.Answered++;
             return value;
         } catch (Exception ex) {
-            if (ex is not ASCOM.NotImplementedException) {
+            if (ex is ASCOM.NotImplementedException) {
+                outcome.Lacking.Add(sensor);
+            } else {
                 outcome.FirstError ??= ex.Message;
             }
             // Debug, not Warning: an unimplemented sensor throws every 2s by design, so this must

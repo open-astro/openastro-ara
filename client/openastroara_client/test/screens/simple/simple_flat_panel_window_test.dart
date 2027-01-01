@@ -47,6 +47,12 @@ class _Panel extends FlatPanelNotifier {
   @override
   Future<void> refresh([client]) async {}
 
+  @override
+  Future<bool> haltCover() async {
+    calls.add('halt');
+    return true;
+  }
+
   void set(Map<String, dynamic> next) =>
       state = AsyncData(FlatPanelStatus.fromJson(next));
 
@@ -224,6 +230,35 @@ void main() {
         isNull,
         reason: 'the segments stay, locked, so the window keeps its size',
       );
+    },
+  );
+
+  testWidgets(
+    'Stop stands where the segments were while the cover moves, and halts it',
+    (tester) async {
+      final (_, panel) = await _pump(tester, _wire());
+      final stop = _key('cover-stop').hitTestable();
+      expect(stop, findsNothing);
+      final segments = tester
+          .getRect(_key('cover-open'))
+          .expandToInclude(tester.getRect(_key('cover-closed')));
+      panel.set(_wire(runtime: 'cover_moving'));
+      await tester.pump();
+      expect(tester.getRect(stop), segments);
+      await tester.tap(stop);
+      await tester.pump();
+      expect(panel.calls, ['halt']);
+      panel.set({
+        ..._wire(),
+        'runtime': {
+          ..._wire()['runtime'] as Map<String, dynamic>,
+          'cover_stopped': true,
+        },
+      });
+      await tester.pump();
+      expect(stop, findsNothing);
+      expect(find.text('Stopped part way'), findsOneWidget);
+      expect(_selected(tester, 'cover-closed'), isFalse);
     },
   );
 

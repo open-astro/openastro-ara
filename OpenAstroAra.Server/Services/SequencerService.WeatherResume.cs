@@ -27,7 +27,8 @@ namespace OpenAstroAra.Server.Services;
 /// #1901 — Resume of a run the bad weather paused on a rig with a dome. Ara never opens the dome, so the person's Resume is
 /// what takes such a run on: refused while the dome does not read fully open, with nothing moved; else the mount leaves the
 /// park the weather sent it to, and the run goes on as after the automatic resume. A run the weather did not pause, and
-/// a run on a rig without a dome while a source watches the weather, never comes here (<see cref="RunState.PausedBehindDome"/>).
+/// a run on a rig without a dome while a source watches the weather, never comes here. Unless the weather parked the mount while
+/// a pause that only a person ends was on its way (#2459): Ara does not bring that run back, so the Resume has to (<see cref="RunState.PausedBehindDome"/>).
 /// </summary>
 public sealed partial class SequencerService {
 
@@ -49,7 +50,7 @@ public sealed partial class SequencerService {
             if (ids.Contains(id)) {
                 run.PausedBehindDome = true;
             }
-            if (run.PausedBehindDome) {
+            if (run.PausedBehindDome && !run.OnlyAPersonEndsThePause) {
                 waiting.Add(id);
             }
         }

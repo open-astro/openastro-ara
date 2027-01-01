@@ -10,6 +10,7 @@ import '../../models/focuser_status.dart';
 import '../../models/guide_focus.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
+import '../../state/stop_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/focus/bahtinov_focus_state.dart';
 import '../../state/focus/guide_focus_state.dart';
@@ -247,10 +248,12 @@ class _ManualFocusControlState extends ConsumerState<ManualFocusControl> {
         ),
         FilledButton.tonalIcon(
           key: const Key('manual-focus-stop'),
-          onPressed: moving ? () => _command((n) => n.halt(), l10n.focusStopFailed) : null,
+          onPressed: moving && widget.focuser.canHalt ? ref.read(stopProvider.notifier).focuser : null,
           icon: const Icon(Icons.stop_rounded, size: 18),
           label: Text(l10n.focusNudgeStop),
         ),
+        if (!widget.focuser.canHalt)
+          Text(l10n.refusalFocuserCannotStop, style: Theme.of(context).textTheme.bodySmall),
         if (planRunning || autofocusRunning)
           Text(
             planRunning ? l10n.focusNudgePlanRunning : l10n.focusNudgeAutofocusRunning,
@@ -305,9 +308,9 @@ class MainFocusCard extends ConsumerWidget {
 
     final action = run.isRunning
         ? FilledButton.tonalIcon(
-            onPressed: live.busy
-                ? null
-                : () => ref.read(autofocusLiveProvider.notifier).cancel(),
+            key: const Key('smart-focus-cancel'),
+            // A stop waits for no other request.
+            onPressed: ref.read(autofocusLiveProvider.notifier).cancel,
             icon: const Icon(Icons.stop_rounded, size: 18),
             label: Text(l10n.planCancel),
           )

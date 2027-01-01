@@ -60,6 +60,15 @@ class FlatPanelNotifier extends EquipmentDeviceNotifier<FlatPanelStatus> {
           'brightness': ?brightness,
         }),
       );
+
+  /// #2500 — stop the cover where it is now, even with another command still in
+  /// flight. False only with no active server; a failure throws.
+  Future<bool> haltCover() async {
+    final api = readClient();
+    if (api == null) return false;
+    await api.command('halt');
+    return true;
+  }
 }
 
 final flatPanelProvider =

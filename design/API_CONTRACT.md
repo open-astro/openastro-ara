@@ -4011,6 +4011,27 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 ---
 
+## 2026-12-31 — A stop for the flat panel's cover, and Emergency Stop for the focuser and the cover (#2500)
+
+**Endpoint(s) or area:** the new `POST /api/v1/equipment/flatdevice/halt` (202), `GET /api/v1/equipment/focuser` (`FocuserCapabilitiesDto`), `GET /api/v1/equipment/flatdevice` (`FlatDeviceStateDto`), `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new event.
+
+**Decision:**
+- `flatdevice/halt` stops the cover where it is (ASCOM `HaltCover`). It waits for no other command. It answers 409 `flat-panel-not-connected`, or 409 `flat-cover-cannot-stop` when the driver has no stop. `focuser/halt` answers 409 `focuser-cannot-stop` in the same case, and it ends a travel calibration too.
+- `runtime.cover_stopped` (bool, default false): a stop left the cover part way. `cover_open` is false then, and the cover is not closed either. It ends when the cover is told to open or close.
+- `runtime.cover_can_stop` and `capabilities.can_halt` (bool, default true): false once the driver has said that it has no stop. ASCOM has no flag for this, so nothing tells it before a stop is tried.
+- `focuser_stopped` and `flat_cover_stopped` (bool, default false) in the result of Emergency Stop: it moved and took the stop.
+- New tokens in `failed_rungs`: `halt_focuser` and `halt_flat_cover`. A device that is not connected, stands still or has no stop is not a failed rung.
+
+**Reasoning:** Emergency Stop and the app had no way to stop a cover, and Emergency Stop sent nothing to a focuser that moved (PORT_PLAYBOOK §35.3 step 4b).
+
+**Compatibility:** additive. An older app ignores the fields and shows an unknown token as `{step} FAILED`; it reads a stopped cover as closed. A newer app on an older rig gets 404 for `flatdevice/halt`, and the message says that the stop failed.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1flatdevice~1halt`; `Services/EmergencyStopService.cs` (`HaltBesideAsync`), `Services/FlatDeviceService.cs`, `Services/FocuserService.cs`; client `lib/state/stop_state.dart`.
+
+**Related:** #2500, #1671, ADR 0011, ADR 0013, ADR 0022, ADR 0025; tests `FocuserAndCoverStopTest`, `failed_stop_test`.
+
+---
+
 ## 2026-12-31 — Emergency Stop and the dome: `dome_stopped`, `dome_shutter_closes` and four failed rungs (#2500)
 
 **Endpoint(s) or area:** `POST /api/v1/server/emergency-stop` (`EmergencyStopResultDto`), WebSocket `safety.action_taken` with `action: emergency_stop`. No new route, event or refusal.
@@ -4065,3 +4086,46 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Endpoints/PlateSolveEndpoints.cs` (`CenterWork`), `OpenAstroAra.Sequencer/SequenceItem/Guider/StartGuiding.cs` (`RestartWithoutRun`).
 
 **Related:** #2449, #2362, #2423; tests `CenteringEndpointTest`, `CenterCancelledGuidingTest`.
+
+---
+
+## 2026-12-31 — The safety verdict: `GET /api/v1/safety/verdict`, and `since` in `safety.unsafe` (#2467)
+
+**Endpoint(s) or area:** the new read `GET /api/v1/safety/verdict` (`SafetyVerdictDto`), and the payload of the event `safety.unsafe`.
+
+**Decision:** the read gives the verdict of the last safety poll (every 10 s), over the safety monitor and the weather limits together. It only reports. The poll alone starts a reaction.
+- `state` is `unsafe`, `safe`, `notwatched` or `unknown`. `unsafe` is the verdict that the safety reaction acts on, so a source that is lost while it said "unsafe" counts. It stays `unsafe`, with the same `since`, while a reaction still runs, also when the sources read safe meanwhile: the reaction holds `safety.safe` back until it ends, and sends no second `safety.unsafe`. The read never runs ahead of the events.
+- `safe` needs every source that watches to read safe. This is stricter than the reaction, which takes one safe source when the other gives no reading. After a restart a station that is not back yet would end an alarm that it had started.
+- `notwatched` means that the person took the sources away: disconnected or removed them, or switched the weather limits off. A station also does not watch when it lacks every sensor that the limits need, such as a sky meter: it answered "not implemented" (Alpaca error 0x400) for each. When it lacks some of them, the others count alone. A source that is remembered and not connected since the restart is `unknown`, and so is one that does not answer. A station is also `unknown` while a sensor of a limit fails (every other error) or was not read yet, also when its other sensors read fine. A number over its limit is `unsafe` whatever the others do. This too is stricter than the reaction, which skips a sensor without a number.
+- `reasons` are the words of the event. A lost source adds that it gives no reading now. With `unknown` they name the sensors of the limits that give no reading; the list is empty for another cause.
+- `since` is the time of the change to unsafe. It stays over a lost reading, and a new change to unsafe has a new one. The event carries the same value, so a client knows the spell it silenced, and which of two is the newer. After a restart of the daemon the time is that of its first unsafe poll.
+
+**Reasoning:** the app heard of unsafe conditions only by the events. An app that was closed, or offline for longer than the replay, showed no alarm on an unsafe rig, and one that missed `safety.safe` rang on.
+
+**Compatibility:** additive. On an older daemon the route is a 404: the app then reads the safety monitor alone, which may start an alarm and never ends one.
+
+**Spec ref:** `Services/SafetyReactionService.Verdict.cs`, `Endpoints/SafetyEndpoints.cs`, `Contracts/SafetyVerdictDtos.cs`; client `lib/services/safety_verdict_api.dart`, `lib/state/alarm/safety_alarm_state.dart` (`readFromRig`).
+
+**Related:** #2467, #1901, ADR 0014, ADR 0027; tests `SafetyVerdictTest`, `safety_alarm_follows_rig_test`, `alarm_after_a_gap_test`.
+
+---
+
+## 2026-12-31 — The Guiding step is refused while something else holds the mount (#2503)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/guider/tuning/start` and `/stop`, and the `reason` of the `telescope.slew_aborted` event.
+
+**Decision:**
+- The start answers the 409 of a person's GoTo while something else holds the mount, before anything is sent: the title `run_in_progress` for a plan, `mount_held` for any other holder, or the reason `polar-align-moving-mount`. The detail names the holder. No `force` gets past it.
+- The step aborts only a slew that the mount took from it, or may have taken: a move with no answer, or with a driver error that is no refusal, counts as one. When the mount refused the move, or the move was dropped before it was sent, the step sends nothing and ends as `failed` with the error "The mount did not take the move to the tuning spot.". When somebody else stopped the mount, the step ends and sends no stop of its own.
+- `POST /api/v1/equipment/guider/tuning/stop` answers 204 once the step has ended. A move of the step that is not sent yet is taken back. While the mount has not answered the step's move, or a newer one, the request waits for that answer, with no limit of its own. A driver that answers a move only at its end holds the request up that long. `POST /api/v1/equipment/telescope/abort` works meanwhile and ends the wait.
+- Emergency Stop, a safety or fault park and the shutdown do not wait for that answer: they take the mount over, whoever's slew it makes.
+- A plan or a Center can still start while the step moves the mount. Once its move has reached the mount, or may have, the step ends as `failed` with the error "Something else moved the mount before it reached the tuning spot.", and a stop of the step sends nothing.
+- The step's own abort has the reason `guiding_step`. It was `user_request`.
+
+**Reasoning:** the start was accepted during a plan. The move was then refused, and the clean-up aborted the plan's slew as if a person had pressed Stop Mount.
+
+**Compatibility:** a client that starts the step during a plan now gets a 409 at once, where it got a 200 and a failed step before. The app shows the detail. The new `reason` value is additive.
+
+**Spec ref:** `Services/GuidingTuneService.cs` (`StartAsync`, `GuidingTuneRig.SlewAsync`), `Services/TelescopeService.cs` (`ThrowIfMountHeld`), `Services/TelescopeService.HeldSlew.cs`, `Services/MoveAdmission.cs` (`MountHeldRefusal`), `Services/MountStopReasons.cs` (`GuidingStep`).
+
+**Related:** #2503, ADR 0025, ADR 0026; tests `GuidingTuneMoveTest`.

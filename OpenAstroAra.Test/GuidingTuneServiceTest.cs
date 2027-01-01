@@ -32,7 +32,6 @@ namespace OpenAstroAra.Test {
         private static readonly GuidingTuneSpotDto Spot = new(5.5, 3, 58, 170);
         private static readonly string[] AllThreeParts = ["slew 5.5 3", "calibrate", "prepare", "assistant", "apply", "check 180"];
         private static readonly string[] MoveAndCalibrate = ["slew 5.5 3", "calibrate"];
-        private static readonly string[] MoveThenAbort = ["slew 5.5 3", "abort"];
 
         private sealed class FakeRig : IGuidingTuneRig {
             public readonly List<string> Calls = new();
@@ -41,7 +40,6 @@ namespace OpenAstroAra.Test {
             public bool CalibrateOk = true;
             public string? CalibrateError;
             public string? GuideCameraLost { get; set; }
-            public TaskCompletionSource? SlewGate;
             public Queue<string> AssistantStates = new(["measuring", "measuring_backlash", "done"]);
             public InMemoryProfileStore? Store;
             public GuidingAssistantRecommendationsDto? Recommendations = new(
@@ -68,14 +66,9 @@ namespace OpenAstroAra.Test {
             public string? CalibrationTonightStale() => Tonight is null ? "none" : Tonight.RigKey == Key ? null : "rig";
             public string RigKey() => Key;
 
-            public async Task SlewAsync(double raHours, double decDeg, CancellationToken ct) {
-                Note($"slew {raHours} {decDeg}");
-                if (SlewGate is { } gate) {
-                    await gate.Task.WaitAsync(ct).ConfigureAwait(false);
-                }
-            }
+            public void ThrowIfMountHeld() { }
 
-            public Task AbortSlewAsync() { Note("abort"); return Task.CompletedTask; }
+            public Task SlewAsync(double raHours, double decDeg, CancellationToken ct, CancellationToken takenOver) { Note($"slew {raHours} {decDeg}"); return Task.CompletedTask; }
 
             public Task<(bool Ok, string? Error)> CalibrateAsync(CancellationToken ct) {
                 Note("calibrate");
@@ -245,21 +238,6 @@ namespace OpenAstroAra.Test {
                 svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true, Assistant: "always"));
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
                 Assert.That(rig.Calls, Does.Contain("assistant"));
-            }
-        }
-
-        [Test]
-        public async Task Stop_while_moving_aborts_the_slew_and_the_step_reads_stopped() {
-            var (svc, rig, _) = Make();
-            using (svc) {
-                rig.SlewGate = new TaskCompletionSource();
-                svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true));
-                Assert.That(svc.IsRunning, Is.True);
-
-                await svc.StopAsync().ConfigureAwait(false);
-
-                Assert.That(rig.Calls, Is.EqualTo(MoveThenAbort), "the slew is aborted; nothing else runs");
-                Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).State, Is.EqualTo(GuidingTuneService.Stopped));
             }
         }
 

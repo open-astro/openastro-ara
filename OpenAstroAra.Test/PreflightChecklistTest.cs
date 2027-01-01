@@ -326,6 +326,8 @@ namespace OpenAstroAra.Test {
             public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
             public Task<bool> ForgetAsync(CancellationToken ct) => throw new NotSupportedException();
             public Task<OperationAcceptedDto> SlewAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
+            public Task<IHeldSlew> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) => throw new NotSupportedException();
+            public void ThrowIfMountHeld(string holder) => throw new NotSupportedException();
             public Task<OperationAcceptedDto> ParkAsync(ParkRequestDto request, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
             public Task<OperationAcceptedDto> ParkUnlessMotionOwnedAsync(ParkRequestDto request, string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();
             public Task<OperationAcceptedDto> UnparkAsync(string? idempotencyKey, CancellationToken ct) => throw new NotSupportedException();

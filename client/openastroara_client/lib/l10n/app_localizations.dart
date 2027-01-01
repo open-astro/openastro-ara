@@ -708,6 +708,12 @@ abstract class AppLocalizations {
   /// **'Cover closed'**
   String get flatPanelCoverClosed;
 
+  /// A Stop left the flat panel cover between open and closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover stopped part way'**
+  String get flatPanelCoverStopped;
+
   /// Standard, the flat panel page: button that opens the cover
   ///
   /// In en, this message translates to:
@@ -1781,6 +1787,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop the rotator'**
   String get deviceStopRotator;
+
+  /// What a screen reader hears for the Stop of the focuser.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the focuser'**
+  String get deviceStopFocuser;
+
+  /// What a screen reader hears for the Stop of the flat panel cover.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the cover'**
+  String get deviceStopCover;
+
+  /// Beside the word Cover: a Stop left the flat panel cover between open and closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped part way'**
+  String get deviceCoverStopped;
 
   /// Rotator window: asked before a move while a plan runs
   ///
@@ -5043,7 +5067,7 @@ abstract class AppLocalizations {
   /// Emergency Stop confirm dialog: what the stop does
   ///
   /// In en, this message translates to:
-  /// **'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.'**
+  /// **'This aborts the running sequence, stops the mount where it is with tracking off, halts the rotator where it is, stops the dome if it is turning and its shutter if it is opening (a shutter that is closing finishes closing, and so does a roof if the mount is parked; if not, the roof stops), stops the focuser and the flat panel cover where they are (one that has no stop finishes its move), aborts the in-flight exposure, stops the guide-camera focus loop, the Bahtinov readout, autofocus and polar alignment, stops guiding, and switches the flat panel light and the camera cooler off. It cannot be undone — the sequence does not resume.'**
   String get estopConfirmBody;
 
   /// Emergency Stop confirm dialog: cancel button
@@ -5148,6 +5172,18 @@ abstract class AppLocalizations {
   /// **'dome stopped'**
   String get estopDomeStopped;
 
+  /// Part of the summary of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'focuser stopped'**
+  String get estopFocuserStopped;
+
+  /// Part of the summary of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'flat panel cover stopped'**
+  String get estopFlatCoverStopped;
+
   /// Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes
   ///
   /// In en, this message translates to:
@@ -5195,6 +5231,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ROTATOR HALT FAILED — it may still be turning'**
   String get estopFailRotator;
+
+  /// A failed step of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'FOCUSER STOP FAILED — it may still be moving'**
+  String get estopFailFocuser;
+
+  /// A failed step of an Emergency Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'FLAT PANEL COVER STOP FAILED — it may still be moving'**
+  String get estopFailFlatCover;
 
   /// Emergency Stop failed step: the dome was turning or its shutter was opening
   ///
@@ -7691,12 +7739,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t move the focuser'**
   String get focusMoveFailed;
-
-  /// No description provided for @focusStopFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t stop the focuser'**
-  String get focusStopFailed;
 
   /// No description provided for @focusCalibrationSection.
   ///
@@ -22637,6 +22679,18 @@ abstract class AppLocalizations {
   /// **'No flat panel is connected. Connect it, then try again.'**
   String get refusalFlatPanelNotConnected;
 
+  /// The focuser driver has no stop: why a Stop failed, and in place of the Stop button from then on.
+  ///
+  /// In en, this message translates to:
+  /// **'This focuser cannot be stopped.'**
+  String get refusalFocuserCannotStop;
+
+  /// The flat panel cover driver has no stop: why a Stop failed, and in place of the Stop button from then on.
+  ///
+  /// In en, this message translates to:
+  /// **'This cover cannot be stopped.'**
+  String get refusalFlatCoverCannotStop;
+
   /// Refusal (dome-not-connected, #2366): the dome was to move, stop, sync, store its park position or start to follow the mount, with no dome connected
   ///
   /// In en, this message translates to:
@@ -24304,6 +24358,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The stop failed. The rotator may still turn.'**
   String get stopFailedRotator;
+
+  /// A Stop of the focuser that failed; the message stays until a later one works.
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The focuser may still move.'**
+  String get stopFailedFocuser;
+
+  /// A Cancel of autofocus that failed; the message stays until a later one works.
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. Autofocus may still move the focuser.'**
+  String get stopFailedAutofocus;
+
+  /// A Stop of the flat panel cover that failed; the message stays until a later one works.
+  ///
+  /// In en, this message translates to:
+  /// **'The stop failed. The cover may still move.'**
+  String get stopFailedFlatCover;
 
   /// As stopFailedMount, for the Stop of the Guiding Assistant, whose backlash test moves the mount
   ///

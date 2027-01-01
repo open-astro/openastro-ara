@@ -117,10 +117,11 @@ public static class MoveAdmission {
     /// <summary>#2140 — the refusal of a person's move while <paramref name="holders"/> (the <see cref="RigOccupancy"/>
     /// names of what holds the mount, in registration order) are running, or null when it may go ahead: nothing holds it,
     /// or the person forced a GoTo and only a Session holds it (<paramref name="forced"/>; nothing else can be forced). The
-    /// text names the holder: a routine beside the Session before the Session, as <c>mount_held</c>.</summary>
-    internal static MountHeldException? MountHeldRefusal(IEnumerable<string> holders, bool forced, MoveKind kind) {
+    /// text names the holder: a routine beside the Session before the Session, as <c>mount_held</c>. A routine that sends the
+    /// GoTo itself (<paramref name="asker"/>) is not refused by its own hold, and is not told of a force it does not have.</summary>
+    internal static MountHeldException? MountHeldRefusal(IEnumerable<string> holders, bool forced, MoveKind kind, string? asker = null) {
         ArgumentNullException.ThrowIfNull(holders);
-        var held = holders.ToList();
+        var held = holders.Where(h => h != asker).ToList();
         if (held.FirstOrDefault(h => h != RigOccupancy.Session) is { } other) {
             var what = kind switch { MoveKind.Slew => "GoTo", MoveKind.Park => "park", _ => "Find Home" };
             return new MountHeldException(MountHeldException.MountHeld,
@@ -131,6 +132,7 @@ public static class MoveAdmission {
         }
         var text = kind switch {
             MoveKind.Slew when forced => null,
+            MoveKind.Slew when asker is not null => $"a sequence is running: stop it before you start {asker}.",
             MoveKind.Slew => "a sequence is running: slewing now stops guiding and pauses the run awaiting you. Repeat with force to slew anyway.",
             MoveKind.Park => "a sequence is running: stop it before you park the mount.",
             _ => "a sequence is running: stop it before you send the mount home.",

@@ -256,6 +256,7 @@ namespace OpenAstroAra.Test {
         public Action? OnCommand;
         public void OpenCover() => OnCommand?.Invoke();
         public void CloseCover() { }
+        public void HaltCover() { }
         public void CalibratorOn(int brightness) { }
         public void CalibratorOff() { }
     }
@@ -514,7 +515,8 @@ namespace OpenAstroAra.Test {
             }
         }
         /// <summary>#2067 — runs on each read of RA, Dec, Slewing, Tracking and the pier side (<c>ra</c>, <c>dec</c>,
-        /// <c>slewing</c>, <c>tracking</c>, <c>pier</c>), before it answers: a test holds the answer back.</summary>
+        /// <c>slewing</c>, <c>tracking</c>, <c>pier</c>), before it answers: a test holds the answer back. Tracking answers
+        /// what it was when it was asked.</summary>
         public volatile Action<string>? OnRead;
         /// <summary>#2173 — the Slewing read throws (a slow link mid-slew), while every other read answers.</summary>
         public volatile bool SlewingReadFails;
@@ -530,7 +532,7 @@ namespace OpenAstroAra.Test {
         public double TargetRightAscension => throw new InvalidOperationException("no target set");
         public double TargetDeclination => throw new InvalidOperationException("no target set");
         public DriveRate TrackingRate { get => DriveRate.Sidereal; set { } }
-        public bool Tracking { get { OnRead?.Invoke("tracking"); ThrowIfLatched(); return TrackingReadThrows is { } thrown ? throw thrown : TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
+        public bool Tracking { get { var on = TrackingOn; OnRead?.Invoke("tracking"); ThrowIfLatched(); return TrackingReadThrows is { } thrown ? throw thrown : on; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
         /// <summary>The Tracking read throws this, while every other read answers.</summary>
         public volatile Exception? TrackingReadThrows;
         /// <summary>#2173 review — runs on each Tracking write, after it lands (a stop that races the GoTo's enable).</summary>

@@ -134,8 +134,9 @@ public static partial class EquipmentEndpoints {
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
-            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason.
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+            // A declared Refusal (ADR 0022) goes on to the refusal handler, with its reason. A held mount keeps the title of
+            // a person's GoTo (#2503).
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: (ex as MountHeldException)?.Title);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
@@ -517,7 +518,8 @@ public static partial class EquipmentEndpoints {
         focuser.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.HaltAsync(key, ct)))
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
-            .RefusedWhenNotConnected(RefusalCatalog.FocuserNotConnected);
+            .RefusedWhenNotConnected(RefusalCatalog.FocuserNotConnected)
+            .WithDescription("The 409 problem carries the `reason` `focuser-not-connected`, or `focuser-cannot-stop` when the driver has no stop (ADR 0022).");
         focuser.MapPost("/setzero", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFocuserService svc, CancellationToken ct) =>
             await StateConflictAs409Async(async () => Results.Accepted(value: await svc.SetZeroAsync(key, ct))))
             .WithName("SetFocuserZero").WithSummary("Make where the focuser is now 0 (the driver's SetZero action); it doesn't move.")
@@ -752,6 +754,12 @@ public static partial class EquipmentEndpoints {
             .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .RefusedWhenNotConnected(RefusalCatalog.FlatPanelNotConnected);
+        flat.MapPost("/halt", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFlatDeviceService svc, CancellationToken ct) =>
+            Results.Accepted(value: await svc.HaltCoverAsync(key, ct)))
+            .WithName("HaltFlatPanelCover").WithSummary("Stop the cover where it is.")
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .RefusedWhenNotConnected(RefusalCatalog.FlatPanelNotConnected)
+            .WithDescription("The 409 problem carries the `reason` `flat-panel-not-connected`, or `flat-cover-cannot-stop` when the driver has no stop (ADR 0022).");
 
         // ─── Guider (PHD2) ───
         var guider = equipment.MapGroup("/guider");
@@ -887,7 +895,7 @@ public static partial class EquipmentEndpoints {
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("ApplyGuidingAssistant").WithSummary("Write the chosen recommendations (exposure, min_move_ra, min_move_dec, dec_backlash, dec_guide_mode, dec_algorithm) to the guider's profile; dither_ra_only, Ara's own, turns on RA-only dither.");
         // The Checklist's Guiding step (2026-12-18): move to the tuning spot, calibrate, then the Guiding Assistant, run
-        // by the daemon, which applies its results itself (Undo puts the earlier values back). Start needs the person's "Move the mount" (400 without it), 409 while it runs or with no spot.
+        // by the daemon, which applies its results itself (Undo puts the earlier values back). Start needs the person's "Move the mount" (400 without it), 409 while it runs, while something else holds the mount or with no spot.
         guider.MapGet("/tuning", async (GuidingTuneService tune, CancellationToken ct) => Results.Ok(await tune.GetAsync(ct)))
             .Produces<GuidingTuneDto>(StatusCodes.Status200OK)
             .WithName("GetGuidingTune")

@@ -386,6 +386,19 @@ const features = <Feature>[
     ),
   ),
   Feature(
+    'Safety alarm for what happened while the app was closed or offline',
+    simple: ByItself(
+      'the app opens, comes back or gets its link again',
+      provenBy: 'test/both_looks/alarm_after_a_gap_test.dart',
+      test: r'${look.title}: a gap with no replay starts the alarm that was missed, and ends the one that is over',
+    ),
+    full: ByItself(
+      'the app opens, comes back or gets its link again',
+      provenBy: 'test/both_looks/alarm_after_a_gap_test.dart',
+      test: r'${look.title}: a gap with no replay starts the alarm that was missed, and ends the one that is over',
+    ),
+  ),
+  Feature(
     'Countdown on any page before a meridian flip you have not confirmed yet',
     simple: ByItself(
       'such a flip is coming',
@@ -951,6 +964,15 @@ const features = <Feature>[
     covers: ['eq.focuser', 'EquipmentFocuserPanel', 'SimpleFocuserWindow'],
   ),
   Feature(
+    'Stop the focuser while it moves',
+    simple: ByItself(
+      'the focuser moves',
+      provenBy: 'test/screens/simple/simple_focuser_window_test.dart',
+      test: 'Stop shows while the focuser moves or finds its travel, and nothing in the window shifts',
+    ),
+    full: Way(['tip:Focuser'], shows: '#focuser-stop'),
+  ),
+  Feature(
     'Temperature-compensated focuser move',
     simple: Way([
       'tip:Settings',
@@ -1037,6 +1059,15 @@ const features = <Feature>[
     ], shows: '#simple-flat-light-on'),
     full: Way(['tip:Flat Panel'], shows: '#flat-light-switch'),
     covers: ['eq.flat', 'EquipmentFlatPanel', 'SimpleFlatPanelWindow'],
+  ),
+  Feature(
+    'Stop the flat panel cover while it moves',
+    simple: ByItself(
+      'the cover moves',
+      provenBy: 'test/screens/simple/simple_flat_panel_window_test.dart',
+      test: 'Stop stands where the segments were while the cover moves, and halts it',
+    ),
+    full: Way(['tip:Flat Panel'], shows: '#flat-cover-stop'),
   ),
   Feature(
     'Power and dew switches',
