@@ -133,6 +133,9 @@ void main() {
     const key = 'eq.auto_connect_on_boot';
     expect(helpRegistry[key]!.body, contains('can then turn the dome'));
     expect(helpPtBr[key]!.body, contains('pode girar a cúpula em seguida'));
+    // A first unsafe reading parks the mount, with no plan too.
+    expect(helpRegistry[key]!.body, contains('also with no plan: by default it parks the mount'));
+    expect(helpPtBr[key]!.body, contains('mesmo sem um plano: por padrão, estaciona a montagem'));
     expect(_description('eq.dome.auto_connect'), contains('can then turn the dome'));
     expect(_description('eq.mount.auto_connect'), contains('your site and the time'));
   });

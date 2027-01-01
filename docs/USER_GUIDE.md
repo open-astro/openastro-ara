@@ -128,7 +128,10 @@ devices are discovered on the LAN. **Auto-connect on boot** is on by default for
 starts on the rig it connects each device that was connected before, and the guider at the address in
 your profile. Some devices can move after that. The filter wheel goes to slot 0 on its first connect, unless **Park on
 slot 0 on first connect** is off. A dome gets no shutter command, but if **Follow the mount** is on, Ara
-can then turn the dome. The mount gets your site and the time; Ara does not move it or turn tracking on.
+can then turn the dome. The mount gets your site and the time; the connect does not move it or turn tracking on.
+If the safety monitor reads unsafe when it connects, Ara acts at once as set under **On unsafe**, also
+with no plan: by default it parks the mount, then closes a connected dome. A weather station does this
+only while **Weather triggers safety** is on.
 Turn auto-connect off on the page of a device that you want to connect by hand.
 
 A device that does not answer yet when the rig's computer starts has a blue ring and reads **Waiting

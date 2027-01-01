@@ -71,7 +71,10 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         '* Guia — o Ara se conecta ao programa do guia\n'
         '* Cúpula — nenhum comando para a janela; se "${w.domePanelFollowMount}" estiver ligado, o Ara pode girar a '
         'cúpula em seguida\n'
-        '* Estação meteorológica e monitor de segurança — o Ara começa a ler os dados deles\n\n'
+        '* Estação meteorológica e monitor de segurança — o Ara começa a ler os dados deles. Se indicarem inseguro, '
+        'o Ara age na hora conforme "${w.safetyPanelOnUnsafe}", mesmo sem um plano: por padrão, estaciona a montagem '
+        'e depois fecha uma cúpula conectada. Uma estação meteorológica só faz isto com '
+        '"${w.weatherPanelTriggers}" ligado\n\n'
         'Desligue em um dispositivo que você quer conectar à mão.',
   ),
   'profile.rig.settle': HelpWords(

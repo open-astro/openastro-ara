@@ -447,6 +447,8 @@ const _otherPages = <String, List<String>>{
   'eq.auto_connect_on_boot': [
     'lib/screens/settings/panels/equipment_filter_wheel_panel.dart',
     'lib/screens/settings/panels/equipment_dome_panel.dart',
+    'lib/screens/settings/panels/equipment_safety_monitor_panel.dart',
+    'lib/screens/settings/panels/equipment_weather_panel.dart',
   ],
   'profile.rig.rotator_limits': [
     'lib/screens/settings/panels/equipment_rotator_panel.dart',

@@ -1121,7 +1121,7 @@ const Map<String, Help> helpRegistry = {
         '* Flat panel (CoverCalibrator) — does not change cover position\n'
         '* Guider — Ara connects to the guider program\n'
         '* Dome — no shutter command; if "Follow the mount" is on, Ara can then turn the dome\n'
-        '* Weather station, safety monitor — Ara starts to read them\n\n'
+        '* Weather station, safety monitor — Ara starts to read them. If they read unsafe, Ara acts at once as set under "On unsafe", also with no plan: by default it parks the mount, then closes a connected dome. A weather station does this only while "Weather triggers safety" is on\n\n'
         'Turn it off for a device that you want to connect by hand.',
   ),
 
