@@ -384,6 +384,10 @@ The **Live** tab shows the live story: current frame with stretch control, expos
 HFR/star metrics, guiding, and **Take One** for a quick snapshot. **Live View** runs a fast
 framing/focus loop when you need to point or focus by eye.
 
+When you open Ara, come back to it, or its link to the rig returns, it asks the rig what happened
+meanwhile, on a phone, a tablet and a computer: the last frame of this night, the devices with a
+fault, the open issues, what runs, and whether the guider still builds darks or a defect map.
+
 - **Monitor.** One page for the whole night, opened from the bottom bar in Standard and from the
   menu in Simple Mode: what the rig does now, the target, the
   flip, safety, the weather, guiding, and the sharpness and star count of every frame. Tap a tile to
@@ -1137,7 +1141,7 @@ in Standard it is a line under the top bar. On the start screens it is a line at
 
 The **health pill** at the top of the **Live** tab aggregates open diagnostics (green/amber/red) and
 survives reconnects — tap it for the panel with each issue, what the daemon did about it, and the
-recommended action. In Simple Mode the same panel is in the bell's list. Ara tells you about a critical fault. What it does when the
+recommended action. An issue that was open before you opened the app is in the panel too. In Simple Mode the same panel is in the bell's list. Ara tells you about a critical fault. What it does when the
 guider is lost or the drive is nearly full is set in **Settings → Unattended running → When to stop**.
 
 **Settings that Ara does not act on yet.** They stay in their place, cannot be changed and say so. Your profile

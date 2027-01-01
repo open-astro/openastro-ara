@@ -54,6 +54,9 @@ class _FakeGuiderEquipment implements GuiderEquipmentClient {
 }
 
 class _FakeCalibration implements GuiderCalibrationClient {
+  @override
+  Future<String?> getBuildRunning() async => null;
+
   int builds = 0;
   bool buildThrows = false;
   int? lastFrames;

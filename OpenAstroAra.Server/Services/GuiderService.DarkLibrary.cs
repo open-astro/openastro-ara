@@ -82,6 +82,18 @@ public sealed partial class GuiderService {
         }
     }
 
+    public string CalibrationBuildNow {
+        get {
+            lock (_gate) {
+                return _calibrationBuildOp switch {
+                    DarkBuildOp => CalibrationBuilds.DarkLibrary,
+                    DefectMapOp => CalibrationBuilds.DefectMap,
+                    _ => CalibrationBuilds.None,
+                };
+            }
+        }
+    }
+
     private void ReleaseCalibrationGateLocked() {
         _calibrationBuildInProgress = false;
         _calibrationBuildKey = null;
@@ -305,7 +317,7 @@ public sealed partial class GuiderService {
         // Reject if no guider is connected (→ 409) before accepting a 202 we can't honor.
         var guider = RequireConnectedGuider();
         ThrowIfOutOfStep("The defect map build");
-        const string op = "guider.defect_map.build";
+        const string op = DefectMapOp;
         lock (_gate) {
             switch (ResolveBuildAdmission(_calibrationBuildInProgress, _calibrationBuildKey, _calibrationBuildOp, idempotencyKey, op)) {
                 case BuildAdmission.IdempotentAccept:

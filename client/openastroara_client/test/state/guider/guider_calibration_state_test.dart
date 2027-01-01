@@ -23,6 +23,9 @@ class _FakeSavedServerService implements SavedServerService {
 }
 
 class _FakeCalibrationClient implements GuiderCalibrationClient {
+  @override
+  Future<String?> getBuildRunning() async => null;
+
   _FakeCalibrationClient(this.response);
   CalibrationStatusResponse response;
   int darkBuilds = 0;

@@ -165,6 +165,9 @@ class _FakeAlpacaNames extends AlpacaDeviceNamesClient {
 }
 
 class _FakeCalibrationApi implements GuiderCalibrationClient {
+  @override
+  Future<String?> getBuildRunning() async => null;
+
   final calls = <String>[];
   @override
   Future<CalibrationStatusResponse> getStatus() async =>

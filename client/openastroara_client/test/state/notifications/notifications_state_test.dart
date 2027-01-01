@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/cursor_page.dart';
@@ -9,6 +11,7 @@ import 'package:openastroara/services/notifications_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/notifications/notifications_state.dart';
+import 'package:openastroara/state/rig_read.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
@@ -48,6 +51,7 @@ class _FakeClient implements NotificationsClient {
   final List<String> markedRead = <String>[];
   final List<String> dismissed = <String>[];
   bool failMutations = false;
+  bool failReads = false;
   /// When true, serves [items] in pages of [limit] like the real server.
   bool paginate = false;
 
@@ -58,6 +62,10 @@ class _FakeClient implements NotificationsClient {
     bool? unreadOnly,
   }) async {
     reads++;
+    if (failReads) {
+      throw DioException.connectionTimeout(
+          timeout: const Duration(seconds: 3), requestOptions: RequestOptions());
+    }
     if (!paginate) {
       return CursorPage(items: items, nextCursor: null, hasMore: false);
     }
@@ -289,4 +297,62 @@ void main() {
     expect(parsed.severity, NotificationSeverity.info);
     expect(parsed.category, NotificationCategory.software);
   });
+
+  test('a failed read of the inbox keeps the list (#2502)', () async {
+    final client = _FakeClient([_n('n1')]);
+    final container = ProviderContainer(overrides: [
+      notificationsApiProvider.overrideWithValue(client),
+      wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+      wsConnectionStateProvider.overrideWith((ref) => const Stream.empty()),
+    ]);
+    addTearDown(container.dispose);
+    container.listen(notificationInboxProvider, (_, _) {});
+    await container.read(notificationInboxProvider.future);
+    client.failReads = true;
+    await container.read(notificationInboxProvider.notifier).refresh();
+    final inbox = container.read(notificationInboxProvider);
+    expect(inbox.hasError, isFalse);
+    expect(inbox.value?.map((n) => n.id), ['n1']);
+  });
+
+  test('a failed read of the inbox is tried again while the link is up', () => fakeAsync((time) {
+    final client = _FakeClient([_n('n1')]);
+    final link = StreamController<WsConnectionState>.broadcast();
+    final container = ProviderContainer(overrides: [
+      notificationsApiProvider.overrideWithValue(client),
+      wsEventsProvider.overrideWith((ref) => const Stream.empty()),
+      wsConnectionStateProvider.overrideWith((ref) => link.stream),
+    ]);
+    container.listen(notificationInboxProvider, (_, _) {});
+    link.add(WsConnectionState.connected);
+    time.elapse(Duration.zero);
+    void failARead() {
+      client.failReads = true;
+      unawaited(container.read(notificationInboxProvider.notifier).refresh());
+      time.elapse(Duration.zero);
+    }
+
+    failARead();
+    client
+      ..failReads = false
+      ..items = [_n('n1'), _n('n2')];
+    final asked = client.reads;
+    time.elapse(kRigReadRetry - const Duration(milliseconds: 1));
+    expect(client.reads, asked, reason: 'Riverpod asks no second time of its own');
+    time.elapse(const Duration(milliseconds: 1));
+    expect(client.reads, asked + 1);
+    expect(container.read(notificationInboxProvider).value, hasLength(2));
+
+    failARead();
+    link.add(WsConnectionState.reconnecting);
+    time.elapse(Duration.zero);
+    final reads = client.reads;
+    time.elapse(kRigReadRetry * 2);
+    expect(client.reads, reads, reason: 'no link: nobody to ask');
+
+    link.add(WsConnectionState.connected);
+    time.elapse(Duration.zero);
+    container.dispose();
+    expect(time.pendingTimers, isEmpty);
+  }));
 }

@@ -2829,6 +2829,17 @@ paths:
       responses:
         '200':
           description: OK
+  /api/v1/equipment/guider/calibrationbuild:
+    get:
+      tags:
+        - Equipment
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationBuildDto'
   /api/v1/equipment/guider/defectmap/build:
     post:
       tags:
@@ -4793,6 +4804,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CursorPageOfFrameListItemDto'
+  /api/v1/frames/newest:
+    get:
+      tags:
+        - Frames
+      operationId: GetNewestFrame
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FrameDto'
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   '/api/v1/frames/{id}':
     get:
       tags:
@@ -10529,6 +10558,13 @@ components:
           type: array
           items:
             type: string
+    CalibrationBuildDto:
+      required:
+        - running
+      type: object
+      properties:
+        running:
+          type: string
     CalibrationFilterSummaryDto:
       required:
         - filter_name

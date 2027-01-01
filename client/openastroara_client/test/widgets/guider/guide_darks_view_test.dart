@@ -17,6 +17,7 @@ import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/util/friendly_error.dart';
 import 'package:openastroara/widgets/guider/guide_darks_view.dart';
@@ -82,6 +83,7 @@ Future<void> _pump(
         guideDarksApiFactoryProvider.overrideWithValue((_) => darks),
         guidingTuneApiFactoryProvider.overrideWithValue((_) => _Tune(tune)),
         guiderStatusProvider.overrideWith(() => _Connected(cap)),
+        wsConnectionStateProvider.overrideWith((ref) => const Stream.empty()),
       ],
       child: MaterialApp(
         locale: locale,

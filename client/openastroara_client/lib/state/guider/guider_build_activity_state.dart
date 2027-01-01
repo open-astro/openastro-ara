@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/ws_event.dart';
+import '../rig_read.dart';
 import '../ws/ws_providers.dart';
 import 'guider_calibration_state.dart';
 
@@ -24,7 +26,15 @@ abstract final class GuiderBuildWsEvents {
 
 /// Which calibration artifact a build event belongs to. Values double as the
 /// state-map keys.
-enum CalibrationArtifact { darkLibrary, defectMap }
+enum CalibrationArtifact {
+  darkLibrary('dark_library'),
+  defectMap('defect_map');
+
+  const CalibrationArtifact(this.wire);
+
+  /// Its name in the rig's build read.
+  final String wire;
+}
 
 /// The live phase of one artifact's build, folded from the WS stream.
 enum CalibrationBuildPhase { building, complete, failed }
@@ -118,6 +128,34 @@ Map<CalibrationArtifact, CalibrationBuildActivity>? foldGuiderBuildEvent(
   };
 }
 
+/// What the rig says of its builds (#2502), folded into the activity map: a
+/// build that ended while the app was away is no longer building, and one that
+/// began meanwhile is. An artifact in [live] was told of by an event that can be
+/// newer than the answer. Null when nothing changes. Exposed for unit tests.
+Map<CalibrationArtifact, CalibrationBuildActivity>? foldBuildRunning(
+  Map<CalibrationArtifact, CalibrationBuildActivity> current,
+  String? buildRunning, {
+  Set<Object> live = const {},
+}) {
+  if (buildRunning == null) return null; // an older rig does not say
+  bool building(CalibrationArtifact a) =>
+      current[a]?.phase == CalibrationBuildPhase.building;
+  final next = {...current};
+  for (final artifact in CalibrationArtifact.values) {
+    final runs = artifact.wire == buildRunning;
+    if (runs == building(artifact) || live.contains(artifact)) continue;
+    if (!runs) {
+      next.remove(artifact);
+    } else if (live.isEmpty) {
+      // One build at a time: an event of the other one means this one is over.
+      next[artifact] = const CalibrationBuildActivity(
+        phase: CalibrationBuildPhase.building,
+      );
+    }
+  }
+  return mapEquals(next, current) ? null : next;
+}
+
 /// Live per-artifact calibration-build activity for the active server, folded
 /// from `guider.dark_library.*` / `guider.defect_map.*` WS events. Empty until
 /// the first build event; a server switch resets it (the stream provider
@@ -126,28 +164,56 @@ Map<CalibrationArtifact, CalibrationBuildActivity>? foldGuiderBuildEvent(
 /// Refresh (the §39 calibration_state refresh-on-frame.complete precedent).
 class GuiderBuildActivityNotifier
     extends Notifier<Map<CalibrationArtifact, CalibrationBuildActivity>> {
+  RigRead<String?>? _fromRig;
+
   @override
   Map<CalibrationArtifact, CalibrationBuildActivity> build() {
     final stream = ref.watch(wsEventStreamProvider);
-    if (stream == null) return const {};
+    final api = ref.watch(guiderCalibrationApiProvider);
+    if (stream == null || api == null) {
+      _fromRig = null;
+      return const {};
+    }
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
       if (event == null) return;
       final folded = foldGuiderBuildEvent(state, event);
       if (folded == null) return;
+      if (!event.replayed) {
+        CalibrationArtifact.values
+            .where((a) => event.type.startsWith('guider.${a.wire}.'))
+            .forEach(_fromRig!.heard);
+      }
       state = folded;
       if (event.type.endsWith('.${GuiderBuildWsEvents.complete}') ||
           event.type.endsWith('.${GuiderBuildWsEvents.failed}')) {
         // Terminal either way: refresh so exists/loaded/counts reflect reality
         // (a failed build can still have mutated daemon state, e.g. cleared
-        // darks before failing). Fire-and-forget — refresh() self-serializes.
-        Future<void>.sync(
-          () => ref.read(guiderCalibrationProvider.notifier).refresh(),
-        ).ignore();
+        // darks before failing).
+        _readFiles();
       }
     });
+    _fromRig = RigRead(
+      ref,
+      what: 'guider builds',
+      ask: api.getBuildRunning,
+      show: (running, live) {
+        final folded = foldBuildRunning(state, running, live: live);
+        if (folded == null) return;
+        state = folded;
+        _readFiles();
+      },
+    );
     return const {};
   }
+
+  /// Fire-and-forget — refresh() self-serializes.
+  void _readFiles() => Future<void>.sync(
+    () => ref.read(guiderCalibrationProvider.notifier).refresh(),
+  ).ignore();
+
+  /// Asks the rig again: the app comes back.
+  Future<void> readFromRig() async => _fromRig?.again();
 }
 
 /// Pure fold of one WS event into the §63.17 dark-library-invalidated flag.

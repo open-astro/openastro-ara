@@ -42,6 +42,14 @@ public static class ImageEndpoints {
             .Produces<CursorPage<FrameListItemDto>>(StatusCodes.Status200OK)
             .WithName("ListFrames");
 
+        // #2502 — a route of its own: an older daemon answers 404 here, where it would ignore a new sort option of the
+        // list and give the oldest frame.
+        frames.MapGet("/newest", async (IFrameRepository repo, CancellationToken ct) =>
+                await repo.GetNewestAsync(ct) is { } frame ? Results.Ok(frame) : Results.NotFound())
+              .Produces<FrameDto>(StatusCodes.Status200OK)
+              .ProducesProblem(StatusCodes.Status404NotFound)
+              .WithName("GetNewestFrame");
+
         frames.MapGet("/{id:guid}", async (Guid id, IFrameRepository repo, CancellationToken ct) => {
             var frame = await repo.GetAsync(id, ct);
             return frame is null ? Results.NotFound() : Results.Ok(frame);
