@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -82,6 +83,13 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
   LiveViewClient? _stoppingApi; // the client whose stop() round-trip is in flight
   int _consecutiveErrors = 0;
 
+  /// The rig ended the loop, and nobody here started or stopped one since.
+  /// Another device can start it again, and its Stop must be here too.
+  bool _ended = false;
+
+  /// Counts what was told here: an answer asked for before it is too old.
+  int _told = 0;
+
   /// The last Emergency Stop from before this loop: it did not end this one.
   DateTime? _stopBefore;
   static const _pollInterval = Duration(milliseconds: 250);
@@ -89,6 +97,9 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
 
   /// By the clock, not by failed reads: one that hangs takes longer to fail.
   static const silentAfter = Duration(seconds: 4);
+
+  /// How often an ended loop is asked after, while a page shows it.
+  static const _askInterval = Duration(seconds: 3);
 
   @override
   LiveFrameState build() {
@@ -107,6 +118,8 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
   /// it (it may be gone), so the adopt check can run against the new one. Or
   /// ([ended]) the rig ended the loop: there is nothing left to stop.
   void _release({bool ended = false}) {
+    _told++;
+    _ended = ended;
     _cancelTimers();
     _api?.close();
     _api = null;
@@ -117,6 +130,18 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
         ref.read(localEmergencyStopProvider.notifier).recent &&
         !ref.read(emergencyStopInFlightProvider.notifier).failed;
     ref.read(liveViewEndedProvider.notifier).set(ended && !stopped);
+    _askLater();
+  }
+
+  /// Does nothing while nobody looks, but goes on: the page can come back.
+  void _askLater() {
+    if (!_ended || _api != null) return;
+    _timer?.cancel();
+    _timer = Timer(_askInterval, () async {
+      final server = _activeServer();
+      if (server != null && !ref.isPaused) await _adopt(server);
+      if (!_disposed) _askLater();
+    });
   }
 
   void _cancelTimers() {
@@ -127,7 +152,10 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
 
   /// The loop runs on the rig: show it, and begin to poll.
   void _run() {
+    _ended = false;
+    _consecutiveErrors = 0;
     _stopBefore = ref.read(localEmergencyStopProvider);
+    ref.read(liveViewControllerProvider.notifier).set(true);
     state = const LiveFrameState(active: true);
     ref.read(liveViewEndedProvider.notifier).set(false);
     _heard();
@@ -142,6 +170,7 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
 
   Future<void> _adopt(AraServer server) async {
     if (_api != null || state.active) return;
+    final told = _told;
     final api = ref.read(liveViewApiFactoryProvider)(server);
     bool active;
     try {
@@ -151,13 +180,11 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
     }
     // Disposed while the ask was out (a server switch, teardown): a read of
     // state or ref would throw, and the client it built would leak.
-    if (_disposed || !active || _api != null || state.active || ref.read(activeServerProvider) != server) {
+    if (_disposed || told != _told || !active || _api != null || state.active || ref.read(activeServerProvider) != server) {
       api.close();
       return;
     }
     _api = api;
-    _consecutiveErrors = 0;
-    ref.read(liveViewControllerProvider.notifier).set(true);
     _run();
   }
 
@@ -165,6 +192,7 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
 
   void _teardown() {
     _disposed = true;
+    _told++;
     _cancelTimers();
     _api?.close();
     _api = null;
@@ -193,6 +221,7 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
       );
       return;
     }
+    final told = ++_told;
     // Wait for a prior session's stop to reach the server before we POST start,
     // so its 204-drain can't arrive after this start and stop the new session.
     final prevStop = _stopInFlight;
@@ -200,10 +229,10 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
       try {
         await prevStop;
       } catch (_) {}
+      if (told != _told) return; // a Stop or a newer start came in meanwhile
     }
     _cancelTimers();
     _api?.close();
-    _consecutiveErrors = 0;
     final api = ref.read(liveViewApiFactoryProvider)(server);
     _api = api;
     try {
@@ -212,10 +241,19 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
       // Superseded by a second start() while this one was in flight — leave the
       // new session alone (don't null its _api or stamp an error over it).
       if (_api != api) return;
-      _api = null;
-      api.close();
-      state = LiveFrameState(error: e);
-      return;
+      // The rig's loop may run already, for another device: show that one.
+      final runs =
+          e is DioException &&
+          e.response?.statusCode == 409 &&
+          await api.isActive().catchError((_) => false);
+      if (_api != api) return;
+      if (!runs) {
+        _api = null;
+        api.close();
+        state = LiveFrameState(error: e);
+        _askLater();
+        return;
+      }
     }
     if (_api != api) return; // superseded during the await
     _run();
@@ -223,6 +261,8 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
 
   /// Stop the loop and clear the live frame.
   Future<void> stop() async {
+    _told++;
+    _ended = false;
     _cancelTimers();
     final api = _api;
     _api = null;

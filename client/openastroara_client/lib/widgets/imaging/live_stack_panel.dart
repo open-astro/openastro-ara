@@ -139,12 +139,12 @@ class LiveStackViewer extends ConsumerWidget {
   final Widget viewer;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Stack(
-    fit: StackFit.expand,
-    children: [
-      viewer,
-      TickerMode(enabled: _liveTabShows(ref), child: const _StackPicture()),
-    ],
+  Widget build(BuildContext context, WidgetRef ref) => TickerMode(
+    enabled: _liveTabShows(ref),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [viewer, const _StackPicture()],
+    ),
   );
 }
 

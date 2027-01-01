@@ -7,6 +7,7 @@ import 'package:openastroara/models/rotation_assist.dart';
 import 'package:openastroara/state/rotation/rotation_assist_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/sky_atlas/rotation_assist_panel.dart';
 
@@ -60,7 +61,10 @@ Future<(_Stub, ProviderContainer)> _pump(
 }) async {
   final stub = _Stub(live);
   final container = ProviderContainer(
-    overrides: [rotationAssistProvider.overrideWith(() => stub)],
+    overrides: [
+      rotationAssistProvider.overrideWith(() => stub),
+      serverLinkUpProvider.overrideWithValue(true),
+    ],
   );
   addTearDown(container.dispose);
   container.read(planFramingProvider.notifier).set(framing);

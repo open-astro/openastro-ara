@@ -209,6 +209,14 @@ void main() {
       await read();
       expect(tester.widget<Text>(key('rotation-assist-delta')).data, '+0.2°');
       expect(resume(), isNull, reason: 'the next step now');
+
+      rig.silent.add('$_readout/state');
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(key('rotation-assist-old'), findsOneWidget);
+      expect(resume(), PhoneFoot.quietColors, reason: 'on target when it answered last');
+      expect(tester.widget<FilledButton>(key('camera-turn-resume')).enabled, isTrue);
       await closeLook(tester, shell);
     });
 

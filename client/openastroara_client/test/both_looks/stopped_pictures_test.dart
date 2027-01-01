@@ -12,6 +12,8 @@ import 'package:openastroara/services/live_view_api.dart';
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/imaging/live_view_frame_state.dart';
+import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/widgets/imaging/exposure_controls_panel.dart';
 
 import 'fake_rig.dart';
@@ -36,6 +38,9 @@ class _LiveView implements LiveViewClient {
   var hangs = false;
   final told = <String>[];
 
+  /// How often the app asked whether it runs.
+  var asked = 0;
+
   void ends() => runs = false;
 
   @override
@@ -51,7 +56,10 @@ class _LiveView implements LiveViewClient {
   }
 
   @override
-  Future<bool> isActive() async => fails == null ? runs : throw fails!;
+  Future<bool> isActive() async {
+    asked++;
+    return fails == null ? runs : throw fails!;
+  }
 
   @override
   Future<LiveFrame?> fetchFrame({void Function()? onBytes}) async {
@@ -73,12 +81,14 @@ Future<ProviderContainer> _show(
   FakeRig? rig,
   RigLink? link,
   Size? size,
+  bool frame = true,
 }) async {
   final shell = await showLook(
     tester,
     look,
     rig ?? FakeRig(),
     size: size,
+    frame: frame,
     socket: (link ?? RigLink()).call,
     overrides: [liveViewApiFactoryProvider.overrideWithValue((_) => live)],
   );
@@ -142,6 +152,26 @@ void main() {
       _looksLive(look, findsOneWidget);
       await closeLook(tester, shell);
     });
+
+    for (final frame in [true, false]) {
+      testWidgets('$name: a loop that another device starts again is shown here, and stops here'
+          '${frame ? '' : ', before the first frame of the night'}', (tester) async {
+        final live = _LiveView();
+        final shell = await _show(tester, look, live, size: size, frame: frame);
+        live.ends();
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(_stopShown(tester, look), isFalse);
+        live.runs = true;
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        _looksLive(look, findsOneWidget);
+        await _press(tester, look);
+        expect(live.told, ['stop']);
+        await closeLook(tester, shell);
+      });
+    }
 
     testWidgets('$name: with no answer the picture is not live, a line says why, '
         'and Live View still stops', (tester) async {
@@ -211,6 +241,68 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+
+  testWidgets('Full: with another tab open an ended Live View is not asked after', (tester) async {
+    final live = _LiveView();
+    final shell = await _show(tester, Look.full, live);
+    live.ends();
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    shell.read(selectedTabIndexProvider.notifier).select(kRunTabIndex);
+    await settle(tester);
+    final asked = live.asked;
+    await tester.pump(const Duration(seconds: 10));
+    expect(live.asked, asked);
+    shell.read(selectedTabIndexProvider.notifier).select(kLiveTabIndex);
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 4));
+    expect(live.asked, greaterThan(asked));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Full: an old reading shows no calibration and no measuring as the ones of now', (tester) async {
+    const live = '/api/v1/equipment/guider/live';
+    for (final (calibration, verdict) in [
+      ({'connected': true, 'run_state': 'complete', 'verdict': 'good'}, 'Good'),
+      ({'connected': true, 'run_state': 'running'}, 'Calibrating…'),
+    ]) {
+      final rig = FakeRig({
+        live: {'connected': true, 'app_state': 'Calibrating'},
+        '$live/calibration': calibration,
+        '$live/assistant': {'connected': true, 'state': 'measuring'},
+      });
+      final shell = await showLook(tester, Look.full, rig);
+      await follow(tester, Look.full, const Way(['Live'], shows: '#guide-camera-button'));
+      await tester.tap(find.byKey(const Key('guide-camera-button')));
+      await settle(tester);
+      expect(find.text(verdict), findsOneWidget);
+      rig.silent.add(live);
+      for (var s = 0; s < 8; s++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text(verdict), findsNothing);
+      expect(tester.widget<ButtonStyleButton>(find.byKey(const Key('guide-camera-stop'))).enabled, isTrue);
+
+      rig.silent.clear();
+      for (var s = 0; s < 8; s++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text(verdict), findsOneWidget);
+      await tester.tap(find.byKey(const Key('guide-camera-assistant')));
+      await settle(tester);
+      expect(find.text('Measuring drift…'), findsOneWidget);
+      rig.silent.add(live);
+      for (var s = 0; s < 8; s++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text('Measuring drift…'), findsNothing);
+      expect(
+        tester.widget<ButtonStyleButton>(find.byKey(const Key('guiding-assistant-stop'))).enabled,
+        isTrue,
+      );
+      await closeLook(tester, shell);
+    }
+  });
 
   for (final look in [Look.phone, Look.full]) {
     testWidgets('${look.title}: Live View that ended with the camera gone says so', (tester) async {

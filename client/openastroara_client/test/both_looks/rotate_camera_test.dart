@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
@@ -7,9 +9,11 @@ import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'old_readings_rig.dart';
 import 'way_in.dart';
 
 const _path = '/api/v1/rotation-assist';
@@ -84,6 +88,100 @@ void main() {
       expect(find.byKey(const Key('simple-run-framing')), findsOneWidget, reason: 'back on the plan');
       await closeLook(tester, c);
     });
+  }
+
+  for (final look in [Look.phone, Look.full]) {
+    for (final how in [
+      'a read that fails',
+      // The time limit is the same in both looks, and Full's sky page gives up
+      // waiting for its web view before it.
+      if (look == Look.phone) 'a read that hangs',
+      'the link down',
+    ]) {
+      testWidgets('${look.title}: $how ends the advice to turn, and the loop still stops', (tester) async {
+        final rig = FakeRig({
+          ..._rotator('disconnected'),
+          '$_path/state': {
+            'active': true,
+            'state': 'running',
+            'mode': 'loop',
+            'target_position_angle_deg': 35,
+            'tolerance_deg': 1,
+            'seq': 2,
+            'latest': {'seq': 2, 'solved_position_angle_deg': 23.0, 'delta_deg': 12.0, 'frame_width': 300, 'frame_height': 200},
+            'recent': [
+              {'seq': 1, 'solved_position_angle_deg': 15.0, 'delta_deg': 20.0},
+              {'seq': 2, 'solved_position_angle_deg': 23.0, 'delta_deg': 12.0},
+            ],
+            'has_frame': true,
+            'frame_seq': 2,
+          },
+          '$_path/frame': onePixel,
+        });
+        final link = RigLink();
+        final c = await showLook(tester, look, rig, socket: link.call);
+        c.read(planetariumSelectionProvider.notifier).set(_m31);
+        c.read(planFramingProvider.notifier).set(_framed);
+        if (look == Look.full) {
+          c.read(selectedTabIndexProvider.notifier).select(kPlanningTabIndex);
+          await settle(tester);
+          await tester.tap(find.byKey(const Key('planning-rotate-toggle')));
+          await settle(tester);
+        } else {
+          await follow(tester, look, const Way(['section:plan', 'fold:#simple-run-options', '#simple-run-rotate'], shows: '#rotation-assist-stop'));
+        }
+        final advice = find.text('Keep going', skipOffstage: false);
+        final now = find.textContaining('points right now', skipOffstage: false);
+        Color? angle() => tester.widget<Text>(find.byKey(const Key('rotation-assist-delta'), skipOffstage: false)).style!.color;
+        void isOld(bool old) {
+          expect(advice, old ? findsNothing : findsOneWidget);
+          expect(now, old ? findsNothing : findsOneWidget);
+          expect(angle(), old ? AraColors.textSecondary : AraColors.textPrimary);
+        }
+
+        for (var s = 0; s < 3; s++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        isOld(false);
+        final hangs = Completer<void>();
+        switch (how) {
+          case 'the link down':
+            await dropLink(tester, link);
+          case 'a read that fails':
+            rig.silent.add('$_path/state');
+            for (var s = 0; s < 2; s++) {
+              await tester.pump(const Duration(seconds: 1));
+            }
+            isOld(false);
+            for (var s = 0; s < 3; s++) {
+              await tester.pump(const Duration(seconds: 1));
+            }
+          default:
+            rig.slowReads['$_path/state'] = hangs.future;
+            for (var s = 0; s < 26; s++) {
+              if (s % 10 == 0) link.send('heartbeat');
+              await tester.pump(const Duration(seconds: 1));
+            }
+        }
+        isOld(true);
+        final why = tester.widget<Text>(find.byKey(const Key('rotation-assist-old'), skipOffstage: false));
+        expect(why.data, how == 'the link down' ? 'Rig not connected' : isNot('Rig not connected'));
+        expect(tester.widget<ButtonStyleButton>(find.byKey(const Key('rotation-assist-done'), skipOffstage: false)).enabled, isFalse);
+        final stop = find.byKey(const Key('rotation-assist-stop'), skipOffstage: false);
+        expect(tester.widget<ButtonStyleButton>(stop).enabled, isTrue);
+        if (how != 'the link down') {
+          await tester.ensureVisible(stop);
+          await tester.pump();
+          await tester.tap(stop);
+          await settle(tester);
+          expect(rig.told.where((p) => p.startsWith(_path)), ['$_path/stop']);
+        }
+        rig.slowReads.clear();
+        hangs.complete();
+        await settle(tester);
+        await closeLook(tester, c);
+      });
+    }
   }
 
   testWidgets('Switch look ends the turning started in Simple, and opens the plan in Full', (tester) async {

@@ -114,6 +114,17 @@ void main() {
         await tester.tapAt(middle);
         await settle(tester);
         expect(rig.told.where((p) => p.startsWith('$_guider/live/')), isEmpty);
+        // Once the settings are closed a tap hides the controls, but not that the
+        // picture is old.
+        if (find.byKey(const Key('simple-show-controls')).evaluate().isEmpty) {
+          await tester.tapAt(middle);
+          await settle(tester);
+        }
+        // Without the link the Connect card can lie in the way of it.
+        if (!down) expect(find.byKey(const Key('simple-show-controls')), findsOneWidget);
+        expect(find.descendant(of: hint, matching: find.text('LAST')), findsOneWidget);
+        expect(Offset.zero & tester.view.physicalSize, _contains(tester.getRect(hint)));
+        expect(stopInReach(), isTrue);
         await closeLook(tester, c);
       });
     }

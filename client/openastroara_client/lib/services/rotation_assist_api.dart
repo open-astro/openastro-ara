@@ -34,6 +34,9 @@ abstract interface class RotationAssistClient {
 class RotationAssistApi implements RotationAssistClient {
   final Dio _dio;
 
+  /// The rig answers a read from memory, not after the capture as it does Stop.
+  static const _readLimit = Duration(seconds: 5);
+
   RotationAssistApi(AraServer server)
     : _dio = Dio(
         BaseOptions(
@@ -74,7 +77,10 @@ class RotationAssistApi implements RotationAssistClient {
 
   @override
   Future<RotationAssistStatus> status() async {
-    final res = await _dio.get<dynamic>('/api/v1/rotation-assist/state');
+    final res = await _dio.get<dynamic>(
+      '/api/v1/rotation-assist/state',
+      options: Options(receiveTimeout: _readLimit),
+    );
     final data = res.data;
     return data is Map<String, dynamic>
         ? RotationAssistStatus.fromJson(data)
@@ -86,6 +92,7 @@ class RotationAssistApi implements RotationAssistClient {
     final res = await _dio.get<List<int>>(
       '/api/v1/rotation-assist/frame',
       options: Options(
+        receiveTimeout: _readLimit,
         responseType: ResponseType.bytes,
         validateStatus: (s) => s == 200 || s == 204,
       ),

@@ -180,23 +180,26 @@ class GuideCameraPanel extends ConsumerWidget {
                 ),
                 const SizedBox(width: 12),
                 // #1364 item 2 — the calibration beside the picture: the step
-                // plot, the stored result and Ara's verdict.
+                // plot, the stored result and Ara's verdict. Of an old reading
+                // none of it is known.
                 SizedBox(
                   width: 260,
-                  child: GuideCalibrationPanel(
-                    view: state.calibration,
-                    clearWaits: stepRuns
-                        ? context.l10n.refusalAnotherRoutineRunning(
-                            'guiding_step',
-                          )
-                        : null,
-                    onClear:
-                        ready &&
-                            !stepRuns &&
-                            !state.calibration.isRunning
-                        ? () => unawaited(notifier.clearCalibration())
-                        : null,
-                  ),
+                  child: old != null
+                      ? null
+                      : GuideCalibrationPanel(
+                        view: state.calibration,
+                        clearWaits: stepRuns
+                            ? context.l10n.refusalAnotherRoutineRunning(
+                                'guiding_step',
+                              )
+                            : null,
+                        onClear:
+                            ready &&
+                                !stepRuns &&
+                                !state.calibration.isRunning
+                            ? () => unawaited(notifier.clearCalibration())
+                            : null,
+                      ),
                 ),
               ],
             ),

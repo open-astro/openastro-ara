@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,10 @@ class _FakeLiveViewClient implements LiveViewClient {
   final List<LiveFrame?> frames;
   int _i = 0;
   bool startThrows = false;
+  /// The rig runs a loop already.
+  bool startConflicts = false;
+  /// When set, a Stop is answered only once it completes.
+  Completer<void>? stopAnswer;
   /// A slow link: a picture comes in so many parts, 1.5 s apart.
   int partsPerFrame = 0;
   /// The rest of the picture never comes.
@@ -36,9 +41,20 @@ class _FakeLiveViewClient implements LiveViewClient {
   Future<void> start({required double exposureSec, int? gain, int binX = 2, int binY = 2}) async {
     calls.add('start:$exposureSec:$binX');
     if (startThrows) throw StateError('boom');
+    if (startConflicts) {
+      final request = RequestOptions();
+      throw DioException.badResponse(
+        statusCode: 409,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 409),
+      );
+    }
   }
   @override
-  Future<void> stop() async => calls.add('stop');
+  Future<void> stop() async {
+    calls.add('stop');
+    await stopAnswer?.future;
+  }
   @override
   Future<LiveFrame?> fetchFrame({void Function()? onBytes}) async {
     for (var part = 0; part < partsPerFrame; part++) {
@@ -201,6 +217,123 @@ void main() {
       async.flushMicrotasks();
       expect(c.read(liveViewFrameProvider).active, isTrue);
       expect(ends, [true, false]);
+    });
+  });
+
+  group('a loop that another device starts again', () {
+    /// A loop adopted here that the rig then ended, with the page shown or not.
+    (ProviderContainer, _FakeLiveViewClient) ended(FakeAsync async, {bool shown = true}) {
+      final client = _FakeLiveViewClient([null])..activeOnServer = true;
+      final c = _container(
+          _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]), client);
+      addTearDown(c.dispose);
+      c.read(savedServersProvider);
+      async.flushMicrotasks();
+      if (shown) c.listen(liveViewFrameProvider, (_, _) {});
+      c.read(liveViewFrameProvider);
+      async.elapse(const Duration(seconds: 1));
+      client.activeOnServer = false;
+      async.elapse(const Duration(seconds: 1));
+      expect(c.read(liveViewFrameProvider).active, isFalse);
+      client.calls.clear();
+      return (c, client);
+    }
+
+    test('active, ended, active again: it is shown, and stops', () {
+      fakeAsync((async) {
+        final (c, client) = ended(async);
+        async.elapse(const Duration(seconds: 20));
+        expect(client.calls.where((x) => x == 'isActive').length, inInclusiveRange(4, 7));
+        client.activeOnServer = true;
+        async.elapse(const Duration(seconds: 4));
+        expect(c.read(liveViewFrameProvider).active, isTrue);
+        expect(c.read(liveViewControllerProvider), isTrue);
+        expect(c.read(liveViewEndedProvider), isFalse);
+        c.read(liveViewFrameProvider.notifier).stop();
+        async.flushMicrotasks();
+        expect(client.calls, contains('stop'));
+        client.calls.clear();
+        async.elapse(const Duration(seconds: 20));
+        expect(client.calls, isEmpty, reason: 'stopped here: nobody asks after it');
+      });
+    });
+
+    test('nobody looks: the rig is not asked, and is when the page comes back', () {
+      fakeAsync((async) {
+        final (c, client) = ended(async, shown: false);
+        client.activeOnServer = true;
+        async.elapse(const Duration(seconds: 20));
+        expect(client.calls, isEmpty);
+        c.listen(liveViewFrameProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 4));
+        expect(c.read(liveViewFrameProvider).active, isTrue);
+      });
+    });
+
+    test('an answer from before a Stop here brings no loop back', () {
+      fakeAsync((async) {
+        final (c, client) = ended(async);
+        final answer = client.activeAnswer = Completer<bool>();
+        async.elapse(const Duration(seconds: 4));
+        expect(client.calls, ['isActive']);
+        final live = c.read(liveViewFrameProvider.notifier);
+        live.start(exposureSec: 1);
+        async.flushMicrotasks();
+        live.stop();
+        async.flushMicrotasks();
+        answer.complete(true);
+        async.elapse(const Duration(seconds: 10));
+        expect(c.read(liveViewFrameProvider).active, isFalse);
+      });
+    });
+
+    test('a start that the rig refuses because its loop runs shows that loop', () {
+      fakeAsync((async) {
+        final (c, client) = ended(async);
+        client
+          ..activeOnServer = true
+          ..startConflicts = true;
+        final live = c.read(liveViewFrameProvider.notifier);
+        live.start(exposureSec: 1);
+        async.flushMicrotasks();
+        expect(c.read(liveViewFrameProvider).active, isTrue);
+        expect(c.read(liveViewFrameProvider).error, isNull);
+        live.stop();
+        async.flushMicrotasks();
+        expect(client.calls, contains('stop'));
+
+        // The same answer with no loop is a refusal.
+        client.activeOnServer = false;
+        live.start(exposureSec: 1);
+        async.flushMicrotasks();
+        expect(c.read(liveViewFrameProvider).active, isFalse);
+        expect(c.read(liveViewFrameProvider).error, isNotNull);
+      });
+    });
+  });
+
+  test('a Stop pressed while a start waits for the Stop before it is not lost', () {
+    fakeAsync((async) {
+      final client = _FakeLiveViewClient([null])
+        ..activeOnServer = true
+        ..stopAnswer = Completer<void>();
+      final c = _container(
+          _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]), client);
+      addTearDown(c.dispose);
+      c.read(savedServersProvider);
+      async.flushMicrotasks();
+      final live = c.read(liveViewFrameProvider.notifier);
+      async.flushMicrotasks();
+      live.stop();
+      async.flushMicrotasks();
+      live.start(exposureSec: 1);
+      async.flushMicrotasks();
+      live.stop();
+      async.flushMicrotasks();
+      client.stopAnswer!.complete();
+      async.flushMicrotasks();
+      expect(client.calls.where((x) => x.startsWith('start')), isEmpty);
+      expect(c.read(liveViewFrameProvider).active, isFalse);
     });
   });
 

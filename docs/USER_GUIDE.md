@@ -414,6 +414,7 @@ The **Live** tab shows the live story: current frame with stretch control, expos
 HFR/star metrics, guiding, and **Take One** for a quick snapshot. **Live View** runs a fast
 framing/focus loop when you need to point or focus by eye. When its pictures stop, **LIVE** becomes **LAST**. A
 line on the picture says why, or the connection card when the link is down. If the rig ended it, Ara says "Live View stopped." and you can start it again.
+When another device starts it again, it shows here too, and you can stop it from here.
 
 - **Monitor.** One page for the whole night, opened from the bottom bar in Standard and from the
   menu in Simple Mode: what the rig does now, the target, the

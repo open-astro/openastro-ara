@@ -125,7 +125,8 @@ class _SimpleMaskFrameState extends ConsumerState<SimpleMaskFrame> {
   }
 }
 
-/// What a tap on the picture does, at its foot; nothing while it picks no star.
+/// What a tap on the picture does, at its foot; nothing while it picks no star,
+/// unless the picture is an old one.
 class SimpleFrameHint extends StatelessWidget {
   const SimpleFrameHint(this.text, {super.key, this.last = false});
 
@@ -137,7 +138,7 @@ class SimpleFrameHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!SimpleStarTaps.of(context)) return const SizedBox.shrink();
+    if (!last && !SimpleStarTaps.of(context)) return const SizedBox.shrink();
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AraColors.overlayScrim,

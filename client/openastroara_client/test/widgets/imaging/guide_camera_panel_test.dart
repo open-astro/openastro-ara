@@ -307,9 +307,10 @@ void main() {
           }
         }
         expect(find.text('LAST'), findsOneWidget);
-        for (final off in [press('Loop'), press('Guide'), press('Deselect star'), press('Clear calibration'), chip()]) {
+        for (final off in [press('Loop'), press('Guide'), press('Deselect star'), chip()]) {
           expect(off, isNull, reason: app);
         }
+        expect(find.text('Clear calibration'), findsNothing);
         await t.tapAt(t.getCenter(find.byType(GuideCameraView)));
         await t.pump();
         expect(fake.calls, isEmpty);

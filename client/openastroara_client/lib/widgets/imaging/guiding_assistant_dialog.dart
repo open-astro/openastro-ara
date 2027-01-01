@@ -348,6 +348,7 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
       return 'Not available — connect a guider that has the assistant.';
     }
     return switch (s.state) {
+      _ when old && s.isRunning => null,
       'measuring' => 'Measuring drift…',
       'measuring_backlash' => 'Measuring Dec backlash…',
       'done' => 'Done — review the suggestions.',

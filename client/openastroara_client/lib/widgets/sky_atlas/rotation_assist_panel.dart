@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/rotation_assist.dart';
 import '../../screens/simple/phone_sheet.dart' show PhoneFoot;
+import '../../state/equipment/live_reading.dart' show OldReading;
 import '../../state/rotation/rotation_assist_state.dart';
 import '../../state/sky_atlas/plan_framing_state.dart';
 import '../../state/sky_atlas/sky_atlas_state.dart';
@@ -157,12 +158,13 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
       null => last,
     };
     final status = live.status;
+    final now = ref.watch(rotationAssistOldProvider) == null;
     final framing = widget.asked == null ? ref.watch(planFramingProvider) : null;
     _seedExposure(status);
     final hasTarget = framing?.hasTarget ?? true;
     final angleDeg = framing?.rotationDeg ?? widget.asked!.angleDeg;
     final exposureOk = _exposureSeconds != null || _exposureCtrl.text.isEmpty;
-    final canStart = hasTarget && !live.busy && !status.busy && exposureOk;
+    final canStart = now && hasTarget && !live.busy && !status.busy && exposureOk;
     final single = _mode == RotationAssistModes.single;
     // The readout measures against the angle the daemon was started with. Once
     // the dial moves away from it the readout is stale: Done would approve the
@@ -174,6 +176,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     // Done: something has solved toward this target. A running loop is fine —
     // the daemon stops it itself before the 1×1 check.
     final canConfirm =
+        now &&
         status.latest != null &&
         !live.busy &&
         !status.confirming &&
@@ -629,11 +632,14 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     }
     final hint = rotationHint(status, l10n);
     final delta = latest?.deltaDeg;
+    final reading = ref.watch(rotationAssistOldProvider);
     final onTarget =
-        hint.advice == RotateAdvice.onTarget ||
-        hint.advice == RotateAdvice.confirmed;
-    // The newest frames did not solve: the angle is that of an earlier one.
-    final old = hint.advice == RotateAdvice.noSolve;
+        reading == null &&
+        (hint.advice == RotateAdvice.onTarget ||
+            hint.advice == RotateAdvice.confirmed);
+    // The rig does not answer, or its newest frames did not solve: the angle is
+    // that of an earlier one.
+    final old = reading != null || hint.advice == RotateAdvice.noSolve;
     final (icon, color) = switch (hint.advice) {
       RotateAdvice.confirming => (
         Icons.hourglass_top_rounded,
@@ -674,8 +680,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     };
     String deg(double? v, [int d = 1]) =>
         v == null ? '—' : '${l10n.decimal(v, d)}°';
-    final error =
-        live.error == null ? status.error : failureReason(l10n, live.error!);
+    // Of an old reading the line in place of the advice says why.
+    final error = switch (reading == null ? live.error : live.actionError) {
+      final e? => failureReason(l10n, e),
+      null => reading == null ? status.error : null,
+    };
     final frame = status.confirmation?.seq == live.frameSeq
         ? l10n.rotateFrameCheck('${live.frameSeq}')
         : status.binning > 1
@@ -708,49 +717,59 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
           style: const TextStyle(fontSize: 12, color: AraColors.textSecondary),
         ),
         const SizedBox(height: AraSpace.s8),
-        Row(
-          children: [
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 18, color: color),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        hint.title,
-                        key: const Key('rotation-assist-advice'),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: color,
+        if (reading != null)
+          Text(
+            reading == OldReading.linkDown
+                ? l10n.shellRigNotConnected
+                : failureReason(l10n, live.readError!),
+            key: const Key('rotation-assist-old'),
+            style: const TextStyle(fontSize: 13, color: AraColors.textSecondary),
+          )
+        else ...[
+          Row(
+            children: [
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 18, color: color),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          hint.title,
+                          key: const Key('rotation-assist-advice'),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: color,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          hint.detail,
-          style: const TextStyle(
-            fontSize: 13,
-            color: AraColors.textSecondary,
-            height: 1.3,
+            ],
           ),
-        ),
+          const SizedBox(height: 6),
+          Text(
+            hint.detail,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AraColors.textSecondary,
+              height: 1.3,
+            ),
+          ),
+        ],
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
