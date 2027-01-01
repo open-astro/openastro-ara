@@ -192,6 +192,12 @@ abstract class AppLocalizations {
   /// **'Connecting…'**
   String get deviceConnecting;
 
+  /// In a device's window, status line and list row: the app went to another rig and reads this device for the first time, or the guider connects or disconnects.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading…'**
+  String get deviceReading;
+
   /// Device window caption when the device is not connected
   ///
   /// In en, this message translates to:
@@ -8892,12 +8898,6 @@ abstract class AppLocalizations {
   /// **'Server disconnected — switch status is unavailable until the connection is restored.'**
   String get switchesOffline;
 
-  /// Standard, Switch page: the last read failed
-  ///
-  /// In en, this message translates to:
-  /// **'Switch status may be stale: {reason}'**
-  String switchesStale(String reason);
-
   /// Standard, Switch page
   ///
   /// In en, this message translates to:
@@ -10457,6 +10457,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reconnect it from its window. Tap its tile to open it.'**
   String get monitorDeviceDroppedReason;
+
+  /// Monitor top line: the reads of a device in the profile fail, so its tile says Last known
+  ///
+  /// In en, this message translates to:
+  /// **'{device} does not answer'**
+  String monitorDeviceSilent(String device);
+
+  /// Monitor top line reason: the reads of a device fail
+  ///
+  /// In en, this message translates to:
+  /// **'Its tile shows the last known reading. Check the device.'**
+  String get monitorDeviceSilentReason;
+
+  /// Monitor's top line, under '{device} does not answer' when the app never got a reading of it, so there is no tile.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the device.'**
+  String get monitorDeviceNeverReadReason;
 
   /// Monitor top line reason while Unsafe
   ///

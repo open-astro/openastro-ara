@@ -19,6 +19,7 @@ import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/profile_management_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/equipment/equipment_glyphs.dart';
 import '../../support/settings_values.dart';
@@ -84,6 +85,7 @@ Future<void> _pump(
   await tester.pumpWidget(const SizedBox());
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       weatherProvider.overrideWith(() => _Weather(wire)),
       // A rig given here loads the policies itself (ADR 0015).
       if (api == null)

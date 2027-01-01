@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Refreshable;
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
@@ -50,6 +51,11 @@ import '../support/settings_values.dart';
 Map<String, dynamic> _wire(String state, [Map<String, dynamic> runtime = const {}]) =>
     {'device_id': 'd', 'name': 'x', 'state': state, 'runtime': runtime};
 
+/// A device that stops answering: the error keeps the last status.
+mixin _Silent<T> on AsyncNotifier<T> {
+  void fail() => state = AsyncError<T>('no answer', StackTrace.empty);
+}
+
 class _Cam extends CameraStatusNotifier {
   _Cam(this.v);
   final CameraStatus? v;
@@ -58,7 +64,7 @@ class _Cam extends CameraStatusNotifier {
   void set(CameraStatus s) => state = AsyncData(s);
 }
 
-class _Mount extends MountNotifier {
+class _Mount extends MountNotifier with _Silent<MountStatus?> {
   _Mount(this.v);
   final MountStatus? v;
   @override
@@ -79,7 +85,7 @@ class _AfLive extends AutofocusLiveNotifier {
   AutofocusLive build() => AutofocusLive(run: run);
 }
 
-class _Guider extends GuiderStatusNotifier {
+class _Guider extends GuiderStatusNotifier with _Silent<GuiderStatus?> {
   _Guider(this.v);
   final GuiderStatus? v;
   @override
@@ -87,14 +93,14 @@ class _Guider extends GuiderStatusNotifier {
   void set(GuiderStatus s) => state = AsyncData(s);
 }
 
-class _Safety extends SafetyMonitorNotifier {
+class _Safety extends SafetyMonitorNotifier with _Silent<SafetyMonitorStatus?> {
   _Safety(this.v);
   final SafetyMonitorStatus? v;
   @override
   Future<SafetyMonitorStatus?> build() async => v;
 }
 
-class _Weather extends WeatherNotifier {
+class _Weather extends WeatherNotifier with _Silent<WeatherStatus?> {
   _Weather(this.v);
   final WeatherStatus? v;
   @override
@@ -973,6 +979,56 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       final g = r.read().guider!;
       expect((g.status, g.word), (MonitorStatus.fault, MonitorGuiderWord.disconnected));
+    });
+  });
+
+  group('four reads that failed (#2502)', () {
+    Future<MonitorSnapshot> silent(
+      _Rig r,
+      List<Refreshable<AsyncNotifier<Object?>>> devices,
+    ) async {
+      r.read();
+      for (final d in devices) {
+        (r.c.read(d) as _Silent<Object?>).fail();
+      }
+      await Future<void>.delayed(Duration.zero);
+      return r.read();
+    }
+
+    for (final safe in [true, false]) {
+      test('the safety monitor is last known and no longer safe: $safe on the top line', () async {
+        final s = await silent(await _rig(run: _running(), safe: safe), [safetyMonitorProvider.notifier]);
+        expect((s.safety!.lastKnown, s.safety!.status), (true, MonitorStatus.off));
+        expect(
+          (s.verdict.kind, s.verdict.device, s.verdict.status),
+          (MonitorVerdictKind.deviceSilent, MonitorDevice.safetyMonitor, MonitorStatus.warning),
+        );
+      });
+    }
+
+    test('the guider and the mount are last known, with their numbers', () async {
+      final s = await silent(await _rig(run: _running()), [guiderStatusProvider.notifier, mountProvider.notifier]);
+      expect((s.guider!.word, s.guider!.status), (MonitorGuiderWord.lastKnown, MonitorStatus.off));
+      expect(s.guider!.rms, 0.62);
+      expect((s.target!.word, s.target!.status), (MonitorTargetWord.lastKnown, MonitorStatus.off));
+    });
+
+    test('a limit that old weather passed is no warning, and its cells are last known', () async {
+      final s = await silent(
+        await _rig(run: _running(), weatherReadings: const {'temperature_c': 5.0, 'dew_point_c': 4.9}),
+        [weatherProvider.notifier],
+      );
+      expect((s.conditions!.weather!.lastKnown, s.conditions!.weather!.status), (true, MonitorStatus.off));
+      expect(s.conditions!.weather!.cells.where((c) => c.overLimit != null), isEmpty);
+      expect(s.verdict.kind, MonitorVerdictKind.deviceSilent);
+    });
+
+    test('a silent mount waits behind a lost guide star, a silent safety monitor does not', () async {
+      Future<_Rig> rig() => _rig(run: _running(), guiderStatus: _guider(runtime: 'star_lost'));
+      final mount = await silent(await rig(), [mountProvider.notifier]);
+      expect(mount.verdict.kind, MonitorVerdictKind.starLost);
+      final safety = await silent(await rig(), [safetyMonitorProvider.notifier]);
+      expect((safety.verdict.kind, safety.verdict.device), (MonitorVerdictKind.deviceSilent, MonitorDevice.safetyMonitor));
     });
   });
 

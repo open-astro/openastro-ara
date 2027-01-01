@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'; // AsyncValue/AsyncData
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
 import '../../services/equipment_device_api.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/settings/equipment_connection_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
@@ -52,6 +53,10 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
   /// is rendered by the card.
   final Widget Function(BuildContext context, T status) connectedBody;
 
+  /// The Stop of [connectedBody], for the device as it was last read; null when
+  /// it has none now. The card keeps it when the reading gets old (#2502).
+  final Widget? Function(T last)? stop;
+
   const EquipmentConnectionCard({
     super.key,
     required this.status,
@@ -62,6 +67,7 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
     required this.onDisconnect,
     required this.onRetry,
     required this.connectedBody,
+    this.stop,
     this.onReconnect,
     this.onForget,
   });
@@ -77,7 +83,7 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
         // connect/disconnect can't reach anything — show a clear "server offline"
         // state instead of a misleading connected/disconnected device layout.
         child: !ref.watch(serverLinkUpProvider)
-            ? _serverOffline(context)
+            ? _withStop(const EquipmentOfflineRow())
             : switch (status) {
           // A device that's never been connected 404s (null) → the bare
           // "nothing known" row (Reconnect + Connect…). One disconnected after a
@@ -87,37 +93,31 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
           AsyncData(:final value) => value == null
               ? _noDevice(context)
               : _device(context, value),
-          AsyncError(:final error) => _MessageRow(
+          // A failed first read too, while Riverpod tries it again.
+          AsyncValue(failure: final error?) => _withStop(_MessageRow(
               icon: Icons.error_outline,
               color: AraColors.accentError,
               text: context.l10n.equipmentUnread(
                   deviceTypeLabel, failureReason(context.l10n, error)),
               onRetry: onRetry,
-            ),
-          _ => const Padding(
+            )),
+          _ => _withStop(const Padding(
               padding: EdgeInsets.all(12),
               child: Center(child: AdaptiveProgressIndicator()),
-            ),
+            )),
         },
       ),
     );
   }
 
-  // Shown while the server link is down: the device's status can't be trusted
-  // and connect/disconnect would have nothing to talk to. No Retry button — the
-  // link reconnects on its own, and the card refreshes when it does.
-  Widget _serverOffline(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(Icons.cloud_off, color: AraColors.textSecondary, size: 20),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            context.l10n.equipmentOffline,
-            style: const TextStyle(color: AraColors.textSecondary),
-          ),
-        ),
-      ],
+  /// [message] in place of the device, and the Stop it had when it was last read.
+  Widget _withStop(Widget message) {
+    final last = status.value;
+    final stop = last != null && last.isConnected ? this.stop?.call(last) : null;
+    if (stop == null) return message;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [message, const SizedBox(height: 8), stop],
     );
   }
 
@@ -373,6 +373,27 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
       ));
     }
   }
+}
+
+/// On a device's card while the server link is down: the device's status can't be
+/// trusted and connect/disconnect would have nothing to talk to. No Retry button —
+/// the link reconnects on its own, and the card refreshes when it does.
+class EquipmentOfflineRow extends StatelessWidget {
+  const EquipmentOfflineRow({super.key});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Icon(Icons.cloud_off, color: AraColors.textSecondary, size: 20),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          context.l10n.equipmentOffline,
+          style: const TextStyle(color: AraColors.textSecondary),
+        ),
+      ),
+    ],
+  );
 }
 
 class _MessageRow extends StatelessWidget {

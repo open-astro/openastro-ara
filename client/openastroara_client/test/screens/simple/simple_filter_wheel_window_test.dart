@@ -8,6 +8,7 @@ import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/simple/filter_wheel.dart' show SimpleFilterWheel;
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
@@ -115,6 +116,7 @@ Future<(ProviderContainer, _Wheel)> _pump(WidgetTester tester, Map<String, dynam
   await tester.pump();
   final wheel = _Wheel(wire);
   final c = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     filterWheelProvider.overrideWith(() => wheel),
     simpleModeActiveProvider.overrideWithValue(true), // errors go to a pill
     deviceDriverProvider.overrideWith((ref, type) async => type == 'filterwheel' ? driver : null),

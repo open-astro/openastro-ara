@@ -5,6 +5,7 @@ import '../../l10n/l10n.dart';
 import '../../models/equipment_device_status.dart';
 import '../../state/app_shell_state.dart';
 import '../../state/equipment/camera_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/guider/guiding_tune_state.dart';
@@ -18,6 +19,7 @@ import '../../state/setup/setup_readiness.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/polar_align_error_text.dart';
+import '../../widgets/equipment/old_reading_text.dart';
 import '../../widgets/fit_pane.dart';
 import '../../widgets/focus/focusing_pane.dart';
 import '../../widgets/guider/guider_setup_wizard.dart';
@@ -205,12 +207,14 @@ class _ChecklistRow extends ConsumerWidget {
   }
 
   String _connectSubtitle(AppLocalizations l10n, WidgetRef ref) {
-    final mount = ref.watch(mountProvider).asData?.value;
-    final camera = ref.watch(cameraStatusProvider).asData?.value;
+    final mount = ref.watchReading(mountProvider);
+    final camera = ref.watchReading(cameraStatusProvider);
+    if (mount.old case final old?) return oldReadingText(l10n, old, EquipmentDeviceType.mount);
+    if (camera.old case final old?) return oldReadingText(l10n, old, EquipmentDeviceType.camera);
     final mountOk =
-        mount?.connectionState == EquipmentConnectionState.connected;
+        mount.current?.connectionState == EquipmentConnectionState.connected;
     final cameraOk =
-        camera?.connectionState == EquipmentConnectionState.connected;
+        camera.current?.connectionState == EquipmentConnectionState.connected;
     if (mountOk && cameraOk) return l10n.checklistMountCameraConnected;
     if (!mountOk && !cameraOk) return l10n.checklistMountCameraNotConnected;
     return mountOk ? l10n.checklistCameraNotConnected : l10n.checklistMountNotConnected;
@@ -304,8 +308,8 @@ class _ConnectPane extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mount = ref.watch(mountProvider).asData?.value;
-    final camera = ref.watch(cameraStatusProvider).asData?.value;
+    final mount = ref.watchReading(mountProvider);
+    final camera = ref.watchReading(cameraStatusProvider);
     return _PaneScaffold(
       title: context.l10n.checklistConnect,
       subtitle:
@@ -316,15 +320,13 @@ class _ConnectPane extends ConsumerWidget {
           _DeviceRow(
             label: context.l10n.equipmentChipName('mount'),
             device: EquipmentDeviceType.mount,
-            state: mount?.connectionState,
-            detail: mount?.name,
+            reading: mount,
             onConfigure: () => openSettingsPanel(ref, 'eq.mount'),
           ),
           _DeviceRow(
             label: context.l10n.equipmentChipName('camera'),
             device: EquipmentDeviceType.camera,
-            state: camera?.connectionState,
-            detail: camera?.name,
+            reading: camera,
             onConfigure: () => openSettingsPanel(ref, 'eq.camera'),
           ),
           const SizedBox(height: 16),
@@ -405,24 +407,27 @@ class _GuiderSectionState extends ConsumerState<_GuiderSection> {
 class _DeviceRow extends StatelessWidget {
   final String label;
   final EquipmentDeviceType device;
-  final EquipmentConnectionState? state;
-  final String? detail;
+  final LiveReading<EquipmentDeviceStatus> reading;
   final VoidCallback onConfigure;
   const _DeviceRow({
     required this.label,
     required this.device,
-    required this.state,
-    required this.detail,
+    required this.reading,
     required this.onConfigure,
   });
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final (color, text) = switch (state) {
+    final name = reading.current?.name ?? '';
+    final (color, text) = switch (reading.current?.connectionState) {
+      _ when reading.old != null => (
+        reading.old == OldReading.readFailed ? AraColors.accentError : AraColors.textDisabled,
+        oldReadingText(l10n, reading.old!, device),
+      ),
       EquipmentConnectionState.connected => (
         AraColors.accentConnected,
-        detail == null || detail!.isEmpty ? l10n.shellConnected : detail!,
+        name.isEmpty ? l10n.shellConnected : name,
       ),
       EquipmentConnectionState.connecting => (
         AraColors.accentInfo,

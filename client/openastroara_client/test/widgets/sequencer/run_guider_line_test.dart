@@ -6,6 +6,7 @@ import 'package:openastroara/services/guider_api.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/sequencer/run_dashboard_band.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 class _Stub extends GuiderStatusNotifier {
   final GuiderStatus? status;
@@ -17,11 +18,14 @@ class _Stub extends GuiderStatusNotifier {
   Future<void> refresh([GuiderClient? client]) async => refreshes++;
 }
 
-Future<_Stub> _pump(WidgetTester t, GuiderStatus? status) async {
+Future<_Stub> _pump(WidgetTester t, GuiderStatus? status, {bool linkUp = true}) async {
   final stub = _Stub(status);
   await t.pumpWidget(
     ProviderScope(
-      overrides: [guiderStatusProvider.overrideWith(() => stub)],
+      overrides: [
+        guiderStatusProvider.overrideWith(() => stub),
+        serverLinkUpProvider.overrideWithValue(linkUp),
+      ],
       child: const MaterialApp(home: Scaffold(body: RunGuiderLine())),
     ),
   );
@@ -85,6 +89,20 @@ void main() {
     await t.pump();
     await t.pump(RunGuiderLine.pollInterval * 2);
     expect(stub.refreshes, 0, reason: 'hidden behind another tab: no request');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('with the link down the run says nothing of the guider', (t) async {
+    await _pump(
+      t,
+      const GuiderStatus(
+        name: 'G',
+        connectionState: GuiderConnectionState.connected,
+        runtimeState: GuiderRuntimeState.guiding,
+      ),
+      linkUp: false,
+    );
+    expect(find.byKey(const Key('run-guider-line')), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 

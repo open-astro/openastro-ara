@@ -52,6 +52,7 @@ import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/focus_presets.dart';
 import '../../state/settings/autofocus_settings_state.dart';
 import '../../state/imaging/exposure_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/mount_hold_state.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/imaging/main_camera_state.dart';
@@ -82,7 +83,7 @@ import '../../widgets/equipment/switch_port_layout.dart'
         switchSliderDivisions,
         usableSwitchStep;
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
-import '../../widgets/status_indicator.dart' show StatusBlink, StatusDot;
+import '../../widgets/status_indicator.dart' show StatusBlink;
 import 'simple_preview_panel.dart' show SimpleStopSquare, kSimpleText;
 import 'companion_portrait_shell.dart' show kSidewaysPanelWidth;
 import 'phone_sheet.dart';
@@ -91,6 +92,7 @@ import 'simple_shell.dart'
     show SimpleSegment, SimpleSegments, openSimpleSettingsPage, simpleRailScale;
 import 'simple_mount_controls.dart';
 import 'simple_mount_limits.dart';
+import 'simple_no_reading.dart';
 import '../../util/tracking_rate_words.dart';
 import '../../util/friendly_error.dart';
 import '../../widgets/imaging/guider_advanced_dialog.dart'
@@ -106,32 +108,6 @@ import '../../widgets/equipment/stops_mount.dart';
 /// in Settings. Bare minimum, no Connect / Disconnect (Settings › Devices has
 /// those).
 
-/// A device's state as its window's dot.
-StatusDot simpleDeviceDot(EquipmentDeviceStatus? s) => StatusDot(
-  color: switch (s?.connectionState) {
-    EquipmentConnectionState.connected => AraColors.accentConnected,
-    EquipmentConnectionState.connecting ||
-    EquipmentConnectionState.waiting => AraColors.accentInfo,
-    EquipmentConnectionState.error => AraColors.accentError,
-    _ => AraColors.textDisabled,
-  },
-  ring: (s?.isConnecting ?? false) || (s?.isWaiting ?? false),
-);
-
-/// The guider's, whose states are its own.
-StatusDot simpleGuiderDot(GuiderConnectionState? state) => StatusDot(
-  color: switch (state) {
-    GuiderConnectionState.connected => AraColors.accentConnected,
-    GuiderConnectionState.connecting ||
-    GuiderConnectionState.waiting => AraColors.accentInfo,
-    GuiderConnectionState.error => AraColors.accentError,
-    _ => AraColors.textDisabled,
-  },
-  ring:
-      state == GuiderConnectionState.connecting ||
-      state == GuiderConnectionState.waiting,
-);
-
 /// Stands first among a window's lines, in no room: the sheet has the device's
 /// name and state on it, and a sentence that comes first keeps close under them.
 class _WindowTop extends StatelessWidget {
@@ -139,27 +115,6 @@ class _WindowTop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
-}
-
-/// Under the header of a window whose device is not connected: that it connects,
-/// that the rig waits for it (#1901), or neither.
-class SimpleNotConnected extends StatelessWidget {
-  const SimpleNotConnected(this.device, this.state, {super.key});
-
-  final EquipmentDeviceType device;
-  final EquipmentConnectionState? state;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    switch (state) {
-      EquipmentConnectionState.connecting => context.l10n.deviceConnecting,
-      EquipmentConnectionState.waiting =>
-        '${context.l10n.equipmentWaiting(device.name)}. '
-            '${context.l10n.equipmentWaitingDetail}',
-      _ => context.l10n.deviceNotConnected,
-    },
-    style: AraText.caption,
-  );
 }
 
 /// A °C value as the windows show it: a real minus sign, the language's decimal sign, no ".0".
@@ -194,7 +149,8 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(cameraStatusProvider).value;
+    final reading = ref.watchReading(cameraStatusProvider);
+    final s = reading.current;
     // Null until the profile's copy is in from the rig (ADR 0015): On then
     // sends no target and the target row says the setting is not loaded.
     final defaults = ref.watch(imagingDefaultsProvider);
@@ -205,8 +161,13 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.camera, s?.connectionState),
+        SimpleNoReading(
+          EquipmentDeviceType.camera,
+          old: reading.old,
+          state: s?.connectionState,
+        ),
       );
+      _dragTarget = null; // its slider went
     } else {
       final caps = s.capabilities;
       final now = [
@@ -639,7 +600,7 @@ class _DewHeaterRowState extends ConsumerState<_DewHeaterRow> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final p = _port(ref.watch(switchListProvider).value ?? const []);
+    final p = _port(ref.watchReading(switchListProvider).current ?? const []);
     if (p == null) return const SizedBox.shrink();
     final busy = _asked != null;
     final shown = (_drag ?? _asked ?? p.value).clamp(p.min, p.max);
@@ -1331,14 +1292,29 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final m = ref.watch(mountProvider).value;
+    final reading = ref.watchReading(mountProvider);
+    // A held arrow keeps its pad: a reading that got old ends no move.
+    final m = ref.watch(mountPadMovingProvider) ? reading.last : reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
     if (m == null || !m.isConnected) {
+      final stop = _stopFor(reading.last);
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.mount, m?.connectionState),
+        StopsMount(
+          now: stop != null,
+          child: SimpleNoReading(
+            EquipmentDeviceType.mount,
+            old: reading.old,
+            state: m?.connectionState,
+            onStop: stop,
+          ),
+        ),
       );
+      // Its button is Cancel then.
+      if (ref.watch(simplePointingProvider).phase == SimplePointingPhase.centring) {
+        children.add(const SimpleMountPointingResult(idle: false, busy: null));
+      }
     } else {
       final caps = m.capabilities;
       final notifier = ref.read(mountProvider.notifier);
@@ -1522,6 +1498,18 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       lines: children,
     );
   }
+
+  /// The Stop that [last], an old reading, leaves in the window: while the mount
+  /// moved, and for one with no Home, whose pad has a Stop at all times.
+  VoidCallback? _stopFor(MountStatus? last) =>
+      last != null &&
+          last.isConnected &&
+          (last.isBusy ||
+              ref.watch(mountHomeProvider) ||
+              ref.watch(simpleMountMotionProvider) != null ||
+              !(last.capabilities?.canFindHome ?? false))
+      ? () => unawaited(ref.read(stopProvider.notifier).mount())
+      : null;
 
   /// The rate line of [_sideways] is open.
   bool _rateOpen = false;
@@ -2325,7 +2313,6 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
   /// nothing moves under a finger. While the travel calibration runs too.
   Widget _stop(FocuserStatus s) {
     final l10n = context.l10n;
-    final calibrating = s.calibration == 'calibrating'; // has a stop of its own
     return Visibility(
       visible: _moves(s),
       maintainSize: true,
@@ -2336,9 +2323,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         child: _StopHere(
           id: 'simple-focuser-stop',
           spoken: l10n.deviceStopFocuser,
-          onStop: s.canHalt || calibrating
-              ? ref.read(stopProvider.notifier).focuser
-              : null,
+          onStop: _stopFor(s),
           cannot: l10n.refusalFocuserCannotStop,
         ),
       ),
@@ -2363,6 +2348,12 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
   static bool _moves(FocuserStatus s) =>
       s.isMoving || s.calibration == 'calibrating';
 
+  /// Null: it cannot be stopped. The travel calibration has a stop of its own.
+  VoidCallback? _stopFor(FocuserStatus s) =>
+      s.canHalt || s.calibration == 'calibrating'
+      ? ref.read(stopProvider.notifier).focuser
+      : null;
+
   /// The knobs move nothing while autofocus runs (a touch would spoil its
   /// curve) or while the position is unknown (a roll would jump from 0).
   bool _locked(FocuserStatus s) =>
@@ -2381,7 +2372,8 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
       final performed = await ref
           .read(focuserProvider.notifier)
           .move(absolute ? target : target - from);
-      if (!performed) _sayBusy(ref, l10n);
+      if (performed) return;
+      _sayBusy(ref, l10n);
     } catch (e) {
       notify(
         l10n.deviceCouldntMoveFocuser,
@@ -2389,6 +2381,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
         error: true,
       );
     }
+    if (mounted) setState(() => _sent = null);
   }
 
   /// #1544 — the Simple tier of focus: whether plans refocus by themselves,
@@ -2820,14 +2813,38 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(focuserProvider).value;
+    ref.listen(focuserProvider, (was, now) {
+      final s = now.value;
+      // Our move is over: the next one can be somebody else's.
+      if (s != null &&
+          !s.isMoving &&
+          ((was?.value?.isMoving ?? false) || s.position == _sent)) {
+        setState(() => _sent = null);
+      }
+    });
+    final reading = ref.watchReading(focuserProvider);
+    final s = reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.focuser, s?.connectionState),
+        SimpleNoReading(
+          EquipmentDeviceType.focuser,
+          old: reading.old,
+          state: s?.connectionState,
+          onStop: switch (reading.last) {
+            final last? when _moves(last) => _stopFor(last),
+            _ => null,
+          },
+        ),
       );
+      // Its button is Cancel then.
+      if (ref.watch(autofocusLiveProvider.select((l) => l.run.isRunning))) {
+        children.add(const _AutofocusButton());
+      }
+      // The knob went, and what moved meanwhile was not seen.
+      _target = _sent = null;
     } else {
       final pos = s.position ?? 0;
       final (coarse, fine) = _clicks(s);
@@ -3601,19 +3618,24 @@ class SimpleGuiderWindow extends ConsumerStatefulWidget {
 class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
   @override
   Widget build(BuildContext context) {
-    final g = ref.watch(guiderStatusProvider).value;
+    final reading = ref.watchReading(guiderStatusProvider);
+    final g = reading.current;
     final camera = ref.watch(deviceDriverProvider('guidecamera')).value;
     final children = <Widget>[
       const _WindowTop(),
     ];
     if (g == null || !g.isConnected) {
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.guider, switch (g?.connectionState) {
-          GuiderConnectionState.connecting =>
-            EquipmentConnectionState.connecting,
-          GuiderConnectionState.waiting => EquipmentConnectionState.waiting,
-          _ => null,
-        }),
+        SimpleNoReading(
+          EquipmentDeviceType.guider,
+          old: reading.old,
+          state: switch (g?.connectionState) {
+            GuiderConnectionState.connecting =>
+              EquipmentConnectionState.connecting,
+            GuiderConnectionState.waiting => EquipmentConnectionState.waiting,
+            _ => null,
+          },
+        ),
       );
     }
     if (guideCameraNote(context.l10n, g) case final lost?) {
@@ -3975,13 +3997,19 @@ class _SimpleRotatorWindowState extends ConsumerState<SimpleRotatorWindow> {
     ref.listen(rotatorCommandProvider, _onCommand);
     final command = ref.watch(rotatorCommandProvider);
     final l10n = context.l10n;
-    final s = ref.watch(rotatorProvider).value;
+    final reading = ref.watchReading(rotatorProvider);
+    final s = reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.rotator, s?.connectionState),
+        SimpleNoReading(
+          EquipmentDeviceType.rotator,
+          old: reading.old,
+          state: s?.connectionState,
+          onStop: reading.last?.isMoving ?? false ? _halt : null,
+        ),
       );
     } else {
       final sentTo =
@@ -4504,17 +4532,27 @@ class _SimpleFilterWheelWindowState
     });
     final command = ref.watch(filterWheelCommandProvider);
     final l10n = context.l10n;
-    final w = ref.watch(filterWheelProvider).value;
+    final reading = ref.watchReading(filterWheelProvider);
+    final w = reading.current;
     final sideways = PhoneLook.sidewaysOf(context);
     // Sideways a question stands over the wheel, which fills the panel.
     final questions = <Widget>[];
     final children = <Widget>[
       const _WindowTop(),
     ];
+    final cancelSwap = TextButton(
+      onPressed: () => _run((n) => n.cancelManualSwap()),
+      child: Text(l10n.deviceCancelSwap),
+    );
     if (w == null || !w.isConnected) {
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.filterWheel, w?.connectionState),
+        SimpleNoReading(
+          EquipmentDeviceType.filterWheel,
+          old: reading.old,
+          state: w?.connectionState,
+        ),
       );
+      if (reading.last?.isAwaitingUser ?? false) children.add(cancelSwap);
     } else {
       final sentSlot = command.phase == DeviceCommandPhase.moving
           ? command.target
@@ -4705,10 +4743,7 @@ class _SimpleFilterWheelWindowState
             mainAxisAlignment: MainAxisAlignment.end,
             spacing: AraSpace.s8,
             children: [
-              TextButton(
-                onPressed: () => _run((n) => n.cancelManualSwap()),
-                child: Text(l10n.deviceCancelSwap),
-              ),
+              cancelSwap,
               TextButton(
                 onPressed: () =>
                     _run((n) => n.reportInstalled(pending.position)),
@@ -4897,18 +4932,19 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
   @override
   void initState() {
     super.initState();
-    // The list has no live updates: read it fresh as the window opens.
+    // The slow poll can be 15 s behind: read it fresh as the window opens.
     Future.microtask(() => ref.read(switchListProvider.notifier).refresh());
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final async = ref.watch(switchListProvider);
+    final reading = ref.watchReading(switchListProvider);
+    final all = reading.current ?? const <SwitchDevice>[];
     final acting = ref.watch(switchActingProvider);
     final fan = ref.watch(coolingFanProvider).value ?? CoolingFan.none;
     final connected = [
-      for (final d in async.value ?? const <SwitchDevice>[])
+      for (final d in all)
         if (d.isConnected) d,
     ];
     // Only what can be switched: a port the rig can't set is a reading,
@@ -4938,16 +4974,23 @@ class _SimpleSwitchesWindowState extends ConsumerState<SimpleSwitchesWindow> {
     final children = <Widget>[
       const _WindowTop(),
     ];
-    final waiting = async.value?.any((d) => d.isWaiting) ?? false;
-    if (waiting) {
+    final waiting = all.any((d) => d.isWaiting);
+    if (reading.old != null) {
       children.add(
-        const SimpleNotConnected(
+        SimpleNoReading(EquipmentDeviceType.switchDevice, old: reading.old),
+      );
+      _drag = null; // its slider went
+    } else if (waiting) {
+      children.add(
+        const SimpleNoReading(
           EquipmentDeviceType.switchDevice,
-          EquipmentConnectionState.waiting,
+          state: EquipmentConnectionState.waiting,
         ),
       );
     }
-    if (devices.isEmpty && !(waiting && connected.isEmpty)) {
+    if (reading.old == null &&
+        devices.isEmpty &&
+        !(waiting && connected.isEmpty)) {
       children.add(
         Text(
           connected.isEmpty
@@ -5241,14 +5284,27 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final s = ref.watch(flatPanelProvider).value;
+    final reading = ref.watchReading(flatPanelProvider);
+    final s = reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
     if (s == null || !s.isConnected) {
       children.add(
-        SimpleNotConnected(EquipmentDeviceType.flatPanel, s?.connectionState),
+        SimpleNoReading(
+          EquipmentDeviceType.flatPanel,
+          old: reading.old,
+          state: s?.connectionState,
+          onStop:
+              reading.last != null &&
+                  reading.last!.coverCanStop &&
+                  (reading.last!.isMoving ||
+                      ref.watch(flatCoverCommandProvider).inFlight != null)
+              ? ref.read(stopProvider.notifier).flatCover
+              : null,
+        ),
       );
+      _level = null; // its slider went
     } else {
       final cover = ref.watch(flatCoverCommandProvider);
       final light = ref.watch(flatLightCommandProvider);
@@ -5685,21 +5741,18 @@ class _SimpleWeatherWindowState extends ConsumerState<SimpleWeatherWindow> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final s = ref.watch(weatherProvider).value;
+    final reading = ref.watchReading(weatherProvider);
+    final s = reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
-    if (s?.connectionState == EquipmentConnectionState.error) {
-      // A failed read shows no numbers, so old ones can't pass for live.
+    if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          l10n.deviceSensorReadFailed,
-          style: kSimpleText.copyWith(color: AraColors.errorText),
+        SimpleNoReading(
+          EquipmentDeviceType.weather,
+          old: reading.old,
+          state: s?.connectionState,
         ),
-      );
-    } else if (s == null || !s.isConnected) {
-      children.add(
-        SimpleNotConnected(EquipmentDeviceType.weather, s?.connectionState),
       );
     } else {
       children.add(_tiles(context, s));
@@ -6275,7 +6328,8 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final s = ref.watch(domeProvider).value;
+    final reading = ref.watchReading(domeProvider);
+    final s = reading.current;
     ref.listen(domeCommandProvider, (_, next) {
       if (next.by == this && next.inFlight?.move == DomeMove.turn) {
         setState(() => _target = null); // spent, as the rotator's Start
@@ -6284,16 +6338,19 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
     final children = <Widget>[
       const _WindowTop(),
     ];
-    if (s?.connectionState == EquipmentConnectionState.error) {
+    if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          l10n.deviceDomeReadFailed,
-          style: kSimpleText.copyWith(color: AraColors.errorText),
+        SimpleNoReading(
+          EquipmentDeviceType.dome,
+          old: reading.old,
+          state: s?.connectionState,
+          onStop:
+              reading.last != null &&
+                  (reading.last!.isBusy ||
+                      ref.watch(domeCommandProvider).inFlight != null)
+              ? _stop
+              : null,
         ),
-      );
-    } else if (s == null || !s.isConnected) {
-      children.add(
-        SimpleNotConnected(EquipmentDeviceType.dome, s?.connectionState),
       );
     } else {
       final command = ref.watch(domeCommandProvider);
@@ -7415,27 +7472,25 @@ class _SimpleSafetyMonitorWindowState
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final s = ref.watch(safetyMonitorProvider).value;
+    final reading = ref.watchReading(safetyMonitorProvider);
+    final s = reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
-    if (s?.connectionState == EquipmentConnectionState.error) {
-      // A failed read shows no state, so an old Safe can't pass for live.
+    if (s == null || !s.isConnected) {
       children.add(
-        Text(
-          l10n.deviceSensorReadFailed,
-          style: kSimpleText.copyWith(color: AraColors.errorText),
+        SimpleNoReading(
+          EquipmentDeviceType.safetyMonitor,
+          old: reading.old,
+          state: s?.connectionState,
         ),
-      );
-    } else if (s == null || !s.isConnected) {
-      children.add(
-        SimpleNotConnected(EquipmentDeviceType.safetyMonitor, s?.connectionState),
       );
     } else {
       // Only the rig's copy: the defaults could say the wrong thing, so until
       // it is in the window says nothing about what happens next.
       final section = ref.watch(safetyPoliciesProvider);
       final p = section.canSave ? section.value : null;
+      // An old weather reading too: it must not turn Unsafe into Safe.
       final w = ref.watch(weatherProvider).value;
       final dome = ref.watch(domeProvider).value;
       // Weather past its limits makes the rig unsafe too (the daemon's same

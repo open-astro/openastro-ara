@@ -16,6 +16,7 @@ import 'package:openastroara/state/equipment/flat_panel_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/focus/bahtinov_focus_card.dart'
     show confirmMaskRemoved;
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink;
@@ -124,6 +125,7 @@ Future<(ProviderContainer, _Panel)> _pump(
   final panel = _Panel(wire);
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       flatPanelProvider.overrideWith(() => panel),
       simpleModeActiveProvider.overrideWithValue(true), // errors go to a pill
       deviceDriverProvider.overrideWith(

@@ -28,6 +28,7 @@ import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/util/slew_rates.dart';
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink;
@@ -217,6 +218,7 @@ Future<(ProviderContainer, _Mount, _Solver, _Centre)> _pump(
   final centre = _Centre();
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       mountProvider.overrideWith(() => mount),
       cameraStatusProvider.overrideWith(_Camera.new),
       plateSolveApiProvider.overrideWithValue(solver),

@@ -380,7 +380,7 @@ void main() {
         reason: 'the action result lands; the racing refresh neither lost nor duplicated it');
   });
 
-  test('a post-action list read failure surfaces as the provider error', () async {
+  test('a list read that fails after an action, and three more, are the provider error', () async {
     final api = _FakeSwitchApi();
     final c = _container(const [server], api);
     await c.read(savedServersProvider.future);
@@ -388,6 +388,10 @@ void main() {
 
     api.throwOnGetAll = true; // the post-connect refresh read fails
     await c.read(switchListProvider.notifier).connect(_discovered(0));
+    expect(c.read(switchListProvider).hasError, isFalse, reason: 'one is a blip');
+    for (var i = 0; i < 3; i++) {
+      await c.read(switchListProvider.notifier).refresh();
+    }
     expect(c.read(switchListProvider).hasError, isTrue,
         reason: "a list we can't re-read becomes the provider's error");
   });

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/equipment/camera_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../help_icon.dart';
 import '../../theme/ara_colors.dart';
 import '../settings/settings_row.dart';
@@ -71,10 +72,14 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
     final l10n = context.l10n;
     // The cooler↔fan sync lives in CameraStatusNotifier.setCooler (the single
     // cooler entry point) — see camera_state.dart.
-    final s = ref.watch(cameraStatusProvider).maybeWhen(
-          data: (v) => v,
-          orElse: () => null,
-        );
+    final reading = ref.watchReading(cameraStatusProvider);
+    // The controls stay while the reading is old, and show no value (#2502).
+    final s = reading.last;
+    final now = reading.current;
+    final temperature = switch (now?.ccdTemperature) {
+      null => '—',
+      final celsius => '${l10n.decimal(celsius, 1)} °C',
+    };
     if (s == null) return const SizedBox.shrink();
     final caps = s.capabilities;
     if (caps == null) return const SizedBox.shrink();
@@ -89,10 +94,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _row(l10n.deviceCurrentTemperature,
-              s.ccdTemperature == null
-                  ? '—'
-                  : '${l10n.decimal(s.ccdTemperature!, 1)} °C'),
+          _row(l10n.deviceCurrentTemperature, temperature),
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -112,8 +114,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SettingsSectionHeader(l10n.coolerTargetHeader),
-          _row(l10n.deviceCurrentTemperature,
-              s.ccdTemperature == null ? '—' : '${l10n.decimal(s.ccdTemperature!, 1)} °C'),
+          _row(l10n.deviceCurrentTemperature, temperature),
           Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 4),
             child: Row(
@@ -139,7 +140,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
               for (final p in presets)
                 _presetChip(
                   p,
-                  s.coolerOn && ((s.coolerSetpointC ?? 999) - p).abs() < 0.001,
+                  now != null && now.coolerOn && ((now.coolerSetpointC ?? 999) - p).abs() < 0.001,
                   () => _setTarget(p.toDouble()),
                 ),
             ],
@@ -180,12 +181,11 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SettingsSectionHeader(l10n.coolerHeader),
-        _row(l10n.deviceCurrentTemperature,
-            s.ccdTemperature == null ? '—' : '${l10n.decimal(s.ccdTemperature!, 1)} °C'),
-        if (s.coolerPowerPct != null)
-          _row(l10n.coolerPower, '${s.coolerPowerPct!.toStringAsFixed(0)} %'),
-        if (s.coolerOn && s.coolerSetpointC != null)
-          _row(l10n.coolerCoolingTo, '${l10n.decimal(s.coolerSetpointC!, 1)} °C'),
+        _row(l10n.deviceCurrentTemperature, temperature),
+        if (now?.coolerPowerPct != null)
+          _row(l10n.coolerPower, '${now!.coolerPowerPct!.toStringAsFixed(0)} %'),
+        if (now != null && now.coolerOn && now.coolerSetpointC != null)
+          _row(l10n.coolerCoolingTo, '${l10n.decimal(now.coolerSetpointC!, 1)} °C'),
         // Cooler on/off.
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
@@ -226,7 +226,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
                     for (final p in presets)
                       _presetChip(
                         p,
-                        s.coolerOn && ((s.coolerSetpointC ?? 999) - p).abs() < 0.001,
+                        now != null && now.coolerOn && ((now.coolerSetpointC ?? 999) - p).abs() < 0.001,
                         () => _setTarget(p.toDouble()),
                       ),
                   ],

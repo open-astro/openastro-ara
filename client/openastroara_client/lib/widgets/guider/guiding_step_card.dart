@@ -848,7 +848,6 @@ class _GuideGraph extends ConsumerWidget {
     final l10n = context.l10n;
     // Keeps the guider's 2 s status poll alive while the graph shows.
     ref.watch(liveGuidingRmsProvider);
-    final status = ref.watch(guiderStatusProvider).asData?.value;
     final model = watchGuideGraphModel(ref);
     final s = model.stats;
     final u = model.unitSuffix;
@@ -878,7 +877,7 @@ class _GuideGraph extends ConsumerWidget {
         ),
         SizedBox(
           height: 120,
-          child: GuideGraphArea(model: model, status: status),
+          child: GuideGraphArea(model: model),
         ),
       ],
     );
