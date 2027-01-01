@@ -362,6 +362,16 @@ The **Sequence** tab is where the night gets defined.
   mount is not verified. With no park the mount keeps tracking after the run: stop or park it yourself
   before it can reach the pier. Your choices are saved as steps of the sequence, so you see them in
   the tree. A run that starts by day has no dawn to stop at yet.
+- **On a night without full dark** (summer far from the equator) the sun does not go below your
+  twilight setting. Plan, **Run**, Monitor and the target lists then say that it does not get fully
+  dark tonight. A plan that you start at night stops at the next lighter dawn that comes: nautical
+  dawn, else civil dawn. The plan sheet and **Run** name that dawn and its time. When no such dawn
+  comes, or when you start by day, they say **No dawn stop**.
+- **A sequence can have its own dawn stop**, also one that **Run** saved on another night. With
+  **Stop at dawn** ticked, **Run** keeps it while it can still come, and names it with its offset and
+  its time. A stop at a dawn that does not come that night moves to the dawn that **Run** names,
+  without its offset. One that is over moves only when no other dawn stop of the sequence still comes;
+  until then its targets are skipped.
 - Simple Mode has no such box: the setting decides. When it is on as you start the plan, the mount
   parks after the last target, and the last square of the plan says **Parks**. When it is off, the
   mount does not park and keeps tracking after the plan ends: stop or park it yourself.

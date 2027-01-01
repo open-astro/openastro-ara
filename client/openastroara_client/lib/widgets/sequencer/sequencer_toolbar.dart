@@ -704,10 +704,15 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
   // #2168 — Run starts what the editor shows: unsaved edits are saved first.
   // Started from the stored copy, they could never join the run (a running
   // plan can't take them), and Resume would be stuck behind them.
-  if ((_editorFor(read, id)?.isDirty ?? false) &&
-      (!await _saveBeforeRun(context, read, id, from: body, to: answered(body)) ||
-          !context.mounted)) {
-    return;
+  // The plan before the answers, and as Run saved it with them: a start after a
+  // question answers the first again, not its own steps.
+  (Map<String, dynamic>, Map<String, dynamic>)? written;
+  if (_editorFor(read, id)?.isDirty ?? false) {
+    written = (body, answered(body));
+    if (!await _saveBeforeRun(context, read, id, from: body, to: written.$2) ||
+        !context.mounted) {
+      return;
+    }
   }
   // Item L — a plan that moves an unverified mount asks "Is the mount at
   // Home?" here, then starts once more after a yes.
@@ -743,12 +748,20 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
                   !same.equals(editor.body, stored.body)) {
                 read(sequenceEditorProvider.notifier).load(stored);
               }
-              final run = answered(stored.body);
+              final plan = same.equals(stored.body, written?.$2)
+                  ? written!.$1
+                  : stored.body;
+              if (start!.dawnIsOver(plan, now: read(clockProvider)())) {
+                refuse(l.runStartDawnOver);
+                return ''; // no operation: nothing started
+              }
+              final run = answered(plan);
               if (!same.equals(run, stored.body) &&
                   !await _saveBeforeRun(context, read, id,
                       from: stored.body, to: run)) {
                 return ''; // no operation: nothing started
               }
+              written = (plan, run);
             }
             return api.start(id);
           },

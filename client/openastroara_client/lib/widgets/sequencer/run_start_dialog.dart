@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,7 +15,9 @@ import '../../state/settings/site_settings_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import '../../state/turns_by_hand_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/night_dark_words.dart';
 import '../../util/planned_start.dart';
+import '../../util/run_dawn.dart';
 import '../../util/sky_tonight.dart';
 
 /// What the run's start dialog was answered with.
@@ -44,13 +47,30 @@ class RunStart {
     out = switch (dawn) {
       KeepDawn() => out,
       NoDawn() => withoutDawnStops(out),
-      StopAt(:final label) => withDawnStops(out, label).body,
+      AtDawn(:final site) => switch (runDawnOf(
+        out,
+        site,
+        lightsStart(out, site, at: at, now: now),
+      )) {
+        null => withoutDawnStops(out),
+        final run => withDawnStops(out, run.to, insteadOf: run.moved).body,
+      },
     };
     return switch (park) {
       null => out,
       final park => withParkAtEnd(out, park),
     };
   }
+
+  /// Whether the dialog named a dawn, and [body] has none left to stop at: it
+  /// would run by day.
+  bool dawnIsOver(Map<String, dynamic> body, {required DateTime now}) =>
+      switch (dawn) {
+        AtDawn(:final site, named: true) =>
+          runDawnOf(body, site, lightsStart(body, site, at: at, now: now)) ==
+              null,
+        _ => false,
+      };
 }
 
 /// What happens to the plan's dawn stops.
@@ -67,18 +87,23 @@ class NoDawn extends DawnStop {
   const NoDawn();
 }
 
-/// Every block of light frames ends at the dawn named [label].
-class StopAt extends DawnStop {
-  const StopAt(this.label);
-  final String label;
+/// The light frames end at the dawn that [runDawnOf] gives when the run starts:
+/// a question can be open until then, and another device can change the plan.
+class AtDawn extends DawnStop {
+  const AtDawn(this.site, {required this.named});
+  final SiteSettings site;
+
+  /// Whether the dialog named a dawn.
+  final bool named;
 }
 
 enum _When { now, dark, time }
 
-/// The full UI's questions at Run: the choices Simple Mode's Plan has. Start now, at dark or at a time; stop at dawn, on
-/// unless it is turned off; park the mount at the end, on when the plan already
-/// does or the profile's setting says so, and the person sees the box before
-/// Start. [body] is the plan that would run.
+/// The full UI's questions at Run: the choices Simple Mode's Plan has. Start
+/// now, at dark or at a time; stop at dawn, on unless it is turned off; park
+/// the mount at the end, on when the plan already does or the profile's setting
+/// says so, and the person sees the box before Start. [body] is the plan that
+/// would run.
 class RunStartDialog extends ConsumerStatefulWidget {
   const RunStartDialog({
     super.key,
@@ -120,6 +145,10 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
   late _When _when = _picked == null ? _When.now : _When.time;
   bool _stopAtDawn = true;
 
+  /// The night went on while this was open, and Start showed the new dawn stop
+  /// in place of starting.
+  bool _dawnChanged = false;
+
   /// What the person chose at the park box; null until a click.
   bool? _park;
 
@@ -149,6 +178,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     final today = DateTime(now.year, now.month, now.day, time.hour, time.minute);
     setState(() {
       _when = _When.time;
+      _dawnChanged = false;
       _picked = today.isAfter(now)
           ? today
           : DateTime(now.year, now.month, now.day + 1, time.hour, time.minute);
@@ -188,12 +218,22 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     // that dawn until sunset, and would skip every target of a run that starts
     // then, unless the plan itself waits for the dark.
     final lights = takesLights(widget.body);
-    final lightsFrom = at ?? (waitsForTheNight(widget.body) ? dark : null) ?? now;
-    final dawn = dawnStopFor(site, lightsFrom.toUtc());
-    final dawnAt = dawnStopAt(site, lightsFrom.toUtc())?.toLocal();
-    final stops = dawn == null ? null : withDawnStops(widget.body, dawn);
-    final own = dawnStopsIn(widget.body);
-    final stopAtDawn = dawn != null && _stopAtDawn;
+    final lightsFrom = lightsStart(widget.body, site, at: at, now: now);
+    final stop = dawnStopAt(site, lightsFrom);
+    final run = runDawnOf(widget.body, site, lightsFrom);
+    final noDark = nightDarkWords(l, darkOfNight(site, lightsFrom));
+    final stopAtDawn = run != null && _stopAtDawn;
+    String nameOf(PlanDawn dawn) => l.runStartDawnName(
+      // The dawn of the site's own setting needs no name.
+      stop?.lighter == null && dawn.label == stop?.label
+          ? 'other'
+          : twilightOfDawn(dawn.label)?.name ?? 'other',
+      switch (dawn.offset) {
+        0 => '',
+        < 0 => ' \u2212${-dawn.offset} min',
+        _ => ' +${dawn.offset} min',
+      },
+    );
     final parkInPlan = parksInABlock(widget.body);
     final ownPark = parkInPlan || parksAtEnd(widget.body);
     // The setting is about targets: it adds no park to darks or flats.
@@ -239,7 +279,10 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                 if (v == _When.time && _picked == null) {
                   _pick(dark);
                 } else if (v != null) {
-                  setState(() => _when = v);
+                  setState(() {
+                    _when = v;
+                    _dawnChanged = false;
+                  });
                 }
               },
               child: Column(
@@ -282,24 +325,44 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 value: stopAtDawn,
-                onChanged: dawn == null
+                onChanged: run == null
                     ? null
                     : (v) => setState(() => _stopAtDawn = v ?? false),
                 title: Text(
-                  // A dawn of the plan's own (civil, say) has another hour.
-                  dawnAt == null || own.any((label) => label != dawn)
-                      ? l.runStartStopAtDawn
-                      : l.runStartStopAtDawnAt(_hhmm(dawnAt)),
+                  switch (run?.one) {
+                    null => l.runStartStopAtDawn,
+                    final one => l.runStartStopAtDawnAt(
+                      nameOf(one.dawn),
+                      _hhmm(one.at.toLocal()),
+                    ),
+                  },
                 ),
                 subtitle: siteLoading
                     ? null
                     : !siteSet
                     ? note(l.runStartNoSite)
-                    : dawn == null
+                    : run == null && noDark == null
                     ? note(l.runStartNotDark)
-                    : stopAtDawn && !stops!.all
-                    ? note(l.runStartLooseLights)
-                    : null,
+                    : switch ([
+                        if (noDark != null) '$noDark.',
+                        if (run == null) ...[
+                          '${l.planNoDawnStop}.',
+                          if (dawnComesLater(site, lightsFrom))
+                            l.runStartLaterStart,
+                        ] else if (stopAtDawn) ...[
+                          if (run.moved.isNotEmpty)
+                            l.runStartDawnMoved(
+                              nameOf(run.to),
+                              _hhmm(run.at.toLocal()),
+                              '${run.moved.any((dawn) => dawn.offset != 0)}',
+                            ),
+                          if (!withDawnStops(widget.body, run.to).all)
+                            l.runStartLooseLights,
+                        ],
+                      ]) {
+                        [] => null,
+                        final said => note(said.join(' ')),
+                      },
               ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -328,6 +391,8 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
         ),
       ),
       actions: [
+        if (_dawnChanged)
+          Semantics(liveRegion: true, child: note(l.runStartDawnChanged)),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l.planCancel),
@@ -337,17 +402,32 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
           // would leave the dawn stop or the park out.
           onPressed: siteLoading && lights || parkLoading
               ? null
-              : () => Navigator.of(context).pop(
-                  RunStart(
-                    at: at,
-                    dawn: !lights || !siteSet
-                        ? const KeepDawn()
-                        : stopAtDawn
-                        ? StopAt(dawn)
-                        : const NoDawn(),
-                    park: parkInPlan ? null : park,
-                  ),
-                ),
+              : () {
+                  // That dawn came while this was open: say the new one first.
+                  final later = runDawnOf(
+                    widget.body,
+                    site,
+                    lightsStart(widget.body, site, at: at, now: ref.read(clockProvider)()),
+                  );
+                  if (lights &&
+                      _stopAtDawn &&
+                      (later?.to != run?.to ||
+                          !setEquals(later?.moved, run?.moved))) {
+                    setState(() => _dawnChanged = true);
+                    return;
+                  }
+                  Navigator.of(context).pop(
+                    RunStart(
+                      at: at,
+                      dawn: !lights || !siteSet
+                          ? const KeepDawn()
+                          : _stopAtDawn
+                          ? AtDawn(site, named: run != null)
+                          : const NoDawn(),
+                      park: parkInPlan ? null : park,
+                    ),
+                  );
+                },
           child: Text(at == null ? l.runStartGo : l.planStartAt(_hhmm(at))),
         ),
       ],

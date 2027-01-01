@@ -447,7 +447,8 @@ MonitorDeviation? monitorDeviation(List<double> values, {required bool higherIsW
 
 /// Tonight's timeline.
 class MonitorNight {
-  const MonitorNight({this.darkStart, this.darkEnd, this.blocks = const [], this.flipAt, this.parkAt, this.imagedSeconds = 0});
+  const MonitorNight({this.dark = NightDark.noSite, this.darkStart, this.darkEnd, this.blocks = const [], this.flipAt, this.parkAt, this.imagedSeconds = 0});
+  final NightDark dark;
   final DateTime? darkStart;
   final DateTime? darkEnd;
   final List<({String name, DateTime start, DateTime end, double? progress})> blocks;
@@ -708,7 +709,7 @@ double? monitorClippedShare(int? stars, int? clipped) {
 /// live one, frozen, with the age on the top line.
 class MonitorState extends Notifier<MonitorSnapshot> {
   Object? _darkKey;
-  (DateTime?, DateTime?)? _dark;
+  (NightDark, DateTime?, DateTime?)? _dark;
   Object? _curveKey;
   ({List<double> curve, double? max, DateTime? transit})? _curve;
 
@@ -1046,10 +1047,12 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final darkKey = (site, now.millisecondsSinceEpoch ~/ 60000);
     if (darkKey != _darkKey) {
       _darkKey = darkKey;
-      final span = darkSpan(site, now);
-      _dark = (span.start?.toLocal(), span.end?.toLocal());
+      final dark = darkOfNight(site, now);
+      // Else it is the dark of another night.
+      final span = dark == NightDark.never ? null : darkSpan(site, now);
+      _dark = (dark, span?.start?.toLocal(), span?.end?.toLocal());
     }
-    final (darkStart, darkEnd) = _dark!;
+    final (dark, darkStart, darkEnd) = _dark!;
 
     // Target.
     MonitorTarget? targetTile;
@@ -1223,6 +1226,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       }
     }
     final night = MonitorNight(
+      dark: dark,
       darkStart: darkStart,
       darkEnd: darkEnd,
       blocks: blocks,

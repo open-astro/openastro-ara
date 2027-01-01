@@ -42,6 +42,7 @@ import 'package:openastroara/state/software_state.dart' show RigAway, rigAwayPro
 import 'package:openastroara/state/stats/guiding_rms_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/imaging/histogram_strip.dart';
+import 'package:openastroara/util/sky_tonight.dart';
 import '../support/frame_events.dart';
 import '../support/settings_values.dart';
 
@@ -535,6 +536,33 @@ void main() {
     final target = snap.target!;
     expect(target.curve, hasLength(49));
     expect(target.curve, contains(target.maxAltitudeDeg));
+  });
+
+  test('on a night without full dark no line says that the plan waits for dark (#2501)', () async {
+    final rig = await _rig(
+      site: const TestSiteSettings(latitudeDeg: 53, longitudeDeg: 0.1),
+      plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: const [_m42],
+          start: SimpleStartHour(onRig: DateTime.utc(2027, 6, 21, 23).toLocal())),
+    );
+    rig.advance(DateTime.utc(2027, 6, 21, 20).difference(rig.now));
+    final snap = rig.read();
+    expect(snap.verdict.kind, MonitorVerdictKind.waitingForDark);
+    final (line, _) = monitorVerdictText(lookupAppLocalizations(const Locale('en')), snap, rig.now);
+    expect(line, startsWith('Starts at '));
+    expect(line, isNot(contains('dark')));
+  });
+
+  test('the dark of tomorrow is not shown as the dark of a night without (#2501)', () async {
+    const site = TestSiteSettings(latitudeDeg: 53, longitudeDeg: 0.1);
+    var night = DateTime.utc(2027, 7, 1, 1);
+    while (darkSpan(site, night).start == null) {
+      night = night.add(const Duration(days: 1));
+    }
+    final rig = await _rig(site: site);
+    rig.advance(night.difference(rig.now));
+    final shown = rig.read().night;
+    expect(shown.dark, NightDark.never);
+    expect(shown.darkStart, isNull);
   });
 
   group('the top line', () {

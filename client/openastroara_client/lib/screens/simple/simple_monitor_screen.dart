@@ -17,6 +17,8 @@ import '../../state/sequencer/sequence_list_state.dart'
     show sequenceRunStateProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../util/night_dark_words.dart';
+import '../../util/sky_tonight.dart' show NightDark;
 import '../../widgets/camera_turn_page.dart' show cameraTurnWords;
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart';
@@ -1163,7 +1165,9 @@ List<Widget> _messageActions(
       ),
     MonitorVerdictKind.waitingForDevice => (l10n.equipmentWaiting(v.device!.name), l10n.equipmentWaitingDetail),
     MonitorVerdictKind.waitingForDark => (
-        l10n.monitorWaitingForDark(simpleClockTime(v.at!)),
+        s.night.dark == NightDark.never
+            ? l10n.planStartsAt(simpleClockTime(v.at!))
+            : l10n.monitorWaitingForDark(simpleClockTime(v.at!)),
         l10n.monitorWaitingForDarkReason,
       ),
     MonitorVerdictKind.runHadErrors => (l10n.planSomeStepsFailed, v.text),
@@ -2331,6 +2335,11 @@ class _StarsTile extends StatelessWidget {
   }
 }
 
+/// Why Monitor shows no dark tonight.
+String monitorNoDarkWords(AppLocalizations l10n, MonitorNight n) =>
+    nightDarkWords(l10n, n.dark) ??
+    (n.dark == NightDark.noSite ? l10n.monitorNoDark : l10n.nightNoFullDark);
+
 class _NightTile extends StatelessWidget {
   const _NightTile({required this.s, required this.ctl});
 
@@ -2343,7 +2352,7 @@ class _NightTile extends StatelessWidget {
     final n = s.night;
     final start = n.darkStart, end = n.darkEnd;
     final line = start == null || end == null
-        ? l10n.monitorNoDark
+        ? monitorNoDarkWords(l10n, n)
         : l10n.monitorDarkSpan(simpleClockTime(start), simpleClockTime(end), simpleRunDuration(n.imagedSeconds));
     return _Tile(
       tileKey: 'night',

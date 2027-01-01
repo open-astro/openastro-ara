@@ -35,6 +35,7 @@ import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:dio/dio.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/rig_capabilities.dart';
+import 'package:openastroara/models/sequence/run_start_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart'
     show childrenOf, conditionsOf, triggersOf;
@@ -64,6 +65,7 @@ import 'package:openastroara/models/server.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
 import 'package:openastroara/theme/ara_colors.dart';
+import 'package:openastroara/util/sky_tonight.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/equipment_device_status.dart' show EquipmentConnectionState;
@@ -3025,6 +3027,185 @@ void main() {
     expect(find.text('2 × 5 s'), findsOneWidget);
     expect(find.text('0 × 5 s'), findsOneWidget);
     expect(find.text('Image Library'), findsNothing, reason: 'the menu already has Library');
+  });
+
+  group('a night without full dark (#2501)', () {
+    // 53 N on 21 June: the sun goes 13.6 degrees under at most.
+    const north = TestSiteSettings(latitudeDeg: 53, longitudeDeg: 0.1);
+    final night = DateTime.utc(2026, 6, 21, 23, 30);
+    String hhmm(DateTime t) =>
+        '${'${t.toLocal().hour}'.padLeft(2, '0')}:${'${t.toLocal().minute}'.padLeft(2, '0')}';
+    final nautical = nightEnd(
+      north.copyWith(twilightDefinition: TwilightDefinition.nautical),
+      night,
+    )!;
+    List<Object> at(DateTime now, [SiteSettings site = north]) => [
+      siteSettingsProvider.overrideWith(() => _SiteAt(site)),
+      clockProvider.overrideWithValue(() => now.toLocal()),
+    ];
+    Widget sheet() =>
+        SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {});
+
+    testWidgets('started at night, it stops at the dawn that the sheet names', (
+      tester,
+    ) async {
+      final seq = _Seq();
+      await _pump(tester, seq, sheet(), overrides: at(night));
+      expect(find.text('Starts now'), findsOneWidget);
+      expect(find.text('It does not get fully dark tonight'), findsOneWidget);
+      expect(
+        find.text('Stops at nautical dawn · ${hhmm(nautical)}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('simple-run-start')));
+      await tester.pumpAndSettle();
+      expect(seq.calls.last, 'start seq-1');
+      expect(dawnStopsIn(seq.bodies['seq-1']!), {(label: 'Nautical Dawn', offset: 0)});
+    });
+
+    testWidgets('by day the sheet says why there is no dawn stop', (
+      tester,
+    ) async {
+      final seq = _Seq();
+      await _pump(
+        tester,
+        seq,
+        sheet(),
+        overrides: at(DateTime.utc(2026, 6, 21, 15)),
+      );
+      expect(find.text('It does not get fully dark tonight'), findsOneWidget);
+      expect(find.text('No dawn stop'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('simple-run-start')));
+      await tester.pumpAndSettle();
+      expect(dawnStopsIn(seq.bodies['seq-1']!), isEmpty);
+    });
+
+    testWidgets('with no dawn to come the sheet says that there is no stop', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Seq(),
+        sheet(),
+        overrides: at(night, north.copyWith(latitudeDeg: 63)),
+      );
+      expect(find.text('No dawn stop'), findsOneWidget);
+      expect(find.textContaining('Stops at'), findsNothing);
+    });
+
+    testWidgets('where the sun only grazes full dark the sheet says why it names a lighter dawn', (
+      tester,
+    ) async {
+      // The sun goes 18.01 degrees under at most.
+      await _pump(tester, _Seq(), sheet(), overrides: at(night, north.copyWith(latitudeDeg: 48.552)));
+      expect(find.text('It does not get fully dark tonight'), findsOneWidget);
+      expect(find.textContaining('Stops at nautical dawn'), findsOneWidget);
+    });
+
+    testWidgets('in the polar night the sheet says that it stays dark', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Seq(),
+        sheet(),
+        overrides: at(
+          DateTime.utc(2026, 12, 21, 23),
+          north.copyWith(
+            latitudeDeg: 78,
+            twilightDefinition: TwilightDefinition.civil,
+          ),
+        ),
+      );
+      expect(find.text('It stays dark all day'), findsOneWidget);
+      expect(find.text('No dawn stop'), findsOneWidget);
+    });
+
+    testWidgets('on other nights, and with no site, the sheet says neither', (
+      tester,
+    ) async {
+      for (final o in [
+        at(DateTime.utc(2026, 12, 21, 15)),
+        at(night, const TestSiteSettings()),
+      ]) {
+        await _pump(tester, _Seq(), sheet(), overrides: o);
+        expect(find.textContaining('fully dark'), findsNothing);
+        expect(find.text('No dawn stop'), findsNothing);
+      }
+    });
+
+    testWidgets('an hour picked for the night gets the dawn stop of that hour', (
+      tester,
+    ) async {
+      final seq = _Seq();
+      final c = await _pump(
+        tester,
+        seq,
+        sheet(),
+        overrides: at(DateTime.utc(2026, 6, 21, 15)),
+      );
+      c.read(simpleRunProvider.notifier).pickStart(night.toLocal());
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Stops at nautical dawn · ${hhmm(nautical)}'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('simple-run-start')));
+      await tester.pumpAndSettle();
+      expect(dawnStopsIn(seq.bodies['seq-1']!), {(label: 'Nautical Dawn', offset: 0)});
+    });
+
+    testWidgets('the sheet follows the night while it is open', (tester) async {
+      var now = night;
+      final ticks = StreamController<int>();
+      addTearDown(ticks.close);
+      final seq = _Seq();
+      await _pump(tester, seq, sheet(), overrides: [
+        siteSettingsProvider.overrideWith(() => _SiteAt(north)),
+        clockProvider.overrideWithValue(() => now.toLocal()),
+        skyClockProvider.overrideWith((ref) => ticks.stream),
+      ]);
+      now = nautical.add(const Duration(minutes: 1));
+      ticks.add(1);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Stops at civil dawn'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('simple-run-start')));
+      await tester.pumpAndSettle();
+      expect(dawnStopsIn(seq.bodies['seq-1']!), {(label: 'Civil Dawn', offset: 0)});
+    });
+
+    testWidgets('Night done says that the lighter dawn ended the plan', (
+      tester,
+    ) async {
+      final (c, seq) = await run(tester, overrides: at(night));
+      c.read(simpleRunPlanProvider.notifier).load(const [
+        FilterPlanStep(filterName: 'L', exposureSeconds: 300, frameCount: 200),
+      ]);
+      await tester.pump();
+      await create(tester);
+      expect(await c.read(simpleRunProvider.notifier).startQueue(), isTrue);
+      SequenceRunStateInfo ended(DateTime end) => SequenceRunStateInfo(
+        sequenceId: 'seq-1',
+        state: SequenceRunState.completed,
+        framesCaptured: 20,
+        startedUtc: night,
+        completedUtc: end,
+      );
+      await imaging(
+        tester,
+        c,
+        seq,
+        ended(nautical.subtract(const Duration(minutes: 3))),
+      );
+      expect(find.textContaining('stopped at dawn'), findsOneWidget);
+      await imaging(
+        tester,
+        c,
+        seq,
+        ended(nautical.subtract(const Duration(minutes: 30))),
+      );
+      expect(find.textContaining('stopped at dawn'), findsNothing);
+    });
   });
 
   testWidgets('Night done: a plan that dawn ended says so (#1560)', (tester) async {

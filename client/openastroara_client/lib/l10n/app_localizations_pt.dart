@@ -2678,9 +2678,23 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String planStopsAtDawn(String time) {
-    return 'Stops at dawn · $time';
+  String planStopsAtDawn(String dawn, String time) {
+    String _temp0 = intl.Intl.selectLogic(dawn, {
+      'nautical': 'nautical dawn',
+      'civil': 'civil dawn',
+      'other': 'dawn',
+    });
+    return 'Stops at $_temp0 · $time';
   }
+
+  @override
+  String get planNoDawnStop => 'No dawn stop';
+
+  @override
+  String get nightNoFullDark => 'It does not get fully dark tonight';
+
+  @override
+  String get nightAlwaysDark => 'It stays dark all day';
 
   @override
   String get planSquareParks => 'Parks';
@@ -10253,6 +10267,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'No Target stays above 30° long enough for this rig tonight. Try again tomorrow, or search for a Target by name.';
 
   @override
+  String get bestNoFullDarkBody =>
+      'Ara lists Targets only for hours of full dark. You can still search for a Target by name.';
+
+  @override
   String get bestSearch => 'Search';
 
   @override
@@ -11838,8 +11856,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get runStartStopAtDawn => 'Stop at dawn';
 
   @override
-  String runStartStopAtDawnAt(String time) {
-    return 'Stop at dawn ($time)';
+  String runStartStopAtDawnAt(String dawn, String time) {
+    return 'Stop at $dawn ($time)';
   }
 
   @override
@@ -11849,6 +11867,34 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get runStartNotDark =>
       'It is not dark at that start, so there is no dawn to stop at yet.';
+
+  @override
+  String get runStartLaterStart =>
+      'It is not dark yet at that start. A start at night can stop at dawn.';
+
+  @override
+  String runStartDawnName(String dawn, String offset) {
+    String _temp0 = intl.Intl.selectLogic(dawn, {
+      'astronomical': 'astronomical dawn',
+      'nautical': 'nautical dawn',
+      'civil': 'civil dawn',
+      'other': 'dawn',
+    });
+    return '$_temp0$offset';
+  }
+
+  @override
+  String runStartDawnMoved(String dawn, String time, String dropped) {
+    String _temp0 = intl.Intl.selectLogic(dropped, {
+      'true': ', without its offset',
+      'other': '',
+    });
+    return 'A dawn stop that cannot come moves to $dawn ($time)$_temp0.';
+  }
+
+  @override
+  String get runStartDawnChanged =>
+      'The dawn stop changed just now. Check it, then start again.';
 
   @override
   String get runStartLooseLights =>
@@ -11883,6 +11929,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get runStartTakeTheirs => 'Take the rig\'s version';
+
+  @override
+  String get runStartDawnOver =>
+      'The dawn to stop at has passed, so the run didn\'t start. Press Run to start without a stop at dawn.';
 
   @override
   String get runStartClockFailed =>
@@ -18040,9 +18090,23 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String planStopsAtDawn(String time) {
-    return 'Para ao amanhecer · $time';
+  String planStopsAtDawn(String dawn, String time) {
+    String _temp0 = intl.Intl.selectLogic(dawn, {
+      'nautical': 'amanhecer náutico',
+      'civil': 'amanhecer civil',
+      'other': 'amanhecer',
+    });
+    return 'Para ao $_temp0 · $time';
   }
+
+  @override
+  String get planNoDawnStop => 'Sem parada ao amanhecer';
+
+  @override
+  String get nightNoFullDark => 'Esta noite não escurece por completo';
+
+  @override
+  String get nightAlwaysDark => 'Fica escuro o dia todo';
 
   @override
   String get planSquareParks => 'Estaciona';
@@ -25692,6 +25756,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Nenhum Alvo fica acima de 30° por tempo suficiente para esta configuração esta noite. Tente amanhã ou busque um Alvo pelo nome.';
 
   @override
+  String get bestNoFullDarkBody =>
+      'O Ara lista Alvos só para as horas de escuro total. Você ainda pode buscar um Alvo pelo nome.';
+
+  @override
   String get bestSearch => 'Buscar';
 
   @override
@@ -27310,8 +27378,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get runStartStopAtDawn => 'Parar ao amanhecer';
 
   @override
-  String runStartStopAtDawnAt(String time) {
-    return 'Parar ao amanhecer ($time)';
+  String runStartStopAtDawnAt(String dawn, String time) {
+    return 'Parar ao $dawn ($time)';
   }
 
   @override
@@ -27321,6 +27389,34 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get runStartNotDark =>
       'Nesse início não está escuro, então ainda não há amanhecer em que parar.';
+
+  @override
+  String get runStartLaterStart =>
+      'Nesse início ainda não está escuro. Um início à noite pode parar ao amanhecer.';
+
+  @override
+  String runStartDawnName(String dawn, String offset) {
+    String _temp0 = intl.Intl.selectLogic(dawn, {
+      'astronomical': 'amanhecer astronômico',
+      'nautical': 'amanhecer náutico',
+      'civil': 'amanhecer civil',
+      'other': 'amanhecer',
+    });
+    return '$_temp0$offset';
+  }
+
+  @override
+  String runStartDawnMoved(String dawn, String time, String dropped) {
+    String _temp0 = intl.Intl.selectLogic(dropped, {
+      'true': ', sem o deslocamento',
+      'other': '',
+    });
+    return 'Uma parada ao amanhecer que não pode acontecer passa para o $dawn ($time)$_temp0.';
+  }
+
+  @override
+  String get runStartDawnChanged =>
+      'A parada ao amanhecer mudou agora. Confira e inicie de novo.';
 
   @override
   String get runStartLooseLights =>
@@ -27355,6 +27451,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get runStartTakeTheirs => 'Usar a versão do setup';
+
+  @override
+  String get runStartDawnOver =>
+      'O amanhecer da parada já passou, então a execução não começou. Toque em Run para iniciar sem parada ao amanhecer.';
 
   @override
   String get runStartClockFailed =>

@@ -14,6 +14,7 @@ import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/queued_targets.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/trigger_catalog.dart';
+import 'package:openastroara/models/sequence/run_start_body.dart' show withDawnStops;
 import 'package:openastroara/screens/simple/simple_queue_screen.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/custom_targets_service.dart';
@@ -836,11 +837,13 @@ void main() {
 
     // More than 12 hours ahead: the run is on, so the rig does wait that long.
     final at = rig.now.add(const Duration(hours: 13)).toLocal();
-    rig.bodies['seq-1'] = RunStart(
-      at: at,
-      dawn: const StopAt('Nautical Dawn'),
-      park: false,
-    ).applyTo(rig.bodies['seq-1']!, now: rig.now.toLocal());
+    rig.bodies['seq-1'] = withDawnStops(
+      RunStart(
+        at: at,
+        park: false,
+      ).applyTo(rig.bodies['seq-1']!, now: rig.now.toLocal()),
+      (label: 'Nautical Dawn', offset: 0),
+    ).body;
     rig.runs['seq-1'] = SequenceRunState.running;
     rig.began['seq-1'] = rig.now;
     await tablet.read(sequenceRunStateProvider.notifier).refresh();

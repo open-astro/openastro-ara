@@ -44,7 +44,7 @@ void main() {
       block('M31', [light(), light()]),
       step(parkScopeType),
     ]);
-    final out = withDawnStops(plan, dawn);
+    final out = withDawnStops(plan, (label: dawn, offset: 0));
     expect(out.all, isTrue);
     expect(rules(out.body, 'M31'), ['x1', dawn]);
     expect(rules(out.body, 'Night'), isEmpty, reason: 'the park has to run after dawn');
@@ -53,7 +53,7 @@ void main() {
   test('every filter of a template stops at dawn and keeps its frame count', () {
     final body = (jsonDecode(File('../../OpenAstroAra.Server/templates/lrgb-dso.json').readAsStringSync())
         as Map<String, dynamic>)['body'] as Map<String, dynamic>;
-    final out = withDawnStops(body, dawn);
+    final out = withDawnStops(body, (label: dawn, offset: 0));
     expect(out.all, isTrue);
     expect(rules(out.body, 'L x30'), ['x30', dawn]);
     expect(withoutDawnStops(out.body), body, reason: 'unticked, the plan is as it was');
@@ -66,19 +66,19 @@ void main() {
         step(warmCameraType),
       ]),
     ]);
-    final out = withDawnStops(plan, dawn);
+    final out = withDawnStops(plan, (label: dawn, offset: 0));
     expect(rules(out.body, 'All'), isEmpty);
     expect(rules(out.body, 'M31'), ['x5', dawn]);
     expect(out.all, isTrue);
   });
 
   test('a light frame outside any block cannot stop, and darks need no stop', () {
-    expect(withDawnStops(block('Night', [light()]), dawn).all, isFalse);
+    expect(withDawnStops(block('Night', [light()]), (label: dawn, offset: 0)).all, isFalse);
     final darks = block('Night', [
       block('Darks', [step(takeExposureType, {'ImageType': 'DARK'})], until: [loop(20)]),
     ]);
     expect(takesLights(darks), isFalse);
-    expect(withDawnStops(darks, dawn).body, darks);
+    expect(withDawnStops(darks, (label: dawn, offset: 0)).body, darks);
   });
 
   test('the lights in a parallel block stop in their own blocks', () {
@@ -86,7 +86,7 @@ void main() {
       block('Both', [block('M31', [light()])])
         ..[r'$type'] = 'OpenAstroAra.Sequencer.Container.ParallelContainer, OpenAstroAra.Sequencer',
     ]);
-    final out = withDawnStops(plan, dawn).body;
+    final out = withDawnStops(plan, (label: dawn, offset: 0)).body;
     expect(rules(out, 'Both'), isEmpty);
     expect(rules(out, 'M31'), ['x1', dawn]);
   });
@@ -96,8 +96,8 @@ void main() {
       block('M31', [light()], until: [loop(9), dawnCondition('Civil Dawn')]),
       block('M42', [light()], until: [dawnCondition('Civil Dawn')]),
     ]);
-    expect(withDawnStops(plan, dawn).body, plan);
-    expect(dawnStopsIn(plan), {'Civil Dawn'});
+    expect(withDawnStops(plan, (label: dawn, offset: 0)).body, plan);
+    expect(dawnStopsIn(plan), {(label: 'Civil Dawn', offset: 0)});
     final off = withoutDawnStops(plan);
     expect(rules(off, 'M31'), ['x9']);
     expect(rules(off, 'M42'), ['Civil Dawn'], reason: 'without it the block would run once');

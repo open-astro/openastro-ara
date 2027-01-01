@@ -2678,9 +2678,23 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String planStopsAtDawn(String time) {
-    return 'Stops at dawn · $time';
+  String planStopsAtDawn(String dawn, String time) {
+    String _temp0 = intl.Intl.selectLogic(dawn, {
+      'nautical': 'nautical dawn',
+      'civil': 'civil dawn',
+      'other': 'dawn',
+    });
+    return 'Stops at $_temp0 · $time';
   }
+
+  @override
+  String get planNoDawnStop => 'No dawn stop';
+
+  @override
+  String get nightNoFullDark => 'It does not get fully dark tonight';
+
+  @override
+  String get nightAlwaysDark => 'It stays dark all day';
 
   @override
   String get planSquareParks => 'Parks';
@@ -10253,6 +10267,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No Target stays above 30° long enough for this rig tonight. Try again tomorrow, or search for a Target by name.';
 
   @override
+  String get bestNoFullDarkBody =>
+      'Ara lists Targets only for hours of full dark. You can still search for a Target by name.';
+
+  @override
   String get bestSearch => 'Search';
 
   @override
@@ -11838,8 +11856,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runStartStopAtDawn => 'Stop at dawn';
 
   @override
-  String runStartStopAtDawnAt(String time) {
-    return 'Stop at dawn ($time)';
+  String runStartStopAtDawnAt(String dawn, String time) {
+    return 'Stop at $dawn ($time)';
   }
 
   @override
@@ -11849,6 +11867,34 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get runStartNotDark =>
       'It is not dark at that start, so there is no dawn to stop at yet.';
+
+  @override
+  String get runStartLaterStart =>
+      'It is not dark yet at that start. A start at night can stop at dawn.';
+
+  @override
+  String runStartDawnName(String dawn, String offset) {
+    String _temp0 = intl.Intl.selectLogic(dawn, {
+      'astronomical': 'astronomical dawn',
+      'nautical': 'nautical dawn',
+      'civil': 'civil dawn',
+      'other': 'dawn',
+    });
+    return '$_temp0$offset';
+  }
+
+  @override
+  String runStartDawnMoved(String dawn, String time, String dropped) {
+    String _temp0 = intl.Intl.selectLogic(dropped, {
+      'true': ', without its offset',
+      'other': '',
+    });
+    return 'A dawn stop that cannot come moves to $dawn ($time)$_temp0.';
+  }
+
+  @override
+  String get runStartDawnChanged =>
+      'The dawn stop changed just now. Check it, then start again.';
 
   @override
   String get runStartLooseLights =>
@@ -11883,6 +11929,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get runStartTakeTheirs => 'Take the rig\'s version';
+
+  @override
+  String get runStartDawnOver =>
+      'The dawn to stop at has passed, so the run didn\'t start. Press Run to start without a stop at dawn.';
 
   @override
   String get runStartClockFailed =>
