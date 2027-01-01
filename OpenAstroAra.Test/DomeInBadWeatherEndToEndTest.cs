@@ -102,8 +102,8 @@ namespace OpenAstroAra.Test {
             gear.Dispose();
         }
 
-        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false, bool nested = false) {
-            var factory = nested ? FactoryThatSlews() : HeadlessSequencerFactory.WithDefaults();
+        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false, (DeepSkyObjectContainer Plan, int WaitsAt)? nested = null) {
+            var factory = nested is not null ? FactoryThatSlews() : HeadlessSequencerFactory.WithDefaults();
             factory.Items.Add(new FrameInHand());
             factory.Items.Add(new Light());
             var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
@@ -113,7 +113,7 @@ namespace OpenAstroAra.Test {
             target.Items.Add(withFrame ? new FrameInHand() : new WaitForTimeSpan { Time = 2 });
             target.Items.Add(withLight ? new Light() : new Annotation { Name = "after the pause" });
             var root = new SequentialContainer { Name = "Night" };
-            root.Items.Add(nested ? InsideAnotherBlock(target) : target);
+            root.Items.Add(nested?.Plan ?? target);
             using var body = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
             var plan = body.RootElement.Clone();
             var store = new Mock<ISequenceService>();
@@ -141,7 +141,7 @@ namespace OpenAstroAra.Test {
             };
             rig.Restart(sequencer: () => sequencer, dome: withDome ? () => gear.Dome : () => null, telescope: gear.Mount.Service, faults: () => faults);
             await sequencer.StartAsync(id, StartReq, null, CancellationToken.None);
-            await UntilAsync(s => s?.State == SequenceRunState.Running && s.CurrentInstructionIndex == (nested ? 1 : 0), "the first step");
+            await UntilAsync(s => s?.State == SequenceRunState.Running && s.CurrentInstructionIndex == (nested?.WaitsAt ?? 0), "the first step");
         }
 
         private async Task UntilAsync(Func<SequenceRunStateDto?, bool> reached, string what) {

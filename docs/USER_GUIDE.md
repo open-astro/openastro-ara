@@ -294,8 +294,9 @@ The **Sequence** tab is where the night gets defined.
   RA 0h with Dec 0° counts as no target.
   **Center After Drift**, a re-center before guiding starts again, a meridian flip and Resume all keep the
   mount where the last slew or centering step sent it. After a slew to an altitude and azimuth, a park or
-  Find Home there is no such place, so nothing centers again. The altitude and horizon conditions of the block
-  look at the target of the block. New coordinates on a **Center and Rotate** do not change whether you
+  Find Home, or after a block inside this one that has its own target, there is no such place. Then only Resume,
+  the return after bad weather and the search for a lost guide star center again: on the target of the block
+  that the plan is in. The altitude and horizon conditions of the block look at the target of the block. New coordinates on a **Center and Rotate** do not change whether you
   are asked to turn the camera: an angle of 0° counts when you typed it.
 - **Import from NINA** — existing NINA JSON sequences import with high fidelity (the common
   instruction set executes natively; anything unknown is shown and skipped safely). **Loop While Safe**

@@ -159,6 +159,53 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Failures.Single(), Does.Contain("New block"));
         }
 
+        private sealed class Mark(List<string> ran) : SequenceItem {
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+                ran.Add("ran");
+                return Task.CompletedTask;
+            }
+            public override object Clone() => new Mark(ran);
+        }
+
+        // Each set between the step and the block has to end too, or it starts its next step: a race, so many tries.
+        [Test]
+        public async Task A_block_without_a_target_starts_no_later_step_of_the_sets_around_the_go_to(
+                [Values(InstructionErrorBehavior.ContinueOnError, InstructionErrorBehavior.SkipInstructionSetOnError)] InstructionErrorBehavior onError,
+                [Values] bool deeper) {
+            var ran = new List<string>();
+            for (var i = 0; i < 50; i++) {
+                var goTo = GoTo("slew", null, inherited: true);
+                goTo.ErrorBehavior = onError;
+                SequentialContainer around = new() { Name = "Set" };
+                around.Add(goTo);
+                around.Add(new Mark(ran));
+                for (var outer = deeper ? 2 : 0; outer > 0; outer--) {
+                    var inner = around;
+                    around = new() { Name = "Set" };
+                    around.Add(inner);
+                    around.Add(new Mark(ran));
+                }
+                var block = Block("New block", null);
+                block.Add(around);
+                block.Add(new Mark(ran));
+                var plan = new SequenceRootContainer { Name = "Night" };
+                plan.Add(block);
+                await plan.Run(NoProgress, CancellationToken.None);
+            }
+
+            Assert.That(ran, Is.Empty);
+        }
+
+        // A move to no target: the plan goes back to the target of the block, as when it has no go-to.
+        [Test]
+        public void After_a_move_to_no_target_a_resume_goes_to_the_target_of_the_block() {
+            var panel = ToThePanel();
+            var block = Block("M31", At(M31Ra, M31Dec), GoTo("slew", null, inherited: true), panel);
+            block.Items[0].Status = panel.Status = SequenceEntityStatus.FINISHED;
+
+            Assert.That(ItemUtility.BlockTargetCoordinates(block)?.RA, Is.EqualTo(M31Ra).Within(1e-3));
+        }
+
         // The app writes a copy of the target into the step ("Go to M31 instead"), and the plan has an $id on each object.
         // NINA writes Items before Target.
         [Test]

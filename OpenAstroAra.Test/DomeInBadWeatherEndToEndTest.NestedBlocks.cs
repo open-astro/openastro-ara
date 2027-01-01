@@ -20,7 +20,9 @@ using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
+using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -30,7 +32,7 @@ using AscomShutter = ASCOM.Common.DeviceInterfaces.ShutterState;
 
 namespace OpenAstroAra.Test {
 
-    // #2501 — a Deep Sky Object block inside another one: the mount is on the target of the inner block.
+    // #2501 — a Deep Sky Object block inside another one: the mount goes back to the target of the block that runs.
     public partial class DomeInBadWeatherEndToEndTest {
 
         private static ITelescopeMediator MountThatSlews() {
@@ -42,32 +44,49 @@ namespace OpenAstroAra.Test {
 
         private static HeadlessSequencerFactory FactoryThatSlews() => HeadlessSequencerFactory.WithDefaults(telescopeMediator: MountThatSlews());
 
-        /// <summary><paramref name="target"/> with a slew to it first, in a block with a target elsewhere.</summary>
-        private static DeepSkyObjectContainer InsideAnotherBlock(DeepSkyObjectContainer target) {
-            target.Items.Insert(0, new SlewScopeToRaDec(MountThatSlews(), Mock.Of<IGuiderRole>()) { Inherited = true });
-            var outer = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Mosaic" };
-            outer.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByDegree(83.8), Angle.ByDegree(-5.4), Epoch.J2000));
-            outer.Items.Add(target);
-            return outer;
+        /// <summary>Where the plan waits, with the 2 s step it is stopped in. The outer block is at RA 83.8°, the inner one at 10.7°.</summary>
+        public enum Waits { InTheInnerBlock, InAnInnerBlockWithoutATarget, AfterTheInnerBlock, BeforeTheInnerBlock }
+
+        private static DeepSkyObjectContainer Block(double? ra, params ISequenceItem[] steps) {
+            var block = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Block" };
+            if (ra is { } degrees) {
+                block.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByDegree(degrees), Angle.ByDegree(41.3), Epoch.J2000));
+            }
+            foreach (var step in steps) {
+                block.Items.Add(step);
+            }
+            return block;
         }
 
-        private static void IsTheInnerTarget(Coordinates? place) => Assert.That(place?.RADegrees, Is.EqualTo(10.7).Within(1e-6));
+        private static (DeepSkyObjectContainer Plan, int WaitsAt) Nested(Waits at) {
+            static SlewScopeToRaDec GoTo() => new(MountThatSlews(), Mock.Of<IGuiderRole>()) { Inherited = true };
+            static WaitForTimeSpan Wait() => new() { Time = 2 };
+            return at switch {
+                Waits.InTheInnerBlock => (Block(83.8, Block(10.7, GoTo(), Wait(), new Light())), 1),
+                Waits.InAnInnerBlockWithoutATarget => (Block(83.8, GoTo(), Block(null, Wait(), GoTo()), new Light()), 1),
+                Waits.AfterTheInnerBlock => (Block(83.8, GoTo(), Block(10.7, GoTo(), new Light()), Wait(), new Light()), 3),
+                _ => (Block(83.8, Wait(), new Light(), Block(10.7, GoTo(), new Light())), 0),
+            };
+        }
+
+        private static void IsTheTargetOfTheBlockItWaitsIn(Coordinates? place, Waits at) =>
+            Assert.That(place?.RADegrees, Is.EqualTo(at == Waits.InTheInnerBlock ? 10.7 : 83.8).Within(1e-6));
 
         [Test]
-        public async Task A_Resume_in_a_block_inside_another_one_centers_on_the_inner_target() {
-            await StartAsync(withDome: false, aimed: true, nested: true);
+        public async Task A_Resume_with_a_block_inside_another_one_centers_on_the_target_of_the_block_it_is_in([Values] Waits at) {
+            await StartAsync(withDome: false, nested: Nested(at));
             await sequencer.PauseAsync(id, null, CancellationToken.None);
             await PausedAsync();
 
             await ResumeAsync();
             await CompletedAsync();
 
-            IsTheInnerTarget(centredOn);
+            IsTheTargetOfTheBlockItWaitsIn(centredOn, at);
         }
 
         [Test]
-        public async Task After_bad_weather_a_block_inside_another_one_goes_back_to_the_inner_target() {
-            await StartAsync(withDome: false, aimed: true, nested: true);
+        public async Task After_bad_weather_a_plan_with_a_block_inside_another_one_goes_back_to_the_target_of_the_block_it_is_in([Values] Waits at) {
+            await StartAsync(withDome: false, nested: Nested(at));
             Coordinates? centredByTheWeather = null;
             var solver = new Mock<ICenteringService>();
             solver.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
@@ -83,12 +102,12 @@ namespace OpenAstroAra.Test {
             await CompletedAsync();
 
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "out of the park");
-            IsTheInnerTarget(centredByTheWeather);
+            IsTheTargetOfTheBlockItWaitsIn(centredByTheWeather, at);
         }
 
         [Test]
-        public async Task The_persons_Resume_after_bad_weather_takes_a_block_inside_another_one_back_to_the_inner_target() {
-            await StartAsync(aimed: true, nested: true);
+        public async Task The_persons_Resume_after_bad_weather_goes_back_to_the_target_of_the_block_the_plan_is_in([Values] Waits at) {
+            await StartAsync(nested: Nested(at));
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
             await gear.ByHandAsync(AscomShutter.Open, DomeShutter.Open);
@@ -97,18 +116,18 @@ namespace OpenAstroAra.Test {
             await CompletedAsync();
 
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "out of the park");
-            IsTheInnerTarget(centredOn);
+            IsTheTargetOfTheBlockItWaitsIn(centredOn, at);
         }
 
         [Test]
-        public async Task A_lost_guide_star_in_a_block_inside_another_one_is_looked_for_on_the_inner_target() {
-            await using var star = await GuidedPlanAsync(autoResume: true, nested: true);
+        public async Task A_lost_guide_star_is_looked_for_on_the_target_of_the_block_the_plan_is_in([Values] Waits at) {
+            await using var star = await GuidedPlanAsync(autoResume: true, nested: Nested(at));
             await star.LosesItsStarAsync();
             await PausedAsync();
 
             await DomeRigForSafety.UntilAsync(() => star.Tries > 0, "the go-to of the recovery");
 
-            IsTheInnerTarget(star.WentTo);
+            IsTheTargetOfTheBlockItWaitsIn(star.WentTo, at);
         }
     }
 }

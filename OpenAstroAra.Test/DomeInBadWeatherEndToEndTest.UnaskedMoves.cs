@@ -16,6 +16,7 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
@@ -178,7 +179,7 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private async Task<LostStar> GuidedPlanAsync(bool autoResume, bool weatherStopsTheGuider = true, bool nested = false) {
+        private async Task<LostStar> GuidedPlanAsync(bool autoResume, bool weatherStopsTheGuider = true, (DeepSkyObjectContainer Plan, int WaitsAt)? nested = null) {
             rig.AutoResume = autoResume;
             var star = new LostStar(() => sequencer, () => rig.Safety);
             await star.GuidesAsync();

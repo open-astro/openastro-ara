@@ -1205,7 +1205,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     }
 
     /// <summary>Prefer the RUNNING target container (the one a pause interrupted), and of two inside each other
-    /// the inner one (#2501: the mount is on its target, unless it names none), over the plan's first, so a
+    /// the inner one (#2501: the mount is on its target, unless it has none), over the plan's first, so a
     /// multi-target plan re-centers the right target. Reads the live plan
     /// tree via <see cref="ISequenceContainer.GetItemsSnapshot"/> — sibling parallel branches
     /// only observe a pause at their next gate check, so parts of the tree can still be
@@ -1221,7 +1221,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 if (item is not ISequenceContainer child) continue;
                 if (child is IDeepSkyObjectContainer dso) {
                     first ??= dso;
-                    if (dso.Status == SequenceEntityStatus.RUNNING && (running is null || NamesTarget(dso))) {
+                    if (dso.Status == SequenceEntityStatus.RUNNING && (running is null || OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(dso) is not null)) {
                         running = dso;
                     }
                 }
@@ -1231,10 +1231,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
         }
     }
-
-    private static bool NamesTarget(IDeepSkyObjectContainer block) =>
-        OpenAstroAra.Sequencer.Utility.ItemUtility.RetrieveContextCoordinates(block) is not null
-            || OpenAstroAra.Sequencer.Utility.ItemUtility.CarriesTarget(block);
 
     /// <summary>What the user is told when a step of a run fails: the target it failed in and the
     /// failure's own words, e.g. "A step failed in M51: Mount position unverified: ... press Home ...".

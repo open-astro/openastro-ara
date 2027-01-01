@@ -89,12 +89,13 @@ namespace OpenAstroAra.Sequencer.Utility {
             return false;
         }
 
-        /// <summary>The target of one plain block, running or still to run: the go-to that ran last in it, else the first one to
-        /// come, else its horizon condition's. Null for a block without one, and for a block that moved the mount away
-        /// from its target since (<see cref="SlewScopeToAltAz"/> for flats, a park).</summary>
+        /// <summary>The target to go back to for a block, running or still to run: the go-to that ran last in it, else the first one to
+        /// come, else its horizon condition's. Null for a block without one, and for a plain block that moved the mount away
+        /// from its target since (<see cref="SlewScopeToAltAz"/> for flats, a park). A deep-sky container then gives its own target
+        /// (#2501): after bad weather the mount is parked, and no place would leave it there for the lights that follow.</summary>
         public static Coordinates? BlockTargetCoordinates(ISequenceContainer block) =>
             LastMove(block, null) is { } move
-                ? (move.Target is null ? null : OwnTarget(block, move.Target))
+                ? (move.Target is null ? DeepSkyTarget(block) : OwnTarget(block, move.Target))
                 : OwnTarget(block, NextGoTo(block));
 
         /// <summary>The block has a go-to or a filled-in horizon condition of its own.</summary>
@@ -187,12 +188,13 @@ namespace OpenAstroAra.Sequencer.Utility {
             };
         }
 
-        /// <summary>The first go-to of the container that has not run yet, also inside the containers in it.</summary>
+        /// <summary>The first go-to of the container that has not run yet, also inside the containers in it, but not in a deep-sky
+        /// one: that go-to is for its own target.</summary>
         private static ISequenceItem? NextGoToStep(ISequenceContainer container) {
             foreach (var item in container.GetItemsSnapshot()) {
                 var step = item switch {
                     { Status: SequenceEntityStatus.CREATED } and not ISequenceContainer when GoToTarget(item) is not null => item,
-                    ISequenceContainer { Status: SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING } inner => NextGoToStep(inner),
+                    ISequenceContainer { Status: SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING } inner and not IDeepSkyObjectContainer => NextGoToStep(inner),
                     _ => null,
                 };
                 if (step is not null) {
