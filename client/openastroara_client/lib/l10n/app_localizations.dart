@@ -20654,6 +20654,12 @@ abstract class AppLocalizations {
   /// Checklist Guiding step: what it set on its own, and what it found
   ///
   /// In en, this message translates to:
+  /// **'dither in RA and Dec'**
+  String get stepDitherBothAxes;
+
+  /// Checklist Guiding step: what it set on its own, and what it found
+  ///
+  /// In en, this message translates to:
   /// **'Put back the guider settings from before.'**
   String get stepUndone;
 

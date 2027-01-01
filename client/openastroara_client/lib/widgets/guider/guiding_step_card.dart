@@ -590,6 +590,7 @@ String guidingStepSummary(AppLocalizations l10n, GuidingTuneApplied a) {
       l10n.stepBacklash('${a.backlashPulseMs}'),
     if (a.backlashEnabled == false) l10n.stepBacklashOff,
     if (a.ditherRaOnly) l10n.stepDitherRaOnly,
+    if (a.ditherBothAxes) l10n.stepDitherBothAxes,
     if (a.guidedRmsArcsec case final rms?)
       l10n.stepGuidedRms(l10n.decimal(rms, 1)),
     if (a.settleArcsec case final s?) l10n.stepSettle(l10n.decimal(s, 1)),

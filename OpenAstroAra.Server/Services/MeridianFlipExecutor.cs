@@ -190,6 +190,12 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     /// changes nothing while it does.</summary>
     public bool InProgress => Volatile.Read(ref _flipping) > 0;
 
+    private int _flipsStarted;
+
+    /// <summary>#2518 — the flips that were about to turn the mount since the daemon started. The Guiding step's Undo then does not
+    /// put back a one-way Dec mode from before one.</summary>
+    public int FlipsStarted => Volatile.Read(ref _flipsStarted);
+
     public async Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, bool recalibrateGuider,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         Interlocked.Increment(ref _flipping);
@@ -763,6 +769,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A profile-store or guider fault here must not fail the flip. It is logged, and the person is told when the guider did not take the mode.")]
     private async Task LookAtOneWayDecMode() {
+        Interlocked.Increment(ref _flipsStarted);
         try {
             if (profileStore is null) {
                 return;

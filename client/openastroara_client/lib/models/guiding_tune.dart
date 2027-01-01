@@ -159,6 +159,9 @@ class GuidingTuneApplied {
   final int? backlashPulseMs;
   final String? decAlgorithm;
   final bool ditherRaOnly;
+
+  /// Ara took its RA-only dither back.
+  final bool ditherBothAxes;
   final bool canUndo;
 
   /// Undo put the earlier values back.
@@ -181,6 +184,7 @@ class GuidingTuneApplied {
     this.backlashPulseMs,
     this.decAlgorithm,
     this.ditherRaOnly = false,
+    this.ditherBothAxes = false,
     this.canUndo = false,
     this.undone = false,
     this.guidedRmsArcsec,
@@ -207,6 +211,7 @@ class GuidingTuneApplied {
             ? json['dec_algorithm'] as String
             : null,
         ditherRaOnly: json['dither_ra_only'] == true,
+        ditherBothAxes: json['dither_both_axes'] == true,
         canUndo: json['can_undo'] == true,
         undone: json['undone'] == true,
         guidedRmsArcsec: _num(json, 'guided_rms_arcsec'),

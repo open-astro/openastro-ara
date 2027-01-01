@@ -690,7 +690,9 @@ public partial class Program {
             logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
             guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync,
             throwIfDarkBuild: () => sp.GetRequiredService<GuideDarksService>().ThrowIfBuilding("The Guiding step can't start"),
-            activeProfileId: () => sp.GetRequiredService<GuiderService>().ActiveProfileId));
+            activeProfileId: () => sp.GetRequiredService<GuiderService>().ActiveProfileId,
+            flipsStarted: () => (sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
+                as OpenAstroAra.Server.Services.MeridianFlipExecutor)?.FlipsStarted ?? 0));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control

@@ -3420,6 +3420,7 @@
   "stepBacklash": "folga {ms} ms",
   "stepBacklashOff": "compensação de folga desligada",
   "stepDitherRaOnly": "dither só em RA",
+  "stepDitherBothAxes": "dither em RA e Dec",
   "stepUndone": "Os ajustes do guia de antes foram restaurados.",
   "stepUndo": "Desfazer",
   "sequencerRowRunning": "em andamento",

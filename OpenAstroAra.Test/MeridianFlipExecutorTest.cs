@@ -2182,6 +2182,7 @@ namespace OpenAstroAra.Test {
                 guider.SetupStatus(() => new GuiderStatus(false, false));
             }
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            Assert.That(sut.FlipsStarted, Is.EqualTo(1), "the Guiding step's Undo asks for it");
             return (kept, published.SingleOrDefault(n => n.Title is MeridianFlipExecutor.DecModeBackToAutoTitle or MeridianFlipExecutor.DecModeAutoNotTakenTitle or MeridianFlipExecutor.DecModeOneWayTitle));
         }
 

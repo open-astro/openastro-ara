@@ -443,6 +443,8 @@ framing/focus loop when you need to point or focus by eye.
   guide camera, scope or mount.
 - **Dec one way only.** When the backlash is too large to compensate, **Get guiding ready** sets the Dec guide mode to North or
   South and dithers in RA only. It takes both back when a later run finds a backlash that it can work with, and **Undo** covers that too.
+  After a meridian flip, Undo does not bring North or South back. While a North or South that you picked stays, dither stays in RA
+  only.
   After a meridian flip the same drift can need the other direction, so Ara sets a mode it chose back to **Auto** before the mount
   turns, and tells you. A mode you applied from the Guiding Assistant counts as Ara's too, because it comes from a measurement. A mode you picked
   in the settings stays, and Ara warns you at each flip. With another mount, also in a copy of a profile, Ara sets the Dec guide

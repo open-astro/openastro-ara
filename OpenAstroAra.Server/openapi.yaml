@@ -14966,6 +14966,9 @@ components:
             - integer
             - string
           format: int32
+        dither_both_axes:
+          type: boolean
+          default: false
     GuidingTuneCheckDto:
       required:
         - id

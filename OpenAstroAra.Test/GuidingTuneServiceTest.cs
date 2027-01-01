@@ -10,6 +10,8 @@
 */
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Astrometry;
@@ -498,6 +500,107 @@ namespace OpenAstroAra.Test {
 
                 Assert.That(Guided(store), Is.EqualTo(("south", setBy, (bool?)true, setBy)));
             }
+        }
+
+        // A person picked North and the assistant only added the dither, or a person changed Ara's North to South.
+        [TestCase("north")]
+        [TestCase("south")]
+        public async Task Aras_RA_only_dither_stays_while_a_persons_one_way_Dec_mode_stays(string mode) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, mode, SettingSetBy.Person, true, SettingSetBy.Ara);
+                rig.Recommendations = Advice(870, null);
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo((mode, "person", (bool?)true, "ara")));
+            }
+        }
+
+        [Test]
+        public async Task A_dither_that_alone_goes_back_to_both_axes_is_in_the_summary() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "auto", SettingSetBy.Ara, true, SettingSetBy.Ara); // after a flip
+                rig.Recommendations = Advice(null, null);
+
+                var applied = (await RunAsync(svc).ConfigureAwait(false)).Applied!;
+
+                Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "ara")));
+                Assert.That((applied.DitherBothAxes, applied.DitherRaOnly, applied.CanUndo), Is.EqualTo((true, false, true)));
+            }
+        }
+
+        /// <summary>The step took Ara's North back, then the mount flipped: North is for the side it left.</summary>
+        [TestCase(null, false)]
+        [TestCase(870.0, true)] // the backlash values can still go back
+        public async Task Undo_after_a_flip_leaves_the_Dec_mode_and_the_dither_that_went_with_it(double? backlashMs, bool canUndo) {
+            var (_, rig, store) = Make();
+            var flips = 0;
+            using var svc = new GuidingTuneService(rig, store, () => Now, flipsStarted: () => flips) { PollInterval = TimeSpan.FromMilliseconds(1) };
+            Guide(store, "north", SettingSetBy.Ara, true, SettingSetBy.Ara);
+            rig.Recommendations = Advice(backlashMs, null);
+            Assert.That((await RunAsync(svc).ConfigureAwait(false)).Applied!.CanUndo, Is.True, "precondition");
+
+            flips++;
+
+            Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).Applied!.CanUndo, Is.EqualTo(canUndo));
+            if (canUndo) {
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+                Assert.That(store.GetGuiderAdvancedSettings().BacklashEnabled, Is.False, "the rest is put back");
+            } else {
+                Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException);
+            }
+            Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "ara")));
+        }
+
+        /// <summary>The step set North and RA-only dither, and the mode is another one by the time of the Undo.</summary>
+        [TestCase("auto", SettingSetBy.Ara, false, null)] // a flip: both axes suit Auto
+        [TestCase("south", SettingSetBy.Person, true, SettingSetBy.Ara)] // RA only stays with a one-way mode
+        public async Task Undo_puts_the_dither_back_only_when_it_suits_the_Dec_mode_that_stays(string mode, string setBy, bool raOnly, string? raOnlySetBy) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "auto", SettingSetBy.Person, null, null);
+                rig.Recommendations = Advice(null, "North");
+                await RunAsync(svc).ConfigureAwait(false);
+                store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = setBy });
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo((mode, setBy, (bool?)raOnly, raOnlySetBy)));
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_disconnects_before_the_push_does_not_fail_the_step() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Ara, null, null);
+                rig.Recommendations = Advice(null, null);
+                rig.GuiderTakesPush = Task.FromException(new InvalidOperationException("The guider is not connected."));
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That((dto.State, dto.Error, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((GuidingTuneService.Done, (string?)null, "auto")));
+            }
+        }
+
+        [Test]
+        public async Task A_push_that_fails_after_the_step_went_on_is_logged() {
+            var (_, rig, store) = Make();
+            var log = new Mock<ILogger<GuidingTuneService>>();
+            log.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+            using var svc = new GuidingTuneService(rig, store, () => Now, log.Object) { PollInterval = TimeSpan.FromMilliseconds(1), PushWait = TimeSpan.FromMilliseconds(20) };
+            Guide(store, "north", SettingSetBy.Ara, null, null);
+            rig.Recommendations = Advice(null, null);
+            var push = new TaskCompletionSource();
+            rig.GuiderTakesPush = push.Task;
+            await RunAsync(svc).ConfigureAwait(false);
+
+            push.SetException(new InvalidOperationException("gone later"));
+
+            Assert.That(() => log.Invocations.Any(i => i.Arguments.OfType<AggregateException>().Any(e => e.InnerException!.Message == "gone later")),
+                Is.True.After(5000, 10));
         }
 
         /// <summary>An older Ara set them and kept no record: the next measurement that says the same makes them Ara's, so a flip
