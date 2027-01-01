@@ -22,7 +22,8 @@ DateTime lightsStart(
 }) =>
     (at != null && at.isAfter(now)
             ? at
-            : (waitsForTheNight(root) ? darkStart(site, now) : null) ?? now)
+            : (waitsForTheNight(root) ? darkStartOrLighter(site, now) : null) ??
+                  now)
         .toUtc();
 
 /// The dawn stop of [root] when it starts at [startUtc]; null for none.
@@ -51,6 +52,7 @@ RunDawn? runDawnOf(
     for (final MapEntry(key: d, value: at) in times.entries)
       if (d == usual || canStopAt(at, startUtc)) d,
   ]..sort((a, b) => times[a]!.compareTo(times[b]!));
+  // With its offset: only the two together are known to come still.
   final to = usual ?? coming.lastOrNull;
   if (to == null) return null;
   final moved = {

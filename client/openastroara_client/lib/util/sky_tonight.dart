@@ -75,6 +75,22 @@ DateTime? darkStart(SiteSettings? site, DateTime nowUtc) {
   return _nextTransition(now, darkness.isDark);
 }
 
+/// The twilights lighter than [own], the darkest first.
+List<TwilightDefinition> _lighterThan(TwilightDefinition? own) => [
+  if (own == TwilightDefinition.astronomical) TwilightDefinition.nautical,
+  if (own != TwilightDefinition.civil) TwilightDefinition.civil,
+];
+
+/// [darkStart]; on a night without full dark, that of the next lighter twilight
+/// that does come.
+DateTime? darkStartOrLighter(SiteSettings? site, DateTime nowUtc) {
+  for (final twilight in _lighterThan(site?.twilightDefinition)) {
+    if (darkOfNight(site, nowUtc) != NightDark.never) break;
+    site = site?.copyWith(twilightDefinition: twilight);
+  }
+  return darkStart(site, nowUtc);
+}
+
 /// Whether a start later today can be scheduled: not while the sun is below
 /// the horizon and rising (the night's end, until sunrise), when the daemon's
 /// clock rolls over at sunrise and reads an evening time as yesterday's.
@@ -179,10 +195,7 @@ DawnStopTime? dawnStopAt(SiteSettings? site, DateTime startUtc) {
         ? (label: _dawnLabels[own]!, at: at, lighter: null)
         : null;
   }
-  for (final twilight in [
-    if (own == TwilightDefinition.astronomical) TwilightDefinition.nautical,
-    if (own != TwilightDefinition.civil) TwilightDefinition.civil,
-  ]) {
+  for (final twilight in _lighterThan(own)) {
     final at = dawnOfNight(site, twilight, startUtc);
     if (canStopAt(at, startUtc)) {
       return (label: _dawnLabels[twilight]!, at: at!, lighter: twilight);

@@ -361,7 +361,8 @@ The **Sequence** tab is where the night gets defined.
   target (the templates that come with Ara have none), or that has no go-to while the position of the
   mount is not verified. With no park the mount keeps tracking after the run: stop or park it yourself
   before it can reach the pier. Your choices are saved as steps of the sequence, so you see them in
-  the tree. A run that starts by day has no dawn to stop at yet.
+  the tree. A run that starts by day has no dawn to stop at yet,
+  unless the sequence itself waits for the night.
 - **On a night without full dark** (summer far from the equator) the sun does not go below your
   twilight setting. Plan, **Run**, Monitor and the target lists then say that it does not get fully
   dark tonight. A plan that you start at night stops at the next lighter dawn that comes: nautical

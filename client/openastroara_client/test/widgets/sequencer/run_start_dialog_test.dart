@@ -807,15 +807,75 @@ void main() {
       expect(dawnStopsIn(rig.stored), {(label: 'Civil Dawn', offset: 0)});
     });
 
-    testWidgets('by day a plan that waits for the dark itself gets the dawn after it', (tester) async {
-      final plan = _plan();
-      const waits = <String, dynamic>{
+    group('a plan that waits for the night itself,', () {
+      const sunWait = <String, dynamic>{
         r'$type': 'OpenAstroAra.Sequencer.SequenceItem.Utility.WaitForSunAltitude, OpenAstroAra.Sequencer',
       };
-      await pressRun(tester, now: _day, plan: withChildren(plan, [waits, ...childrenOf(plan)]));
-      expect(ticked(tester, 'Stop at dawn'), isTrue);
-      await answer(tester, 'Start run');
-      expect(dawnStopsIn(rig.stored), {(label: 'Astronomical Dawn', offset: 0)});
+      final hourWait = instructionForType(waitForTimeType)!.build()
+        ..['SelectedProvider'] = timeProviderValue('Nautical Dusk');
+      const own = (label: 'Civil Dawn', offset: -5);
+      const nauticalStop = (label: 'Nautical Dawn', offset: 0);
+      const civilStop = (label: 'Civil Dawn', offset: 0);
+      final juneDay = DateTime.utc(2026, 6, 21, 15);
+      SiteSettings at(double lat, [TwilightDefinition twilight = TwilightDefinition.astronomical]) =>
+          north.copyWith(latitudeDeg: lat, twilightDefinition: twilight);
+      Map<String, dynamic> waiting(List<PlanDawn> stops, {Map<String, dynamic> wait = sunWait}) {
+        final plan = stops.isEmpty ? _plan() : stopping(stops);
+        return withChildren(plan, [wait, ...childrenOf(plan)]);
+      }
+
+      for (final (why, site, now, wait, stop) in [
+        ('a usual night', _site, _day, sunWait, (label: 'Astronomical Dawn', offset: 0)),
+        ('no full dark', north, juneDay, sunWait, nauticalStop),
+        ('no full dark, and a wait for an hour', north, juneDay, hourWait, nauticalStop),
+        ('the sun only grazes full dark', at(48.56), juneDay, sunWait, nauticalStop),
+        ('full dark comes the next night', at(48.72), DateTime.utc(2026, 6, 27, 23, 53), sunWait, nauticalStop),
+        ('only civil dark', at(58), juneDay, sunWait, civilStop),
+        ('no nautical dark, with that setting', at(58, TwilightDefinition.nautical), juneDay, sunWait, civilStop),
+      ]) {
+        testWidgets('started before the dark, gets the dawn after it: $why', (tester) async {
+          await pressRun(tester, now: now, site: site, plan: waiting([], wait: wait));
+          expect(ticked(tester, 'Stop at '), isTrue);
+          await answer(tester, 'Start run');
+          expect(dawnStopsIn(rig.stored), {stop});
+
+          await pressRun(tester, now: now, site: site, plan: waiting([own], wait: wait));
+          expect(find.textContaining('Stop at civil dawn −5 min ('), findsOneWidget);
+          await answer(tester, 'Start run');
+          expect(dawnStopsIn(rig.stored), {own}, reason: 'a stop of its own stays');
+        });
+      }
+
+      for (final site in [at(63, TwilightDefinition.civil), at(78)]) {
+        testWidgets('is told that no dawn stops it where no dark comes: ${site.latitudeDeg}', (tester) async {
+          await pressRun(tester, now: juneDay, site: site, plan: waiting([own]));
+          expect(ticked(tester, 'Stop at dawn'), isFalse);
+          expect(find.textContaining('It does not get fully dark tonight. No dawn stop'), findsOneWidget);
+          await answer(tester, 'Start run');
+          expect(dawnStopsIn(rig.stored), isEmpty);
+        });
+      }
+
+      testWidgets('gets the same after a yes at Home', (tester) async {
+        // At dusk, and once the lighter dark is there.
+        for (final (yes, stops, stored) in [
+          for (final yes in [DateTime.utc(2026, 6, 21, 22), DateTime.utc(2026, 6, 21, 23, 45)]) ...[
+            (yes, <PlanDawn>[], nauticalStop),
+            (yes, [own], own),
+          ],
+        ]) {
+          later = null;
+          await pressRun(tester, now: juneDay, site: north, plan: waiting(stops), mount: _HomeMount());
+          rig.poseUnknown = true;
+          await answer(tester, 'Start run');
+          expect(dawnStopsIn(rig.stored), {stored});
+          later = yes;
+          await tester.tap(find.byKey(const Key('home-ask-yes')));
+          await tester.pumpAndSettle();
+          expect(rig.calls.last, 'start');
+          expect(dawnStopsIn(rig.stored), {stored});
+        }
+      });
     });
 
     testWidgets('the words that the dawn stop changed go when another start is picked', (tester) async {
