@@ -964,6 +964,11 @@ DateTime? simpleNextRise(
 /// rig, for another list, or after a newer Emergency Stop.
 typedef _Press = ({AraServer? rig, String? list, DateTime? stop});
 
+/// The press on its way is not the one for what is here any more.
+class _PressGone implements Exception {
+  const _PressGone();
+}
+
 class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The rig the list below is of.
   AraServer? _rig;
@@ -2257,7 +2262,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// #1945: a rig clock that could not be set. Asks before [go] runs; with
   /// [wait], gives the answer: Start anyway [go]'s result, Not now false.
-  /// A second Start while the question is open adds no second pill.
+  /// The question is about the newest Start: an open one goes.
   Future<bool> _askClock(
     _Press press,
     Future<bool> Function(_Press press) go, {
@@ -2271,11 +2276,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final messages = ref.read(simpleMessagesProvider.notifier);
     final open = _clockAsk;
     if (open != null && !open.isCompleted) {
-      if (ref.read(simpleMessagesProvider).any((m) => m.id == _clockAskId)) {
-        messages.raise(_clockAskId!);
-        return false;
-      }
-      open.complete(false); // its pill went unanswered (the shell closed)
+      messages.dismiss(_clockAskId!);
+      open.complete(false);
     }
     final l = l10nFor(ref.read(appLocaleProvider));
     final answer = _clockAsk = Completer<bool>();
@@ -2334,7 +2336,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     (api, id) async {
       // A rig from before #1185 starts the list beside the plan that runs.
       if (await _planInTheWay(api, id) case final refusal?) throw refusal;
-      if (_press != press) throw const StoppedMeanwhile();
+      if (_press != press) throw const _PressGone();
       return api.start(id);
     },
     (l) => l.planActionStart,
@@ -2548,11 +2550,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         }
         await op(api, id);
       }
-      state = state.copyWith(busy: false);
-      if (press != null) ref.read(selectedSequenceIdProvider.notifier).select(id);
+      if (press == null) {
+        state = state.copyWith(busy: false);
+      } else {
+        ref.read(selectedSequenceIdProvider.notifier).select(id);
+      }
     } catch (e) {
       if (press != null && !_shows(press)) return false;
-      if (e is StoppedMeanwhile) return !_gone(press!, undo: undo);
+      if (e is _PressGone) {
+        _gone(press!, undo: undo);
+        return false;
+      }
       ref.read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);
       _fail(
         _why(e, action),
@@ -2562,7 +2570,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       await ref.read(sequenceRunStateProvider.notifier).refresh();
       return false;
     }
-    await ref.read(sequenceRunStateProvider.notifier).refresh();
+    try {
+      await ref.read(sequenceRunStateProvider.notifier).refresh();
+    } finally {
+      // Not before the run is known: a second tap would write into its plan.
+      if (press != null && _shows(press)) state = state.copyWith(busy: false);
+    }
     return true;
   }
 

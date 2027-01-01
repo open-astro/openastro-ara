@@ -3917,10 +3917,11 @@ void main() {
       await create(tester);
       await tester.tap(find.byKey(const Key('simple-shutter')));
       await tester.pumpAndSettle();
+      final first = _clockQuestions(c).single.id;
       await tester.tap(find.byKey(const Key('simple-shutter')));
       await tester.pumpAndSettle();
       expect(_clockQuestions(c), hasLength(1), reason: 'a second tap adds no second pill');
-      expect(_clockQuestions(c).single.raised, greaterThan(_clockQuestions(c).single.id), reason: 'it asks again');
+      expect(_clockQuestions(c).single.id, isNot(first), reason: 'it asks again, about the newest press');
       expect(seq.calls.where((call) => call.startsWith('start ')), isEmpty);
       _clockQuestions(c).single.actions.last.onPressed();
       await tester.pumpAndSettle();

@@ -180,8 +180,9 @@ class _Rig implements SequenceClient {
   }
 
   @override
-  Future<SequenceRunStateInfo?> getRunState(String id) async =>
-      runs[id] == null
+  Future<SequenceRunStateInfo?> getRunState(String id) async {
+    if (starts.isNotEmpty) await holdRun?.future;
+    return runs[id] == null
       ? null
       : SequenceRunStateInfo(
           sequenceId: id,
@@ -193,6 +194,10 @@ class _Rig implements SequenceClient {
           currentBlockName: places[id]?.$1,
           planFramesDone: places[id]?.$2 ?? 0,
         );
+  }
+
+  /// Holds back the state of a run that was started here.
+  Completer<void>? holdRun;
 
   @override
   Future<Map<String, List<int>>?> getPlanFrames(String id) async =>
@@ -400,6 +405,7 @@ ProviderContainer _device(
       if (server != null) ...[
         activeServerProvider.overrideWith((ref) => ref.watch(server)),
         timeSyncApiProvider.overrideWithValue(null),
+        profileApiProvider.overrideWithValue(null),
       ],
       sequenceApiProvider.overrideWith(
         (ref) => switch (server == null ? _serverA : ref.watch(server)) {
@@ -1245,6 +1251,76 @@ void main() {
         held.complete(null);
         expect(await going, isFalse);
         expect(rig.starts, isEmpty);
+      });
+
+      group('with the question on a wrong clock open, the last press on Start is the one it asks about:', () {
+        const wrong = TimeSyncClockError(seconds: 120, slow: true);
+        SimpleMessage question(ProviderContainer c) =>
+            c.read(simpleMessagesProvider).singleWhere((m) => m.title.contains(wrong.label));
+        Future<void> startAnyway(ProviderContainer c) async {
+          question(c).actions.last.onPressed();
+          await pumpEventQueue();
+        }
+
+        test('the hour picked after "Start the queue now?"', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          await _queue(c, _m31, _oiii);
+          await press(c, 'Start the queue now');
+          list(c).pickStart(nine);
+          unawaited(list(c).start());
+          await pumpEventQueue();
+          await startAnyway(c);
+          expect(rig.starts, hasLength(1));
+          expect(waits(), ['20:45', '21:0']);
+        });
+
+        test('a press after an Emergency Stop', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          await _queue(c, _m31, _oiii);
+          final first = list(c).start();
+          await pumpEventQueue();
+          c.read(localEmergencyStopProvider.notifier).pressed();
+          final second = list(c).start();
+          await pumpEventQueue();
+          await startAnyway(c);
+          expect((await first, await second), (false, true));
+          expect(rig.starts, hasLength(1));
+        });
+
+        test('a press on another rig', () async {
+          final other = _Rig()..now = rig.now;
+          await _queue(phone, _m31, _oiii);
+          await _queue(_device(other, site: site), _m42, _oiii);
+          final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+          final c = _device(rig, site: site, server: server, otherRig: other, clock: () async => wrong);
+          await _open(c);
+          unawaited(list(c).start());
+          await pumpEventQueue();
+          c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+          await _open(c);
+          final second = list(c).start();
+          await pumpEventQueue();
+          await startAnyway(c);
+          expect(await second, isTrue);
+          expect((rig.starts.length, other.starts.length), (0, 1));
+        });
+      });
+
+      test('a second tap before the run that began is read starts and writes nothing more', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(null);
+        rig.holdRun = Completer();
+        final first = list(phone).start();
+        await pumpEventQueue();
+        expect(rig.starts, hasLength(1));
+        final writes = rig.writes;
+        final second = list(phone).start();
+        await pumpEventQueue();
+        rig.holdRun!.complete();
+        expect((await first, await second), (true, false));
+        expect((rig.starts.length, rig.writes), (1, writes));
+        expect(phone.read(simpleRunProvider).busy, isFalse);
       });
 
       test('a double tap with Now picked: the plan that runs gets no pick', () async {
