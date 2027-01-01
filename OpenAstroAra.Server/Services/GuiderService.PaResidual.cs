@@ -72,11 +72,14 @@ public sealed partial class GuiderService {
     }
 
     /// <summary>#2525 — the Polar Align result is too rough to compare with: its 1σ is above 2′ and above half the result.
-    /// Its error bar would cover almost any figure, so "they agree" would mean nothing.</summary>
+    /// Its error bar would cover almost any figure, so "they agree" would mean nothing. Reads the 1σ as it is sent, so the app's own check says the same.</summary>
     internal static bool AlignTooRough(PolarAlignmentRecord align) {
         ArgumentNullException.ThrowIfNull(align);
-        return align.FinalSigmaArcmin > Math.Max(AlignDisagreementMarginArcmin, 0.5 * (align.FinalErrorArcmin ?? 0.0));
+        return SentAlignSigma(align) > Math.Max(AlignDisagreementMarginArcmin, 0.5 * (align.FinalErrorArcmin ?? 0.0));
     }
+
+    private static double? SentAlignSigma(PolarAlignmentRecord align) =>
+        align.FinalSigmaArcmin is double sigma ? Math.Round(sigma, 2) : null;
 
     /// <summary>#2524 — why a run gives no figure. The Dec pulses are to blame only when they left less than half of the
     /// clean guiding to fit; a run that stopped early with a pulse or two in it was just too short.</summary>
@@ -301,7 +304,7 @@ public sealed partial class GuiderService {
                     HourAngleHours = pointing?.HourAngleHours,
                     DecDeg = pointing?.DecDeg,
                     AlignErrorArcmin = align?.FinalErrorArcmin,
-                    AlignSigmaArcmin = align?.FinalSigmaArcmin is double alignSigma ? Math.Round(alignSigma, 2) : null,
+                    AlignSigmaArcmin = align is null ? null : SentAlignSigma(align),
                     AlignEndedUtc = align?.EndedAt,
                     SessionId = ActiveRunSession?.Invoke(),
                 };

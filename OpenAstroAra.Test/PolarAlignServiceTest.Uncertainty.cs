@@ -301,6 +301,7 @@ namespace OpenAstroAra.Test {
         [TestCase(0.2, 2.5, true)]
         [TestCase(0.2, 1.1, false)]     // small, but sure enough to contradict a figure of a few arcminutes
         [TestCase(4.54, 0.12, false)]
+        [TestCase(0.2, 2.004, false)]   // goes out as 2.00, where the app finds it good enough too
         [TestCase(60.0, 20.0, false)]   // a large error known to a third of itself
         [TestCase(5.0, null, false)]    // an older row: the fixed margin stands in
         public void A_polar_align_result_is_too_rough_to_compare_past_2_arcmin_and_half_of_itself(double error, double? sigma, bool tooRough) {
