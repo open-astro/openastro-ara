@@ -19,7 +19,7 @@ class _Prefs extends SimpleModePrefsService {
 }
 
 Future<ProviderContainer> _pump(WidgetTester tester,
-    {bool simple = true, bool feature = true, double maxHeight = 600, double width = 420}) async {
+    {bool simple = true, bool feature = true, double maxHeight = 600, double viewHeight = double.infinity, double width = 420}) async {
   final c = ProviderContainer(overrides: [
     simpleModePrefsProvider.overrideWithValue(_Prefs(simple)),
     simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs(feature)),
@@ -32,7 +32,7 @@ Future<ProviderContainer> _pump(WidgetTester tester,
       home: Scaffold(
         body: Builder(
           builder: (context) => Column(children: [
-            SizedBox(width: width, child: SimpleMessagePills(maxHeight: maxHeight)),
+            SizedBox(width: width, child: SimpleMessagePills(maxHeight: maxHeight, viewHeight: viewHeight)),
             TextButton(
               key: const Key('notify'),
               onPressed: () => userNotifier(context)("Couldn't move", detail: 'Focuser is busy', error: true),
@@ -166,6 +166,26 @@ void main() {
     await tester.pump();
     expect(slewed, isTrue);
     expect(c.read(simpleMessagesProvider), isEmpty);
+  });
+
+  testWidgets('a screen reader reads out a question whose words scroll, also when they change', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final c = await _pump(tester, viewHeight: 200);
+    final n = c.read(simpleMessagesProvider.notifier);
+    final id = n.show(SimpleMessageKind.question, 'Before you sleep',
+        detail: 'Alarm sound is OFF.', actions: [SimpleMessageAction('Got it', () {})]);
+    await tester.pump();
+    final pill = find.byKey(Key('simple-message-$id'));
+    for (final detail in ['Alarm sound is OFF.', 'Ready for the night.']) {
+      n.reword(id, detail);
+      await tester.pump();
+      final live = tester.getSemantics(pill);
+      expect(live.flagsCollection.isLiveRegion, isTrue);
+      expect(live.label, 'Before you sleep · $detail');
+      expect(find.semantics.byLabel(RegExp(detail)), findsOne, reason: 'read once');
+      expect(find.semantics.byLabel('Got it'), findsOne);
+    }
+    semantics.dispose();
   });
 
   group('a question stacks its answers under its words (#1745)', () {

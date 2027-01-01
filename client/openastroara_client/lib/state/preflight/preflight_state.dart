@@ -7,6 +7,7 @@ import '../../models/sequence/sequence_summary.dart';
 import '../../models/server.dart';
 import '../../services/preflight_api.dart';
 import '../../services/preflight_prefs_service.dart';
+import '../alarm/alarm_sound_state.dart';
 import '../client_settings_state.dart';
 import '../prefs_sync.dart';
 import '../saved_server_state.dart';
@@ -15,6 +16,7 @@ import '../settings/notifications_settings_state.dart';
 import '../settings/site_settings_state.dart';
 import '../setup/setup_readiness.dart';
 import '../sky_atlas/tonight_sky_state.dart' show skyClockProvider;
+import '../ws/client_session_state.dart';
 import '../../util/sky_tonight.dart';
 
 /// Test seam: how a [PreflightApi] is built for the active server.
@@ -52,10 +54,33 @@ class PreflightChecklistNotifier extends AsyncNotifier<PreflightChecklist?> {
       if (before != null && now != null && now != before) ref.invalidateSelf();
     });
     final api = ref.read(preflightApiFactoryProvider)(server);
+    final PreflightChecklist? night;
     try {
-      return await api.fetchToday();
+      night = await api.fetchToday();
     } finally {
       api.close();
+    }
+    if (night == null || !ref.mounted || !_ringsHere(night)) return night;
+    return night.withSoundProblem(await _soundProblem());
+  }
+
+  /// Whether the alarm that the check names is that of this device. What another
+  /// device can play is not known here.
+  bool _ringsHere(PreflightChecklist night) =>
+      night.alarmSoundEnabled &&
+      night.alarmDevice == ClientSessionNotifier.localHostname() &&
+      ref.read(clientSessionProvider).holdsSlot;
+
+  /// Looks without a sound. No answer is a problem, as it is for the alarm; the
+  /// look itself gives up after 3 s, so the check never waits for long.
+  static Future<AlarmSoundProblem?> _soundProblem() async {
+    try {
+      return await alarmSoundCheck().timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => AlarmSoundProblem.noAnswer,
+      );
+    } catch (_) {
+      return AlarmSoundProblem.failed;
     }
   }
 

@@ -145,7 +145,7 @@ public sealed class PreflightChecklistService {
             UnattendedWindowEnd: window.End,
             UnattendedWindowSource: window.Source,
             AlarmDevice: session?.Connected == true ? session.Hostname : null,
-            AlarmSoundEnabled: _profiles.GetNotificationsSettings().SoundAlert,
+            AlarmSoundEnabled: ReadQuiet(() => _profiles.GetNotificationsSettings())?.SoundAlert == true,
             AllGood: IsAllGood(items, flips));
     }
 

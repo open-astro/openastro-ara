@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/preflight_checklist.dart';
@@ -15,6 +18,7 @@ import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+import 'package:openastroara/state/ws/client_session_state.dart';
 import '../../support/fake_section_rig.dart';
 import '../../support/section_load.dart';
 import '../../support/settings_values.dart';
@@ -85,6 +89,14 @@ class _HeldApi extends PreflightApi {
 
   @override
   void close() {}
+}
+
+class _Session extends ClientSessionNotifier {
+  _Session(this.holds);
+  final bool holds;
+  @override
+  ClientSessionState build() =>
+      ClientSessionState(sessionId: holds ? 's' : null);
 }
 
 const belen = TestSiteSettings(
@@ -356,6 +368,84 @@ void main() {
     expect(api.calls, 3);
     await rigSays(true);
     expect(api.calls, 4);
+  });
+
+  group('a Linux computer that cannot play the alarm (#2467)', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final here = Platform.localHostname.trim();
+    const look = MethodChannel('org.openastro.openastroara/alarm_sound');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    late int looks;
+
+    Future<(ProviderContainer, PreflightChecklist)> read(
+      Future<Object?> Function() says, {
+      TargetPlatform platform = TargetPlatform.linux,
+      String? device,
+      bool holds = true,
+      bool sound = true,
+    }) async {
+      looks = 0;
+      messenger.setMockMethodCallHandler(look, (_) {
+        looks++;
+        return says();
+      });
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(look, null);
+      });
+      final c = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWithValue(
+            AraServer(hostname: 'h', port: 1),
+          ),
+          clientSessionProvider.overrideWith(() => _Session(holds)),
+          preflightApiFactoryProvider.overrideWithValue(
+            (_) => _Api(
+              PreflightChecklist(
+                generatedUtc: DateTime.utc(2026),
+                items: const [],
+                alarmDevice: device ?? here,
+                alarmSoundEnabled: sound,
+                allGood: true,
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      return (c, (await c.read(preflightChecklistProvider.future))!);
+    }
+
+    test('is a warning, and Refresh looks again', () async {
+      String? missing = 'output';
+      final (c, night) = await read(() async => missing);
+      expect(night.ready, isFalse);
+      missing = null;
+      final again = await c.read(preflightChecklistProvider.notifier).refresh();
+      expect(again!.ready, isTrue);
+      expect(looks, 2);
+    });
+
+    test('a look that fails or never answers is a warning, and ends', () async {
+      final (_, failed) = await read(() => throw PlatformException(code: 'x'));
+      expect(failed.ready, isFalse);
+      final (_, late) = await read(() => Completer<Object?>().future);
+      expect(late.ready, isFalse);
+    });
+
+    test('only this device with its sound on is looked at', () async {
+      Future<Object?> bad() async => 'output';
+      expect((await read(bad, device: 'another')).$2.ready, isTrue);
+      expect((await read(bad, holds: false)).$2.ready, isTrue);
+      expect(
+        (await read(bad, platform: TargetPlatform.android)).$2.ready,
+        isTrue,
+      );
+      await read(bad, sound: false);
+      expect(looks, 0);
+    });
   });
 
   group('a checklist read while the alarm sound is saved (#2467)', () {

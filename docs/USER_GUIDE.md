@@ -735,8 +735,9 @@ Ara assumes you're asleep while it works:
   volume. The app rings only while it is open. On a phone or a tablet keep the screen on too: the
   system can stop an app behind a dark screen. Simple Mode's Monitor page keeps the screen on while it
   shows. On a computer keep the computer awake. "Before you sleep" names the device that will ring. It
-  warns you when **Play a sound for safety alerts** is off, and then does not call the night good. It
-  cannot check the volume.
+  warns you when **Play a sound for safety alerts** is off, and then does not call the night good. A Linux
+  computer that rings also warns on its own screen when it cannot play a sound. Ara cannot check the
+  volume, nor the sound of another device.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every
   10 seconds and reacts the moment it reports unsafe, per **Settings → Unattended running → When
   to stop → "On unsafe weather"**: pause the sequence + stop guiding + park + close the dome (the default),

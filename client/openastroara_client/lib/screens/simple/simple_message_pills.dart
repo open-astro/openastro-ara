@@ -680,6 +680,8 @@ class _Pill extends ConsumerWidget {
         question && m.actions.length == 1 && viewHeight.isFinite;
     Widget words(Widget child) => keepsButton
         ? Flexible(
+            // The live region says them: a scroll view would keep them from it.
+            child: ExcludeSemantics(
             // At their end a drag moves the messages on.
             child: NotificationListener<OverscrollNotification>(
               onNotification: (drag) {
@@ -696,6 +698,7 @@ class _Pill extends ConsumerWidget {
                 physics: const ClampingScrollPhysics(),
                 child: child,
               ),
+            ),
             ),
           )
         : child;
@@ -716,6 +719,7 @@ class _Pill extends ConsumerWidget {
       // Read out as it appears.
       liveRegion: true,
       container: true,
+      label: keepsButton ? [m.title, ?m.detail].join(' · ') : null,
       button: onOpen != null,
       onTap: onOpen,
       child: SimpleTapTarget(

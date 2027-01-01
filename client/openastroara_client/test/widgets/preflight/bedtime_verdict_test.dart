@@ -8,6 +8,7 @@ import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/preflight_checklist.dart';
 import 'package:openastroara/screens/tabs/setup_tab.dart';
+import 'package:openastroara/state/alarm/alarm_sound_state.dart';
 import 'package:openastroara/state/preflight/preflight_state.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -33,7 +34,7 @@ class _Checklist extends PreflightChecklistNotifier {
 
 enum _Other { nothing, warning, failure, flipLow, flipRefused }
 
-PreflightChecklist _night(bool sound, bool device, _Other other) =>
+PreflightChecklist _night(bool sound, bool device, bool plays, _Other other) =>
     PreflightChecklist(
       generatedUtc: DateTime.utc(2026, 7, 19, 5),
       items: [
@@ -56,6 +57,7 @@ PreflightChecklist _night(bool sound, bool device, _Other other) =>
       ],
       alarmDevice: device ? 'tablet' : null,
       alarmSoundEnabled: sound,
+      soundProblem: plays ? null : AlarmSoundProblem.noOutput,
       allGood: other != _Other.failure && other != _Other.flipRefused,
     );
 
@@ -63,17 +65,18 @@ void main() {
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
     final l = lookupAppLocalizations(locale);
     for (final other in _Other.values) {
-      for (final (sound, device) in const [
-        (true, true),
-        (false, true),
-        (true, false),
-        (false, false),
+      for (final (sound, device, plays) in const [
+        (true, true, true),
+        (false, true, true),
+        (true, false, true),
+        (false, false, true),
+        (true, true, false),
       ]) {
-        final night = _night(sound, device, other);
-        final ready = sound && device && other == _Other.nothing;
+        final night = _night(sound, device, plays, other);
+        final ready = sound && device && plays && other == _Other.nothing;
         final failed = other == _Other.failure || other == _Other.flipRefused;
         final name =
-            '${locale.languageCode}: alarm sound $sound, device $device, ${other.name}';
+            '${locale.languageCode}: alarm sound $sound, device $device, plays $plays, ${other.name}';
 
         testWidgets('one bedtime verdict in every place: $name', (t) async {
           t.view
@@ -111,7 +114,7 @@ void main() {
           final line = t.widget<Text>(find.text(night.alarmLine(l)));
           expect(
             line.style?.color == AraColors.accentBusy,
-            !(sound && device),
+            !(sound && device && plays),
             reason: 'an alarm that cannot ring is a warning',
           );
 
@@ -158,6 +161,7 @@ void main() {
           final pill = container.read(simpleMessagesProvider).single.detail!;
           expect(pill.contains(l.shellBedtimeAllGood), ready, reason: pill);
           expect(pill, contains(night.shortAlarmLine(l)));
+          if (!plays) expect(night.shortAlarmLine(l), l.alarmSoundNoOutput);
           if (other == _Other.flipLow || other == _Other.flipRefused) {
             expect(pill, contains('M81'), reason: 'the flip is named');
           }
