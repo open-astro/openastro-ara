@@ -206,7 +206,7 @@ void main() {
     expect(pt, contains('Polar Align e guiagem divergem (12″ ± 66″ contra pelo menos 17′ ± 70″)'));
   });
 
-  test('a disagreement names both causes and what to do, in English and pt-BR (#2072)', () {
+  test('a disagreement names its causes and what to do, without blaming the gears, in English and pt-BR (#2524)', () {
     final far = PaResidual.fromJson({
       ...done,
       'pa_error_min_arcmin': 16.54,
@@ -217,13 +217,20 @@ void main() {
     })!;
     final en = paResidualDetail(_en, far);
     expect(en, contains('Polar Align and guiding disagree (12″ vs at least 17′)'));
-    expect(en, contains('Dec backlash'));
-    expect(en, contains('the mount shifted since the alignment or its reference was wrong'));
+    expect(en, isNot(contains('backlash')), reason: 'the figure no longer holds any Dec pulses');
+    expect(en, contains('The mount shifted since the alignment, the guide scope bends'));
     expect(en, contains('Run Polar Align again'));
     expect(en, contains("Guiding's figure"));
     final pt = paResidualDetail(_pt, far);
     expect(pt, contains('Polar Align e guiagem divergem'));
-    expect(pt, contains('folga em Dec'));
-    expect(pt, isNot(contains('Dec backlash')));
+    expect(pt, isNot(contains('folga')));
+    expect(pt, contains('a luneta guia flexiona'));
+  });
+
+  test('a run with too many Dec corrections says why it has no figure, in English and pt-BR (#2524)', () {
+    final r = PaResidual.fromJson({'id': 'r5', 'status': 'unavailable', 'sample_seconds': 180.0, 'target_seconds': 300.0, 'frames': 73, 'reason': 'dec_pulses'})!;
+    expect(paResidualReasonText(_en, r.reason), contains('Dec corrections too often'));
+    expect(paResidualReasonText(_en, r.reason), contains(_en.gsCardTitle), reason: 'names the step that measures it');
+    expect(paResidualReasonText(_pt, r.reason), contains(_pt.gsCardTitle));
   });
 }

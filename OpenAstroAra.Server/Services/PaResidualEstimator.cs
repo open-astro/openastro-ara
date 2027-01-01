@@ -19,27 +19,21 @@ namespace OpenAstroAra.Server.Services;
 
 /// <summary>One polar-alignment residual fit (#1311). <see cref="PaErrorMinArcmin"/> is a lower
 /// bound on the polar axis error: Dec drift at one hour angle sees only one component of it.
-/// <see cref="DecPulseNetMs"/> (North positive) and <see cref="DecPulseTotalMs"/> are the Dec pulses the fit added
-/// back, for the log (#2072): with the calibration's rate they say how much of the figure is rebuilt from pulses.
-/// <see cref="DecPulsesUnanswered"/> (#2072): the star did not answer the Dec pulses (<see cref="PaResidualEstimator.PulsesUnanswered"/>),
-/// so the figure is the pulses, not drift.</summary>
+/// <see cref="Frames"/> and <see cref="QuietSeconds"/> count the stretches without a Dec pulse that the fit used.</summary>
 internal readonly record struct PaResidualFit(
     double DriftArcsecPerMin,
     double PaErrorMinArcmin,
     double UncertaintyArcmin,
     int Frames,
-    double SampleSeconds,
-    double DecPulseNetMs = 0,
-    double DecPulseTotalMs = 0,
-    bool DecPulsesUnanswered = false);
+    double QuietSeconds);
 
 /// <summary>
 /// #1311 — the polar alignment error left after Align, measured from the guiding Ara already does.
 ///
-/// The guider holds the star still, so the star's Dec offset alone shows almost no drift: the drift
-/// went into the Dec corrections. Adding every correction already applied back onto the offset
-/// (pulse length × the calibration's Dec rate) rebuilds where the star would have gone with the
-/// guide output off, which is what PHD2's Guiding Assistant measures by switching guiding off.
+/// The star is read only while the guider leaves Dec alone (#2524). Adding the Dec pulses back onto the star's offset
+/// would use every frame, but a pulse that the gears swallow never moves the star and still counts as drift: on the
+/// 2026-12-31 rig a true 18′ read 48.6′ and 27.8′, both called reliable. So the stretches without a Dec pulse are
+/// fitted, and a run whose pulses come too often for one says nothing. A mount well off the pole is such a run.
 ///
 /// Geometry: a polar axis that sits ε from the true pole turns every star about the wrong pole,
 /// so its Dec changes at dδ/dt = ω·ε·sin θ, with ω the sidereal rate and θ set by the hour angle
@@ -48,14 +42,10 @@ internal readonly record struct PaResidualFit(
 /// error away from the equator. One stretch at one hour angle sees only the sin θ share of ε, so
 /// |dδ/dt| / ω is a lower bound on the total error.
 ///
-/// Samples are grouped in segments: a dither, a settle, a lost star or a pause closes one, and each
-/// segment gets its own intercept, so a moved lock position never reads as drift. The slope is the
-/// pooled within-segment least-squares fit. Pure; the guider wiring is GuiderService.PaResidual.cs.
-///
-/// Pulses that Dec lost motion ate read as drift here. The share that reached the star is not fitted:
-/// the guider sizes each pulse from the frame's own seeing, so regressing the next change on the pulse
-/// reads the guider's aggressiveness, above 1 for any real response (#1731). The guider wiring checks
-/// the result against Polar Align instead.
+/// Samples are grouped in segments: a dither, a settle, a lost star or a pause closes one. Each quiet stretch inside a
+/// segment gets its own intercept, so neither a moved lock position nor a pulse reads as drift. The slope is the pooled
+/// least-squares fit within the stretches. It reads a little low, because a stretch ends once the star has wandered far
+/// enough for a pulse; the figure is a lower bound anyway. Pure; the guider wiring is GuiderService.PaResidual.cs.
 /// </summary>
 internal sealed class PaResidualEstimator {
 
@@ -67,17 +57,25 @@ internal sealed class PaResidualEstimator {
     // 2π per sidereal day (86164.0905 s).
     private const double SiderealRateRadPerSec = 7.2921159e-5;
 
-    /// <summary>#2072 — Dec pulses this one-sided (share of the pulse time in one direction) can be eaten by the gear.</summary>
-    internal const double OneSidedShare = 0.8;
+    /// <summary>The shortest stretch without a Dec pulse that is fitted, in seconds: in a shorter one the seeing makes
+    /// the slope.</summary>
+    internal const double DefaultMinStretchSeconds = 30;
 
-    /// <summary>#2072 — growth (px) of the star's offset on the far side of the pulses, from the first half of the frames
-    /// to the second, that says the pulses are not reaching the star. A proportional guider holding a steady drift keeps a
-    /// steady offset (drift per frame ÷ aggressiveness), so the offset alone cannot tell; its growth can. The 2026-11-22
-    /// rig grew it 0.17 → 0.33 px in two minutes under South pulses.</summary>
-    internal const double UnansweredGrowthPx = 0.1;
+    /// <summary>How much time without a Dec pulse a figure needs in all, in seconds.</summary>
+    internal const double DefaultMinQuietSeconds = 120;
+
+    private readonly double _minStretchSeconds, _minQuietSeconds;
+
+    public PaResidualEstimator(double minStretchSeconds = DefaultMinStretchSeconds, double minQuietSeconds = DefaultMinQuietSeconds) {
+        _minStretchSeconds = minStretchSeconds;
+        _minQuietSeconds = minQuietSeconds;
+    }
 
     // A segment shorter than this many frames carries no usable slope.
     private const int MinSegmentFrames = 3;
+
+    // The same for a stretch without a Dec pulse, where the seeing alone must not make the slope.
+    private const int MinStretchFrames = 5;
 
     private readonly List<List<Sample>> _segments = [];
     private List<Sample>? _open;
@@ -127,44 +125,51 @@ internal sealed class PaResidualEstimator {
         _closedFrames = 0;
     }
 
+    /// <summary>The guider sent a Dec pulse in the usable segments.</summary>
+    public bool HasDecPulses {
+        get {
+            foreach (var segment in Usable()) {
+                if (segment.Exists(x => x.DecDurationMs != 0)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /// <summary>Time in the stretches without a Dec pulse that are long enough to fit, in seconds.</summary>
+    public double QuietSeconds {
+        get {
+            double total = 0;
+            foreach (var stretch in QuietStretches()) {
+                total += stretch[^1].TimeSec - stretch[0].TimeSec;
+            }
+            return total;
+        }
+    }
+
     /// <summary>
-    /// Fits the uncorrected Dec drift. <paramref name="decRatePxPerSec"/> is the calibration's Dec
-    /// guide rate (PHD2 <c>get_calibration_data</c> yRate) and <paramref name="pixelScaleArcsec"/>
-    /// the guide camera's scale. Null without a rate or scale, or when the usable segments leave
-    /// fewer than 3 degrees of freedom (frames − segments − 1; one 5-frame segment is enough).
+    /// Fits the star's own Dec drift over the stretches without a Dec pulse. <paramref name="pixelScaleArcsec"/> is the
+    /// guide camera's scale. Null without a scale, or with less quiet time than a figure needs.
     /// </summary>
-    public PaResidualFit? Fit(double decRatePxPerSec, double pixelScaleArcsec) {
-        if (!(decRatePxPerSec > 0) || !(pixelScaleArcsec > 0)) {
+    public PaResidualFit? Fit(double pixelScaleArcsec) {
+        var quietSeconds = QuietSeconds;
+        if (!(pixelScaleArcsec > 0) || quietSeconds < _minQuietSeconds) {
             return null;
         }
-        var ratePxPerMs = decRatePxPerSec / 1000.0;
-
-        // Uncorrected position u_k = offset_k − Σ_{j<k} pulse_j × rate: a North pulse (positive)
-        // raises the next offset by rate × length, so taking it off leaves the free drift.
-        var rebuilt = new List<(double[] T, double[] U)>();
+        var stretches = new List<(double[] T, double[] U)>();
         int n = 0;
-        double pulseNetMs = 0, pulseTotalMs = 0;
-        foreach (var segment in Usable()) {
-            var t = new double[segment.Count];
-            var u = new double[segment.Count];
-            double applied = 0;
-            for (var k = 0; k < segment.Count; k++) {
-                t[k] = segment[k].TimeSec;
-                u[k] = segment[k].DecRawPx - applied;
-                applied += segment[k].DecDurationMs * ratePxPerMs;
-                pulseNetMs += segment[k].DecDurationMs;
-                pulseTotalMs += Math.Abs(segment[k].DecDurationMs);
-            }
-            rebuilt.Add((t, u));
-            n += segment.Count;
+        foreach (var stretch in QuietStretches()) {
+            stretches.Add((stretch.ConvertAll(x => x.TimeSec).ToArray(), stretch.ConvertAll(x => x.DecRawPx).ToArray()));
+            n += stretch.Count;
         }
-        var dof = n - rebuilt.Count - 1;
+        var dof = n - stretches.Count - 1;
         if (dof < 3) {
             return null;
         }
 
         double sxx = 0, sxy = 0;
-        foreach (var (t, u) in rebuilt) {
+        foreach (var (t, u) in stretches) {
             var (tMean, uMean) = (Mean(t), Mean(u));
             for (var k = 0; k < t.Length; k++) {
                 sxx += (t[k] - tMean) * (t[k] - tMean);
@@ -177,10 +182,9 @@ internal sealed class PaResidualEstimator {
         var slope = sxy / sxx; // px / s
 
         // Slope uncertainty from the residuals. Guide residuals are correlated frame to frame
-        // (seeing, a slightly wrong rate accumulating), which white-noise least squares would
-        // under-state, so the variance is widened by the lag-1 autocorrelation: (1 + ρ) / (1 − ρ).
+        // (seeing), which white-noise least squares would under-state, so the variance is widened by the lag-1 autocorrelation: (1 + ρ) / (1 − ρ).
         double sse = 0, lag = 0;
-        foreach (var (t, u) in rebuilt) {
+        foreach (var (t, u) in stretches) {
             var (tMean, uMean) = (Mean(t), Mean(u));
             double? previous = null;
             for (var k = 0; k < t.Length; k++) {
@@ -195,7 +199,6 @@ internal sealed class PaResidualEstimator {
         var rho = sse > 0 ? Math.Clamp(lag / sse, 0.0, 0.95) : 0.0;
         var slopeSe = Math.Sqrt(sse / dof / sxx * (1 + rho) / (1 - rho));
 
-        var unanswered = PulsesUnanswered(pulseNetMs, pulseTotalMs);
         var toArcsecPerMin = 60.0 * pixelScaleArcsec;
         var drift = slope * toArcsecPerMin;
         return new PaResidualFit(
@@ -203,42 +206,36 @@ internal sealed class PaResidualEstimator {
             PaErrorMinArcmin: Math.Abs(drift) * ArcminPerArcsecPerMin,
             UncertaintyArcmin: slopeSe * toArcsecPerMin * ArcminPerArcsecPerMin,
             Frames: n,
-            SampleSeconds: SampleSeconds,
-            DecPulseNetMs: pulseNetMs,
-            DecPulseTotalMs: pulseTotalMs,
-            DecPulsesUnanswered: unanswered);
+            QuietSeconds: quietSeconds);
     }
 
-    /// <summary>
-    /// #2072 — the Dec pulses did not reach the star: at least <see cref="OneSidedShare"/> of the pulse time went one way,
-    /// and the star sat on the far side of them (the side they push it away from) by an offset that grew by
-    /// <see cref="UnansweredGrowthPx"/> or more from the first half of the frames to the second. Dec backlash or a
-    /// slipping clutch does this: the guider keeps pushing, the star keeps going away, and the fit reads every pulse as
-    /// drift. Real drift held by the guider keeps its offset steady, so it still measures.
-    /// </summary>
-    private bool PulsesUnanswered(double pulseNetMs, double pulseTotalMs) {
-        if (!(pulseTotalMs > 0) || (pulseTotalMs + Math.Abs(pulseNetMs)) / 2 < OneSidedShare * pulseTotalMs) {
-            return false;
-        }
-        var push = Math.Sign(pulseNetMs); // the side the pulses push the star to
-        var far = new List<double>();
+    // The frame that set off a pulse is left out (its offset is why there was one), and so is the frame after it: the
+    // mount may still be moving while that one is taken.
+    private IEnumerable<List<Sample>> QuietStretches() {
         foreach (var segment in Usable()) {
+            var stretch = new List<Sample>();
+            var afterPulse = false;
             foreach (var sample in segment) {
-                far.Add(-push * sample.DecRawPx);
+                if (sample.DecDurationMs != 0) {
+                    if (IsLongEnough(stretch)) {
+                        yield return stretch;
+                    }
+                    stretch = [];
+                    afterPulse = true;
+                } else if (afterPulse) {
+                    afterPulse = false;
+                } else {
+                    stretch.Add(sample);
+                }
+            }
+            if (IsLongEnough(stretch)) {
+                yield return stretch;
             }
         }
-        var half = far.Count / 2;
-        if (half < MinSegmentFrames) {
-            return false;
-        }
-        double first = 0, second = 0;
-        for (var k = 0; k < half; k++) {
-            first += far[k];
-            second += far[far.Count - half + k];
-        }
-        (first, second) = (first / half, second / half);
-        return second > 0 && second - first >= UnansweredGrowthPx;
     }
+
+    private bool IsLongEnough(List<Sample> stretch) =>
+        stretch.Count >= MinStretchFrames && stretch[^1].TimeSec - stretch[0].TimeSec >= _minStretchSeconds;
 
     private static bool IsUsable(List<Sample>? segment) => segment is { Count: >= MinSegmentFrames };
 

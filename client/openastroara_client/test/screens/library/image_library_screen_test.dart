@@ -330,6 +330,25 @@ void main() {
     expect(tip.message, contains('at least 48″'));
   });
 
+  testWidgets('#2524: a figure made of Dec pulses is not shown, and an older good one is', (tester) async {
+    const pulses = PaResidual(
+        id: 'pulses', status: PaResidualStatus.done, sampleSeconds: 179, paErrorMinArcmin: 48.6, reliable: false, decPulsesUnanswered: true);
+    const good = PaResidual(id: 'good', status: PaResidualStatus.done, sampleSeconds: 300, paErrorMinArcmin: 0.8);
+    await _pump(tester, _FakeLibraryClient(sessions: [_session()])..paResiduals = {'sess-1': const [pulses, good]});
+
+    expect(find.text('PA ≥ 48″'), findsOneWidget);
+    final tip = tester.widget<Tooltip>(find.ancestor(of: find.text('PA ≥ 48″'), matching: find.byType(Tooltip)));
+    expect(tip.message, isNot(contains('49′')));
+  });
+
+  testWidgets('#2524: a session with only such figures shows no PA badge', (tester) async {
+    const pulses = PaResidual(
+        id: 'pulses', status: PaResidualStatus.done, sampleSeconds: 179, paErrorMinArcmin: 48.6, reliable: false, decPulsesUnanswered: true);
+    await _pump(tester, _FakeLibraryClient(sessions: [_session()])..paResiduals = {'sess-1': const [pulses]});
+
+    expect(find.textContaining('PA ≥'), findsNothing);
+  });
+
   testWidgets('#1311: an unguided session shows no PA badge', (tester) async {
     await _pump(tester, _FakeLibraryClient(sessions: [_session()]));
     expect(find.textContaining('PA ≥'), findsNothing);

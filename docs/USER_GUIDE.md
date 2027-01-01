@@ -608,23 +608,22 @@ framing/focus loop when you need to point or focus by eye.
   alignment, without saving a result, and then guides. Finish Polar Align with **Done** first, and let it
   verify, if you want its result kept.
 - **Polar alignment left after Align.** Each time guiding starts, Ara measures how much polar
-  alignment error is really left, at no setup cost: over the first 5 minutes of clean guiding
-  (dithers and settling are left out) it adds the guider's Dec corrections back onto the star's
-  offset to get the drift the guider is fighting, and turns that into a polar alignment error. The
+  alignment error is really left, at no setup cost: in the first 5 minutes of clean guiding
+  (dithers and settling are left out) it watches how the guide star drifts in Dec while the guider
+  sends no Dec correction, and turns that drift into a polar alignment error. The
   guiding strip's header reads "PA residual · measuring 2:00 / 5:00", then e.g. **PA ≥ 48″ ·
   Excellent**, with the same bands as the Polar Align card. It catches what a plate-solve alignment
   can't see: refraction, flexure and the mount's own slop. It is a lower bound ("≥"): Dec drift at
   one hour angle shows only part of the error. The tooltip has the drift, the hour angle and
   tonight's Polar Align result to compare. "noisy" means the guiding was too rough for a firm
-  figure. "backlash" means the star did not answer the Dec pulses: the guider kept pushing one way
-  and the star kept moving away, which is Dec backlash, not drift, so that window can't measure
-  polar alignment. Both are marked unreliable. When the Dec pulses change direction, Ara also waits
-  until the star answers the new pulses, at most 60 s, before it measures again, so the gear's
-  slack is taken up first. "disagrees with Polar Align" means it came out well above tonight's Polar Align result,
-  which a lower bound can't be: either Dec backlash ate guide pulses (the guiding figure is too
-  high), or the mount shifted since the alignment or its reference was wrong (the Polar Align figure
-  is too low). Run Polar Align again: about the same figure again points at backlash, a much larger
-  one at the mount or the alignment; "n/a" means it could not be measured (lock-position shift on, an adaptive-optics unit, or no calibration data).
+  figure. "n/a" means it could not be measured, and the tooltip says why. The usual reason is a mount some way
+  off the pole: the guider then corrects Dec every few seconds, and the star never drifts by itself for long
+  enough (Ara needs 2 minutes in all, in stretches of 30 seconds or more). Ara does not count the corrections
+  instead, because the mount's gears can swallow part of them, and the figure would come out far too high.
+  **Get guiding ready** measures the drift with guiding off, and that figure shows in Polar Align. Other reasons
+  are lock-position shift and an adaptive-optics unit. "disagrees with Polar Align" means the figure came out well
+  above tonight's Polar Align result, which a lower bound can't be: the mount shifted since the alignment, the
+  guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.
   Guiding that stops after 2 minutes still reports what it has.
 
 ## 7. Unattended safety (the 3 a.m. story)
