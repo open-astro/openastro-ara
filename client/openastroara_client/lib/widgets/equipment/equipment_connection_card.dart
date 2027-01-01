@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'; // AsyncValue/AsyncData
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
 import '../../services/equipment_device_api.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/settings/equipment_connection_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
@@ -93,7 +94,7 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
               ? _noDevice(context)
               : _device(context, value),
           // A failed first read too, while Riverpod tries it again.
-          AsyncValue(:final error?) => _withStop(_MessageRow(
+          AsyncValue(failure: final error?) => _withStop(_MessageRow(
               icon: Icons.error_outline,
               color: AraColors.accentError,
               text: context.l10n.equipmentUnread(

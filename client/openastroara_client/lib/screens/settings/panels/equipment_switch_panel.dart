@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/switch_device.dart';
 import '../../../services/equipment_device_api.dart'
     show isNotFoundEquipmentError;
+import '../../../state/equipment/live_reading.dart';
 import '../../../state/equipment/switch_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/ws/ws_providers.dart';
@@ -171,7 +172,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
           ...switch (switches) {
             // The list keeps up through a missed poll; an error means that it
             // is old, and an old card would show a state (#2502).
-            AsyncValue(:final error?) => [
+            AsyncValue(failure: final error?) => [
               _MessageRow(
                 icon: Icons.error_outline,
                 color: AraColors.accentError,

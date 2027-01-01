@@ -1294,7 +1294,7 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
   Widget build(BuildContext context) {
     final reading = ref.watchReading(mountProvider);
     // A held arrow keeps its pad: a reading that got old ends no move.
-    final m = reading.currentOrHeld(ref.watch(mountPadMovingProvider));
+    final m = ref.watch(mountPadMovingProvider) ? reading.last : reading.current;
     final children = <Widget>[
       const _WindowTop(),
     ];
@@ -1311,6 +1311,10 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
           ),
         ),
       );
+      // Its button is Cancel then.
+      if (ref.watch(simplePointingProvider).phase == SimplePointingPhase.centring) {
+        children.add(const SimpleMountPointingResult(idle: false, busy: null));
+      }
     } else {
       final caps = m.capabilities;
       final notifier = ref.read(mountProvider.notifier);
@@ -4536,6 +4540,10 @@ class _SimpleFilterWheelWindowState
     final children = <Widget>[
       const _WindowTop(),
     ];
+    final cancelSwap = TextButton(
+      onPressed: () => _run((n) => n.cancelManualSwap()),
+      child: Text(l10n.deviceCancelSwap),
+    );
     if (w == null || !w.isConnected) {
       children.add(
         SimpleNoReading(
@@ -4544,6 +4552,7 @@ class _SimpleFilterWheelWindowState
           state: w?.connectionState,
         ),
       );
+      if (reading.last?.isAwaitingUser ?? false) children.add(cancelSwap);
     } else {
       final sentSlot = command.phase == DeviceCommandPhase.moving
           ? command.target
@@ -4734,10 +4743,7 @@ class _SimpleFilterWheelWindowState
             mainAxisAlignment: MainAxisAlignment.end,
             spacing: AraSpace.s8,
             children: [
-              TextButton(
-                onPressed: () => _run((n) => n.cancelManualSwap()),
-                child: Text(l10n.deviceCancelSwap),
-              ),
+              cancelSwap,
               TextButton(
                 onPressed: () =>
                     _run((n) => n.reportInstalled(pending.position)),

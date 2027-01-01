@@ -114,6 +114,13 @@ void main() {
     expect(seen().$3, isNull);
   });
 
+  test('a failed read of the rig before is not one of the new rig', () async {
+    await answers('Safe');
+    c.read(_device.notifier).refreshed(AsyncError(StateError('no answer'), StackTrace.empty));
+    await otherRig();
+    expect(seen(), (AsyncLoading, OldReading.unread, null, 'Safe'));
+  });
+
   test('no device on the rig before is no old reading', () async {
     await answers(null);
     await otherRig();

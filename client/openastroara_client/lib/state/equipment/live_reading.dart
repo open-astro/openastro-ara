@@ -18,6 +18,12 @@ enum OldReading {
   unread,
 }
 
+extension ReadFailure<T> on AsyncValue<T> {
+  /// Why the last read failed. Null while another rig is read for the first
+  /// time: Riverpod still holds the error of the rig before then.
+  Object? get failure => !isLoading || retrying ? error : null;
+}
+
 /// What a window or a status line may show of a device (#2502): here its reading
 /// becomes old. The equipment chips, the connection card and Standard's Switches
 /// page take the same two facts themselves, the link and the failed read, as they
@@ -30,11 +36,11 @@ class LiveReading<T extends Object> {
     : last = read.value,
       old = !linkUp
           ? OldReading.linkDown
-          : read.hasError
+          : read.failure != null
           ? OldReading.readFailed
           // Only a new rig or address (and the guider's own connect and
           // disconnect) loads over a value: a refresh keeps it as data.
-          : read is AsyncLoading && read.value != null
+          : read is AsyncLoading && (read.value != null || read.hasError)
           ? OldReading.unread
           : null;
 
@@ -47,10 +53,6 @@ class LiveReading<T extends Object> {
 
   /// What the device says now; null when that is not known.
   T? get current => old == null ? last : null;
-
-  /// [current], or [last] while [held]: a control in somebody's hand stays under
-  /// it, so that a reading that gets old ends no move.
-  T? currentOrHeld(bool held) => held ? last : current;
 
   /// [last] is there and old: Monitor shows it as "Last known".
   bool get lastKnown => last != null && old != null;

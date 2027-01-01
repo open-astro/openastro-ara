@@ -3,14 +3,17 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'old_readings_rig.dart';
+import 'way_in.dart';
 
 /// #2502 — after a change of rig nothing shows the state of the rig before.
 
@@ -24,7 +27,14 @@ Finder _windowed(Look look, String device, String word) => look == Look.full
     : find.descendant(of: find.byKey(Key('simple-device-$device')), matching: find.text(word));
 
 Future<ProviderContainer> _show(WidgetTester tester, Look look, FakeRig rig, RigLink first, RigLink second) =>
-    showLook(tester, look, rig, socket: (uri, headers) => (uri.host == _other.hostname ? second : first)(uri, headers));
+    showLook(
+      tester,
+      look,
+      rig,
+      socket: (uri, headers) => (uri.host == _other.hostname ? second : first)(uri, headers),
+      // Its first read throws when the rig changes again at once, a fault of its own.
+      overrides: [guideDarksApiProvider.overrideWithValue(null)],
+    );
 
 Future<void> _open(WidgetTester tester, ProviderContainer shell, String device) async {
   shell.read(selectedSettingsPanelProvider.notifier).select('eq.$device');
@@ -82,6 +92,39 @@ void main() {
         await settle(tester);
         await tester.pump(const Duration(seconds: 1));
         expect(said, findsWidgets, reason: device);
+        await closeLook(tester, shell);
+      }
+    });
+  }
+
+  for (final look in [Look.phone, Look.full]) {
+    testWidgets('${look.title}: failed reads of the rig before are no failure of a slow new rig', (tester) async {
+      for (final device in ['safety', 'switch', 'monitor']) {
+        final (first, second, rig) = (RigLink(), RigLink(), FakeRig());
+        final path = devicePath(device == 'monitor' ? 'safety' : device);
+        final shell = await _show(tester, look, rig, first, second);
+        if (device != 'monitor') {
+          await _open(tester, shell, device);
+        } else if (look == Look.full) {
+          expect(await follow(tester, look, const Way(['Monitor'], shows: '#simple-monitor')), isNull);
+        } else {
+          await tapInPhoneMenu(tester, 'companion-section-monitor');
+        }
+        final failed = find.textContaining(RegExp("Couldn't read|read failed|does not answer"));
+        rig.silent.add(path);
+        await passTime(tester, first, const Duration(seconds: 70));
+        expect(failed, findsWidgets, reason: device);
+        final answered = Completer<void>();
+        rig.slowReads[path] = answered.future;
+        rig.silent.clear();
+        _change(shell);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        expect(failed, findsNothing, reason: device);
+        rig.slowReads.clear();
+        answered.complete();
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 1));
         await closeLook(tester, shell);
       }
     });

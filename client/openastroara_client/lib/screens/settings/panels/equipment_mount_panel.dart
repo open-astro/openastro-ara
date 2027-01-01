@@ -12,7 +12,7 @@ import '../../../state/equipment/mount_state.dart';
 import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/site_settings_state.dart';
-import '../../simple/simple_mount_controls.dart' show simplePointingProvider;
+import '../../simple/simple_mount_controls.dart' show SimplePointingPhase, simplePointingProvider;
 import '../../simple/simple_mount_home.dart' show SimpleMountHomeSwap;
 import '../../../theme/ara_colors.dart';
 import '../../../util/slew_rates.dart';
@@ -54,6 +54,10 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
         ? status.value
         : status.asData?.value;
     final mount = known != null && known.isConnected ? known : null;
+    // A centring that runs keeps its Cancel.
+    final pointed = ref.watch(simplePointingProvider).phase == SimplePointingPhase.centring
+        ? status.value
+        : mount;
 
     final page = ListView(
       padding: const EdgeInsets.all(24),
@@ -73,9 +77,9 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           stop: (_) => const _MountStop(),
         ),
         AutoConnectRow(EquipmentDeviceType.mount),
-        if (mount != null) ...[
+        if (pointed != null) ...[
           SettingsSectionHeader(context.l10n.pointingLabel),
-          MountPointingCheck(mount: mount),
+          MountPointingCheck(mount: pointed),
           const SizedBox(height: 12),
         ],
         // The press-and-hold direction pad sits between Auto-connect and the

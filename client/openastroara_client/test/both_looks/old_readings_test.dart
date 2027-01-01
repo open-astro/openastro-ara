@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/screens/simple/phone_sheet.dart';
+import 'package:openastroara/screens/simple/simple_mount_controls.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/equipment/mount_moving_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
@@ -349,6 +350,52 @@ void main() {
       await closeLook(tester, shell);
     }
   });
+
+  for (final (how, down) in howOld) {
+    for (final (name, look, size) in [
+      ('Simple', Look.phone, null),
+      ('Simple, sideways', Look.phone, _sideways),
+      // With the link down a cover lies over every page of Standard.
+      if (!down) ('Full', Look.full, null),
+    ]) {
+      testWidgets('$name: $how a running centring keeps its Cancel', (tester) async {
+        final link = RigLink();
+        final rig = FakeRig();
+        final shell = await showLook(tester, look, rig, size: size, socket: link.call);
+        await _open(tester, shell, 'mount');
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        shell.read(simplePointingProvider.notifier).state = const SimplePointing(phase: SimplePointingPhase.centring);
+        await settle(tester);
+        if (down) {
+          await dropLink(tester, link);
+        } else {
+          rig.silent.add(devicePath('mount'));
+          await passTime(tester, link, const Duration(seconds: 70));
+        }
+        final cancel = _key(look == Look.full ? 'mount-centre-cancel' : 'simple-mount-centre-cancel');
+        await tester.ensureVisible(cancel);
+        await tester.pump();
+        expect(cancel.hitTestable(), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+    }
+
+    testWidgets('Simple: $how a filter swap by hand keeps its Cancel', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig(answersWith({'filterwheel': {'state': 'awaiting_user', 'pending_slot': 4}}));
+      final shell = await showLook(tester, Look.phone, rig, socket: link.call);
+      await _open(tester, shell, 'filterwheel');
+      if (down) {
+        await dropLink(tester, link);
+      } else {
+        rig.silent.add(devicePath('filterwheel'));
+        await passTime(tester, link, const Duration(seconds: 70));
+      }
+      expect(find.text('Cancel swap').hitTestable(), findsOneWidget);
+      expect(find.text('Ha is in').hitTestable(), findsNothing);
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets('Simple: with the link down a running autofocus keeps its Cancel', (tester) async {
     final link = RigLink();
