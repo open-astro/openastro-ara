@@ -31,6 +31,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -144,6 +145,10 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         private readonly object gate = new();
         private double lastDistanceArcMinutes;
+        // #2501 — where the latest solve found the mount, and how many go-tos had started by then: with no go-to since, it is still there.
+        private Coordinates? solvedAt;
+        private int solvedAfterGoTos;
+        private int goTos;
         private long lastSeenSequence = -1;
         private int lightsSinceSolve;
         private Task? solveInFlight;
@@ -180,18 +185,19 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         /// <summary>Keeps a measured drift, unless its block ended meanwhile. One step under the gate: a block that ends
         /// after the check waits with its reset, and clears this value.</summary>
-        private bool TryKeepDrift(double arcMinutes, int generation) {
+        private bool TryKeepDrift(double arcMinutes, Coordinates solved, int afterGoTos, int generation) {
             lock (gate) {
                 if (Volatile.Read(ref blockGeneration) != generation) {
                     return false;
                 }
-                lastDistanceArcMinutes = arcMinutes;
+                (lastDistanceArcMinutes, solvedAt, solvedAfterGoTos) = (arcMinutes, solved, afterGoTos);
             }
             RaisePropertyChanged(nameof(LastDistanceArcMinutes));
             return true;
         }
 
         private void ResetSolveState() {
+            lock (gate) { solvedAt = null; }
             LastDistanceArcMinutes = 0;
             lightsSinceSolve = 0;
             warnedUnsolved = false;
@@ -211,12 +217,22 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 }
             }
 
+            if (nextItem is ISkyTargetStep || (nextItem is ParallelContainer together && together.GetItemsSnapshot().Any(item => item is ISkyTargetStep))) {
+                goTos++;
+            }
             if (nextItem is not IExposureItem exposureItem) { return false; }
             if (exposureItem.ImageType != "LIGHT") { return false; }
 
+            var place = PlaceIn(nextItem.Parent);
+            lock (gate) {
+                // The plan left a block for the one around it without a go-to: the drift counts from the place of the next light.
+                if (place is not null && solvedAt is not null && solvedAfterGoTos == goTos) {
+                    lastDistanceArcMinutes = ArcMinutes(solvedAt, place);
+                }
+            }
             var drift = LastDistanceArcMinutes;
             // Without a place now (a slew to a flat panel since), the drift from the place before counts no more.
-            if (drift >= DistanceArcMinutes && PlaceIn(nextItem.Parent) is not null) {
+            if (drift >= DistanceArcMinutes && place is not null) {
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift exceeded threshold: {drift:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
                 if (IsVetoedByImminentMeridianFlip(nextItem)) {
                     Logger.Warning("CenterAfterDrift should be triggered, however the meridian flip is too close to be executed");
@@ -227,14 +243,18 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             return false;
         }
 
+        private static double ArcMinutes(Coordinates from, Coordinates to) =>
+            (from.Transform(Epoch.J2000) - to.Transform(Epoch.J2000)).Distance.ArcMinutes;
+
         private void StartSolve(Guid frameId, Coordinates? place) {
             var generation = Volatile.Read(ref blockGeneration);
-            Volatile.Write(ref solveInFlight, Task.Run(() => MeasureDriftAsync(frameId, place, generation), CancellationToken.None));
+            var afterGoTos = goTos;
+            Volatile.Write(ref solveInFlight, Task.Run(() => MeasureDriftAsync(frameId, place, afterGoTos, generation), CancellationToken.None));
         }
 
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Background measurement boundary: a solver/IO fault must degrade to 'no measurement' (logged), never fault the run loop. Log-and-recover boundary.")]
-        private async Task MeasureDriftAsync(Guid frameId, Coordinates? place, int generation) {
+        private async Task MeasureDriftAsync(Guid frameId, Coordinates? place, int afterGoTos, int generation) {
             try {
                 var solved = feed is null ? null : await feed.SolveFrameAsync(frameId, CancellationToken.None).ConfigureAwait(false);
                 if (Volatile.Read(ref blockGeneration) != generation) {
@@ -250,9 +270,8 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 if (place is not { } target) {
                     return;
                 }
-                var separation = solved.Transform(Epoch.J2000) - target.Transform(Epoch.J2000);
-                var distance = separation.Distance.ArcMinutes;
-                if (!TryKeepDrift(distance, generation)) {
+                var distance = ArcMinutes(solved, target);
+                if (!TryKeepDrift(distance, solved, afterGoTos, generation)) {
                     return; // the block ended while measuring
                 }
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift: {distance:0.##} / {DistanceArcMinutes:0.##} arc minutes"));

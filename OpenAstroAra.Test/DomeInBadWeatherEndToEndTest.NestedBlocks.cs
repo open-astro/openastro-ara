@@ -31,6 +31,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using static OpenAstroAra.Test.NestedBlocks;
@@ -61,7 +62,7 @@ namespace OpenAstroAra.Test {
 
         private static InputCoordinates At(double ra) => new(new Coordinates(Angle.ByDegree(ra), Angle.ByDegree(41.3), Epoch.J2000));
 
-        private static DeepSkyObjectContainer Block(double? ra, params ISequenceItem[] steps) {
+        public static DeepSkyObjectContainer Block(double? ra, params ISequenceItem[] steps) {
             var block = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Block" };
             if (ra is { } degrees) {
                 block.Target.InputCoordinates = At(degrees);
@@ -100,65 +101,132 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class NestedBlocksTest {
 
-        /// <summary>A light that ends when the frame before it is solved, and notes where it was taken.</summary>
-        private sealed class WatchedLight(Action taken, Func<bool> solving) : DomeInBadWeatherEndToEndTest.Light {
+        /// <summary>A light that notes where it was taken, and lasts until <paramref name="until"/>.</summary>
+        private sealed class WatchedLight(Action taken, Func<bool> until) : DomeInBadWeatherEndToEndTest.Light {
             public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-                while (solving()) {
+                while (!until()) {
                     await Task.Delay(5, token);
                 }
                 taken();
             }
         }
 
-        private static async Task RunAsync(DeepSkyObjectContainer plan) {
+        private static SequenceRootContainer Night(params DeepSkyObjectContainer[] blocks) {
             var root = new SequenceRootContainer { Name = "Night" };
-            root.Add(plan);
-            await root.Run(new Progress<ApplicationStatus>(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+            foreach (var block in blocks) {
+                root.Add(block);
+            }
+            return root;
         }
 
-        /// <summary>Runs a plan with Center After Drift on the outer block. <paramref name="off"/>: how far off each light solves, in
-        /// degrees. Gives where the trigger sent the mount last, and the place of each of the four lights it waits in.</summary>
-        private static async Task<(Coordinates? CenteredOn, List<double> Lights)> WithDriftAsync(Waits at, Inner inner, double off) {
-            var mountAt = new Coordinates(Angle.ByDegree(OuterRa), Angle.ByDegree(41.3), Epoch.J2000);
-            var frames = 0L;
-            Coordinates? centeredOn = null, taken = null, centeredAtTheLight = null;
-            var lights = new List<double>();
-            var feed = new Mock<IFrameSolveFeed>();
-            feed.SetupGet(f => f.LatestLight).Returns(() => frames == 0 ? null : new SavedLight(Guid.NewGuid(), frames, DateTimeOffset.UtcNow));
-            feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => taken);
-            var centering = new Mock<ICenteringExecutor>();
-            centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Callback<Coordinates, IProgress<ApplicationStatus>, CancellationToken>((c, _, _) => mountAt = centeredOn = c).ReturnsAsync(CenteringResult.Ok);
-            var drift = new CenterAfterDriftTrigger(feed.Object, centering.Object) { AfterExposures = 1, DistanceArcMinutes = 5 };
-            WatchedLight Watched() => new(() => {
-                lights.Add(Math.Round(mountAt.RADegrees, 3));
-                centeredAtTheLight = centeredOn;
-                taken = new Coordinates(mountAt.RA, mountAt.Dec + off, Epoch.J2000, Coordinates.RAType.Hours);
-                frames++;
-            }, () => drift.SolveInFlight);
-            var (plan, _) = Plan(at, inner, Mount(place => mountAt = place), Watched(), Watched(), Watched(), Watched());
-            plan.Add(drift);
+        /// <summary>A mount, and a Center After Drift that solves each light where the mount took it, <paramref name="off"/> degrees away. A
+        /// <paramref name="slow"/> solve ends when the light after its own is taken, else before it starts.</summary>
+        private sealed class Sky(double off = 0, bool slow = false) {
+            private Coordinates _mountAt = new(Angle.ByDegree(OuterRa), Angle.ByDegree(41.3), Epoch.J2000);
+            private Coordinates? _taken;
+            private long _frames, _solving;
+            private bool _over;
+            private CenterAfterDriftTrigger _drift = null!;
+            public List<double> Recentered { get; } = [];
+            public List<(string Block, double Ra)> Lights { get; } = [];
+            public ITelescopeMediator Mount => NestedBlocks.Mount(place => _mountAt = place);
 
-            await RunAsync(plan);
+            public async Task RunAsync(ISequenceContainer withTheTrigger, SequenceRootContainer root) {
+                var feed = new Mock<IFrameSolveFeed>();
+                feed.SetupGet(f => f.LatestLight).Returns(() => _frames == 0 ? null : new SavedLight(Guid.NewGuid(), _frames, DateTimeOffset.UtcNow));
+                feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(async () => {
+                    var (place, number) = (_taken!, _frames);
+                    Volatile.Write(ref _solving, number);
+                    while (slow && !Volatile.Read(ref _over) && Volatile.Read(ref _frames) == number) {
+                        await Task.Delay(1);
+                    }
+                    return new Coordinates(place.RA, place.Dec + off, Epoch.J2000, Coordinates.RAType.Hours);
+                });
+                var centering = new Mock<ICenteringExecutor>();
+                centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((Coordinates place, IProgress<ApplicationStatus> _, CancellationToken _) => {
+                        Recentered.Add(Math.Round(place.RADegrees, 3));
+                        _mountAt = place;
+                        return CenteringResult.Ok;
+                    });
+                _drift = new CenterAfterDriftTrigger(feed.Object, centering.Object) { AfterExposures = 1, DistanceArcMinutes = 5 };
+                ((SequenceContainer)withTheTrigger).Add(_drift);
+                try {
+                    await root.Run(new Progress<ApplicationStatus>(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+                } finally {
+                    Volatile.Write(ref _over, true);
+                }
+            }
 
-            return (centeredAtTheLight, lights);
+            public ISequenceItem[] FourLights(string block) => [.. Enumerable.Range(0, 4).Select(_ => new WatchedLight(() => {
+                Lights.Add((block, Math.Round(_mountAt.RADegrees, 3)));
+                _taken = _mountAt;
+                Interlocked.Increment(ref _frames);
+            }, () => !_drift.SolveInFlight || (slow && Volatile.Read(ref _solving) == _frames)))];
+
+            public double[] LightsOf(string block) => [.. Lights.Where(l => l.Block == block).Select(l => l.Ra)];
         }
 
         [Test]
         public async Task Center_After_Drift_centers_where_the_mount_belongs([Values] Waits at, [Values] Inner inner) {
-            var (centeredOn, _) = await WithDriftAsync(at, inner, off: 1);
+            var sky = new Sky(off: 1);
+            var (plan, _) = Plan(at, inner, sky.Mount, sky.FourLights("here"));
 
-            IsWhereTheMountBelongs(centeredOn, at, inner);
+            await sky.RunAsync(plan, Night(plan));
+
+            IsWhereTheMountBelongs(new Coordinates(Angle.ByDegree(sky.Recentered[^1]), Angle.Zero, Epoch.J2000), at, inner);
         }
 
-        // The mount is still on the inner target when the lights of the outer block start: no go-to stands before them.
+        // Until the last light of the inner block the mount was on its place, and no go-to stands before the lights of the outer block.
         [Test]
-        public async Task Center_After_Drift_brings_the_lights_after_an_inner_block_back_to_the_outer_target(
-                [Values(Inner.OwnTarget, Inner.TypedCoordinates)] Inner inner) {
-            var there = inner == Inner.OwnTarget ? InnerRa : TypedRa;
+        public async Task Center_After_Drift_takes_all_lights_after_an_inner_block_on_the_outer_target([Values] Inner inner, [Values] bool slow) {
+            var sky = new Sky(slow: slow);
+            var goTo = new SlewScopeToRaDec(sky.Mount, Mock.Of<IGuiderRole>()) { Inherited = true };
+            var innerBlock = Plan(Waits.InTheInnerBlock, inner, sky.Mount, sky.FourLights("inner")).Plan.Items[1];
+            var outer = Block(OuterRa, [goTo, innerBlock, .. sky.FourLights("outer")]);
 
-            Assert.That((await WithDriftAsync(Waits.InTheInnerBlock, inner, off: 0)).Lights, Is.EqualTo(new[] { there, there, there, there }));
-            Assert.That((await WithDriftAsync(Waits.AfterTheInnerBlock, inner, off: 0)).Lights, Is.EqualTo(new[] { there, there, OuterRa, OuterRa }));
+            await sky.RunAsync(outer, Night(outer));
+
+            var there = inner == Inner.OwnTarget ? InnerRa : TypedRa;
+            Assert.That(sky.LightsOf("outer"), Is.EqualTo(new[] { OuterRa, OuterRa, OuterRa, OuterRa }));
+            if (inner == Inner.NoTarget) {
+                Assert.That(sky.Recentered, Is.Empty);
+                return;
+            }
+            Assert.That(sky.LightsOf("inner"), Is.EqualTo(new[] { there, there, there, there }));
+            Assert.That(sky.Recentered, Is.EqualTo(new[] { OuterRa }), "one time, and not before each light");
+        }
+
+        [Test]
+        public async Task Center_After_Drift_also_brings_back_the_lights_after_an_inner_block_that_it_centered_itself() {
+            var sky = new Sky();
+            var outer = Block(OuterRa, [new SlewScopeToRaDec(sky.Mount, Mock.Of<IGuiderRole>()) { Inherited = true }, .. sky.FourLights("before"),
+                Block(InnerRa, sky.FourLights("inner")), .. sky.FourLights("outer")]);
+
+            await sky.RunAsync(outer, Night(outer));
+
+            Assert.That(sky.LightsOf("inner"), Is.EqualTo(new[] { InnerRa, InnerRa, InnerRa, InnerRa }));
+            Assert.That(sky.LightsOf("outer"), Is.EqualTo(new[] { OuterRa, OuterRa, OuterRa, OuterRa }));
+        }
+
+        [Test]
+        public async Task Center_After_Drift_on_the_plan_does_nothing_between_targets_that_have_a_go_to([Values] bool inParallel, [Values] bool slow) {
+            var sky = new Sky(slow: slow);
+            DeepSkyObjectContainer Target(double ra) {
+                ISequenceItem goTo = new SlewScopeToRaDec(sky.Mount, Mock.Of<IGuiderRole>()) { Inherited = true };
+                if (inParallel) {
+                    var together = new ParallelContainer();
+                    together.Add(goTo);
+                    goTo = together;
+                }
+                return Block(ra, [goTo, .. sky.FourLights("any")]);
+            }
+            var night = Night(Target(OuterRa), Target(InnerRa), Target(TypedRa));
+
+            await sky.RunAsync(night, night);
+
+            Assert.That(sky.Lights, Has.Count.EqualTo(12));
+            Assert.That(sky.Recentered, Is.Empty);
         }
 
         [Test]
@@ -174,7 +242,8 @@ namespace OpenAstroAra.Test {
             recenter.Setup(r => r.RecenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .Callback<Coordinates, IProgress<ApplicationStatus>?, CancellationToken>((c, _, _) => centeredOn = c).ReturnsAsync(true);
 
-            await RunAsync(Plan(at, inner, Mount(_ => { }), new Dither(guider.Object, Mock.Of<IProfileService>(), recenter.Object)).Plan);
+            await Night(Plan(at, inner, Mount(_ => { }), new Dither(guider.Object, Mock.Of<IProfileService>(), recenter.Object)).Plan)
+                .Run(new Progress<ApplicationStatus>(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
             IsWhereTheMountBelongs(centeredOn, at, inner);
         }
