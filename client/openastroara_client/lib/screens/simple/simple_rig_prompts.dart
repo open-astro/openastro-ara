@@ -216,6 +216,12 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         friendlyError(l10n, GuideStartFailed(prompt.rigWords)),
         origin: SimpleStatusOrigin.guide,
       ),
+      RigPromptKind.liveViewStopped => _messages.show(
+        SimpleMessageKind.error,
+        l10n.liveViewStopped,
+        detail: prompt.device == null ? null : l10n.refusalNoCamera,
+        origin: SimpleStatusOrigin.preview,
+      ),
       RigPromptKind.capStillOn => _messages.show(
         SimpleMessageKind.question,
         l10n.capStillOn,

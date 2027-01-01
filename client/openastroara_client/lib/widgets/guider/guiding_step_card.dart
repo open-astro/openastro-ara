@@ -832,7 +832,11 @@ class _GuidePicture extends ConsumerWidget {
       child: AspectRatio(
         key: const Key('guiding-step-guide-picture'),
         aspectRatio: aspect,
-        child: GuideCameraView(frame: s.frame, live: live),
+        child: GuideCameraView(
+          frame: s.frame,
+          live: live,
+          old: ref.watch(guiderLiveOldProvider) != null,
+        ),
       ),
     );
   }

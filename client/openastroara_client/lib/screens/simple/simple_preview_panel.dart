@@ -21,6 +21,7 @@ import '../../state/settings/phd2_settings_state.dart';
 import '../../state/imaging/capture_progress_state.dart';
 import '../../state/imaging/exposure_state.dart';
 import '../../state/imaging/last_frame_state.dart';
+import '../../state/imaging/live_view_frame_state.dart' show liveViewFrameProvider, liveViewOldProvider;
 import '../../state/imaging/live_view_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
@@ -996,6 +997,9 @@ class SimpleShutter extends ConsumerWidget {
     if (simplePreviewGuide(ref)) return const SimplePreviewGuideShutter();
     final shot = ref.watch(previewShotProvider);
     final looping = ref.watch(liveViewControllerProvider);
+    // Before the first frame of the night no picture shows, and an ended Live
+    // View is asked after only while something listens to it.
+    ref.listen(liveViewFrameProvider, (_, _) {});
     final capturing = ref.watch(captureProgressProvider).isCapturing;
     final stopping = ref.watch(_stoppingProvider);
     return SimpleShutterButton(
@@ -2052,7 +2056,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
   Widget build(BuildContext context) {
     final p = ref.watch(captureProgressProvider);
     final stopping = ref.watch(_stoppingProvider);
-    final looping = ref.watch(liveViewControllerProvider);
+    final looping =
+        ref.watch(liveViewControllerProvider) &&
+        ref.watch(liveViewOldProvider) == null;
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
     final startAt = simpleStartAhead(

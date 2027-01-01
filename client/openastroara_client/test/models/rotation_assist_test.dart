@@ -19,6 +19,7 @@ RotationAssistStatus _status(
   double tolerance = 1,
   bool within = false,
   String state = 'running',
+  int failures = 0,
 }) => RotationAssistStatus(
   active: state == 'running',
   state: state,
@@ -28,6 +29,7 @@ RotationAssistStatus _status(
   latest: recent.isEmpty ? null : recent.last,
   recent: recent,
   withinTolerance: within,
+  consecutiveFailures: failures,
 );
 
 void main() {
@@ -171,6 +173,27 @@ void main() {
       final h = _hint(_status([_s(1, 20), _s(2, 12)]));
       expect(h.advice, RotateAdvice.keepGoing);
       expect(h.detail, contains('12.0°'));
+    });
+    test('frames in a row that did not solve end the advice of an old one, and are counted', () {
+      for (final old in [
+        [_s(1, 20), _s(2, 12)], // keep going
+        [_s(1, 20), _s(2, 31)], // go back
+        [_s(1, 20)], // make a move
+        [_s(1, 0.6)], // on target
+        <RotationAssistSample>[], // the first is on its way
+      ]) {
+        final h = _hint(_status(old, failures: 4));
+        expect(h.advice, RotateAdvice.noSolve);
+        expect(h.detail, contains('4 frames in a row'));
+      }
+      expect(_hint(_status([_s(1, 20), _s(2, 12)], failures: 2)).advice, RotateAdvice.noSolve);
+    });
+    test('one frame that did not solve, a stop and a single frame keep the advice', () {
+      final turned = [_s(1, 20), _s(2, 12)];
+      expect(_hint(_status(turned, failures: 1)).advice, RotateAdvice.keepGoing);
+      expect(_hint(_status(turned, state: 'stopped')).advice, RotateAdvice.keepGoing);
+      // The rig keeps the count, but no frame comes that could solve.
+      expect(_hint(_status(turned, state: 'stopped', failures: 3)).advice, RotateAdvice.keepGoing);
     });
     test(
       'a turn that grew the delta (or flipped its sign past 90): go back',

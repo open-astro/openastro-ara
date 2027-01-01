@@ -112,7 +112,7 @@ class _CameraTurnPageState extends ConsumerState<CameraTurnPage> {
         .forAngle(turn.positionAngleDeg)
         .status;
     // Resume is the next step once the readout says so.
-    final right = readout.latest != null && readout.withinTolerance;
+    final right = ref.watch(rotationAssistOldProvider) == null && readout.latest != null && readout.withinTolerance;
     return Scaffold(
       appBar: pageBar(
         context,

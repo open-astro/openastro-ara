@@ -27,6 +27,7 @@ import 'equipment/safety_monitor_state.dart';
 import 'equipment/switch_state.dart';
 import 'equipment/weather_state.dart';
 import 'guider/guider_state.dart';
+import 'imaging/live_view_state.dart';
 import 'plan_edit_lost_state.dart';
 import 'saved_server_state.dart';
 import 'sequencer/sequence_editor_state.dart';
@@ -55,6 +56,9 @@ enum RigPromptKind {
 
   /// #1756 — a start of the guider that failed after it began to calibrate.
   guideStartFailed,
+
+  /// #2502 — the rig ended Live View by itself.
+  liveViewStopped,
 
   /// #1298 — the wheel waits for the person to put a filter in by hand, and a
   /// run may wait with it.
@@ -107,6 +111,7 @@ class RigPrompt {
   final RigPromptKind kind;
 
   /// [RigPromptKind.deviceFailed]: which one.
+  /// [RigPromptKind.liveViewStopped]: the camera, when it is not there.
   final EquipmentDeviceType? device;
 
   /// [RigPromptKind.runWaits] and [RigPromptKind.turnCamera]: which run.
@@ -238,6 +243,7 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     });
     ref.listen(guideStartLateFailureProvider, (_, f) => _onGuideStart(f));
     ref.listen(guiderStatusProvider, _onGuider);
+    ref.listen(liveViewEndedProvider, (_, ended) => _onLiveView(ended));
     _guiderReads = null;
     listenSelf((_, now) => _readGuider(now));
     _watchDevice(EquipmentDeviceType.camera, cameraStatusProvider);
@@ -349,7 +355,9 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
         _raise(RigPrompt(RigPromptKind.deviceFailed, device: device));
       } else if (now == EquipmentConnectionState.connected ||
           now == EquipmentConnectionState.waiting) {
-        _withdraw((p) => p.device == device);
+        _withdraw(
+          (p) => p.kind == RigPromptKind.deviceFailed && p.device == device,
+        );
       }
     });
   }
@@ -413,6 +421,29 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
         RigPrompt(RigPromptKind.guideStartFailed, rigWords: failed.reason),
       );
     }
+  }
+
+  /// Goes when Live View runs again.
+  Future<void> _onLiveView(bool ended) async {
+    _withdrawKind(RigPromptKind.liveViewStopped);
+    if (!ended) return;
+    // A camera that went away ends it, and its last read may be from before. A
+    // read that hangs must not keep the message back.
+    await ref
+        .read(cameraStatusProvider.notifier)
+        .refreshNow()
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
+    if (!ref.mounted || !ref.read(liveViewEndedProvider)) return;
+    final gone = switch (ref.read(cameraStatusProvider)) {
+      AsyncData(:final value) => !(value?.isConnected ?? false),
+      _ => false,
+    };
+    _raise(
+      RigPrompt(
+        RigPromptKind.liveViewStopped,
+        device: gone ? EquipmentDeviceType.camera : null,
+      ),
+    );
   }
 
   void _readGuider(List<RigPrompt> open) {

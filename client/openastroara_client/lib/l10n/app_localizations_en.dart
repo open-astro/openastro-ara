@@ -2497,6 +2497,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The field would not solve. Check the sky and the exposure, then try again.';
 
   @override
+  String rotateHintUnsolvedDetail(int count) {
+    return '$count frames in a row did not solve. Hold the camera still until one does, and check the sky and the exposure.';
+  }
+
+  @override
   String get rotateHintSolving => 'Solving';
 
   @override
@@ -3569,6 +3574,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liveViewFailed => 'Couldn\'t start Live View';
+
+  @override
+  String get liveViewStopped => 'Live View stopped.';
+
+  @override
+  String get liveViewNoAnswer => 'Your rig does not answer.';
 
   @override
   String get liveViewStarting => 'Starting Live View…';

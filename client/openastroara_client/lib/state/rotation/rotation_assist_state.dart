@@ -7,6 +7,9 @@ import '../../l10n/l10n.dart';
 import '../../models/rotation_assist.dart';
 import '../../models/server.dart';
 import '../../services/rotation_assist_api.dart';
+import '../equipment/live_reading.dart';
+import '../equipment/missed_reads.dart';
+import '../imaging/old_picture.dart';
 import '../saved_server_state.dart';
 
 /// What the rotation card renders: the readout's status, a start/stop in
@@ -19,6 +22,9 @@ class RotationAssistLive {
 
   /// The last status check failed. The next good one clears it.
   final Object? readError;
+
+  /// So many checks failed in a row that [status] is old.
+  final bool silent;
 
   /// Start, Done or Stop did not get through. It stays until the next command,
   /// or until the readout has started or ended since: the checks go on by
@@ -33,6 +39,7 @@ class RotationAssistLive {
     this.frameSeq = 0,
     this.busy = false,
     this.readError,
+    this.silent = false,
     this.actionError,
   });
 
@@ -46,6 +53,7 @@ class RotationAssistLive {
           status: status.withoutReading(),
           busy: busy,
           readError: readError,
+          silent: silent,
           actionError: actionError,
         );
 
@@ -55,6 +63,7 @@ class RotationAssistLive {
     int? frameSeq,
     bool? busy,
     Object? readError,
+    bool? silent,
     bool clearReadError = false,
     Object? actionError,
     bool clearActionError = false,
@@ -65,6 +74,7 @@ class RotationAssistLive {
     frameSeq: clearFrame ? 0 : (frameSeq ?? this.frameSeq),
     busy: busy ?? this.busy,
     readError: clearReadError ? null : (readError ?? this.readError),
+    silent: silent ?? this.silent,
     actionError: clearActionError ? null : (actionError ?? this.actionError),
   );
 }
@@ -90,16 +100,18 @@ final rotationAssistApiProvider = Provider<RotationAssistClient?>((ref) {
 class RotationAssistNotifier extends Notifier<RotationAssistLive> {
   Timer? _timer;
   int _generation = 0;
-  int _consecutiveErrors = 0;
+  final _missed = MissedReads();
 
   /// The start of a loop asked for on this device that nobody ended yet.
   Future<void>? _loop;
   static const _pollInterval = Duration(seconds: 1);
   static const _idlePollInterval = Duration(seconds: 4);
+  static const _silentPollInterval = Duration(seconds: 8);
 
   @override
   RotationAssistLive build() {
     _generation++;
+    _missed.clear();
     _loop = null;
     _timer?.cancel();
     _timer = null;
@@ -117,9 +129,10 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
     try {
       final status = await api.status();
       if (!ref.mounted || gen != _generation) return;
-      _consecutiveErrors = 0;
+      _missed.clear();
       state = state.copyWith(
         status: status,
+        silent: false,
         clearReadError: true,
         clearActionError: status.busy != state.status.busy,
       );
@@ -132,22 +145,23 @@ class RotationAssistNotifier extends Notifier<RotationAssistLive> {
       }
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      _consecutiveErrors++;
-      state = state.copyWith(readError: e);
+      state = state.copyWith(
+        readError: e,
+        silent: _missed.missed(
+          known: state.status != RotationAssistStatus.idle,
+        ),
+      );
     }
     _schedule();
   }
 
   void _schedule() {
     _timer?.cancel();
-    final base = state.status.busy ? _pollInterval : _idlePollInterval;
-    final delay = _consecutiveErrors == 0
-        ? base
-        : Duration(
-            milliseconds:
-                (base.inMilliseconds * (1 << _consecutiveErrors.clamp(1, 4)))
-                    .clamp(1000, 8000),
-          );
+    final delay = state.silent
+        ? _silentPollInterval
+        : state.status.busy
+        ? _pollInterval
+        : _idlePollInterval;
     _timer = Timer(delay, () => unawaited(refresh()));
   }
 
@@ -246,6 +260,16 @@ final rotationAssistProvider =
       RotationAssistNotifier.new,
     );
 
+/// Why what the readout said last is old; null while it is of now. Old, it gives
+/// no advice, and of its commands only Stop stays.
+final rotationAssistOldProvider = Provider.autoDispose<OldReading?>(
+  (ref) => ref
+      .watchReading(
+        rotationAssistProvider.select((s) => pictureReads(silent: s.silent)),
+      )
+      .old,
+);
+
 /// The planetarium `scopeBox` command for the readout's latest solve — where
 /// the camera actually points and how it is turned, as a field the page draws
 /// beside the planned framing box — or the `clear` command when no readout is
@@ -308,6 +332,10 @@ class RotationHint {
 /// A change smaller than this between two solves is solver jitter, not a move.
 const double rotationMoveThresholdDeg = 0.4;
 
+/// So many frames in a row that did not solve end the advice of the last one
+/// that did (#2502). One is a turn made during the exposure.
+const int rotationUnsolvedLimit = 2;
+
 RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
   final latest = status.latest;
   // The Done check outranks the loop's advice: its verdict comes from the
@@ -351,6 +379,14 @@ RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
       RotateAdvice.noSolve,
       l.rotateHintNoSolve,
       l.rotateHintNoSolveDetail,
+    );
+  }
+  // The rig keeps the count after a stop, when no frame comes any more.
+  if (status.active && status.consecutiveFailures >= rotationUnsolvedLimit) {
+    return RotationHint(
+      RotateAdvice.noSolve,
+      l.rotateHintNoSolve,
+      l.rotateHintUnsolvedDetail(status.consecutiveFailures),
     );
   }
   if (latest == null) {

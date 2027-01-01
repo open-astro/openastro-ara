@@ -9,6 +9,9 @@ import '../../models/guider_live.dart';
 import '../../models/server.dart';
 import '../../services/guider_live_api.dart';
 import '../../util/friendly_error.dart';
+import '../equipment/live_reading.dart';
+import '../equipment/missed_reads.dart';
+import '../imaging/old_picture.dart';
 import '../saved_server_state.dart';
 import 'guider_state.dart';
 
@@ -36,6 +39,9 @@ class GuiderLiveState {
   /// The last status check failed. The next good one clears it.
   final Object? readError;
 
+  /// The status checks failed too often: [live] is old.
+  final bool silent;
+
   /// A button of the guide camera did not get through. It stays until the next
   /// command, or until the guider begins to guide: the checks go on by
   /// themselves and say nothing about it (#2491).
@@ -51,6 +57,7 @@ class GuiderLiveState {
     this.calibration = GuiderCalibrationView.disconnected,
     this.busy = false,
     this.readError,
+    this.silent = false,
     this.actionError,
     this.findStarFailed = false,
   });
@@ -61,6 +68,7 @@ class GuiderLiveState {
     GuiderCalibrationView? calibration,
     bool? busy,
     Object? readError,
+    bool? silent,
     bool clearReadError = false,
     Object? actionError,
     bool findStarFailed = false,
@@ -72,6 +80,7 @@ class GuiderLiveState {
     calibration: calibration ?? this.calibration,
     busy: busy ?? this.busy,
     readError: clearReadError ? null : (readError ?? this.readError),
+    silent: silent ?? this.silent,
     actionError: clearActionError ? null : (actionError ?? this.actionError),
     findStarFailed: clearActionError ? false : (actionError != null ? findStarFailed : this.findStarFailed),
   );
@@ -91,6 +100,7 @@ String? guiderLiveFailure(AppLocalizations l, GuiderLiveState s) {
 class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
   Timer? _timer;
   int _generation = 0;
+  final _missed = MissedReads();
   static const pollInterval = Duration(milliseconds: 1000);
   static const idlePollInterval = Duration(seconds: 3);
 
@@ -99,6 +109,7 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
     _generation++;
     _timer?.cancel();
     _timer = null;
+    _missed.clear();
     ref.onDispose(() => _timer?.cancel());
     final api = ref.watch(guiderLiveApiProvider);
     if (api == null) return const GuiderLiveState();
@@ -109,7 +120,8 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
   Future<void> refresh() async {
     final api = ref.read(guiderLiveApiProvider);
     if (api == null) return;
-    final gen = _generation;
+    // The newest read alone counts: an action's own can overlap the timer's.
+    final gen = ++_generation;
     try {
       final live = await api.getLive();
       if (!ref.mounted || gen != _generation) return;
@@ -127,7 +139,9 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
         calibration = null;
       }
       if (!ref.mounted || gen != _generation) return;
+      _missed.clear();
       state = state.copyWith(
+        silent: false,
         live: live,
         frame: frame,
         calibration: calibration,
@@ -138,7 +152,10 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
       );
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(readError: e);
+      state = state.copyWith(
+        readError: e,
+        silent: _missed.missed(known: state.live.connected),
+      );
     }
     _schedule();
   }
@@ -149,9 +166,8 @@ class GuiderLiveNotifier extends Notifier<GuiderLiveState> {
     _timer = Timer(delay, () => unawaited(refresh()));
   }
 
-  // An action's re-read can overlap a timer-driven refresh(); both end in
-  // _schedule(), which cancels the other's pending timer, so exactly one
-  // poll chain survives.
+  // An action's re-read can overlap a timer-driven refresh(): the older one
+  // ends there, so exactly one poll chain survives.
   Future<void> _act(
     Future<void> Function(GuiderLiveClient api) op, {
     bool findingStar = false,
@@ -215,3 +231,11 @@ final guiderLiveProvider =
     NotifierProvider.autoDispose<GuiderLiveNotifier, GuiderLiveState>(
       GuiderLiveNotifier.new,
     );
+
+/// Why the guide camera's picture and what the guider said are old; null while
+/// they are of now. Old, they offer no command but Stop.
+final guiderLiveOldProvider = Provider.autoDispose<OldReading?>(
+  (ref) => ref
+      .watchReading(guiderLiveProvider.select((s) => pictureReads(silent: s.silent)))
+      .old,
+);

@@ -18,3 +18,16 @@ class LiveViewController extends Notifier<bool> {
 
 final liveViewControllerProvider =
     NotifierProvider<LiveViewController, bool>(LiveViewController.new);
+
+/// The rig ended Live View by itself, and it has not run since (#2502). Not
+/// after an Emergency Stop on this device: that says itself what it stopped.
+class LiveViewEnded extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool v) => state = v;
+}
+
+final liveViewEndedProvider = NotifierProvider<LiveViewEnded, bool>(
+  LiveViewEnded.new,
+);

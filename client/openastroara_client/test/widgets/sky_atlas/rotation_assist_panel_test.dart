@@ -7,6 +7,8 @@ import 'package:openastroara/models/rotation_assist.dart';
 import 'package:openastroara/state/rotation/rotation_assist_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/sky_atlas/rotation_assist_panel.dart';
 
 /// Records start/stop calls instead of talking to a daemon.
@@ -59,7 +61,10 @@ Future<(_Stub, ProviderContainer)> _pump(
 }) async {
   final stub = _Stub(live);
   final container = ProviderContainer(
-    overrides: [rotationAssistProvider.overrideWith(() => stub)],
+    overrides: [
+      rotationAssistProvider.overrideWith(() => stub),
+      serverLinkUpProvider.overrideWithValue(true),
+    ],
   );
   addTearDown(container.dispose);
   container.read(planFramingProvider.notifier).set(framing);
@@ -438,5 +443,45 @@ void main() {
     await tester.tap(find.byKey(const Key('rotation-assist-close')));
     await tester.pump();
     expect(container.read(skyAtlasModeProvider), SkyAtlasMode.catalogView);
+  });
+
+  testWidgets('with the newest frames not solved the angle is grey, and no note calls it the one of now', (
+    tester,
+  ) async {
+    const latest = RotationAssistSample(
+      seq: 2,
+      solvedPositionAngleDeg: 100,
+      deltaDeg: 20,
+      frameWidth: 300,
+      frameHeight: 200,
+    );
+    for (final (failures, old) in [(1, false), (2, true)]) {
+      await _pump(
+        tester,
+        RotationAssistLive(
+          status: RotationAssistStatus(
+            active: true,
+            state: RotationAssistStates.running,
+            targetPositionAngleDeg: 120,
+            seq: 2,
+            latest: latest,
+            recent: const [latest],
+            hasFrame: true,
+            frameSeq: 2,
+            consecutiveFailures: failures,
+          ),
+          frame: _pngBytes,
+          frameSeq: 2,
+        ),
+      );
+      final angle = tester.widget<Text>(find.byKey(const Key('rotation-assist-delta')));
+      expect(angle.style!.color, old ? AraColors.textSecondary : AraColors.textPrimary);
+      expect(find.byKey(const Key('rotation-assist-frame'), skipOffstage: false), findsOneWidget);
+      expect(
+        find.textContaining('points right now', skipOffstage: false),
+        old ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }

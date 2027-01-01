@@ -266,7 +266,8 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   another device, it shows only for a target found by name, in Recent or the catalogs.
   With a rotator the run turns the camera. Without one, press **Rotate camera** on the plan sheet before you
   start (in Standard: **Rotate camera by hand** beside the framing dial): Ara takes frame after frame and shows how
-  many degrees are left to turn by hand, then **Done** checks the angle once more. It never moves the
+  many degrees are left to turn by hand, then **Done** checks the angle once more. When two or more
+  frames in a row do not solve it says how many: hold the camera still until one does. It never moves the
   mount. Closing it in Simple Mode stops the frames, and so does *Switch look* from either look.
   The run looks too. When it has centered a target and the camera is off the angle by more than your rotation
   tolerance, it pauses before the first frame and tells you how many degrees to turn. **Rotate camera** in that message
@@ -411,7 +412,9 @@ when no plan is running.
 
 The **Live** tab shows the live story: current frame with stretch control, exposure progress,
 HFR/star metrics, guiding, and **Take One** for a quick snapshot. **Live View** runs a fast
-framing/focus loop when you need to point or focus by eye.
+framing/focus loop when you need to point or focus by eye. When its pictures stop, **LIVE** becomes **LAST**. A
+line on the picture says why, or the connection card when the link is down. If the rig ended it, Ara says "Live View stopped." and you can start it again.
+When another device starts it again, it shows here too, and you can stop it from here.
 
 When you open Ara, come back to it, or its link to the rig returns, it asks the rig what happened
 meanwhile, on a phone, a tablet and a computer: the last frame of this night, the devices with a

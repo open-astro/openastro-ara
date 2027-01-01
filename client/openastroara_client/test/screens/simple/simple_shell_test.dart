@@ -760,7 +760,7 @@ class _LoopOnRig implements LiveViewClient {
   @override
   Future<void> stop() async => calls.add('stop');
   @override
-  Future<LiveFrame?> fetchFrame() async => null;
+  Future<LiveFrame?> fetchFrame({void Function()? onBytes}) async => null;
   @override
   void close() {}
 }

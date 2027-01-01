@@ -4,13 +4,14 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../status_indicator.dart' show StatusBlink;
+import '../../state/equipment/live_reading.dart' show OldReading;
 import '../../state/imaging/last_frame_state.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 import '../../state/imaging/live_view_frame_state.dart';
 import '../../theme/ara_colors.dart';
 import '../adaptive_controls.dart';
+import 'picture_badge.dart';
 
 /// Center pane of the Imaging tab. While §64 Live View is running it shows the
 /// live frame stream; otherwise it shows the most-recent captured frame's
@@ -23,7 +24,7 @@ class FrameViewer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final live = ref.watch(liveViewFrameProvider);
     if (live.active) {
-      return _LiveView(state: live);
+      return _LiveView(state: live, old: ref.watch(liveViewOldProvider));
     }
     final id = ref.watch(lastCapturedFrameIdProvider);
     if (id == null) {
@@ -167,71 +168,71 @@ class _ZoomableFrameState extends State<_ZoomableFrame> {
 
 /// The live frame stream while §64 Live View is running. Shows a "starting"
 /// spinner until the first frame, then the latest JPEG (gaplessPlayback so the
-/// image doesn't flicker between frames), with a small LIVE badge and any error.
+/// image doesn't flicker between frames), with a small LIVE badge. An old picture
+/// is the LAST one, and a line over it says why the rig sends no other; without
+/// the link both looks say that in the Connect card.
 class _LiveView extends StatelessWidget {
   final LiveFrameState state;
-  const _LiveView({required this.state});
+  final OldReading? old;
+  const _LiveView({required this.state, required this.old});
 
   @override
   Widget build(BuildContext context) {
     final jpeg = state.jpeg;
+    final l10n = context.l10n;
     return Container(
       color: AraColors.bgPanelAlt,
       child: Stack(
         children: [
           Positioned.fill(
-            child: jpeg == null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const AdaptiveProgressIndicator(),
-                        const SizedBox(height: 12),
-                        Text(context.l10n.liveViewStarting,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: AraColors.textSecondary)),
-                      ],
-                    ),
-                  )
-                : InteractiveViewer(
-                    constrained: false,
-                    boundaryMargin: const EdgeInsets.all(double.infinity),
-                    minScale: 0.1,
-                    maxScale: 8,
-                    child: Image.memory(jpeg, gaplessPlayback: true),
-                  ),
-          ),
-          Positioned(
-            top: 8,
-            left: 8,
-            // A live feed is the camera working: blinking green (DESIGN.md
-            // status rule).
-            child: StatusBlink(
-              on: true,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AraColors.accentConnected,
-                  borderRadius: BorderRadius.circular(4),
+            child: switch (jpeg) {
+              final picture? => InteractiveViewer(
+                  boundaryMargin: const EdgeInsets.all(double.infinity),
+                  minScale: 0.1,
+                  maxScale: 8,
+                  child: Image.memory(picture,
+                      fit: BoxFit.contain, gaplessPlayback: true),
                 ),
-                child: Text(context.l10n.focusBadgeLive,
-                    style: const TextStyle(
-                        // Pinned to black for legibility on the green badge,
-                        // independent of the theme's default foreground.
-                        color: AraColors.imageBackdrop,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold)),
-              ),
-            ),
+              null when old == null => Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const AdaptiveProgressIndicator(),
+                      const SizedBox(height: 12),
+                      Text(l10n.liveViewStarting,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AraColors.textSecondary)),
+                    ],
+                  ),
+                ),
+              null => const SizedBox.shrink(),
+            },
           ),
-          if (state.error != null)
-            Positioned(
-              bottom: 8,
-              left: 8,
-              right: 8,
-              child: Text(context.l10n.liveViewError(failureReason(context.l10n, state.error!)),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AraColors.accentError)),
+          if (old == null || jpeg != null)
+            Positioned(top: 8, left: 8, child: PictureBadge(live: old == null)),
+          if (old == OldReading.readFailed)
+            Center(
+              child: Container(
+                margin: const EdgeInsets.all(16),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AraColors.overlayScrim,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    l10n.liveViewError(state.error == null
+                        ? l10n.liveViewNoAnswer
+                        : failureReason(l10n, state.error!)),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(color: AraColors.textPrimary),
+                  ),
+                ),
+              ),
             ),
         ],
       ),

@@ -20,7 +20,11 @@ class LiveFrame {
 abstract interface class LiveViewClient {
   Future<void> start({required double exposureSec, int? gain, int binX, int binY});
   Future<void> stop();
-  Future<LiveFrame?> fetchFrame();
+
+  /// The latest picture, or null when the rig has none. [onBytes] hears each
+  /// part of it that comes in: a slow link is no silent rig.
+  Future<LiveFrame?> fetchFrame({void Function()? onBytes});
+
   /// Whether the daemon's loop is running (a loop a dead app left behind).
   Future<bool> isActive();
   void close();
@@ -32,8 +36,19 @@ abstract interface class LiveViewClient {
 class LiveViewApi implements LiveViewClient {
   final Dio _dio;
 
-  LiveViewApi(AraServer server)
-      : _dio = Dio(BaseOptions(
+  /// The rig answers a read from memory. Its loop ends after 30 s without one,
+  /// so a read that got lost must make room for the next well before that. The
+  /// limit is for the gap between two parts of an answer, not for the whole.
+  /// An error's text is not read: it is no part of a picture.
+  static Options _read({ResponseType? as, bool Function(int?)? ok}) => Options(
+        receiveTimeout: const Duration(seconds: 5),
+        receiveDataWhenStatusError: false,
+        responseType: as,
+        validateStatus: ok,
+      );
+
+  LiveViewApi(AraServer server, {Dio? dio})
+      : _dio = dio ?? Dio(BaseOptions(
           baseUrl: server.baseUrl,
           connectTimeout: const Duration(seconds: 3),
           // Stop awaits the server loop draining (the daemon caps this at the
@@ -63,7 +78,8 @@ class LiveViewApi implements LiveViewClient {
 
   @override
   Future<bool> isActive() async {
-    final res = await _dio.get<Map<String, dynamic>>('/api/v1/equipment/camera/liveview');
+    final res = await _dio.get<Map<String, dynamic>>('/api/v1/equipment/camera/liveview',
+        options: _read());
     return res.data?['active'] == true;
   }
 
@@ -75,13 +91,11 @@ class LiveViewApi implements LiveViewClient {
 
   /// Fetch the latest frame, or `null` when none is available yet (204).
   @override
-  Future<LiveFrame?> fetchFrame() async {
+  Future<LiveFrame?> fetchFrame({void Function()? onBytes}) async {
     final res = await _dio.get<List<int>>(
       '/api/v1/equipment/camera/liveview/frame',
-      options: Options(
-        responseType: ResponseType.bytes,
-        validateStatus: (s) => s == 200 || s == 204,
-      ),
+      onReceiveProgress: onBytes == null ? null : (_, _) => onBytes(),
+      options: _read(as: ResponseType.bytes, ok: (s) => s == 200 || s == 204),
     );
     if (res.statusCode == 204) return null;
     final bytes = res.data;
