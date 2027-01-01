@@ -59,7 +59,8 @@ pick it and press Start on the same evening, not only Add to queue: the rig then
 With **Plan my night** the plan starts when its first target does. Inside the hours that you give, that is
 now. When those hours are over for tonight, the form says that the window is tomorrow. Before you start,
 the shutter's hint names the hour, and says **tomorrow** when the plan waits past this night. A plan that
-starts after sunset, in the dusk or in the dark, stops at dawn.
+starts in the dark or in the dusk before it stops at dawn. One that starts before sunset, or in the first
+minutes after it, does not stop at dawn: for a whole night, start at dark.
 
 With a Bahtinov mask (**Focus › Focus by hand** in Simple Mode), a tap on the picture picks the star to
 measure; **Whole frame** in the panel goes back to the whole picture. Pinch or turn the mouse wheel to zoom

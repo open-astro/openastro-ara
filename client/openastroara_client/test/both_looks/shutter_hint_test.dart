@@ -476,6 +476,31 @@ void main() {
     expect(_says(tester), 'Tap the shutter. The plan waits until ${_hm(at)} tomorrow, then starts');
     await closeLook(tester, shell);
   });
+  testWidgets('at midnight the hint says tomorrow no more', (tester) async {
+    var now = DateTime(_night.year, _night.month, _night.day, 23, 58);
+    final shell = await _show(
+      tester,
+      clock: () => now,
+      overrides: [
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(
+              sequenceId: 'q',
+              targets: const [SimpleTarget(name: 'M31')],
+              start: SimpleStartHour(onRig: DateTime(now.year, now.month, now.day + 1, 20)),
+            ),
+          ),
+        ),
+      ],
+    );
+    await _mode(tester, 'plan');
+    expect(_says(tester), 'Tap the shutter. The plan waits until 20:00 tomorrow, then starts');
+    now = now.add(const Duration(minutes: 5));
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pump();
+    expect(_says(tester), 'Tap the shutter. The plan waits until 20:00, then starts');
+    await closeLook(tester, shell);
+  });
   testWidgets("a target that rose while the device slept can be started 10 s after it wakes", (tester) async {
     var now = _night;
     final shell = await _show(

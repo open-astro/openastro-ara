@@ -2683,6 +2683,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get nightPlanRenewed =>
+      'The time of that suggestion has passed. This is a new one. Nothing was added yet.';
+
+  @override
   String get nightPlanTomorrow => 'This window is tomorrow.';
 
   @override

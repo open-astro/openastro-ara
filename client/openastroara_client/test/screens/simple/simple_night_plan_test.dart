@@ -248,6 +248,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(c.read(sessionPlanProvider).plan!.targets.first.startUtc.toLocal(), DateTime(2027, 1, 17, 20));
         expect(find.text('This window is tomorrow.'), findsOneWidget);
+        now = DateTime(2027, 1, 17, 0, 2);
+        await tester.pump(const Duration(minutes: 5));
+        await tester.pump();
+        expect(find.text('This window is tomorrow.'), findsNothing, reason: 'midnight has passed');
+        now = DateTime(2027, 1, 16, 21, 30);
         await tester.pumpWidget(const SizedBox());
       }
     });
@@ -278,7 +283,10 @@ void main() {
       now = DateTime(2027, 1, 17, 15);
       await add(tester);
       expect(queue.added, isEmpty);
+      const said = 'The time of that suggestion has passed. This is a new one. Nothing was added yet.';
+      expect(find.text(said), findsOneWidget);
       await add(tester);
+      expect(find.text(said), findsNothing);
       expect(queue.startHours, {DateTime(2027, 1, 17, 22)});
     });
 

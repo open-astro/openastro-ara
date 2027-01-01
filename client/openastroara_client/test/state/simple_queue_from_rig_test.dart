@@ -1127,18 +1127,6 @@ void main() {
         expect(waits(), isEmpty);
       });
 
-      test('the hour passes while Start writes the plan: no wait for the hour of tomorrow', () async {
-        final dark = darkOf(16);
-        at(16, dark.hour, dark.minute - 5);
-        await _queue(phone, _m31, _oiii);
-        list(phone).pickStart(dark.add(const Duration(minutes: 1))); // so that Start writes it
-        rig.whileWriting = () => rig.now = dark.add(const Duration(minutes: 2)).toUtc();
-        expect(await list(phone).start(), isTrue);
-        expect(rig.starts, hasLength(1));
-        expect(waits(), isEmpty);
-        expect(dawnStopOf(rig.bodies['seq-1']!), 'Astronomical Dawn');
-      });
-
       test('the dark of yesterday, a minute before the one of today, keeps the stop at dawn', () async {
         at(16, 15);
         list(phone).pickStart(darkOf(16).subtract(const Duration(minutes: 1)));

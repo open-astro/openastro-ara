@@ -759,6 +759,7 @@
   "planStopsAtDawn": "Para ao amanhecer · {time}",
   "planSquareParks": "Estaciona",
   "planTimeTomorrow": "{time} de amanhã",
+  "nightPlanRenewed": "O horário daquela sugestão já passou. Esta é uma nova. Nada foi adicionado ainda.",
   "nightPlanTomorrow": "Este horário é de amanhã.",
   "planStartsAt": "Começa às {time}",
   "planPickATime": "Escolher horário",

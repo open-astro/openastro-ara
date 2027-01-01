@@ -14,7 +14,8 @@ import 'session_plan_state.dart';
 import 'tonight_sky_state.dart';
 
 /// The window from [start] to [end] that is on at [now], from now on, or the
-/// next one (local). An end "earlier" than the start is on the day after it.
+/// next one (local). An end "earlier" than the start is on the day after it. The
+/// same hour twice is a whole day from the next such hour on.
 ({DateTime from, DateTime to}) sessionWindow(
   TimeOfDay start,
   TimeOfDay end,
@@ -23,6 +24,7 @@ import 'tonight_sky_state.dart';
   DateTime on(int day, TimeOfDay t) =>
       DateTime(now.year, now.month, now.day + day, t.hour, t.minute);
   final day = on(0, end).isAfter(now) ? 0 : 1;
+  if (start == end) return (from: on(day, start), to: on(day + 1, end));
   final to = on(day, end);
   final from = on(on(day, start).isBefore(to) ? day : day - 1, start);
   return (from: from.isAfter(now) ? from : now, to: to);

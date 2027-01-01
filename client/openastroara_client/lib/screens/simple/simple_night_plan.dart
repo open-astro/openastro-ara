@@ -14,7 +14,7 @@ import '../../state/simple_run_state.dart';
 import '../../state/sky_atlas/planetarium_selection_state.dart';
 import '../../state/sky_atlas/session_plan_maker.dart';
 import '../../state/sky_atlas/session_plan_state.dart';
-import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/imaging_regions.dart' show regionAwareName;
@@ -62,6 +62,9 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
   bool _planning = false;
   bool _adding = false;
 
+  /// Add found the suggestion over: the one that shows now is new.
+  bool _renewed = false;
+
   /// The wheel folded out under From (true) or To (false); null: none.
   bool? _wheel;
   Timer? _again;
@@ -87,7 +90,10 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
 
   Future<void> _plan() async {
     _again?.cancel();
-    setState(() => _planning = true);
+    setState(() {
+      _planning = true;
+      _renewed = false;
+    });
     try {
       await makeSessionPlan(ref, alive: () => mounted);
     } finally {
@@ -136,8 +142,15 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
   Future<void> _add(SessionPlan plan, SessionOverheads overheads) async {
     if (_adding) return;
     // Open since the day before: what it adds shows first.
-    if (sessionPlanOver(plan, ref.read(clockProvider)())) return _plan();
-    setState(() => _adding = true);
+    if (sessionPlanOver(plan, ref.read(clockProvider)())) {
+      await _plan();
+      if (mounted) setState(() => _renewed = true);
+      return;
+    }
+    setState(() {
+      _adding = true;
+      _renewed = false;
+    });
     // Held past the awaits: the sheet may close before the last answer.
     final container = ProviderScope.containerOf(context, listen: false);
     final run = ref.read(simpleRunProvider.notifier);
@@ -203,6 +216,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     final l10n = context.l10n;
     final s = ref.watch(sessionPlanProvider);
     final plan = s.plan;
+    ref.watch(skyClockProvider); // midnight ends "tomorrow"
     // The slots' subs, as [_steps] reads them.
     ref.watch(suggestedSubInputsProvider);
     final busy = _planning || _adding;
@@ -276,6 +290,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
           Text(plan.notes.join(' '), style: dim)
         else ...[
           PanelHead(l10n.nightPlanSuggests),
+          if (_renewed) Text(l10n.nightPlanRenewed, style: kSimpleText),
           if (isTomorrow(
             ref.watch(siteSettingsProvider).value,
             plan.targets.first.startUtc.toLocal(),

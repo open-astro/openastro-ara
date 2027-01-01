@@ -138,10 +138,11 @@ void main() {
 
     test('a start before sunset gets none: the daemon reads the dawn as past until then', () {
       var t = DateTime.utc(2026, 1, 14, 20);
-      while (sun(t) > -3.9) {
+      while (sun(t) > -1.5) {
         expect(dawnStopFor(site, t), isNull, reason: '$t');
         t = t.add(const Duration(minutes: 1));
       }
+      expect(dawnStopFor(site, t.add(const Duration(minutes: 1))), 'Astronomical Dawn');
       // The morning dusk too: that dawn has passed.
       expect(dawnStopFor(site, nightEnd(site, DateTime.utc(2026, 1, 15, 3))!), isNull);
     });

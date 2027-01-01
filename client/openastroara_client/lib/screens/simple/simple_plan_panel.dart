@@ -162,12 +162,15 @@ String simpleRunShort(double seconds) =>
 String _hhmm(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-String _startClock(BuildContext context, WidgetRef ref, DateTime at) => startClock(
-  context.l10n,
-  site: ref.read(siteSettingsProvider).value,
-  at: at,
-  now: ref.read(clockProvider)(),
-);
+String _startClock(BuildContext context, WidgetRef ref, DateTime at) {
+  ref.watch(skyClockProvider); // midnight ends "tomorrow"
+  return startClock(
+    context.l10n,
+    site: ref.read(siteSettingsProvider).value,
+    at: at,
+    now: ref.read(clockProvider)(),
+  );
+}
 
 /// Where the selection stands, in words: "62° up · max 74°", "Below your
 /// horizon · rises 22:40", "Never rises here". Pure — unit-tested.

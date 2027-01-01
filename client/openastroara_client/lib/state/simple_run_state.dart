@@ -969,11 +969,6 @@ class _PressGone implements Exception {
   const _PressGone();
 }
 
-/// The hour of a plan came between its last write and its start.
-class _HourCame implements Exception {
-  const _HourCame();
-}
-
 class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The rig the list below is of.
   AraServer? _rig;
@@ -2338,10 +2333,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     if (when is! SimpleDarkNotKnown && _startsWhen() != when) pickStart(when.at);
     return _send(
       press,
-      settledAt: atOnce ? null : when.at,
       homeAsked: homeAsked,
-      again: (homeAsked) =>
-          _startQueue(press, atOnce: atOnce, homeAsked: homeAsked),
+      again: () => _startQueue(press, atOnce: atOnce, homeAsked: true),
     );
   }
 
@@ -2355,21 +2348,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// stop.
   Future<bool> start() => _askClock(_press, _startQueue);
 
-  /// [again] settles the plan once more and sends it, when the hour it was
-  /// [settledAt] has come meanwhile: the rig would wait for it until tomorrow.
+  /// [again] settles the plan once more and sends it, after a yes to the Home
+  /// question: its hour can have come, and the rig would wait until tomorrow.
   Future<bool> _send(
     _Press press, {
-    DateTime? settledAt,
     bool homeAsked = false,
-    Future<bool> Function(bool homeAsked)? again,
+    Future<bool> Function()? again,
   }) => _op(
     (api, id) async {
       // A rig from before #1185 starts the list beside the plan that runs.
       if (await _planInTheWay(api, id) case final refusal?) throw refusal;
       if (_press != press) throw const _PressGone();
-      if (settledAt != null && !settledAt.isAfter(ref.read(clockProvider)())) {
-        throw const _HourCame();
-      }
       return api.start(id);
     },
     (l) => l.planActionStart,
@@ -2569,7 +2558,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     SimpleRun? before,
     _Press? press,
     bool homeAsked = false,
-    Future<bool> Function(bool homeAsked)? again,
+    Future<bool> Function()? again,
   }) async {
     if (press != null && _gone(press)) return false;
     final api = ref.read(sequenceApiProvider);
@@ -2587,14 +2576,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         // Item L — a plan that moves an unverified mount: the shell asks "Is
         // the mount at Home?", and after a yes the start goes once more.
         final ask = homeAsked ? null : askHome;
-        if (e is! _HourCame &&
-            (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e))) {
+        if (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e)) {
           rethrow;
         }
         if (again != null) {
           if (_gone(press!, undo: undo)) return false;
           state = undo;
-          return await again(homeAsked || e is! _HourCame);
+          return await again();
         }
         await op(api, id);
       }

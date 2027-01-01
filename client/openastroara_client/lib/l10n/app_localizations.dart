@@ -4608,6 +4608,12 @@ abstract class AppLocalizations {
   /// **'{time} tomorrow'**
   String planTimeTomorrow(String time);
 
+  /// Plan my night, above its suggestion: the person pressed Add on a suggestion whose first slot was over, so Ara made a new one and added nothing
+  ///
+  /// In en, this message translates to:
+  /// **'The time of that suggestion has passed. This is a new one. Nothing was added yet.'**
+  String get nightPlanRenewed;
+
   /// Plan my night, above its suggestion: the hours From and To are over for tonight, so the plan is for the next day
   ///
   /// In en, this message translates to:

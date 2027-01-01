@@ -458,6 +458,22 @@ void main() {
     expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
   });
 
+  testWidgets('at midnight the hour of the plan says tomorrow no more', (tester) async {
+    final day = DateTime(2026, 9, 25);
+    // The sun is lowest about an hour after midnight, in each zone of the computer.
+    final site = TestSiteSettings(latitudeDeg: 35, longitudeDeg: day.timeZoneOffset.inMinutes / 4 - 15);
+    await pressRun(tester, now: DateTime(2026, 9, 25, 23, 58), site: site);
+    await tester.tap(find.text('Pick a time').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK')); // the clock opens at 23:58, which has passed
+    await tester.pumpAndSettle();
+    expect(find.text('Starts at 23:58 tomorrow'), findsOneWidget);
+    later = DateTime(2026, 9, 26, 0, 3);
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pump();
+    expect(find.text('Starts at 23:58'), findsOneWidget);
+  });
+
   testWidgets('Pick a time takes the next time the clock shows that hour', (tester) async {
     await pressRun(tester, now: _day);
     await tester.tap(find.text('Pick a time'));

@@ -11,7 +11,7 @@ import '../../state/equipment/mount_state.dart';
 import '../../state/profile_management_state.dart' show profileApiProvider;
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/site_settings_state.dart';
-import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import '../../state/turns_by_hand_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/planned_start.dart';
@@ -167,6 +167,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
         ref.watch(profileApiProvider) != null;
     final siteSet =
         site != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0);
+    ref.watch(skyClockProvider); // dark comes, and midnight ends "tomorrow"
     final now = ref.read(clockProvider)();
     final dark = darkStart(site, now.toUtc())?.toLocal();
     // As Simple Mode: no later start while the night ends, but an hour that the

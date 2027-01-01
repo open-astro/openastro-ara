@@ -134,8 +134,9 @@ double hoursAboveInSpan(
   return slots * skySampleStepMinutes / 60.0;
 }
 
-/// The sun this far down has set for the daemon too, from any mountain.
-const double _sunHasSetDeg = -4;
+/// The sun this far down has set for the daemon too: its sunset is at 0.833
+/// degrees at any height of the site, and never below 0.86 by the sun here.
+const double _sunHasSetDeg = -1.5;
 
 /// #1560 — when the dawn stop of a plan starting at [startUtc] comes, or null
 /// for none: a start in daylight (an indoor test runs on), or a night with no

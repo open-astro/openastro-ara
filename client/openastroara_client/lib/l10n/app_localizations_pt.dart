@@ -2683,6 +2683,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get nightPlanRenewed =>
+      'The time of that suggestion has passed. This is a new one. Nothing was added yet.';
+
+  @override
   String get nightPlanTomorrow => 'This window is tomorrow.';
 
   @override
@@ -17969,6 +17973,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String planTimeTomorrow(String time) {
     return '$time de amanhã';
   }
+
+  @override
+  String get nightPlanRenewed =>
+      'O horário daquela sugestão já passou. Esta é uma nova. Nada foi adicionado ainda.';
 
   @override
   String get nightPlanTomorrow => 'Este horário é de amanhã.';

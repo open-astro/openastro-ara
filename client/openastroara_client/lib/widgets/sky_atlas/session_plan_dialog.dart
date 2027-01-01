@@ -196,6 +196,7 @@ class _SessionPlanDialogState extends ConsumerState<SessionPlanDialog> {
     final theme = Theme.of(context);
     final s = ref.watch(sessionPlanProvider);
     final plan = s.plan;
+    ref.watch(skyClockProvider); // midnight ends "tomorrow"
     final frameFov = opticsFovArcmin(ref.watch(opticsSettingsProvider).value);
 
     return AlertDialog(
