@@ -95,11 +95,9 @@ void main() {
       final n = container.read(safetyPoliciesProvider.notifier);
       n.setAutoResumeWhenSafe(false);
       n.setMeridianRecenter(false);
-      n.setSkipTargetIfRecoveryFails(false);
       final s = container.read(safetyPoliciesProvider).value!;
       expect(s.autoResumeWhenSafe, isFalse);
       expect(s.meridianRecenter, isFalse);
-      expect(s.skipTargetIfRecoveryFails, isFalse);
       // Others unchanged.
       expect(s.meridianFlipAuto, isTrue);
       expect(s.meridianRecalGuider, isTrue);

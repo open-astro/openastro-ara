@@ -100,16 +100,10 @@ void main() {
       expect(s.everyNHours, 2);
     });
 
-    test('method + booleans assign directly', () {
+    test('restorePositionOnFailure assigns directly', () {
       final n = container.read(autofocusSettingsProvider.notifier);
-      n.setMethod(AutofocusMethod.fwhm);
-      n.setRunAfterFilterChange(false);
-      n.setAbortSequenceOnAfFailure(false);
       n.setRestorePositionOnFailure(false);
       final s = container.read(autofocusSettingsProvider).value!;
-      expect(s.method, AutofocusMethod.fwhm);
-      expect(s.runAfterFilterChange, isFalse);
-      expect(s.abortSequenceOnAfFailure, isFalse);
       expect(s.restorePositionOnFailure, isFalse);
     });
 

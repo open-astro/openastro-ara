@@ -3,8 +3,8 @@ import 'package:openastroara/state/focus/focus_presets.dart';
 import '../../support/settings_values.dart';
 
 void main() {
-  test('the three presets set all four triggers (#1544)', () {
-    const base = TestAutofocusSettings();
+  test('the three presets set the three triggers a plan has and keep the stored filter change (#1544, #2466)', () {
+    final base = const TestAutofocusSettings().copyWith(runAfterFilterChange: false);
     final relaxed = withKeepFocusSharp(base, KeepFocusSharp.relaxed);
     expect(
       (
@@ -13,7 +13,7 @@ void main() {
         relaxed.triggerHfrDriftPct,
         relaxed.everyNHours,
       ),
-      (true, 3.0, 25.0, 4),
+      (false, 3.0, 25.0, 4),
     );
     final tight = withKeepFocusSharp(base, KeepFocusSharp.tight);
     expect(
@@ -23,7 +23,7 @@ void main() {
         tight.triggerHfrDriftPct,
         tight.everyNHours,
       ),
-      (true, 1.0, 10.0, 1),
+      (false, 1.0, 10.0, 1),
     );
   });
 
@@ -53,7 +53,8 @@ void main() {
       );
       expect(
         keepFocusSharpOf(s.copyWith(runAfterFilterChange: false)),
-        KeepFocusSharp.custom,
+        p,
+        reason: 'no plan reads it (#2466)',
       );
     }
   });
@@ -72,12 +73,12 @@ void main() {
     expect(withKeepFocusSharp(custom, KeepFocusSharp.custom), custom);
   });
 
-  test('autofocus during plans is off only when all four triggers are', () {
+  test('autofocus during plans is off when the three triggers a plan has are, whatever the filter change says (#2466)', () {
     final off = withAutofocusDuringPlansOff(const TestAutofocusSettings());
     expect(autofocusDuringPlans(off), isFalse);
     expect(keepFocusSharpOf(off), isNull);
+    expect(off.runAfterFilterChange, isTrue, reason: 'the stored value is kept');
     for (final one in [
-      off.copyWith(runAfterFilterChange: true),
       off.copyWith(triggerTempDeltaC: 1),
       off.copyWith(triggerHfrDriftPct: 5),
       off.copyWith(everyNHours: 1),

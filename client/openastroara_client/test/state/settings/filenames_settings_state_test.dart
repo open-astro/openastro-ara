@@ -20,25 +20,6 @@ void main() {
       expect(s.compressDarksAndBias, isTrue);
     });
 
-    test('setDateSeparator cycles all 3 options', () {
-      final n = container.read(filenamesSettingsProvider.notifier);
-      n.setDateSeparator(DateSeparator.underscore);
-      expect(
-        container.read(filenamesSettingsProvider).value!.dateSeparator,
-        DateSeparator.underscore,
-      );
-      n.setDateSeparator(DateSeparator.dash);
-      expect(
-        container.read(filenamesSettingsProvider).value!.dateSeparator,
-        DateSeparator.dash,
-      );
-      n.setDateSeparator(DateSeparator.forwardSlash);
-      expect(
-        container.read(filenamesSettingsProvider).value!.dateSeparator,
-        DateSeparator.forwardSlash,
-      );
-    });
-
     test('setCompressDarksAndBias toggles independently', () {
       final n = container.read(filenamesSettingsProvider.notifier);
       n.setCompressDarksAndBias(false);

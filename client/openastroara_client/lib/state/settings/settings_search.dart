@@ -224,6 +224,7 @@ const Map<String, List<String>> _panelKeywords = {
     'pier',
   ],
   'safety.diagnostics': [
+    'extra logging', // its old name
     'diagnostics',
     'notify',
     'pause',

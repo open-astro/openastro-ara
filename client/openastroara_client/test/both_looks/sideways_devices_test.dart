@@ -206,6 +206,10 @@ void main() {
     await _tap(tester, 'simple-focuser-sharp');
     final line = tester.getRect(find.text('Keep sharp'));
     expect(tester.getRect(_key('simple-focuser-sharp-tight')).top, greaterThan(line.bottom));
+    // #2466: only what a plan does.
+    expect(find.textContaining('Refocus when the temperature changes'), findsOneWidget);
+    await _tap(tester, 'simple-focuser-af-filter');
+    expect(find.textContaining('Autofocus does not switch to it'), findsOneWidget);
     await closeLook(tester, shell);
   });
 

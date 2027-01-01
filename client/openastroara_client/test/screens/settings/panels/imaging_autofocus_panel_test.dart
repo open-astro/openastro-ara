@@ -229,21 +229,21 @@ void main() {
   );
 
   testWidgets(
-    'Keep focus sharp here sets the four triggers, and each trigger names the preset (#1544)',
+    'Keep focus sharp here sets the three triggers a plan has, and each names the preset (#1544)',
     (tester) async {
       await _pump(tester);
       final c = ProviderScope.containerOf(
         tester.element(find.byType(ImagingAutofocusPanel)),
       );
-      expect(find.text('Keep focus sharp: Normal'), findsNWidgets(4));
+      expect(find.text('Keep focus sharp: Normal'), findsNWidgets(3));
       c
           .read(autofocusSettingsProvider.notifier)
           .applyKeepFocusSharp(KeepFocusSharp.tight);
       await tester.pumpAndSettle();
-      expect(find.text('Keep focus sharp: Tight'), findsNWidgets(4));
+      expect(find.text('Keep focus sharp: Tight'), findsNWidgets(3));
       c.read(autofocusSettingsProvider.notifier).setTriggerTempDeltaC(7);
       await tester.pumpAndSettle();
-      expect(find.text('Keep focus sharp: Custom'), findsNWidgets(4));
+      expect(find.text('Keep focus sharp: Custom'), findsNWidgets(3));
     },
   );
 

@@ -55,6 +55,9 @@ class _SessionNotificationsPanelState
     if (gate != null) return gate;
     final s = ref.watch(notificationsSettingsProvider).value!;
     final n = ref.read(notificationsSettingsProvider.notifier);
+    final notSent = context.l10n.settingNotActedOn(
+      context.l10n.settingInsteadNoMessage,
+    );
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -159,8 +162,9 @@ class _SessionNotificationsPanelState
         const SettingsSectionHeader('Trigger on'),
         SettingsSwitchRow(
           label: 'Sequence complete',
+          hint: notSent,
           value: s.onSequenceComplete,
-          onChanged: n.setOnSequenceComplete,
+          onChanged: null,
         ),
         SettingsSwitchRow(
           label: 'Sequence paused',
@@ -181,14 +185,16 @@ class _SessionNotificationsPanelState
         ),
         SettingsSwitchRow(
           label: 'Autofocus failed',
+          hint: notSent,
           value: s.onAutofocusFailed,
-          onChanged: n.setOnAutofocusFailed,
+          onChanged: null,
         ),
         SettingsSwitchRow(
           label: 'Plate solve failed (×N)',
           helpKey: 'session.notifications.on_plate_solve_failed',
+          hint: notSent,
           value: s.onPlateSolveFailed,
-          onChanged: n.setOnPlateSolveFailed,
+          onChanged: null,
         ),
         SettingsSwitchRow(
           // The threshold itself lives in Storage → "Warn below (GB free)";

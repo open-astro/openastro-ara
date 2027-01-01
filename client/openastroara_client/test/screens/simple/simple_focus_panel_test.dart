@@ -1099,6 +1099,14 @@ void main() {
       expect(find.text(en.focusOffsetsSaved), findsOneWidget);
     });
 
+    test('the hint after Save names the switch that uses the offsets', () {
+      final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+      expect(en.focusOffsetsSaved,
+          'Offsets saved. Ara uses them while "${en.wheelPanelUseOffsets}" is on.');
+      expect(pt.focusOffsetsSaved,
+          'Offsets salvos. O Ara os usa enquanto "${pt.wheelPanelUseOffsets}" estiver ligado.');
+    });
+
     testWidgets('a stopped run offers Discard only: the saved offsets stay as they were', (tester) async {
       await offsets(tester,
           calibration: FilterOffsetCalibration.fromJson({..._doneJson, 'state': 'cancelled'}));

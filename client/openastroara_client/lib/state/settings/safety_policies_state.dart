@@ -489,8 +489,6 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
     edit((c) => c.copyWith(guiderRetryTimeoutSec: v));
   }
 
-  void setSkipTargetIfRecoveryFails(bool v) =>
-      edit((c) => c.copyWith(skipTargetIfRecoveryFails: v));
   void setCalibrationCaptureDefault(CalibrationCaptureDefault v) =>
       edit((c) => c.copyWith(calibrationCaptureDefault: v));
   void setWeatherTriggersEnabled(bool v) =>
