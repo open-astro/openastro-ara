@@ -1287,6 +1287,46 @@ void main() {
           expect(rig.starts, hasLength(1));
         });
 
+        test('a press whose clock read finds no error takes the question away', () async {
+          TimeSyncClockError? error = wrong;
+          final c = _device(rig, site: site, clock: () async => error);
+          await _queue(c, _m31, _oiii);
+          final first = list(c).start();
+          await pumpEventQueue();
+          expect(question(c).actions, hasLength(2));
+          error = null;
+          expect(await list(c).start(), isTrue);
+          expect(await first, isFalse);
+          expect(c.read(simpleMessagesProvider), isEmpty);
+          expect(rig.starts, hasLength(1));
+        });
+
+        test('a list that is not shown any more is not started, nor the one in its place', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          await _queue(c, _m31, _oiii);
+          final first = list(c).start();
+          await pumpEventQueue();
+          // Another device deleted the list and made one.
+          rig.bodies['seq-9'] = rig.bodies.remove('seq-1')!;
+          rig.descriptions['seq-9'] = kSimpleQueueDescription;
+          rig.changed['seq-9'] = rig.now;
+          expect((await _open(c)).sequenceId, 'seq-9');
+          await startAnyway(c);
+          expect(await first, isFalse);
+          expect(rig.starts, isEmpty);
+          expect(c.read(simpleRunProvider).busy, isFalse);
+        });
+
+        test('"Create and start" makes its list first, and that one starts', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          final going = press(c, 'Create and start');
+          await pumpEventQueue();
+          expect(rig.starts, isEmpty);
+          await startAnyway(c);
+          expect(await going, isTrue);
+          expect(rig.starts, ['seq-1']);
+        });
+
         test('a press on another rig', () async {
           final other = _Rig()..now = rig.now;
           await _queue(phone, _m31, _oiii);

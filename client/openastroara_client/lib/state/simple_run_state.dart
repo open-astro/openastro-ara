@@ -2276,14 +2276,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     if (!_take(press)) return false;
     final clockErr = await ref.read(timeSyncClockErrorProvider.future);
     if (_gone(press)) return false;
-    if (clockErr == null) return go(press);
-    state = state.copyWith(busy: false); // free while the question is open
     final messages = ref.read(simpleMessagesProvider.notifier);
     final open = _clockAsk;
     if (open != null && !open.isCompleted) {
       messages.dismiss(_clockAskId!);
       open.complete(false);
     }
+    if (clockErr == null) return go(press);
+    state = state.copyWith(busy: false); // free while the question is open
     final l = l10nFor(ref.read(appLocaleProvider));
     final answer = _clockAsk = Completer<bool>();
     int? qid;
@@ -2301,8 +2301,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         SimpleMessageAction(l.clockWrongStartAnyway, () {
           messages.dismiss(qid!);
           if (answer.isCompleted) return;
-          final again = _again(press);
-          answer.complete(_take(again) ? go(again) : false);
+          answer.complete(_take(press) ? go(press) : false);
         }),
       ],
     );
