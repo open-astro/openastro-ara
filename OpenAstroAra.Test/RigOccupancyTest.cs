@@ -207,8 +207,13 @@ namespace OpenAstroAra.Test {
             yield return new Routine(RigOccupancy.GuidingStep, RigHolding.Mount | RigHolding.GuideCamera, "stop_guiding_step", (occupancy, ended) => {
                 var rig = new Mock<IGuidingTuneRig>();
                 rig.Setup(r => r.PickSpot(It.IsAny<DateTimeOffset>())).Returns((new GuidingTuneSpotDto(5.5, 3, 58, 170), null));
-                rig.Setup(r => r.SlewAsync(5.5, 3, It.IsAny<CancellationToken>())).Returns((double _, double _, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct));
-                rig.Setup(r => r.AbortSlewAsync()).Callback(ended).Returns(Task.CompletedTask);
+                rig.Setup(r => r.SlewAsync(5.5, 3, It.IsAny<CancellationToken>(), It.IsAny<CancellationToken>())).Returns(async (double _, double _, CancellationToken ct, CancellationToken _) => {
+                    try {
+                        await Task.Delay(Timeout.Infinite, ct);
+                    } finally {
+                        ended();
+                    }
+                });
                 var step = new GuidingTuneService(rig.Object, store: null);
                 step.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true));
                 occupancy.RegisterGuidingStep(() => step);
