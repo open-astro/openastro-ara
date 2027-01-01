@@ -514,8 +514,8 @@ const String trackingProbeType =
 const String filterInfoType =
     'OpenAstroAra.Core.Model.Equipment.FilterInfo, OpenAstroAra.Core';
 
-/// The `SwitchFilter.Filter` payload. [position] `-1` tells the daemon's
-/// `MatchFilter` to match by name and not trust a stale slot index (the same
+/// The `SwitchFilter.Filter` payload. [position] `-1` tells the daemon
+/// to match by name and not trust a stale slot index (the same
 /// contract the daemon's own sequence builder emits); pass a real slot only
 /// when one is authoritatively known (e.g. picked from the connected wheel).
 Map<String, dynamic> buildFilterInfo(String name, {int position = -1}) =>

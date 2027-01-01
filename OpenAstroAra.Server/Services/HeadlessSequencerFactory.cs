@@ -352,8 +352,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // DomeFollower (#1689), the factory default is the headless stub.
             [typeof(SynchronizeDome)] = () => new SynchronizeDome(dome, domeFollower, telescopeMediator),
             // §38k-22 — filter-wheel instruction. SwitchFilter needs
-            // IProfileService (filter list) + IFilterWheelRole.
-            [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheel),
+            // IProfileService (filter list) + IFilterWheelRole + the connections port (does the rig have a wheel).
+            [typeof(SwitchFilter)] = () => new SwitchFilter(profileService, filterWheel, equipmentConnections),
             // §38 NINA import fidelity — autofocus + center-and-rotate steps (one per target in
             // real plans). Execution goes through the §59 AutofocusSweepService and the §28
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
@@ -534,7 +534,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     // The default when no filter wheel is handed in: the prototypes construct, and a run refuses.
     private sealed class NoFilterWheel : IFilterWheelRole {
         public FilterWheelReading GetReading() => default;
-        public Task ChangeFilter(OpenAstroAra.Core.Model.Equipment.FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
+        public Task<OpenAstroAra.Core.Model.Equipment.FilterInfo?> ChangeFilter(OpenAstroAra.Core.Model.Equipment.FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) =>
             throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported, "This sequencer was built without a filter wheel");
     }
 

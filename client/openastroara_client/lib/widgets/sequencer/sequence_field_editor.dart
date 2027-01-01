@@ -984,9 +984,9 @@ class _SwitchPicker extends ConsumerWidget {
 /// `SwitchFilter.Filter` picker. Sources the filter names from
 /// [filterChoicesProvider] — the connected wheel's (Alpaca) names, else the
 /// profile's slot labels from Settings → Filter Wheel — and writes a minimal `FilterInfo`
-/// (`{$type, _name, _position}`) on pick. The daemon's `SwitchFilter.MatchFilter`
-/// re-resolves the stored filter to the active profile's full `FilterInfo` by
-/// name (then position), so only the identifying fields need to be written.
+/// (`{$type, _name, _position}`) on pick. The daemon
+/// looks the stored filter up on the wheel by name (then position) when the
+/// step runs, so only the identifying fields need to be written.
 ///
 /// A stored filter whose name isn't among the configured slots (e.g. a body
 /// imported from another rig) is still shown as an extra option so it isn't
@@ -1006,9 +1006,9 @@ class _FilterEditor extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Slots → (name, 0-based position) for the dropdown + write-back, deduped
-    // keep-first (shared with the Imaging picker): the daemon's MatchFilter
-    // resolves by name first anyway, and a duplicate name would crash the
-    // dropdown's exactly-one-item-per-value assertion.
+    // keep-first (shared with the Imaging picker): the daemon resolves
+    // by name first anyway, and a duplicate name would crash the dropdown's
+    // exactly-one-item-per-value assertion.
     final slots = ref.watch(filterChoicesProvider);
     final stored = value is Map ? (value as Map)['_name'] : null;
     final storedName = stored is String && stored.isNotEmpty ? stored : null;

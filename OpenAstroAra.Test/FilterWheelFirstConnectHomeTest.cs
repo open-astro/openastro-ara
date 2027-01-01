@@ -297,7 +297,9 @@ namespace OpenAstroAra.Test {
             using var svc = new FilterWheelService() { RefreshPeriod = Tick, SlotsWaitBudget = Ticks(10) };
             await ConnectAsync(svc, stub);
             await WaitForSlotsAsync(svc);
-            await svc.ChangeFilter(new FilterInfo("G", 0, 2), progress: null, CancellationToken.None);
+            var change = svc.ChangeFilter(new FilterInfo("G", 0, 2), progress: null, CancellationToken.None);
+            stub.Position = 3; // #2450 — the change waits for the wheel to rest; a home that is still pending would go out now
+            await change;
             Assert.That(svc.GetReading().Filter?.Position, Is.EqualTo(2), "the sequence's change is confirmed on the requested slot");
             Assert.That(stub.PositionWrites.TryDequeue(out var first) && first == 2, Is.True);
             await Task.Delay(Ticks(10));

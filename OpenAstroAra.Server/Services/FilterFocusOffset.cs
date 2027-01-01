@@ -44,7 +44,11 @@ public sealed partial class FilterFocusOffset {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A focuser fault of any kind must never fail the filter change: it is logged as a warning, and a genuine cancellation still propagates.")]
     public async Task MoveAsync(FilterInfo? from, FilterInfo? to, CancellationToken ct) {
-        if (!Enabled || from is null || to is null) {
+        if (!Enabled || to is null) {
+            return;
+        }
+        if (from is null) {
+            LogFromUnknown(to.Name);
             return;
         }
         var delta = to.FocusOffset - from.FocusOffset;
@@ -64,6 +68,9 @@ public sealed partial class FilterFocusOffset {
             LogMoveFailed(ex, from.Name, to.Name, delta);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Filter offset not applied for {To}: the filter before it is not known, so the frames can be out of focus")]
+    private partial void LogFromUnknown(string to);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Filter offset not applied ({From} → {To}, {Delta} steps): no focuser is connected")]
     private partial void LogNoFocuser(string from, string to, int delta);

@@ -201,7 +201,7 @@ namespace OpenAstroAra.Test {
             wheel.Setup(w => w.GetReading()).Returns(new FilterWheelReading(true, null));
             wheel.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback((FilterInfo to, IProgress<ApplicationStatus>? _, CancellationToken _) => done.Enqueue($"filter {to.Name}"))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync((FilterInfo?)null);
             var profile = new HeadlessProfileService();
             string[] slots = ["L", "R", "Ha"];
             foreach (var (slot, name) in slots.Index()) {

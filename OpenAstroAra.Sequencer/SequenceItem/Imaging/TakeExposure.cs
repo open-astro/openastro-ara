@@ -195,7 +195,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Imaging {
                         throw new SequenceItemNotReadyException("the run was paused");
                     }
                     tried = true;
-                    await OwedGuiding.StartAsync(this, progress, token); // a parallel block does not ask before the start, nor after a Resume that re-centered
+                    await OwedGuiding.StartAsync(this, progress, token); // a step beside it in a parallel block, or a Resume that re-centered, can have stopped guiding since
                     await imaging.CaptureImage(sequence, token, progress,
                         CalibrationFiling.Target(CalibrationTarget) ?? ItemUtility.ResolveTargetName(this) ?? Parent?.Name ?? string.Empty);
                 },
