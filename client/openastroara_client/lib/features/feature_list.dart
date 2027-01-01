@@ -413,6 +413,19 @@ const features = <Feature>[
     ),
   ),
   Feature(
+    'What happened on the rig while the app was away or offline',
+    simple: ByItself(
+      'the app opens, comes back or gets its link again',
+      provenBy: 'test/both_looks/read_again_on_return_test.dart',
+      test: r'${look.title}: a link that comes back with nothing sent again shows what a fresh start shows',
+    ),
+    full: ByItself(
+      'the app opens, comes back or gets its link again',
+      provenBy: 'test/both_looks/read_again_on_return_test.dart',
+      test: r'${look.title}: a link that comes back with nothing sent again shows what a fresh start shows',
+    ),
+  ),
+  Feature(
     'Countdown on any page before a meridian flip you have not confirmed yet',
     simple: ByItself(
       'such a flip is coming',

@@ -429,6 +429,10 @@ The **Live** tab shows the live story: current frame with stretch control, expos
 HFR/star metrics, guiding, and **Take One** for a quick snapshot. **Live View** runs a fast
 framing/focus loop when you need to point or focus by eye.
 
+When you open Ara, come back to it, or its link to the rig returns, it asks the rig what happened
+meanwhile, on a phone, a tablet and a computer: the last frame of this night, the devices with a
+fault, the open issues, what runs, and whether the guider still builds darks or a defect map.
+
 - **Monitor.** One page for the whole night, opened from the bottom bar in Standard and from the
   menu in Simple Mode: what the rig does now, the target, the
   flip, safety, the weather, guiding, and the sharpness and star count of every frame. Tap a tile to
@@ -486,6 +490,14 @@ framing/focus loop when you need to point or focus by eye.
   dialog is reopened. **Start** waits while the guider is guiding (a run's or your own): stop guiding
   first, because the assistant needs the star to drift uncorrected. Run it on a calm night after polar alignment, and again after you change the
   guide camera, scope or mount.
+- **Dec one way only.** When the backlash is too large to compensate, **Get guiding ready** sets the Dec guide mode to North or
+  South and dithers in RA only. It takes both back when a later run finds a backlash that it can work with, and **Undo** covers that too.
+  After a meridian flip, Undo does not bring North or South back. While a North or South that you picked stays, dither stays in RA
+  only.
+  After a meridian flip the same drift can need the other direction, so Ara sets a mode it chose back to **Auto** before the mount
+  turns, and tells you. A mode you applied from the Guiding Assistant counts as Ara's too, because it comes from a measurement. A mode you picked
+  in the settings stays, and Ara warns you at each flip. With another mount, also in a copy of a profile, Ara sets the Dec guide
+  mode to **Auto** and turns RA-only dither and the Dec backlash compensation off, whoever set them.
 - **Starting Polar Align.** Send the mount **Home** first (tube at the pole, counterweights down),
   then start. From Home its two RA turns are safe on any equatorial mount. With no view of the
   pole, point the scope at clear sky and start from there: Ara checks the whole turn first. A mount that can find Home by itself and is not there is refused ("The mount is
@@ -1197,7 +1209,7 @@ in Standard it is a line under the top bar. On the start screens it is a line at
 
 The **health pill** at the top of the **Live** tab aggregates open diagnostics (green/amber/red) and
 survives reconnects — tap it for the panel with each issue, what the daemon did about it, and the
-recommended action. In Simple Mode the same panel is in the bell's list. Ara tells you about a critical fault. What it does when the
+recommended action. An issue that was open before you opened the app is in the panel too. In Simple Mode the same panel is in the bell's list. Ara tells you about a critical fault. What it does when the
 guider is lost or the drive is nearly full is set in **Settings → Unattended running → When to stop**.
 
 **Settings that Ara does not act on yet.** They stay in their place, cannot be changed and say so. Your profile

@@ -750,6 +750,14 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
         return new CursorPage<FrameListItemDto>(items, NextCursor: nextCursor, HasMore: hasMore);
     }
 
+    /// <inheritdoc />
+    public async Task<FrameDto?> GetNewestAsync(CancellationToken ct) {
+        await using var conn = _db.OpenConnection();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id FROM frames ORDER BY captured_utc DESC LIMIT 1;";
+        return await cmd.ExecuteScalarAsync(ct) is string id ? await GetAsync(Guid.Parse(id), ct) : null;
+    }
+
     public async Task<FrameDto?> GetAsync(Guid id, CancellationToken ct) {
         await using var conn = _db.OpenConnection();
         await using var cmd = conn.CreateCommand();

@@ -97,6 +97,11 @@ namespace OpenAstroAra.Test {
             Assert.That((told.RelatedEntityType, told.RelatedEntityId, told.Payload?.GetRawText()),
                 Is.EqualTo(("condition", "guider.exposure_replaced", """{"asked_ms":250,"used_ms":200}""")), "the app says it in its own language");
 
+            // #2518 — the new exposure in the profile is sent once more after the connect; that push does not take the reason away.
+            Assert.That(() => b.Svc.ReconcileStarts, Is.GreaterThan(0).After(20_000, 50), "the steps after the connect ran");
+            Assert.That(b.Fake.ReceivedMethods.Count(m => m == "set_exposure"), Is.EqualTo(3), "asked, closest, and once more");
+            Assert.That(b.Svc.RequireConnectedGuider().LastPushNotApplied.Single(n => n.Setting == "Exposure").Reason, Is.EqualTo("The Guider has no 0.25 s exposure. Ara uses 0.2 s."));
+
             // Halfway between two: the longer one keeps more stars.
             b.Store.PutPhd2Settings(b.Store.GetPhd2Settings() with { GuideExposureMs = 350 });
             await b.Svc.PushGuiderTuningAsync(null, CancellationToken.None);

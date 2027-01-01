@@ -8,6 +8,10 @@ import '../models/server.dart';
 /// the Dio-backed production implementation.
 abstract interface class GuiderCalibrationClient {
   Future<CalibrationStatusResponse> getStatus();
+
+  /// The build that runs now: `dark_library`, `defect_map` or `none`. Null from
+  /// an older rig, which does not say.
+  Future<String?> getBuildRunning();
   Future<void> buildDarkLibrary({
     int frameCount,
     int? minExposureMs,
@@ -62,6 +66,19 @@ class GuiderCalibrationApi implements GuiderCalibrationClient {
       return const CalibrationStatusResponse(connected: false);
     }
     return CalibrationStatusResponse.fromJson(data);
+  }
+
+  @override
+  Future<String?> getBuildRunning() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/api/v1/equipment/guider/calibrationbuild',
+      );
+      return res.data!['running'] as String;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   @override

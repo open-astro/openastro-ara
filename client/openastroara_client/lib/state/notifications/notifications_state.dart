@@ -6,6 +6,7 @@ import '../../models/server.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/notifications_api.dart';
 import '../../services/ws_event_stream.dart';
+import '../rig_read.dart' show kRigReadRetry, rigCanAnswerLater;
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -47,6 +48,7 @@ const int _maxPages = 10;
 /// Newest-first, dismissed entries excluded. Null = no server bound.
 class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
   int _gen = 0;
+  Timer? _retry;
 
   @override
   Future<List<AraNotification>?> build() async {
@@ -57,6 +59,7 @@ class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
     ref.onDispose(() {
       timer.cancel();
       settle?.cancel();
+      _retry?.cancel();
     });
     ref.listen(wsEventsProvider, (_, next) {
       if (next.value?.type != WsEventTypes.notificationPosted) return;
@@ -67,6 +70,7 @@ class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
     });
     // What was posted while the link was down.
     ref.listen(wsConnectionStateProvider, (prev, next) {
+      if (next.value != WsConnectionState.connected) _retry?.cancel();
       if (next.value == WsConnectionState.connected &&
           prev?.value != null &&
           prev?.value != WsConnectionState.connected) {
@@ -116,6 +120,7 @@ class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
   Future<void> refresh() async {
     final api = ref.read(notificationsApiProvider);
     if (api == null) return;
+    _retry?.cancel();
     final gen = ++_gen;
     final next = await AsyncValue.guard(() => _fetchAll(api));
     if (ref.mounted && gen == _gen) {
@@ -123,7 +128,11 @@ class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
         _truncated = truncated;
         state = AsyncData(all);
       } else {
-        state = AsyncError(next.error!, next.stackTrace!);
+        // A list that is there stays: no answer says nothing of it (#2502).
+        if (!state.hasValue) state = AsyncError(next.error!, next.stackTrace!);
+        if (ref.read(serverLinkUpProvider) && rigCanAnswerLater(next.error)) {
+          _retry = Timer(kRigReadRetry, refresh);
+        }
       }
     }
   }

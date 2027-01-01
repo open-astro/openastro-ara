@@ -155,6 +155,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(GeneratedFlatStepDto))]
 [JsonSerializable(typeof(BuildDarkLibraryRequestDto))]
 [JsonSerializable(typeof(BuildDefectMapDarksRequestDto))]
+[JsonSerializable(typeof(CalibrationBuildDto))]
 [JsonSerializable(typeof(CalibrationFilesStatusDto))]
 [JsonSerializable(typeof(CalibrationFilesStatusResponseDto))]
 [JsonSerializable(typeof(SetCalibrationEnabledRequestDto))]

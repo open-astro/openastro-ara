@@ -50,12 +50,16 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     // sequence start that found a swap must still answer in bounded time.
     private static readonly TimeSpan GuiderClearTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a mount change waits for the guider to take the reset settings. Internal so tests can shorten it.</summary>
+    internal TimeSpan GuiderPushTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
     private readonly IProfileStore _store;
     private readonly IAlpacaManagementClient _alpaca;
     private readonly Func<DeviceType, DiscoveredDeviceDto?> _retained;
     private readonly INotificationService? _notifications;
     private readonly Func<IGuiderLiveService?>? _guiderLive;
     private readonly Func<CancellationToken, Task>? _guideCameraReconcile;
+    private readonly Func<CancellationToken, Task<string?>>? _pushGuiderTuning;
     private readonly EquipmentEventPublisher? _events;
     private readonly ILogger<EquipmentIdentityReconciler> _logger;
     private readonly Func<DateTimeOffset> _clock;
@@ -68,11 +72,13 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     /// calibration after a mount or guide-camera swap.</param>
     /// <param name="guideCameraReconcile">The guider's own connect-time reconcile, re-run by
     /// <see cref="ReconcileConnectedAsync"/> when the guider is connected.</param>
+    /// <param name="pushGuiderTuning">Sends the guider its tuning after a mount swap reset it (#2518). Answers what to
+    /// tell the person when the guider does not have it now, or null.</param>
     public EquipmentIdentityReconciler(IProfileStore store, IAlpacaManagementClient alpaca,
             Func<DeviceType, DiscoveredDeviceDto?> retained, INotificationService? notifications = null,
             Func<IGuiderLiveService?>? guiderLive = null, Func<CancellationToken, Task>? guideCameraReconcile = null,
             EquipmentEventPublisher? events = null, ILogger<EquipmentIdentityReconciler>? logger = null,
-            Func<DateTimeOffset>? clock = null) {
+            Func<DateTimeOffset>? clock = null, Func<CancellationToken, Task<string?>>? pushGuiderTuning = null) {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _alpaca = alpaca ?? throw new ArgumentNullException(nameof(alpaca));
         _retained = retained ?? throw new ArgumentNullException(nameof(retained));
@@ -82,6 +88,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
         _events = events;
         _logger = logger ?? NullLogger<EquipmentIdentityReconciler>.Instance;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _pushGuiderTuning = pushGuiderTuning;
         if (_events is not null) {
             _events.Transition += OnTransition;
         }
@@ -161,6 +168,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
         var key = EquipmentIdentityReconcile.Key(slot);
         DeviceIdentityDto? stored;
         EquipmentIdentityOutcome outcome;
+        var dec = string.Empty;
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try {
             var identity = _store.GetEquipmentIdentity();
@@ -177,6 +185,9 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
             _store.PutEquipmentIdentity(new EquipmentIdentityDto(next));
             if (outcome == EquipmentIdentityOutcome.Changed) {
                 Invalidate(slot);
+                if (slot == GearSlot.Telescope) {
+                    dec = ResetDecGuiding();
+                }
             }
         } finally {
             _writeGate.Release();
@@ -198,8 +209,38 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
         // this one. The clear and the notice run past the caller's bound (the inbox write is local and the
         // guider's clear is one RPC); a disposed guider or store still just logs.
         await ClearGuiderCalibrationAsync(slot, CancellationToken.None).ConfigureAwait(false);
-        await NotifyAsync(slot, oldName, newName, CancellationToken.None).ConfigureAwait(false);
+        if (dec.Length > 0) {
+            dec += await PushGuiderTuningAsync().ConfigureAwait(false);
+        }
+        await NotifyAsync(slot, oldName, newName, dec, CancellationToken.None).ConfigureAwait(false);
         return outcome;
+    }
+
+    /// <summary>#2518 — the Dec mode, the backlash compensation and RA-only dither answer the old mount's backlash, so
+    /// they go, whoever set them. Written out: an empty value would leave the guider's own, which is the old mount's too.
+    /// Returns what to tell the user, or nothing. Under the write gate.</summary>
+    private string ResetDecGuiding() {
+        var told = string.Empty;
+        _store.UpdatePhd2Settings(now => {
+            if (now.DecGuideMode == "auto") {
+                return null;
+            }
+            told = $" The guider's Dec guide mode went from {now.DecGuideMode} to auto.";
+            return now with { DecGuideMode = "auto", DecGuideModeSetBy = SettingSetBy.Ara };
+        });
+        var advanced = _store.GetGuiderAdvancedSettings();
+        var next = advanced with { BacklashEnabled = false, BacklashPulseMs = null, BacklashFloorMs = null, BacklashCeilingMs = null };
+        if (advanced.BacklashEnabled != false) {
+            told += " The Dec backlash compensation is off" + (advanced.BacklashPulseMs is { } pulse ? $" (its pulse was {pulse} ms)." : ".");
+        }
+        if (advanced.DitherRaOnly != false) {
+            next = next with { DitherRaOnly = false, DitherRaOnlySetBy = SettingSetBy.Ara };
+            told += " Dither uses both axes.";
+        }
+        if (next != advanced) {
+            _store.PutGuiderAdvancedSettings(next);
+        }
+        return told.Length == 0 ? told : told + " Run \"Get guiding ready\" on the Checklist to measure this mount.";
     }
 
     // The derived values measured through the old device (playbook §30.7.2). Under the write gate.
@@ -250,8 +291,23 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The settings are in the profile: a fault here is logged, and the notice says that the guider does not have them.")]
+    private async Task<string?> PushGuiderTuningAsync() {
+        if (_pushGuiderTuning is null) {
+            return null;
+        }
+        try {
+            // The guider's messages do not end at a cancel, and the start of a plan waits for this: only the wait ends.
+            return await _pushGuiderTuning(CancellationToken.None).WaitAsync(GuiderPushTimeout).ConfigureAwait(false);
+        } catch (Exception ex) {
+            LogGuiderPushFailed(ex);
+            return GuiderService.DecTuningNotTaken;
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The inbox is best effort: a store fault must not undo the profile update that already happened.")]
-    private async Task NotifyAsync(GearSlot slot, string oldName, string newName, CancellationToken ct) {
+    private async Task NotifyAsync(GearSlot slot, string oldName, string newName, string more, CancellationToken ct) {
         if (_notifications is null) {
             return;
         }
@@ -263,7 +319,7 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
                 Id: Guid.NewGuid(), PostedUtc: _clock(), Severity: NotificationSeverity.Warning,
                 Category: NotificationCategory.Equipment, Title: $"{label} changed: {from} → {to}",
                 Message: $"The {label.ToLowerInvariant()} in this slot is a different device from the one last seen. "
-                    + EquipmentIdentityReconcile.ChangeAdvice(slot),
+                    + EquipmentIdentityReconcile.ChangeAdvice(slot) + more,
                 Read: false, Dismissed: false, DismissedUtc: null, Payload: null,
                 RelatedEntityType: "equipment", RelatedEntityId: EquipmentIdentityReconcile.Key(slot)), ct).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
@@ -293,6 +349,9 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not clear the guider's calibration after a gear change (#1362)")]
     private partial void LogGuiderClearFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not send the guider the settings reset for another mount (#2518)")]
+    private partial void LogGuiderPushFailed(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not post the gear-change notice (#1362)")]
     private partial void LogNotifyFailed(Exception ex);

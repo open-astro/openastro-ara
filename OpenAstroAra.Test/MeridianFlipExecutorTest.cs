@@ -2163,6 +2163,148 @@ namespace OpenAstroAra.Test {
             Assert.That(callLog, Does.Not.Contain("AutoSelectGuideStar"));
         }
 
+        // ── #2518 rig night 2026-12-31: a one-way Dec mode after a flip ──
+
+        private async Task<(Phd2SettingsDto Kept, NotificationDto? Told)> FlipWithDecMode(string mode, string? setBy, bool connected = true, bool guiderTakesIt = true, string? savedMeanwhile = null) {
+            var sut = PolicySUT(Safety() with { MeridianRefocus = "never" }, AutofocusLogging(), null, 10);
+            sut.PierSideLooks = 0;
+            var kept = new InMemoryProfileStore().GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = setBy };
+            profileStore.Setup(p => p.GetPhd2Settings()).Returns(() => kept);
+            profileStore.Setup(p => p.UpdatePhd2Settings(It.IsAny<Func<Phd2SettingsDto, Phd2SettingsDto?>>()))
+                .Returns<Func<Phd2SettingsDto, Phd2SettingsDto?>>(f => {
+                    kept = savedMeanwhile is null ? kept : kept with { DecGuideMode = savedMeanwhile, DecGuideModeSetBy = SettingSetBy.Person };
+                    return kept = f(kept) ?? kept;
+                });
+            guider.Setup(g => g.SendDecGuideModeAsync(It.IsAny<CancellationToken>()))
+                .Callback<CancellationToken>(_ => callLog.Add($"SetDecGuideMode({profileStore.Object.GetPhd2Settings().DecGuideMode})"))
+                .Returns(guiderTakesIt ? Task.CompletedTask : Task.FromException(new SequenceEntityFailedException("no mount")));
+            if (!connected) {
+                guider.SetupStatus(() => new GuiderStatus(false, false));
+            }
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
+            Assert.That(sut.FlipsStarted, Is.EqualTo(1), "the Guiding step's Undo asks for it");
+            return (kept, published.SingleOrDefault(n => n.Title is MeridianFlipExecutor.DecModeBackToAutoTitle or MeridianFlipExecutor.DecModeAutoNotTakenTitle or MeridianFlipExecutor.DecModeOneWayTitle));
+        }
+
+        [TestCase("north", "North")]
+        [TestCase("south", "South")]
+        public async Task After_a_flip_a_one_way_Dec_mode_that_Ara_set_goes_to_Auto_before_the_mount_turns_and_the_person_is_told(string mode, string named) {
+            var (kept, told) = await FlipWithDecMode(mode, SettingSetBy.Ara);
+
+            Assert.That(kept.DecGuideMode, Is.EqualTo("auto"));
+            Assert.That(callLog, Does.Contain("SetDecGuideMode(auto)"));
+            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.GreaterThan(callLog.IndexOf("StopGuiding")).And.LessThan(callLog.IndexOf("Flip")), string.Join(",", callLog));
+            Assert.That((told!.Title, told.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeBackToAutoTitle, NotificationSeverity.Info)));
+            Assert.That(told.Message, Does.Contain($"to {named}").And.Contain("Auto"));
+        }
+
+        [TestCase(SettingSetBy.Person)]
+        [TestCase(null)] // a profile from before Ara kept who set it
+        public async Task After_a_flip_a_one_way_Dec_mode_that_Ara_did_not_set_stays_with_a_warning(string? setBy) {
+            var (kept, told) = await FlipWithDecMode("north", setBy);
+
+            Assert.That((kept.DecGuideMode, kept.DecGuideModeSetBy), Is.EqualTo(("north", setBy)));
+            Assert.That(callLog, Has.None.StartsWith("SetDecGuideMode"));
+            Assert.That((told!.Title, told.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeOneWayTitle, NotificationSeverity.Warning)));
+        }
+
+        [TestCase("auto")]
+        [TestCase("off")]
+        public async Task After_a_flip_a_Dec_mode_that_is_not_one_way_is_left_alone(string mode) {
+            var (kept, told) = await FlipWithDecMode(mode, SettingSetBy.Ara);
+            Assert.That((kept.DecGuideMode, told), Is.EqualTo((mode, (NotificationDto?)null)));
+        }
+
+        [Test]
+        public async Task A_Dec_mode_that_the_person_saves_just_then_stays_and_the_guider_and_the_notice_agree() {
+            var (kept, told) = await FlipWithDecMode("north", SettingSetBy.Ara, savedMeanwhile: "off");
+            Assert.That((kept.DecGuideMode, kept.DecGuideModeSetBy, told), Is.EqualTo(("off", "person", (NotificationDto?)null)));
+            Assert.That(callLog, Has.None.StartsWith("SetDecGuideMode"));
+        }
+
+        /// <summary>The mount is on its new side when it is stopped: no second flip is due, and Resume starts the guider.</summary>
+        [TestCase(MountStopReasons.UserRequest)]
+        [TestCase(MountStopReasons.SafetyPark)]
+        public async Task A_stop_right_after_the_flip_slew_does_not_leave_the_guider_on_Aras_one_way_mode(string reason) {
+            var epoch = 0L;
+            var mount = telescope.As<IMountMotionControl>();
+            mount.SetupGet(m => m.AbortEpoch).Returns(() => epoch);
+            mount.SetupGet(m => m.PlanAbortEpoch).Returns(() => epoch);
+            mount.Setup(m => m.AbortReasonsSince(It.IsAny<long>())).Returns([reason]);
+            SetupHealthyTrackingMount();
+            var (sut, store) = DecModeSUT();
+            sut.PierSideLooks = 100; // the mount still answers its old side: the look at it waits
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => { callLog.Add("Flip"); epoch = 1; }).ReturnsAsync(true);
+
+            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
+
+            Assert.That(store.GetPhd2Settings().DecGuideMode, Is.EqualTo("auto"));
+            guider.SetupStatus(() => new GuiderStatus(true, false));
+            Assert.That(await sut.RestoreGuiding(false, Progress, CancellationToken.None), Is.True, string.Join(",", callLog));
+            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.LessThan(callLog.IndexOf("StartGuiding")), string.Join(",", callLog));
+            Assert.That(callLog.Count(c => c == "SetDecGuideMode(auto)"), Is.EqualTo(1));
+            Assert.That(published.Count(n => n.Title == MeridianFlipExecutor.DecModeBackToAutoTitle), Is.EqualTo(1), "told once");
+        }
+
+        /// <summary>The mount can have turned before the slew ended: no second flip is due then, and the run guides on.</summary>
+        [TestCase("refused")]
+        [TestCase("fault")]
+        [TestCase("stopped")]
+        [TestCase("run cancelled")]
+        public async Task A_flip_slew_that_does_not_end_well_leaves_the_guider_on_Auto_and_the_person_knows(string end) {
+            var (sut, store) = DecModeSUT();
+            using var run = new CancellationTokenSource();
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).Returns(async () => {
+                callLog.Add("Flip");
+                if (end == "run cancelled") {
+                    await run.CancelAsync();
+                    run.Token.ThrowIfCancellationRequested();
+                }
+                return end switch {
+                    "fault" => throw new InvalidOperationException("the driver went away"),
+                    "stopped" => throw new MountStoppedException("Stop Mount"),
+                    _ => false,
+                };
+            });
+
+            if (end == "run cancelled") {
+                Assert.That(() => sut.MeridianFlip(Target, TimeSpan.Zero, Progress, run.Token), Throws.InstanceOf<OperationCanceledException>());
+            } else {
+                Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, run.Token), Is.False);
+            }
+
+            Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("auto", "ara")));
+            Assert.That(callLog.Count(c => c == "SetDecGuideMode(auto)"), Is.EqualTo(1), string.Join(",", callLog));
+            var told = published.Single(n => n.Title == MeridianFlipExecutor.DecModeBackToAutoTitle);
+            Assert.That(told.Message, Does.Contain("also when the flip does not finish"));
+        }
+
+        private (MeridianFlipExecutor Sut, InMemoryProfileStore Store) DecModeSUT() {
+            var sut = PolicySUT(Safety() with { MeridianRefocus = "never" }, AutofocusLogging(), null, 10);
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+            profileStore.Setup(p => p.GetPhd2Settings()).Returns(store.GetPhd2Settings);
+            profileStore.Setup(p => p.UpdatePhd2Settings(It.IsAny<Func<Phd2SettingsDto, Phd2SettingsDto?>>())).Returns<Func<Phd2SettingsDto, Phd2SettingsDto?>>(store.UpdatePhd2Settings);
+            guider.Setup(g => g.SendDecGuideModeAsync(It.IsAny<CancellationToken>()))
+                .Callback<CancellationToken>(_ => callLog.Add($"SetDecGuideMode({profileStore.Object.GetPhd2Settings().DecGuideMode})")).Returns(Task.CompletedTask);
+            return (sut, store);
+        }
+
+        [Test]
+        public async Task A_guider_that_is_away_or_refuses_Auto_does_not_fail_the_flip() {
+            var (away, toldAway) = await FlipWithDecMode("north", SettingSetBy.Ara, connected: false);
+            Assert.That(away.DecGuideMode, Is.EqualTo("auto"), "its next connect brings the profile's");
+            Assert.That(callLog, Has.None.StartsWith("SetDecGuideMode"));
+            Assert.That(toldAway!.Severity, Is.EqualTo(NotificationSeverity.Info));
+
+            guider.SetupStatus(() => new GuiderStatus(true, true));
+            var (refused, toldRefused) = await FlipWithDecMode("north", SettingSetBy.Ara, guiderTakesIt: false);
+            Assert.That(refused.DecGuideMode, Is.EqualTo("auto"));
+            Assert.That((toldRefused!.Title, toldRefused.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeAutoNotTakenTitle, NotificationSeverity.Warning)));
+            Assert.That(toldRefused.Message, Does.Contain("press Apply"));
+        }
+
         // ── #1589 rig night 2026-12-15: Ara learns whether a flip reverses Dec ──
 
         private static GuiderCalibrationData Calibration(double raDeg, double decDeg, bool calibrated = true) =>

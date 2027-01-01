@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n/app_localizations_en.dart';
+import 'package:openastroara/l10n/app_localizations_pt.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/guiding_tune.dart';
@@ -188,6 +189,22 @@ void main() {
     expect(
       guidingStepSummary(_l10n, const GuidingTuneApplied(undone: true)),
       _l10n.stepUndone,
+    );
+  });
+
+  test('a dither that only went back to both axes is a change, in both languages', () {
+    final a = GuidingTuneApplied.fromJson(const {
+      'dither_ra_only': false,
+      'dither_both_axes': true,
+      'can_undo': true,
+    });
+    expect(
+      guidingStepSummary(_l10n, a),
+      'Guiding tuned for this rig: dither in RA and Dec.',
+    );
+    expect(
+      guidingStepSummary(AppLocalizationsPtBr(), a),
+      'Guiagem ajustada para este setup: dither em RA e Dec.',
     );
   });
 

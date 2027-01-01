@@ -89,6 +89,32 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             ThrowOnError("set_mount_options", response);
         }
 
+        // #2518 — one Dec guide mode on its way at a time, and it is read from the profile inside the lock: the last one that
+        // goes out is the profile's. The innermost lock: only the one RPC runs under it.
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+            Justification = "As _startGate: a send still running at Dispose releases it, and it holds no wait handle.")]
+        private readonly SemaphoreSlim _decModeGate = new(1, 1);
+
+        private async Task<GenericPhdMethodResponse> SendProfileDecModeAsync(CancellationToken ct) {
+            await _decModeGate.WaitAsync(ct).ConfigureAwait(false);
+            try {
+                return await SendMessage<GenericPhdMethodResponse>(DecModeMessage(profileService.ActiveProfile.GuiderSettings), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            } finally {
+                _decModeGate.Release();
+            }
+        }
+
+        private static Phd2SetDecGuideMode DecModeMessage(OpenAstroAra.Profile.Interfaces.IGuiderSettings guider) =>
+            new() { Parameters = new() { Mode = MapDecGuideMode(guider.DecGuideMode) } };
+
+        /// <summary>#2518: send the profile's Dec guide mode to the running guider. Throws with the reason when the guider did not
+        /// take it.</summary>
+        public async Task SendDecGuideModeAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            RequireConnectedForLive();
+            ThrowOnError("set_dec_guide_mode", await SendProfileDecModeAsync(ct).ConfigureAwait(false));
+        }
+
         /// <summary>Dither in RA only (or not) on the running guider (<c>set_dither_settings</c> RaOnly). With a one-way Dec
         /// guide mode a dither the "wrong" way in Dec cannot be guided back, so PHD2 advises RA-only dither then.</summary>
         public async Task SetDitherRaOnlyAsync(bool raOnly, CancellationToken ct) {

@@ -15,6 +15,7 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Server;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
@@ -197,6 +198,32 @@ namespace OpenAstroAra.Test {
                 Throws.InstanceOf<CalibrationBuildInProgressException>());
             await b.Darks.StopAsync().WaitAsync(Patience);
             await (await capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None)).ReleaseAsync();
+        }
+
+        [Test]
+        public async Task The_build_read_names_the_build_that_runs_and_a_put_back_is_none() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            IGuiderService guider = b.Guider;
+            Assert.That(guider.CalibrationBuildNow, Is.EqualTo(CalibrationBuilds.None));
+            using (b.Guider.ClaimDarkBuild(puttingBack: true)) {
+                Assert.That(guider.CalibrationBuildNow, Is.EqualTo(CalibrationBuilds.None));
+            }
+            await b.BuildingAsync();
+            Assert.That(guider.CalibrationBuildNow, Is.EqualTo(CalibrationBuilds.DarkLibrary));
+            await b.Darks.StopAsync().WaitAsync(Patience);
+            Assert.That(guider.CalibrationBuildNow, Is.EqualTo(CalibrationBuilds.None));
+
+            using var end = new SemaphoreSlim(0);
+            b.Fake.OnRpc("build_defect_map_darks", _ => {
+                end.Wait(Patience);
+                throw new InvalidOperationException("the camera is gone");
+            });
+            await guider.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(2000, 10), null, CancellationToken.None);
+            Assert.That(guider.CalibrationBuildNow, Is.EqualTo(CalibrationBuilds.DefectMap));
+            Assert.That(JsonSerializer.Serialize(EquipmentEndpoints.CalibrationBuildAsked(guider).Value,
+                AraJsonSerializerContext.Default.CalibrationBuildDto), Is.EqualTo("{\"running\":\"defect_map\"}"));
+            end.Release();
+            await Assert.ThatAsync(() => Task.Run(() => SpinWait.SpinUntil(() => guider.CalibrationBuildNow == CalibrationBuilds.None, Patience)), Is.True);
         }
 
         [Test]

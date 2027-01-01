@@ -382,7 +382,7 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
     /// into Ara's profile, so Ara shows what the guider runs and its next push keeps them. The read-back is
     /// best-effort: the Apply itself already happened, so a failure there is logged, not thrown.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Best-effort profile write-back after a guider Apply that already succeeded; OperationCanceledException is rethrown.")]
+        Justification = "Best-effort profile write-back after a guider Apply that already succeeded.")]
     public async Task<IReadOnlyList<string>> ApplyGuidingAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(which);
         var guider = _guider.RequireConnectedGuider();
@@ -392,15 +392,15 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
         if (forGuider.Count == 0 && !raOnlyDither) {
             throw new ArgumentOutOfRangeException(nameof(which), "choose at least one recommendation to apply");
         }
-        var applied = forGuider.Count == 0
-            ? new List<string>()
-            : new List<string>(await guider.ApplyGuidingAssistantAsync(forGuider, ct).ConfigureAwait(false));
+        var applied = new List<string>();
+        if (forGuider.Count > 0) {
+            applied.AddRange(await guider.ApplyGuidingAssistantAsync(forGuider, ct).ConfigureAwait(false));
+            ct = CancellationToken.None; // #2518 — the guider has them: a Stop now would leave the profile without them
+        }
         if (applied.Count > 0) {
             try {
                 var values = await guider.ReadGuidingAssistantAppliedAsync(applied, ct).ConfigureAwait(false);
                 _guider.RecordGuidingAssistantApplied(values);
-            } catch (OperationCanceledException) {
-                throw;
             } catch (Exception ex) {
                 LogAssistantWriteBackFailed(ex);
             }

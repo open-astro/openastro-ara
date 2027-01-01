@@ -10,7 +10,7 @@ import 'package:openastroara/services/polar_align_api.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
-import 'package:openastroara/widgets/companion_resume_refresh_listener.dart';
+import 'package:openastroara/widgets/resume_refresh_listener.dart';
 
 /// A rig whose status reads wait to be answered, in order.
 class _Rig implements PolarAlignClient {

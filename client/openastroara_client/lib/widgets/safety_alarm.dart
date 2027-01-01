@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -40,8 +38,7 @@ class SafetyAlarm extends ConsumerStatefulWidget {
   ConsumerState<SafetyAlarm> createState() => _SafetyAlarmState();
 }
 
-class _SafetyAlarmState extends ConsumerState<SafetyAlarm>
-    with WidgetsBindingObserver {
+class _SafetyAlarmState extends ConsumerState<SafetyAlarm> {
   // The shell already holds the focus, so autofocus wouldn't move it: the
   // alarm takes it when it shows. No button has it: a space or Enter that was
   // meant for the page must not silence an alarm nobody has seen.
@@ -68,24 +65,15 @@ class _SafetyAlarmState extends ConsumerState<SafetyAlarm>
       _scope,
       up: () => ref.read(safetyAlarmShowingProvider),
     );
-    WidgetsBinding.instance.addObserver(this);
     // Already up when the look changed.
     if (_active(ref.read(safetyAlarmProvider))) _takeFocus();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _keyboard.dispose();
     _scope.dispose();
     super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    // Its link may have slept, and missed what happened.
-    unawaited(ref.read(safetyAlarmProvider.notifier).readFromRig());
   }
 
   void _takeFocus() => WidgetsBinding.instance.addPostFrameCallback((_) {

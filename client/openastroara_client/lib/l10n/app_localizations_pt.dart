@@ -12901,6 +12901,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get stepDitherRaOnly => 'dither in RA only';
 
   @override
+  String get stepDitherBothAxes => 'dither in RA and Dec';
+
+  @override
   String get stepUndone => 'Put back the guider settings from before.';
 
   @override
@@ -28314,6 +28317,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get stepDitherRaOnly => 'dither só em RA';
+
+  @override
+  String get stepDitherBothAxes => 'dither em RA e Dec';
 
   @override
   String get stepUndone => 'Os ajustes do guia de antes foram restaurados.';

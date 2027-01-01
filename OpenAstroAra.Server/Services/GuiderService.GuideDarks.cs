@@ -170,7 +170,8 @@ public sealed partial class GuiderService {
         }
     }
 
-    private const string DarkBuildOp = "guider.dark_library.build", DarksPutBackOp = "guider.dark_library.put_back";
+    private const string DarkBuildOp = "guider.dark_library.build", DarksPutBackOp = "guider.dark_library.put_back",
+        DefectMapOp = "guider.defect_map.build";
 
     /// <summary>A dark library build has the guide camera (<see cref="GuideDarksService"/>), between its calls too, or Ara puts
     /// back what one changed (<see cref="DarksPutBackRunning"/>).</summary>

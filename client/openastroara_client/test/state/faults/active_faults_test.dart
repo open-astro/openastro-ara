@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/cursor_page.dart';
 import 'package:openastroara/models/fault_row.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/models/ws_event_types.dart';
@@ -319,6 +320,52 @@ void main() {
       expect(snap.worstFor(const {'covercalibrator', 'flatdevice'}),
           StatusLevel.busy);
       expect(snap.worstFor(const {'camera'}), isNull);
+    });
+  });
+
+  group('resync with the rig (#2502)', () {
+    final now = DateTime.utc(2026, 7, 10, 5);
+    FaultRow row(String type, String kind, Duration ago) => FaultRow.fromJson({
+          'id': '$type-$kind',
+          'equipment_type': type,
+          'fault_type': kind,
+          'detected_utc': now.subtract(ago).toIso8601String(),
+        });
+    ActiveFaultsAccumulator with2Faults() => ActiveFaultsAccumulator()
+      ..apply(_fault('focuser', 'disconnected', ts: now.subtract(const Duration(hours: 1))))
+      ..apply(_fault('rotator', 'disconnected', ts: now.subtract(const Duration(hours: 2))));
+    CursorPage<FaultRow> page(List<FaultRow> rows, {bool more = false}) =>
+        CursorPage(items: rows, nextCursor: null, hasMore: more);
+
+    test('a held fault that the rig has resolved goes, one it still has stays', () {
+      final acc = with2Faults();
+      final snap = acc.resync(
+          page([row('rotator', 'disconnected', const Duration(hours: 2))]), now);
+      expect(snap!.byDeviceType.keys, ['rotator']);
+      expect(
+          acc.resync(
+              page([row('rotator', 'disconnected', const Duration(hours: 2))]), now),
+          isNull,
+          reason: 'the same answer changes nothing');
+    });
+
+    test('a device that an event just told of stays as it is', () {
+      final acc = with2Faults();
+      // The event is newer than the answer: its row is not in it yet.
+      acc.resync(page(const []), now, live: {('focuser', 'disconnected')});
+      expect(acc.snapshot.byDeviceType.keys, ['focuser']);
+      // And the row of a fault that just ended is still in it.
+      acc.apply(_event(WsEventTypes.equipmentFaultActionTaken,
+          {'device_type': 'camera', 'action': 'recovered'}, ts: now));
+      acc.resync(page([row('camera', 'disconnected', const Duration(minutes: 1))]), now,
+          live: {('focuser', 'disconnected')});
+      expect(acc.snapshot.byDeviceType.keys, ['focuser']);
+    });
+
+    test('a cut-off page ends no fault that is older than its last row', () {
+      final acc = with2Faults();
+      acc.resync(page([row('camera', 'op_error', const Duration(minutes: 90))], more: true), now);
+      expect(acc.snapshot.byDeviceType.keys, ['rotator']);
     });
   });
 }

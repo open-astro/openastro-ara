@@ -7,6 +7,7 @@ import '../../models/guide_darks.dart';
 import '../../models/server.dart';
 import '../../services/guide_darks_api.dart';
 import '../saved_server_state.dart';
+import '../ws/ws_providers.dart';
 
 /// Builds a [GuideDarksClient] for a server. Overridable in tests.
 final guideDarksApiFactoryProvider =
@@ -94,6 +95,10 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     ref.onDispose(() => _timer?.cancel());
     final api = ref.watch(guideDarksApiProvider);
     if (api == null) return const GuideDarksState();
+    // #2502 — a build can have begun or ended while the link was down.
+    ref.listen(serverLinkUpProvider, (wasUp, up) {
+      if (up && wasUp == false) unawaited(refresh());
+    });
     Future<void>.microtask(refresh);
     return const GuideDarksState();
   }
@@ -110,7 +115,7 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
   Future<void> refresh() async {
     final api = ref.read(guideDarksApiProvider);
     if (api == null) return;
-    final gen = _generation;
+    final gen = ++_generation; // only the last one asked for may answer
     try {
       final darks = await api.get();
       if (!ref.mounted || gen != _generation) return;

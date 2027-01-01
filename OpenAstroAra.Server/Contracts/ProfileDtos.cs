@@ -601,7 +601,25 @@ public sealed record Phd2SettingsDto(
     int GuideCameraGain = 50,
     // The guider profile to select on connect, by the daemon's profile id (from the guider state's
     // Profiles list). Null = Automatic: the guider profile named after the Ara profile (§63.4).
-    int? Phd2ProfileId = null);
+    int? Phd2ProfileId = null,
+    // #2518 — who set dec_guide_mode (SettingSetBy). Kept by the daemon: what a client sends here is ignored.
+    // Null = not known: a profile from before it was kept, or one from a share. It counts as a person's.
+    string? DecGuideModeSetBy = null);
+
+/// <summary>#2518 — who set a guider setting that Ara may also set itself, so that Ara takes back only its own choice.</summary>
+public static class SettingSetBy {
+    public const string Ara = "ara";
+    public const string Person = "person";
+
+    /// <summary>Who set the value after a client's save: the person when the save changed it, else who it was. Pure.</summary>
+    public static string? AfterSave<T>(T before, T saved, string? setBy) =>
+        EqualityComparer<T>.Default.Equals(before, saved) ? setBy : Person;
+
+    /// <summary>Who set the value after the Guiding Assistant's results were applied: Ara, also when a person pressed Apply, for
+    /// they come from a measurement. One that a person had set to the same stays the person's. Pure.</summary>
+    public static string? AfterApply<T>(T before, T applied, string? setBy) =>
+        setBy == Person && EqualityComparer<T>.Default.Equals(before, applied) ? Person : Ara;
+}
 
 /// <summary>
 /// §45.12 polar-alignment settings — the routine's knobs. Every field carries its playbook default
@@ -695,7 +713,9 @@ public sealed record GuiderAdvancedSettingsDto(
     bool? GuideCameraFixedPatternNoise = null,
     // "Ara tunes guiding": between frames Ara may nudge aggressiveness and the guide exposure (GuidingSelfTuner).
     // Ara's own setting, never sent to the guider. Null = on (the default); false turns it off.
-    bool? AraTunesGuiding = null);
+    bool? AraTunesGuiding = null,
+    // #2518 — who set dither_ra_only, as dec_guide_mode_set_by in the PHD2 block.
+    string? DitherRaOnlySetBy = null);
 
 /// <summary>#1264 — Imaging → Unguided (profile section <c>unguided</c>): the knobs behind the
 /// Tracking Probe, the Unguided Exposure Guard and Center After Drift on a rig without a guider.

@@ -113,6 +113,9 @@ class _Bridge extends AlpacaDeviceNamesClient {
 }
 
 class _NoDarkLibrary implements GuiderCalibrationClient {
+  @override
+  Future<String?> getBuildRunning() async => null;
+
   int asked = 0;
   @override
   void close() {}

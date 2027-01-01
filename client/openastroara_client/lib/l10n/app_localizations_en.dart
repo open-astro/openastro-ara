@@ -12901,6 +12901,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stepDitherRaOnly => 'dither in RA only';
 
   @override
+  String get stepDitherBothAxes => 'dither in RA and Dec';
+
+  @override
   String get stepUndone => 'Put back the guider settings from before.';
 
   @override

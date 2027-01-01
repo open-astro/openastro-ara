@@ -133,6 +133,38 @@ namespace OpenAstroAra.Test {
             Assert.That(await Tag(route), Is.Not.EqualTo(before), $"the {route} ETag moves with the daemon write");
         }
 
+        private async Task<JsonObject> SaveAsync(string route, string field, JsonNode? value) {
+            var url = new Uri($"/api/v1/profile/{route}", UriKind.Relative);
+            using var get = await _http.GetAsync(url);
+            var body = JsonNode.Parse(await get.Content.ReadAsStringAsync())!.AsObject();
+            body.Remove(field + "_set_by"); // the app does not send it
+            body[field] = value;
+            using var request = new HttpRequestMessage(HttpMethod.Put, url) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+            request.Headers.TryAddWithoutValidation("If-Match", get.Headers.ETag!.ToString());
+            using var put = await _http.SendAsync(request);
+            Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            return JsonNode.Parse(await put.Content.ReadAsStringAsync())!.AsObject();
+        }
+
+        [Test]
+        public async Task A_save_that_changes_the_Dec_mode_or_RA_only_dither_makes_it_the_persons_and_any_other_save_does_not() {
+            _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+            _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { DitherRaOnly = true, DitherRaOnlySetBy = SettingSetBy.Ara });
+
+            await SaveAsync("phd2", "guide_exposure_ms", 1500);
+            await SaveAsync("guider-advanced", "max_ra_duration_ms", 1500);
+            Assert.That(_store.GetPhd2Settings().DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Ara), "another setting was saved");
+            Assert.That(_store.GetGuiderAdvancedSettings().DitherRaOnlySetBy, Is.EqualTo(SettingSetBy.Ara));
+
+            var saved = await SaveAsync("phd2", "dec_guide_mode", "south");
+            await SaveAsync("guider-advanced", "dither_ra_only", false);
+            Assert.That(saved["dec_guide_mode_set_by"]!.GetValue<string>(), Is.EqualTo("person"));
+            Assert.That(_store.GetPhd2Settings().DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Person));
+            Assert.That(_store.GetGuiderAdvancedSettings().DitherRaOnlySetBy, Is.EqualTo(SettingSetBy.Person));
+            await SaveAsync("phd2", "dec_guide_mode", "auto");
+            Assert.That((_store.GetPhd2Settings().DecGuideMode, _store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("auto", "person")));
+        }
+
         [Test]
         public async Task A_time_sync_location_publishes_site_and_moves_its_ETag() {
             var svc = new TimeSyncService(NullLogger<TimeSyncService>.Instance, new FakeClockSetter(), _store);

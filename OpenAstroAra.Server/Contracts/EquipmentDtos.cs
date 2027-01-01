@@ -905,6 +905,18 @@ public sealed record CalibrationFilesStatusResponseDto(
     bool Connected,
     CalibrationFilesStatusDto? Status);
 
+/// <summary>#2502: the calibration build that runs now, one of <see cref="CalibrationBuilds"/>. An app that missed a
+/// build's last event reads here that it ended.</summary>
+public sealed record CalibrationBuildDto(string Running);
+
+/// <summary>What <see cref="CalibrationBuildDto.Running"/> can say. The guider runs one build at a
+/// time. Putting back the darks of a build that was cut off is no build.</summary>
+public static class CalibrationBuilds {
+    public const string None = "none";
+    public const string DarkLibrary = "dark_library";
+    public const string DefectMap = "defect_map";
+}
+
 /// <summary>The guider's calibration-files status: which dark-library / defect-map files exist for the active
 /// profile, whether they're loaded/compatible, the auto-load flags, and (when a camera is connected and darks
 /// are loaded) the loaded-dark count + exposure range.</summary>

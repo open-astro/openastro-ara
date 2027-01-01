@@ -10,7 +10,10 @@
 */
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
+using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -46,6 +49,7 @@ namespace OpenAstroAra.Test {
                 MinMoveRaPx: 0.2, MinMoveDecPx: 0.3, MinMoveSeeingBased: true, ExposureSec: 1, ExposureMaxSec: 2,
                 DriftLimitingExposureSec: null, DecBacklashMs: 420, DecGuideMode: "North", DecAlgorithm: "Lowpass2",
                 Messages: Array.Empty<GuidingAssistantMessageDto>());
+            public string? BacklashResult = "valid";
             public double? AssistantSnr = 40;
             public double? LiveSnr = 40;
             public GuideOptics? Optics;
@@ -55,6 +59,7 @@ namespace OpenAstroAra.Test {
             public CalibrationStepCount? Steps;
             public GuiderAdvancedSettingsDto? GuiderAdvanced;
             public IReadOnlyList<string>? AppliedWhich;
+            public Action? OnApply;
 
             private void Note(string call) { lock (Calls) { Calls.Add(call); } }
 
@@ -108,34 +113,42 @@ namespace OpenAstroAra.Test {
             public Task<double?> ReadStarSnrAsync(CancellationToken ct) => Task.FromResult(LiveSnr);
             public Task<GuiderAdvancedSettingsDto?> ReadGuiderAdvancedAsync(CancellationToken ct) => Task.FromResult(GuiderAdvanced);
 
-            /// <summary>As the daemon's apply path: the guider takes the values, and they are written back into the profile.</summary>
+            /// <summary>As the daemon's apply path: the guider takes the values, and they are written back into the profile, by Ara.</summary>
             public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
                 Note("apply");
                 AppliedWhich = which;
+                OnApply?.Invoke();
                 if (Store is { } store) {
                     var p = store.GetPhd2Settings();
-                    store.PutPhd2Settings(p with {
-                        GuideExposureMs = which.Contains("exposure") ? 1000 : p.GuideExposureMs,
-                        MinimumMove = which.Contains("min_move_ra") ? 0.2 : p.MinimumMove,
-                        DecMinimumMove = which.Contains("min_move_dec") ? 0.3 : p.DecMinimumMove,
-                        DecGuideMode = which.Contains("dec_guide_mode") ? "north" : p.DecGuideMode,
-                    });
+                    store.PutPhd2Settings(GuiderService.WithGuidingAssistantApplied(p, new GuidingAssistantAppliedValues {
+                        ExposureMs = which.Contains("exposure") ? 1000 : null,
+                        MinMoveRaPx = which.Contains("min_move_ra") ? 0.2 : null,
+                        MinMoveDecPx = which.Contains("min_move_dec") ? 0.3 : null,
+                        DecGuideMode = which.Contains("dec_guide_mode") ? "North" : null,
+                    }));
                     var a = store.GetGuiderAdvancedSettings();
                     store.PutGuiderAdvancedSettings(a with {
                         BacklashEnabled = which.Contains("dec_backlash") ? true : a.BacklashEnabled,
                         BacklashPulseMs = which.Contains("dec_backlash") ? 420 : a.BacklashPulseMs,
                         DecAlgorithm = which.Contains("dec_algorithm") ? "Lowpass2" : a.DecAlgorithm,
                         DitherRaOnly = which.Contains("dither_ra_only") ? true : a.DitherRaOnly,
+                        DitherRaOnlySetBy = which.Contains("dither_ra_only")
+                            ? SettingSetBy.AfterApply(a.DitherRaOnly, true, a.DitherRaOnlySetBy) : a.DitherRaOnlySetBy,
                     });
                 }
                 return Task.FromResult(which);
             }
 
-            public Task PushTuningAsync(CancellationToken ct) { Note("push"); return Task.CompletedTask; }
+            public Task SendDecModeAsync() { Note("dec mode"); return Task.CompletedTask; }
+
+            /// <summary>As the guider's: a cancelled push sends nothing more.</summary>
+            public Task PushTuningAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); Note("push"); return GuiderTakesPush; }
+            public Task GuiderTakesPush = Task.CompletedTask;
 
             public GuidedCheckSample Check = new([], [], [], [], null);
 
             public Task<GuidedCheckSample> GuidedCheckAsync(TimeSpan duration, CancellationToken ct) {
+                ct.ThrowIfCancellationRequested();
                 Note($"check {duration.TotalSeconds}");
                 return Task.FromResult(Check);
             }
@@ -143,7 +156,7 @@ namespace OpenAstroAra.Test {
             private GuidingAssistantStatusDto Status(string state) => new(true, state, 120, true, null, null, null, null, null,
                 null, null, null, null, null, null, null, state == "done" ? AssistantSnr : null, null, null, null, null, null, null, null, null,
                 state == "done" ? Recommendations : null,
-                state == "failed" ? "lost the star" : null);
+                state == "failed" ? "lost the star" : null) { BacklashResult = state == "done" ? BacklashResult : null };
         }
 
         private static (GuidingTuneService Svc, FakeRig Rig, InMemoryProfileStore Store) Make() {
@@ -433,6 +446,297 @@ namespace OpenAstroAra.Test {
                 Assert.That(dto.Applied!.Undone, Is.True);
                 Assert.That(dto.Applied.CanUndo, Is.False);
                 Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException, "once only");
+            }
+        }
+
+        private static GuidingAssistantRecommendationsDto Advice(double? backlashMs, string? decMode) => new(
+            MinMoveRaPx: null, MinMoveDecPx: null, MinMoveSeeingBased: null, ExposureSec: null, ExposureMaxSec: null,
+            DriftLimitingExposureSec: null, DecBacklashMs: backlashMs, DecGuideMode: decMode, DecAlgorithm: null, Messages: []);
+
+        private static void Guide(InMemoryProfileStore store, string mode, string? modeSetBy, bool? raOnly, string? raOnlySetBy) {
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = modeSetBy });
+            store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { DitherRaOnly = raOnly, DitherRaOnlySetBy = raOnlySetBy });
+        }
+
+        private static (string, string?, bool?, string?) Guided(InMemoryProfileStore store) =>
+            (store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy,
+                store.GetGuiderAdvancedSettings().DitherRaOnly, store.GetGuiderAdvancedSettings().DitherRaOnlySetBy);
+
+        // 870 ms: the rig night of 2026-12-31. Null: backlash too small to compensate.
+        [TestCase(870.0)]
+        [TestCase(null)]
+        public async Task A_good_backlash_result_takes_back_the_one_way_Dec_mode_and_dither_that_Ara_set_and_Undo_covers_both(double? backlashMs) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.Recommendations = Advice(null, "North");
+                await RunAsync(svc, "always").ConfigureAwait(false);
+                Assert.That(Guided(store), Is.EqualTo(("north", "ara", (bool?)true, "ara")), "precondition: Ara chose them");
+                rig.Recommendations = Advice(backlashMs, null);
+
+                var dto = await RunAsync(svc, "always").ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "ara")));
+                Assert.That(rig.Calls, Does.Contain("push"), "the guider gets them");
+                Assert.That((dto.State, dto.Applied!.DecGuideMode, dto.Applied.DitherRaOnly, dto.Applied.CanUndo), Is.EqualTo((GuidingTuneService.Done, "auto", false, true)));
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("north", "ara", (bool?)true, "ara")), "with who set them");
+            }
+        }
+
+        [TestCase(SettingSetBy.Person, "valid")]
+        [TestCase(null, "valid")] // a profile from before Ara kept it
+        [TestCase(SettingSetBy.Ara, "impaired")] // only a lower limit
+        [TestCase(SettingSetBy.Ara, "aborted")]
+        public async Task A_one_way_Dec_mode_stays_when_Ara_did_not_set_it_or_the_backlash_test_did_not_work(string? setBy, string backlashResult) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "south", setBy, true, setBy);
+                rig.Recommendations = Advice(backlashResult == "aborted" ? null : 870, null);
+                rig.BacklashResult = backlashResult;
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("south", setBy, (bool?)true, setBy)));
+            }
+        }
+
+        // A person picked North and the assistant only added the dither, or a person changed Ara's North to South.
+        [TestCase("north")]
+        [TestCase("south")]
+        public async Task Aras_RA_only_dither_stays_while_a_persons_one_way_Dec_mode_stays(string mode) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, mode, SettingSetBy.Person, true, SettingSetBy.Ara);
+                rig.Recommendations = Advice(870, null);
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo((mode, "person", (bool?)true, "ara")));
+            }
+        }
+
+        [Test]
+        public async Task A_dither_that_alone_goes_back_to_both_axes_is_in_the_summary() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "auto", SettingSetBy.Ara, true, SettingSetBy.Ara); // after a flip
+                rig.Recommendations = Advice(null, null);
+
+                var applied = (await RunAsync(svc).ConfigureAwait(false)).Applied!;
+
+                Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "ara")));
+                Assert.That((applied.DitherBothAxes, applied.DitherRaOnly, applied.CanUndo), Is.EqualTo((true, false, true)));
+            }
+        }
+
+        /// <summary>The step took Ara's North back, then the mount flipped: North is for the side it left.</summary>
+        [TestCase(null, false)]
+        [TestCase(870.0, true)] // the backlash values can still go back
+        public async Task Undo_after_a_flip_leaves_the_Dec_mode_and_the_dither_that_went_with_it(double? backlashMs, bool canUndo) {
+            var (_, rig, store) = Make();
+            var flips = 0;
+            using var svc = new GuidingTuneService(rig, store, () => Now, flipsStarted: () => flips) { PollInterval = TimeSpan.FromMilliseconds(1) };
+            Guide(store, "north", SettingSetBy.Ara, true, SettingSetBy.Ara);
+            rig.Recommendations = Advice(backlashMs, null);
+            Assert.That((await RunAsync(svc).ConfigureAwait(false)).Applied!.CanUndo, Is.True, "precondition");
+
+            flips++;
+
+            Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).Applied!.CanUndo, Is.EqualTo(canUndo));
+            if (canUndo) {
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+                Assert.That(store.GetGuiderAdvancedSettings().BacklashEnabled, Is.False, "the rest is put back");
+            } else {
+                Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException);
+            }
+            Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "ara")));
+        }
+
+        /// <summary>The step set North and RA-only dither, and the mode is another one by the time of the Undo.</summary>
+        [TestCase("auto", SettingSetBy.Ara, false, null)] // a flip: both axes suit Auto
+        [TestCase("south", SettingSetBy.Person, true, SettingSetBy.Ara)] // RA only stays with a one-way mode
+        public async Task Undo_puts_the_dither_back_only_when_it_suits_the_Dec_mode_that_stays(string mode, string setBy, bool raOnly, string? raOnlySetBy) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "auto", SettingSetBy.Person, null, null);
+                rig.Recommendations = Advice(null, "North");
+                await RunAsync(svc).ConfigureAwait(false);
+                store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = mode, DecGuideModeSetBy = setBy });
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo((mode, setBy, (bool?)raOnly, raOnlySetBy)));
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_disconnects_before_the_push_does_not_fail_the_step() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Ara, null, null);
+                rig.Recommendations = Advice(null, null);
+                rig.GuiderTakesPush = Task.FromException(new InvalidOperationException("The guider is not connected."));
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That((dto.State, dto.Error, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((GuidingTuneService.Done, (string?)null, "auto")));
+            }
+        }
+
+        [Test]
+        public async Task A_push_that_fails_after_the_step_went_on_is_logged() {
+            var (_, rig, store) = Make();
+            var log = new Mock<ILogger<GuidingTuneService>>();
+            log.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+            using var svc = new GuidingTuneService(rig, store, () => Now, log.Object) { PollInterval = TimeSpan.FromMilliseconds(1), PushWait = TimeSpan.FromMilliseconds(20) };
+            Guide(store, "north", SettingSetBy.Ara, null, null);
+            rig.Recommendations = Advice(null, null);
+            var push = new TaskCompletionSource();
+            rig.GuiderTakesPush = push.Task;
+            await RunAsync(svc).ConfigureAwait(false);
+
+            push.SetException(new InvalidOperationException("gone later"));
+
+            Assert.That(() => log.Invocations.Any(i => i.Arguments.OfType<AggregateException>().Any(e => e.InnerException!.Message == "gone later")),
+                Is.True.After(5000, 10));
+        }
+
+        /// <summary>An older Ara set them and kept no record: the next measurement that says the same makes them Ara's, so a flip
+        /// takes the mode back. A person's stay the person's.</summary>
+        [TestCase(null, SettingSetBy.Ara)]
+        [TestCase(SettingSetBy.Person, SettingSetBy.Person)]
+        public async Task A_one_way_mode_and_dither_without_a_record_become_Aras_when_they_are_measured_again(string? setBy, string expected) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", setBy, true, setBy);
+                rig.Recommendations = Advice(null, "North");
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("north", expected, (bool?)true, expected)));
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_goes_silent_during_the_push_does_not_hold_a_Stop() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Ara, null, null);
+                rig.Recommendations = Advice(870, null);
+                rig.GuiderTakesPush = new TaskCompletionSource().Task;
+                rig.OnApply = () => _ = svc.StopAsync();
+                svc.PushWait = TimeSpan.FromMilliseconds(50);
+
+                Assert.That((await RunAsync(svc).ConfigureAwait(false)).State, Is.EqualTo(GuidingTuneService.Stopped));
+            }
+        }
+
+        [Test]
+        public async Task A_Dec_mode_picked_by_hand_that_the_assistant_agrees_with_stays_the_persons() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Person, null, null);
+                rig.Recommendations = Advice(null, "North");
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("north", "person", (bool?)true, "ara")));
+            }
+        }
+
+        [Test]
+        public async Task A_Stop_while_the_results_are_saved_does_not_leave_the_guider_on_the_one_way_mode_that_went() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Ara, true, SettingSetBy.Ara);
+                rig.Recommendations = Advice(870, null);
+                rig.OnApply = () => _ = svc.StopAsync();
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((GuidingTuneService.Stopped, "auto")));
+                Assert.That(rig.Calls, Does.Contain("push"), "the guider gets what the profile says");
+            }
+        }
+
+        [TestCase(true, "auto")] // no answer: the guider may have taken it
+        [TestCase(false, "auto")] // taken, and then the guider did not say which mode it holds
+        [TestCase(false, "south")]
+        public async Task The_guider_gets_the_profiles_Dec_mode_back_when_the_profile_did_not_learn_the_one_that_was_applied(bool noAnswer, string mode) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, mode, SettingSetBy.Person, null, null);
+                rig.Recommendations = Advice(null, "North");
+                rig.Store = null; // nothing is written back
+                rig.OnApply = () => {
+                    if (noAnswer) {
+                        throw new TimeoutException("no answer");
+                    }
+                };
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((noAnswer ? GuidingTuneService.Failed : GuidingTuneService.Done, mode)));
+                // Only the mode when the guider is silent: a whole push to it held a Stop for more than a minute.
+                Assert.That(rig.Calls, noAnswer ? Does.Contain("dec mode").And.Not.Contain("push") : Does.Contain("push"));
+            }
+        }
+
+        private static void SetMount(InMemoryProfileStore store, string id, string? name = null) =>
+            store.PutEquipmentIdentity(new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["telescope"] = new(id, name ?? id, Now) }));
+
+        // A bridge numbers its devices by slot, so the next mount can answer with the same id.
+        [TestCase("CGX", "AM5", false)]
+        [TestCase("iOptron Telescope", "iOptron HAE29C EQ", true)] // the same mount, once the bridge has read its model
+        public async Task Undo_goes_with_another_mount_under_the_same_id_and_stays_for_the_same_mount(string then, string now, bool canUndo) {
+            var (svc, _, store) = Make();
+            using (svc) {
+                SetMount(store, "bridge-telescope-0", then);
+                await RunAsync(svc).ConfigureAwait(false);
+                SetMount(store, "bridge-telescope-0", now);
+
+                Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).Applied!.CanUndo, Is.EqualTo(canUndo));
+            }
+        }
+
+        // The CGX's North, dither and backlash must not come back on the AM5, nor in another profile.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Undo_is_gone_once_the_mount_or_the_active_profile_is_another_one(bool otherMount) {
+            var (_, rig, store) = Make();
+            var profile = Guid.NewGuid();
+            using var svc = new GuidingTuneService(rig, store, () => Now, activeProfileId: () => profile) { PollInterval = TimeSpan.FromMilliseconds(1) };
+            SetMount(store, "CGX_1");
+            Guide(store, "south", null, null, null);
+            Assert.That((await RunAsync(svc).ConfigureAwait(false)).Applied!.CanUndo, Is.True, "precondition");
+            if (otherMount) {
+                SetMount(store, "AM5_1");
+            } else {
+                profile = Guid.NewGuid();
+            }
+            var phd2 = store.GetPhd2Settings();
+            var advanced = store.GetGuiderAdvancedSettings();
+
+            Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).Applied!.CanUndo, Is.False, "not offered");
+            Assert.That(() => svc.UndoAsync(CancellationToken.None), Throws.InvalidOperationException);
+            Assert.That((store.GetPhd2Settings(), store.GetGuiderAdvancedSettings()), Is.EqualTo((phd2, advanced)));
+        }
+
+        [Test]
+        public async Task Undo_leaves_a_Dec_mode_and_dither_that_changed_since_the_step_applied_them() {
+            var (svc, _, store) = Make();
+            using (svc) {
+                Guide(store, "south", SettingSetBy.Ara, null, null);
+                var exposure = store.GetPhd2Settings().GuideExposureMs;
+                await RunAsync(svc).ConfigureAwait(false);
+                Guide(store, "auto", SettingSetBy.Ara, false, SettingSetBy.Person); // a flip, and the person
+
+                await svc.UndoAsync(CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("auto", "ara", (bool?)false, "person")));
+                Assert.That(store.GetPhd2Settings().GuideExposureMs, Is.EqualTo(exposure), "the rest is put back");
             }
         }
 
