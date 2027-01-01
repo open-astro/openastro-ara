@@ -351,8 +351,8 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           hint:
               'During the unattended window — astronomical darkness at the '
               'site unless you set the from/until times below — '
-              'equipment-impacting warnings ride one severity level higher so '
-              'the alarm behaviour engages earlier for a sleeping user.',
+              'equipment-impacting warnings ride one severity level higher. '
+              'They do not start the alarm tone.',
           value: s.unattendedEscalation,
           onChanged: n.setUnattendedEscalation,
         ),

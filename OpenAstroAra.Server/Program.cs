@@ -1143,7 +1143,6 @@ public partial class Program {
             sp.GetService<ISequenceService>(),
             sp.GetService<ISequencerService>(),
             sp.GetService<ClientSessionService>(),
-            sp.GetService<INotificationService>(),
             sp.GetService<OpenAstroAra.Profile.Interfaces.IProfileService>()) {
             // The Checklist's Guiding step: a line once the rig has a guide camera.
             GuidingReadyTonight = () => string.IsNullOrWhiteSpace(sp.GetRequiredService<IProfileStore>().GetPhd2Settings().GuiderCamera)

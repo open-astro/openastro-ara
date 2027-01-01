@@ -3465,7 +3465,7 @@ abstract class AppLocalizations {
   /// Pre-sleep pill when nothing needs a look
   ///
   /// In en, this message translates to:
-  /// **'Everything is ready for the night.'**
+  /// **'Ready for the night.'**
   String get shellBedtimeAllGood;
 
   /// Pre-sleep pill's one button: answers the checklist for tonight
@@ -13269,13 +13269,13 @@ abstract class AppLocalizations {
   /// Safety alarm on a phone: says the alarm uses sound and vibration
   ///
   /// In en, this message translates to:
-  /// **'This phone sounds and vibrates until you silence the alarm.'**
+  /// **'This phone sounds and vibrates. Keep the app open, the screen on and the volume up.'**
   String get safetyAlarmPhoneNote;
 
   /// In place of safetyAlarmPhoneNote when the sound failed; alarmSoundFailed stands above it
   ///
   /// In en, this message translates to:
-  /// **'This phone vibrates until you silence the alarm.'**
+  /// **'This phone vibrates. Keep the app open and the screen on.'**
   String get safetyAlarmPhoneNoteSilent;
 
   /// On an alarm, and on the page with the alarm tone, on Linux: why the alarm is silent. plugins is base or good, as in the package name gst-plugins-base
@@ -19163,17 +19163,35 @@ abstract class AppLocalizations {
   /// **'Alarm device: no client connected'**
   String get preSleepAlarmNone;
 
-  /// Pre-flight check: the phone or computer that will sound the alarm
+  /// Pre-flight check: the phone or computer that will sound the alarm, and what it needs. The rig knows its name only, so both kinds are named
   ///
   /// In en, this message translates to:
-  /// **'Alarm device: {device} (alarm sound on)'**
+  /// **'Alarm device: {device} (alarm sound on). Keep the app open on it, with the volume up. A phone or tablet must keep the screen on; a computer must stay awake.'**
   String preSleepAlarmOn(String device);
 
   /// Pre-flight check: the phone or computer that would sound the alarm, with its sound off
   ///
   /// In en, this message translates to:
-  /// **'Alarm device: {device} — alarm sound is OFF'**
+  /// **'Alarm device: {device} — alarm sound is OFF. Turn it on in Settings → Your night → Notifications.'**
   String preSleepAlarmOff(String device);
+
+  /// preSleepAlarmOff in Simple Mode: 'All settings' is settingsAll
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: {device} — alarm sound is OFF. Turn it on in All settings › Notifications.'**
+  String preSleepAlarmOffSimple(String device);
+
+  /// Simple Mode's bedtime pill: preSleepAlarmOn, short. Short, because the message scrolls on a small phone
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm: {device}. App open, screen on, volume up.'**
+  String bedtimeAlarmOn(String device);
+
+  /// Simple Mode's bedtime pill: preSleepAlarmOff, short
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm sound is OFF. Turn it on in All settings › Notifications.'**
+  String get bedtimeAlarmOff;
 
   /// Pre-flight check: when it was made and what it does not cover
   ///

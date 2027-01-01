@@ -239,13 +239,13 @@ class _ChecklistRow extends ConsumerWidget {
     if (c == null) return l10n.checklistSleepPending;
     if (c.hasFailure) return l10n.checklistSleepFailure;
     if (acked) {
-      return c.hasWarning
-          ? l10n.checklistSleepAnsweredWarnings
-          : l10n.checklistSleepGood;
+      return c.ready
+          ? l10n.checklistSleepGood
+          : l10n.checklistSleepAnsweredWarnings;
     }
-    return c.hasWarning
-        ? l10n.checklistSleepWarnings
-        : l10n.checklistSleepOk;
+    return c.ready
+        ? l10n.checklistSleepOk
+        : l10n.checklistSleepWarnings;
   }
 
   String _polarAlignSubtitle(AppLocalizations l10n, WidgetRef ref) {

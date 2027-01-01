@@ -42,5 +42,6 @@ public sealed record PreflightChecklistDto(
     string UnattendedWindowSource,   // "clock" | "sun"
     // The controlling client's hostname (the device that will sound the alarm), null when none.
     string? AlarmDevice,
+    // The saved value of `notifications.sound_alert`, the one switch the app's alarm obeys.
     bool AlarmSoundEnabled,
     bool AllGood);

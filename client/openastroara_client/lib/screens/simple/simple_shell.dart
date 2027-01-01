@@ -2313,11 +2313,22 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final sideFree =
         (sideSpace?.width ?? 0) -
         (sideHistogram ? _kSideHistogram * simpleRailScale(context) : 0);
+    final pillsView = math.max(
+      kSimpleMessageHeight,
+      height -
+          keyboard -
+          pillsTop -
+          // In the full picture down to the card of a lost rig.
+          (noRig && !panels && !typing
+              ? height - rigCardLowest + AraSpace.s8
+              : aboveRow),
+    );
     final statusCard = SimpleStatusCard(
       key: _messagesKey,
       onOpen: _openFromPill,
       onFirstHeight: _setStatusHeight,
       maxHeight: cardOver ? double.infinity : messagesRoom,
+      viewHeight: pillsView,
       folded: messagesFolded && !side,
       header:
           messagesFolded &&
@@ -2364,16 +2375,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         (sideHistogram ? _kSideHistogram * simpleRailScale(context) : 0),
                   )
                 : messagesWidth,
-            maxHeight: math.max(
-              kSimpleMessageHeight,
-              height -
-                  keyboard -
-                  pillsTop -
-                  // In the full picture down to the card of a lost rig.
-                  (noRig && !panels && !typing
-                      ? height - rigCardLowest + AraSpace.s8
-                      : aboveRow),
-            ),
+            maxHeight: pillsView,
           ),
           child: _Under(
             covered: pillsHidden || menuUp && !cardOver,

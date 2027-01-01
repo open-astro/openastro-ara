@@ -59,6 +59,8 @@ class _Checklist extends PreflightChecklistNotifier {
   static final _good = PreflightChecklist(
     generatedUtc: DateTime.utc(2026, 7, 19, 5),
     items: const [],
+    alarmDevice: 'phone',
+    alarmSoundEnabled: true,
     allGood: true,
   );
   @override
