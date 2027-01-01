@@ -85,7 +85,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             return _lifecycle.Live is null
                 ? new FilterWheelReading(Connected: false, Filter: null, _lifecycle.MayComeBack)
                 : new FilterWheelReading(Connected: true,
-                    _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, Slots, position) : null);
+                    _runtime.CurrentSlot is int position ? ResolveFilter(profileSnapshot, _slots, position) : null);
         }
     }
 
@@ -103,10 +103,10 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     public async Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(filter);
         IFilterWheelDevice? client;
-        List<FilterSlotDto>? slots;
+        IReadOnlyList<FilterSlotDto>? slots;
         lock (_gate) {
             client = _lifecycle.Live;
-            slots = _wheelSlots;
+            slots = _slots;
             _focusBaseline ??= _runtime.CurrentSlot;
         }
         if (client is not null) {
@@ -178,7 +178,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             from = _focusBaseline;
             _focusBaseline = target;
             _focusOwed = false;
-            slots = Slots;
+            slots = _slots;
         }
         var profile = SnapshotProfileFilters();
         await _focusOffset.MoveAsync(from is int f ? ResolveFilter(profile, slots, f) : null, ResolveFilter(profile, slots, target), ct)
@@ -191,15 +191,15 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
     // #1265 — instance knob (6 s in production): bench fixtures shrink it with the refresh cadence.
     internal TimeSpan SlotsWaitBudget { get; set; } = TimeSpan.FromSeconds(6);
 
-    private async Task<List<FilterSlotDto>?> WaitForSlotsAsync(IFilterWheelDevice client, CancellationToken ct) {
+    private async Task<IReadOnlyList<FilterSlotDto>?> WaitForSlotsAsync(IFilterWheelDevice client, CancellationToken ct) {
         var deadline = DateTimeOffset.UtcNow + SlotsWaitBudget;
         while (DateTimeOffset.UtcNow < deadline) {
-            List<FilterSlotDto>? slots;
+            IReadOnlyList<FilterSlotDto>? slots;
             lock (_gate) {
                 if (!_lifecycle.IsLive(client)) {
                     return null;
                 }
-                slots = _wheelSlots;
+                slots = _slots;
             }
             if (slots is not null) {
                 return slots;
@@ -210,7 +210,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             // Same liveness guard as inside the loop: a different wheel adopted in the final
             // 200 ms must not have its slot list validated against and then written to the
             // captured (now disposed) client.
-            return _lifecycle.IsLive(client) ? _wheelSlots : null;
+            return _lifecycle.IsLive(client) ? _slots : null;
         }
     }
 
@@ -334,7 +334,7 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     /// <summary>#2450 — the slot for a plan, with the name that it has: by a name that the wheel gives, else by the plan's position, else
     /// by a name from Settings. Nobody need have typed those, so they do not overrule a position. Null: no such filter.</summary>
-    internal static FilterInfo? FindSlot(List<FilterSlotDto> own, IReadOnlyList<string>? labels, FilterInfo asked) {
+    internal static FilterInfo? FindSlot(IReadOnlyList<FilterSlotDto> own, IReadOnlyList<string>? labels, FilterInfo asked) {
         var named = FiltersOf(WithNames(own, labels));
         return (AskedFilter.Find(FiltersOf(own), asked) ?? AskedFilter.Find(named, asked)) is { } found ? named[found.Position] : null;
     }
@@ -404,23 +404,27 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
 
     /// <summary>The slot labels for a device's slots, inside the labels endpoint's limits (1–32
     /// entries, 64 characters each); null when the wheel reported no slots. A slot the device leaves
-    /// unnamed keeps its <paramref name="current"/> label (<see cref="WithNames"/>). Pure.</summary>
+    /// unnamed keeps its <paramref name="current"/> label, as <see cref="SyncProfileFilters"/> keeps
+    /// the profile's filter name. Pure.</summary>
     internal static List<string>? SlotLabels(List<FilterSlotDto> slots, IReadOnlyList<string>? current = null) {
         if (slots.Count == 0) {
             return null;
         }
         var labels = new List<string>(Math.Min(slots.Count, 32));
-        foreach (var slot in WithNames(slots, current).OrderBy(s => s.Position).Take(32)) {
-            labels.Add(slot.Name.Length > 64 ? slot.Name[..64] : slot.Name);
+        foreach (var slot in slots.OrderBy(s => s.Position).Take(32)) {
+            var name = slot.Name.Trim();
+            if (name.Length == 0 && current is not null && slot.Position >= 0 && slot.Position < current.Count) {
+                name = current[slot.Position];
+            }
+            labels.Add(name.Length > 64 ? name[..64] : name);
         }
         return labels;
     }
 
     // NINA import-on-connect semantics: the device is the truth for slot COUNT and for every slot's
     // NAME; entries the profile already has at a still-valid position keep everything else (they may
-    // carry user-edited autofocus exposure/binning/offsets). The slots come with the person's names
-    // (WithProfile), so a slot with no name has none here either: a plan would not find it by the old one.
-    // Extracted (internal, static) for direct sim-free unit testing.
+    // carry user-edited autofocus exposure/binning/offsets). A slot the device leaves unnamed keeps
+    // the profile's name. Extracted (internal, static) for direct sim-free unit testing.
     internal static void SyncProfileFilters(IList<FilterInfo> profileFilters, List<FilterSlotDto> slots) {
         for (var i = profileFilters.Count - 1; i >= 0; i--) {
             if (profileFilters[i].Position >= slots.Count || profileFilters[i].Position < 0) {
@@ -432,14 +436,14 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             foreach (var filter in profileFilters) {
                 if (filter.Position == slot.Position) {
                     known = true;
-                    if (filter.Name != slot.Name) {
+                    if (!string.IsNullOrWhiteSpace(slot.Name) && filter.Name != slot.Name) {
                         filter.Name = slot.Name;
                     }
                     break;
                 }
             }
             if (!known) {
-                profileFilters.Add(FilterOf(slot));
+                profileFilters.Add(new FilterInfo(slot.Name, slot.FocusOffset, (short)slot.Position));
             }
         }
     }

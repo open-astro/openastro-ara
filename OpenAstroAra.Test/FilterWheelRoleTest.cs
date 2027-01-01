@@ -120,7 +120,7 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A wheel of four slots that goes where it is told; the person's names for them are in the profile.</summary>
-        private static async Task<(FilterWheelService Wheel, InMemoryProfileStore Store)> ConnectNamedAsync(FakeFilterWheelDevice device, params string[] labels) {
+        private static async Task<FilterWheelService> ConnectNamedAsync(FakeFilterWheelDevice device, params string[] labels) {
             var at = (short)Array.IndexOf(device.Names, "L");
             device.PositionScript = () => at;
             device.OnSetPosition = p => at = p;
@@ -132,7 +132,7 @@ namespace OpenAstroAra.Test {
             var wheel = new FilterWheelService(profileService: profile, profileStore: store) { DeviceFactory = _ => device, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
             await wheel.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
             await FakeMountRig.WaitForAsync(() => wheel.GetInstalledFilter() == "L", "the wheel's own names");
-            return (wheel, store);
+            return wheel;
         }
 
         /// <summary>#2450 — the wheel says "L", "R ", nothing, "R"; the person named the third slot Ha.</summary>
@@ -150,8 +150,7 @@ namespace OpenAstroAra.Test {
         [TestCase("OIII", (short)4, null)]
         public async Task A_wheel_finds_a_filter_by_the_name_of_its_slot_and_else_by_the_position(string name, short position, int? expected) {
             using var device = new FakeFilterWheelDevice { Names = ["L", "R ", "", "R"], FocusOffsets = [0, 0, 0, 0] };
-            var (wheel, _) = await ConnectNamedAsync(device, "L", "Red", "Ha", "R");
-            using var _wheel = wheel;
+            using var wheel = await ConnectNamedAsync(device, "L", "Red", "Ha", "R");
 
             var change = wheel.ChangeFilter(new FilterInfo(name, 0, position));
 
@@ -160,7 +159,7 @@ namespace OpenAstroAra.Test {
             } else {
                 await change;
                 Assert.That(device.Position, Is.EqualTo(expected));
-                Assert.That(wheel.GetInstalledFilter(), Is.EqualTo(expected switch { 0 => "L", 2 => "Ha", _ => "R" }));
+                Assert.That(wheel.GetInstalledFilter(), Is.EqualTo(device.Names[expected.Value]));
             }
         }
 
@@ -178,14 +177,13 @@ namespace OpenAstroAra.Test {
         [TestCase("", "", "other: ", "none", "asked", "none")]
         public async Task A_wheel_says_when_the_filter_that_it_uses_is_another_one(string own, string label, string both, string byName, string byPosition, string neither) {
             using var device = new FakeFilterWheelDevice { Names = ["L", own] };
-            var (wheel, _) = await ConnectNamedAsync(device, "L", label);
-            using var _wheel = wheel;
+            using var wheel = await ConnectNamedAsync(device, "L", label);
 
             async Task<string> Ask(string name, short position) {
                 await wheel.ChangeFilter(new FilterInfo("L", 0, 0));
                 try {
                     var other = await wheel.ChangeFilter(new FilterInfo(name, 0, position));
-                    Assert.That((device.Position, wheel.GetInstalledFilter()), Is.EqualTo(((short)1, own.Length > 0 ? own : label)));
+                    Assert.That((device.Position, wheel.GetInstalledFilter()), Is.EqualTo(((short)1, own)));
                     return other is null ? "asked" : $"other: {other.Name}";
                 } catch (EquipmentRefusedException ex) when (ex.Cause == EquipmentRefusalCause.NotSupported) {
                     return "none";
@@ -201,14 +199,11 @@ namespace OpenAstroAra.Test {
         [TestCase("B", 4)]
         public async Task A_name_from_Settings_never_takes_the_place_of_a_name_that_the_wheel_gives(string name, int expected) {
             using var device = new FakeFilterWheelDevice { Names = ["", "L", "R", "", "B"], FocusOffsets = [0, 0, 0, 0, 0] };
-            var (wheel, store) = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
-            using var _wheel = wheel;
+            using var wheel = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
 
             Assert.That(await wheel.ChangeFilter(new FilterInfo(name, 0, -1)), Is.Null);
 
             Assert.That(((int)device.Position, wheel.GetInstalledFilter()), Is.EqualTo((expected, name)));
-            await FakeMountRig.WaitForAsync(() => store.GetFilterWheelLabels().Labels.Count == 5, "the labels from the wheel");
-            Assert.That(string.Join("|", store.GetFilterWheelLabels().Labels), Is.EqualTo("|L|R||B"), "nor in the app when the wheel is away");
         }
 
         /// <summary>#2450 — a wheel that names only L, with the names that a new profile has. Only a plan with no position gets the slot
@@ -222,8 +217,7 @@ namespace OpenAstroAra.Test {
         [TestCase("OIII", (short)8, 5, null)]
         public async Task A_name_from_Settings_does_not_overrule_the_position_that_the_plan_gives(string name, short position, int expected, string? other) {
             using var device = new FakeFilterWheelDevice { Names = ["L", "", "", "", "", "", "", ""], FocusOffsets = new int[8] };
-            var (wheel, _) = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
-            using var _wheel = wheel;
+            using var wheel = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
 
             var told = await wheel.ChangeFilter(new FilterInfo(name, 0, position));
 
@@ -260,33 +254,17 @@ namespace OpenAstroAra.Test {
             });
         }
 
+        /// <summary>#2450 — a name from Settings helps a plan find its slot, and goes no further: the FITS header and the app do not
+        /// get a name that nobody need have typed.</summary>
         [Test]
-        public async Task A_name_that_the_person_gives_a_slot_while_the_wheel_is_connected_counts_at_once() {
+        public async Task A_slot_with_no_name_has_none_in_the_frames_nor_in_the_app() {
             using var device = new FakeFilterWheelDevice { Names = ["L", ""] };
-            var (wheel, store) = await ConnectNamedAsync(device, "L", "Ha");
-            using var _wheel = wheel;
-            await wheel.ChangeFilter(new FilterInfo("Ha", 0, -1));
+            using var wheel = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
 
-            store.PutFilterWheelLabels(new FilterWheelLabelsDto(["Lum", "OIII"]));
+            await wheel.ChangeFilter(new FilterInfo("R", 0, -1));
 
-            Assert.That(wheel.GetInstalledFilter(), Is.EqualTo("OIII"), "the frames of now");
-            Assert.That(string.Join(", ", (await wheel.GetAsync(CancellationToken.None))!.Slots.Select(s => s.Name)), Is.EqualTo("L, OIII"), "the wheel's own name stays");
-            await Assert.ThrowsAsync<EquipmentRefusedException>(() => wheel.ChangeFilter(new FilterInfo("Ha", 0, -1)));
-            await wheel.ChangeFilter(new FilterInfo("L", 0, -1));
-            await wheel.ChangeFilter(new FilterInfo("OIII", 0, -1));
-            Assert.That(device.Position, Is.EqualTo(1));
-        }
-
-        [Test]
-        public async Task A_name_that_the_person_erases_while_the_wheel_is_connected_is_gone_everywhere() {
-            using var device = new FakeFilterWheelDevice { Names = ["L", ""] };
-            var (wheel, store) = await ConnectNamedAsync(device, "L", "Ha");
-            using var _wheel = wheel;
-            await wheel.ChangeFilter(new FilterInfo("Ha", 0, -1));
-
-            store.PutFilterWheelLabels(new FilterWheelLabelsDto(["L", ""]));
-
-            Assert.That(wheel.GetInstalledFilter(), Is.Empty, "a plan that asks for Ha does not find it, so the wheel must not say Ha");
+            Assert.That((device.Position, wheel.GetInstalledFilter()), Is.EqualTo(((short)1, "")));
+            Assert.That(string.Join("|", (await wheel.GetAsync(CancellationToken.None))!.Slots.Select(s => s.Name)), Is.EqualTo("L|"));
         }
 
         // The stand-in from before said that the filter was in place.

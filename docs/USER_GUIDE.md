@@ -329,7 +329,8 @@ The **Sequence** tab is where the night gets defined.
 
 ### When the filter does not change
 
-A plan never goes on with the old filter in place of the one it asked for. This is the same for lights and for flats.
+When a filter change fails, the plan does not go on with the old filter. This is the same for lights and for flats.
+There are two exceptions: a step that you set to skip its block on an error, and a rig with no filter wheel.
 
 - When the filter wheel was lost (its USB cable, its power), the plan waits up to 2 minutes for it and then
   changes the filter. The status line says that it waits.
