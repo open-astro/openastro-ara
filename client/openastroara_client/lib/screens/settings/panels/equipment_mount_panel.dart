@@ -8,6 +8,7 @@ import '../../../models/equipment_device_status.dart';
 import '../../../models/mount_status.dart';
 import '../../../services/equipment_device_api.dart';
 import '../../../state/equipment/mount_hold_state.dart';
+import '../../../state/equipment/live_reading.dart';
 import '../../../state/equipment/mount_state.dart';
 import '../../../state/sequencer/sequence_list_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
@@ -29,6 +30,7 @@ import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/stop_state.dart';
+import '../../../widgets/equipment/kept_device_part.dart';
 import '../../../widgets/equipment/stops_mount.dart';
 
 /// §37.5 Mount panel. Shows the connected mount's live RA/Dec + tracking/park
@@ -49,15 +51,19 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
     final notifier = ref.read(mountProvider.notifier);
     // The live mount when connected — gates the manual-control section (GoTo + the
     // direction pad), which only makes sense for a connected, capable mount. A
-    // held arrow keeps its pad.
-    final known = ref.watch(mountPadMovingProvider)
-        ? status.value
-        : status.asData?.value;
+    // held arrow keeps its pad; until a mount has answered since the app came
+    // back its parts are unseen (#2502).
+    final awaited =
+        status is AsyncData &&
+        ref.watchReading(mountProvider).old == OldReading.unread;
+    final padMoves = ref.watch(mountPadMovingProvider);
+    final last = padMoves || status is! AsyncLoading ? status.value : null;
+    final known = padMoves ? last : status.asData?.value;
     final mount = known != null && known.isConnected ? known : null;
     // A centring that runs keeps its Cancel.
-    final pointed = ref.watch(simplePointingProvider).phase == SimplePointingPhase.centring
-        ? status.value
-        : mount;
+    final centring =
+        ref.watch(simplePointingProvider).phase == SimplePointingPhase.centring;
+    final pointed = centring ? status.value : mount;
 
     final page = ListView(
       padding: const EdgeInsets.all(24),
@@ -74,26 +80,65 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
           onForget: notifier.forget,
           onRetry: notifier.refresh,
           connectedBody: (context, s) => _MountBody(status: s),
-          stop: (_) => const _MountStop(),
+          // The rig can take a Park before it has answered: a safe end.
+          stop: (last) =>
+              awaited && _MountBody.canPark(last)
+              ? Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _MountBody(status: last).park(context, ref),
+                    const _MountStop(),
+                  ],
+                )
+              : const _MountStop(),
         ),
         AutoConnectRow(EquipmentDeviceType.mount),
-        if (pointed != null) ...[
-          SettingsSectionHeader(context.l10n.pointingLabel),
-          MountPointingCheck(mount: pointed),
-          const SizedBox(height: 12),
-        ],
+        if (pointed != null)
+          KeptDevicePart(
+            key: const ValueKey('pointing'),
+            awaited: awaited && !centring,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SettingsSectionHeader(context.l10n.pointingLabel),
+                MountPointingCheck(mount: pointed),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
         // The press-and-hold direction pad sits between Auto-connect and the
         // Manual control section — shown whenever the mount can MoveAxis,
         // independent of GoTo (canSlew) capability.
         if (mount != null && (mount.capabilities?.canMoveAxis ?? false))
-          _ManualMovePad(status: mount),
+          KeptDevicePart(
+            key: const ValueKey('pad'),
+            awaited: awaited && !padMoves,
+            child: _ManualMovePad(status: mount),
+          ),
         // Manual control is the GoTo form only now that the direction pad has
         // its own section above — gate it on canSlew alone, or a MoveAxis-only
         // mount gets a "Manual control" header with nothing under it.
-        if (mount != null && (mount.capabilities?.canSlew ?? false)) ...[
-          SettingsSectionHeader(context.l10n.mountPanelManualControl),
-          _ManualControl(status: mount),
-        ],
+        // What a person typed there stays until the mount answers, but not for
+        // another mount (#2502).
+        if (last != null &&
+            last.isConnected &&
+            (last.capabilities?.canSlew ?? false))
+          KeptDevicePart(
+            key: const ValueKey('manual'),
+            awaited: awaited && !padMoves,
+            gone: mount == null,
+            over: mount == null
+                ? const SizedBox.shrink()
+                : const DeviceReadingWheel(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SettingsSectionHeader(context.l10n.mountPanelManualControl),
+                _ManualControl(key: ValueKey(last.deviceId), status: last),
+              ],
+            ),
+          ),
       ],
     );
     // Opened from Simple Mode, the page asks "Is the mount at Home?" itself, and
@@ -262,19 +307,7 @@ class _MountBody extends ConsumerWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if ((caps?.canPark ?? false) && !s.parked)
-              OutlinedButton(
-                onPressed: s.isBusy || s.positionUnverified
-                    ? null
-                    : () => _move(
-                        context,
-                        ref,
-                        GearMove.parkMount,
-                        l10n.actionParkIt,
-                        ref.read(mountProvider.notifier).park,
-                      ),
-                child: Text(l10n.devicePark),
-              ),
+            if (canPark(s)) park(context, ref),
             if ((caps?.canUnpark ?? false) && s.parked)
               OutlinedButton(
                 onPressed: s.isBusy
@@ -313,6 +346,22 @@ class _MountBody extends ConsumerWidget {
       ],
     );
   }
+
+  static bool canPark(MountStatus s) =>
+      (s.capabilities?.canPark ?? false) && !s.parked;
+
+  Widget park(BuildContext context, WidgetRef ref) => OutlinedButton(
+    onPressed: status.isBusy || status.positionUnverified
+        ? null
+        : () => _move(
+            context,
+            ref,
+            GearMove.parkMount,
+            context.l10n.actionParkIt,
+            ref.read(mountProvider.notifier).park,
+          ),
+    child: Text(context.l10n.devicePark),
+  );
 
   static List<String> _rates(MountCapabilities? caps) => [
     for (final r in kTrackingRateOrder)
@@ -502,7 +551,7 @@ class _PositionUnverified extends ConsumerWidget {
 /// Dec/Alt (N/S); corners drive both. Each part is gated on the mount's caps.
 class _ManualControl extends ConsumerStatefulWidget {
   final MountStatus status;
-  const _ManualControl({required this.status});
+  const _ManualControl({super.key, required this.status});
 
   @override
   ConsumerState<_ManualControl> createState() => _ManualControlState();

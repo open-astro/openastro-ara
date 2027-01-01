@@ -42,9 +42,9 @@ void main() {
     c.listen(_device, (_, _) {});
   });
 
-  (Type, OldReading?, String?, String?) seen({bool linkUp = true}) {
+  (Type, OldReading?, String?, String?) seen({bool linkUp = true, bool awaited = false}) {
     final read = c.read(_device);
-    final r = LiveReading<String>(read, linkUp: linkUp);
+    final r = LiveReading<String>(read, linkUp: linkUp, awaited: awaited);
     return (
       switch (read) {
         AsyncData() => AsyncData,
@@ -125,5 +125,23 @@ void main() {
     await answers(null);
     await otherRig();
     expect(seen(), (AsyncLoading, null, null, null));
+  });
+
+  test('a value is old until the answer awaited since the return is in', () async {
+    await answers('Safe');
+    expect(seen(awaited: true), (AsyncData, OldReading.unread, null, 'Safe'));
+    expect(seen(), (AsyncData, null, 'Safe', 'Safe'));
+  });
+
+  test('a lost link and a failed read come before the awaited answer', () {
+    for (final (linkUp, readFailed, why) in [
+      (false, true, OldReading.linkDown),
+      (false, false, OldReading.linkDown),
+      (true, true, OldReading.readFailed),
+      (true, false, OldReading.unread),
+    ]) {
+      expect(oldReading(linkUp: linkUp, readFailed: readFailed, waiting: true), why);
+    }
+    expect(oldReading(linkUp: true, readFailed: false, waiting: false), isNull);
   });
 }

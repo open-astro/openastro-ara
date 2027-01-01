@@ -11,8 +11,8 @@ import '../../services/guider_live_api.dart';
 import '../../util/friendly_error.dart';
 import '../equipment/live_reading.dart';
 import '../equipment/missed_reads.dart';
-import '../imaging/old_picture.dart';
 import '../saved_server_state.dart';
+import '../ws/ws_providers.dart' show serverLinkUpProvider;
 import 'guider_state.dart';
 
 /// Builds a [GuiderLiveClient] for a server. Overridable in tests.
@@ -235,7 +235,9 @@ final guiderLiveProvider =
 /// Why the guide camera's picture and what the guider said are old; null while
 /// they are of now. Old, they offer no command but Stop.
 final guiderLiveOldProvider = Provider.autoDispose<OldReading?>(
-  (ref) => ref
-      .watchReading(guiderLiveProvider.select((s) => pictureReads(silent: s.silent)))
-      .old,
+  (ref) => oldReading(
+    linkUp: ref.watch(serverLinkUpProvider),
+    readFailed: ref.watch(guiderLiveProvider.select((s) => s.silent)),
+    waiting: false,
+  ),
 );

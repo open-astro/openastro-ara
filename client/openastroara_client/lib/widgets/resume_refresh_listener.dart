@@ -4,10 +4,13 @@ import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/equipment_device_status.dart';
 import '../state/alarm/safety_alarm_state.dart';
 import '../state/diagnostics/diagnostics_state.dart';
+import '../state/equipment/awaited_answers.dart';
 import '../state/equipment/camera_state.dart';
 import '../state/equipment/dome_state.dart';
+import '../state/equipment/equipment_device_state.dart';
 import '../state/equipment/filter_wheel_state.dart';
 import '../state/equipment/flat_panel_state.dart';
 import '../state/equipment/focuser_state.dart';
@@ -19,20 +22,44 @@ import '../state/equipment/weather_state.dart';
 import '../state/faults/faults_state.dart';
 import '../state/guider/guide_darks_state.dart';
 import '../state/guider/guider_build_activity_state.dart';
+import '../state/guider/guider_state.dart';
 import '../state/imaging/newest_frame_state.dart';
 import '../state/notifications/notifications_state.dart';
 import '../state/polar_align/polar_align_state.dart';
 import '../state/sequencer/sequence_list_state.dart';
+import '../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../state/ws/ws_providers.dart';
 
 /// A window that only lost the focus, with its link up, was read this recently:
 /// its next return reads the safety alone.
 const _fresh = Duration(seconds: 5);
 
+/// The devices with one status each. The switches and the guider read theirs
+/// their own way.
+final _devices =
+    <
+      EquipmentDeviceType,
+      AsyncNotifierProvider<
+        EquipmentDeviceNotifier<EquipmentDeviceStatus>,
+        EquipmentDeviceStatus?
+      >
+    >{
+      EquipmentDeviceType.camera: cameraStatusProvider,
+      EquipmentDeviceType.mount: mountProvider,
+      EquipmentDeviceType.focuser: focuserProvider,
+      EquipmentDeviceType.filterWheel: filterWheelProvider,
+      EquipmentDeviceType.rotator: rotatorProvider,
+      EquipmentDeviceType.dome: domeProvider,
+      EquipmentDeviceType.flatPanel: flatPanelProvider,
+      EquipmentDeviceType.weather: weatherProvider,
+      EquipmentDeviceType.safetyMonitor: safetyMonitorProvider,
+    };
+
 /// §41.3 — the app's socket can sleep while it is away, so what was last shown
 /// may be stale. Reads what the app holds of the rig once more: its equipment,
 /// what runs, and what is known by events alone (#2502). It only reads.
-/// [slept]: the app was out of sight, not only behind another window.
+/// [slept]: the app was out of sight, not only without the focus.
 /// Overridable in tests.
 final rigSnapshotRefreshProvider =
     Provider<Future<void> Function({bool slept})>((ref) {
@@ -78,45 +105,26 @@ final rigSnapshotRefreshProvider =
       ref.read(guideDarksProvider.exists),
       () => ref.read(guideDarksProvider.notifier).refresh(),
     );
-    again(
-      ref.read(cameraStatusProvider.exists),
-      () => ref.read(cameraStatusProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(mountProvider.exists),
-      () => ref.read(mountProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(focuserProvider.exists),
-      () => ref.read(focuserProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(filterWheelProvider.exists),
-      () => ref.read(filterWheelProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(rotatorProvider.exists),
-      () => ref.read(rotatorProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(domeProvider.exists),
-      () => ref.read(domeProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(flatPanelProvider.exists),
-      () => ref.read(flatPanelProvider.notifier).refresh(),
-    );
+    // After a sleep a read under way is from before: this one starts now.
+    for (final device in _devices.values) {
+      again(
+        ref.read(device.exists),
+        () => slept
+            ? ref.read(device.notifier).refreshNow()
+            : ref.read(device.notifier).refresh(),
+      );
+    }
     again(
       ref.read(switchListProvider.exists),
-      () => ref.read(switchListProvider.notifier).refresh(),
+      () => ref
+          .read(switchListProvider.notifier)
+          .refresh(slept ? ref.read(switchApiProvider) : null),
     );
     again(
-      ref.read(weatherProvider.exists),
-      () => ref.read(weatherProvider.notifier).refresh(),
-    );
-    again(
-      ref.read(safetyMonitorProvider.exists),
-      () => ref.read(safetyMonitorProvider.notifier).refresh(),
+      ref.read(guiderStatusProvider.exists),
+      () => ref
+          .read(guiderStatusProvider.notifier)
+          .refresh(slept ? ref.read(guiderApiProvider) : null),
     );
     again(
       ref.read(notificationInboxProvider.exists),
@@ -138,21 +146,6 @@ final rigSnapshotRefreshProvider =
   };
 });
 
-/// True from the app's return to the foreground until the snapshot read lands.
-/// No widget reads it yet: a reading is to count as old until then in a later
-/// change (#2502, "nothing stale is shown").
-final rigResumingProvider = NotifierProvider<_ResumingNotifier, bool>(
-  _ResumingNotifier.new,
-);
-
-class _ResumingNotifier extends Notifier<bool> {
-  @override
-  bool build() => false;
-  void set(bool v) {
-    if (ref.mounted) state = v;
-  }
-}
-
 /// §41.3 — on `AppLifecycleState.resumed`, on every device, refresh the rig
 /// state from the REST snapshot. At the root of the app, over the shells, so
 /// the safety alarm is read too where no shell shows.
@@ -173,6 +166,10 @@ class _ResumeRefreshListenerState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Each device reads itself when the link is back.
+    ref.listenManual(serverLinkUpProvider, (was, up) {
+      if (was == false && up) _expectAnswers();
+    });
   }
 
   @override
@@ -189,7 +186,8 @@ class _ResumeRefreshListenerState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
-        unawaited(_refresh(slept: _slept));
+        if (_slept) _expectAnswers();
+        unawaited(ref.read(rigSnapshotRefreshProvider)(slept: _slept));
         _slept = false;
       case AppLifecycleState.inactive:
         break;
@@ -200,14 +198,15 @@ class _ResumeRefreshListenerState
     }
   }
 
-  Future<void> _refresh({required bool slept}) async {
-    final resuming = ref.read(rigResumingProvider.notifier)..set(true);
-    try {
-      await ref.read(rigSnapshotRefreshProvider)(slept: slept);
-    } finally {
-      resuming.set(false);
-    }
-  }
+  /// What the app holds of each device is old until that device answers.
+  void _expectAnswers() => ref.read(awaitedAnswersProvider.notifier).expect({
+    for (final MapEntry(key: type, value: device) in _devices.entries)
+      if (ref.read(device.exists)) device: type,
+    if (ref.read(switchListProvider.exists))
+      switchListProvider: EquipmentDeviceType.switchDevice,
+    if (ref.read(guiderStatusProvider.exists))
+      guiderStatusProvider: EquipmentDeviceType.guider,
+  });
 
   @override
   Widget build(BuildContext context) => widget.child;

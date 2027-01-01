@@ -87,6 +87,9 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
         expect(said, findsNothing, reason: device);
         if (look == Look.phone) expect(find.text('Reading…'), findsWidgets, reason: device);
+        // A Park there would go to the new rig.
+        expect(find.byKey(const Key('simple-mount-park-parked')), findsNothing);
+        expect(find.widgetWithText(OutlinedButton, 'Park'), findsNothing);
         rig.slowReads.clear();
         answered.complete();
         await settle(tester);
@@ -96,6 +99,28 @@ void main() {
       }
     });
   }
+
+  testWidgets('Full: the device pages of another rig do not have the text typed for the rig before', (tester) async {
+    for (final (device, label) in [('mount', 'RA (h, JNow)'), ('focuser', 'Target')]) {
+      final (first, second, rig) = (RigLink(), RigLink(), FakeRig());
+      final shell = await _show(tester, Look.full, rig, first, second);
+      await _open(tester, shell, device);
+      final field = find.widgetWithText(TextField, label, skipOffstage: false);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '12');
+      final answered = Completer<void>();
+      rig.slowReads[devicePath(device)] = answered.future;
+      _change(shell);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      rig.slowReads.clear();
+      answered.complete();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.widget<TextField>(field).controller!.text, isNot('12'), reason: device);
+      await closeLook(tester, shell);
+    }
+  });
 
   for (final look in [Look.phone, Look.full]) {
     testWidgets('${look.title}: failed reads of the rig before are no failure of a slow new rig', (tester) async {

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../models/equipment_device_status.dart';
 import '../../models/switch_device.dart';
+import '../../state/equipment/awaited_answers.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/filter_wheel_state.dart';
@@ -67,6 +69,35 @@ StatusLevel equipmentChipLevel<T extends EquipmentDeviceStatus>(
       error: (_, _) => StatusLevel.error,
     );
 
+/// [level] of what [device] holds; blue while that is from before the app came
+/// back (#2502). A failed read stays red, and gear that was not there stays grey:
+/// Simple Mode shows no chip for it.
+StatusLevel watchChipLevel<T>(
+  WidgetRef ref,
+  ProviderListenable<AsyncValue<T>> device,
+  StatusLevel Function(AsyncValue<T>) level,
+) {
+  final read = ref.watch(device);
+  final awaited = ref.watch(
+    awaitedAnswersProvider.select((a) => a.containsKey(device)),
+  );
+  final now = level(read);
+  // With no link every chip is grey already.
+  final old = oldReading(linkUp: true, readFailed: read.hasError, waiting: awaited);
+  return old == OldReading.unread && now != StatusLevel.disconnected
+      ? readingLevel(old, now)
+      : now;
+}
+
+StatusLevel _switchLevel(WidgetRef ref) {
+  final acting = ref.watch(switchActingProvider);
+  return watchChipLevel(
+    ref,
+    switchListProvider,
+    (list) => switchChipLevel(list, acting: acting),
+  );
+}
+
 /// The §25.3 top-bar equipment chips, the most used first (Camera, Mount,
 /// Guider, Focuser), then the rest in device-type order: each shows live
 /// connection status (green dot when connected) and, on tap, jumps to that
@@ -103,35 +134,32 @@ class TopEquipmentChips extends StatelessWidget {
     StatusLevel of(StatusLevel level, Set<String> types) =>
         blendFaultLevel(level, faults.worstFor(types));
     return [
-      of(equipmentChipLevel(ref.watch(cameraStatusProvider)), const {'camera'}),
-      of(equipmentChipLevel(ref.watch(mountProvider)), const {'telescope'}),
-      guiderChipLevel(ref.watch(guiderStatusProvider)),
-      of(equipmentChipLevel(ref.watch(focuserProvider)), const {'focuser'}),
+      of(watchChipLevel(ref, cameraStatusProvider, equipmentChipLevel), const {'camera'}),
+      of(watchChipLevel(ref, mountProvider, equipmentChipLevel), const {'telescope'}),
+      watchChipLevel(ref, guiderStatusProvider, guiderChipLevel),
+      of(watchChipLevel(ref, focuserProvider, equipmentChipLevel), const {'focuser'}),
       of(
-        equipmentChipLevel(ref.watch(filterWheelProvider)),
+        watchChipLevel(ref, filterWheelProvider, equipmentChipLevel),
         const {'filterwheel'},
       ),
-      of(equipmentChipLevel(ref.watch(rotatorProvider)), const {'rotator'}),
+      of(watchChipLevel(ref, rotatorProvider, equipmentChipLevel), const {'rotator'}),
       of(
-        equipmentChipLevel(ref.watch(flatPanelProvider)),
+        watchChipLevel(ref, flatPanelProvider, equipmentChipLevel),
         const {'covercalibrator', 'flatdevice'},
       ),
       of(
-        switchChipLevel(
-          ref.watch(switchListProvider),
-          acting: ref.watch(switchActingProvider),
-        ),
+        _switchLevel(ref),
         const {'switch'},
       ),
       of(
-        equipmentChipLevel(ref.watch(weatherProvider)),
+        watchChipLevel(ref, weatherProvider, equipmentChipLevel),
         const {'observingconditions'},
       ),
       of(
-        equipmentChipLevel(ref.watch(safetyMonitorProvider)),
+        watchChipLevel(ref, safetyMonitorProvider, equipmentChipLevel),
         const {'safetymonitor'},
       ),
-      of(equipmentChipLevel(ref.watch(domeProvider)), const {'dome'}),
+      of(watchChipLevel(ref, domeProvider, equipmentChipLevel), const {'dome'}),
     ];
   }
 
@@ -163,7 +191,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.camera',
             device: EquipmentDeviceType.camera,
             faultTypes: const {'camera'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(cameraStatusProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, cameraStatusProvider, equipmentChipLevel)),
         EquipmentStatusChip(
             icon: Icons.public,
             glyph: const EquipmentGlyph.telescope(color: AraColors.textPrimary),
@@ -172,7 +200,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.mount',
             device: EquipmentDeviceType.mount,
             faultTypes: const {'telescope'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(mountProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, mountProvider, equipmentChipLevel)),
         const GuiderChip(),
         EquipmentStatusChip(
             icon: simple ? Icons.center_focus_strong : Icons.adjust,
@@ -181,7 +209,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.focuser',
             device: EquipmentDeviceType.focuser,
             faultTypes: const {'focuser'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(focuserProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, focuserProvider, equipmentChipLevel)),
         EquipmentStatusChip(
             icon: Icons.filter_alt,
             glyph: const EquipmentGlyph.filterWheel(color: AraColors.textPrimary),
@@ -190,7 +218,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.filterwheel',
             device: EquipmentDeviceType.filterWheel,
             faultTypes: const {'filterwheel'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(filterWheelProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, filterWheelProvider, equipmentChipLevel)),
         EquipmentStatusChip(
             icon: Icons.rotate_right,
             label: context.l10n.equipmentChipName('rotator'),
@@ -198,7 +226,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.rotator',
             device: EquipmentDeviceType.rotator,
             faultTypes: const {'rotator'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(rotatorProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, rotatorProvider, equipmentChipLevel)),
         EquipmentStatusChip(
             icon: Icons.wb_sunny,
             glyph: simple ? const EquipmentGlyph.flatPanel(color: AraColors.textPrimary) : null,
@@ -210,7 +238,7 @@ class TopEquipmentChips extends StatelessWidget {
             // grouping) — the chip listens on both.
             faultTypes: const {'covercalibrator', 'flatdevice'},
             watchLevel: (ref) =>
-                equipmentChipLevel(ref.watch(flatPanelProvider))),
+                watchChipLevel(ref, flatPanelProvider, equipmentChipLevel)),
         simple
             ? SwitchStatusChip(icon: Icons.toggle_on, label: context.l10n.shellSwitches, tileLabel: context.l10n.shellSwitches)
             : SwitchStatusChip(icon: Icons.power, label: context.l10n.equipmentChipName('switchDevice')),
@@ -221,7 +249,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.weather',
             device: EquipmentDeviceType.weather,
             faultTypes: const {'observingconditions'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(weatherProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, weatherProvider, equipmentChipLevel)),
         EquipmentStatusChip(
             icon: simple ? Icons.verified_user : Icons.shield_outlined,
             label: context.l10n.equipmentChipName('safetyMonitor'),
@@ -229,7 +257,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.safety',
             device: EquipmentDeviceType.safetyMonitor,
             faultTypes: const {'safetymonitor'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(safetyMonitorProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, safetyMonitorProvider, equipmentChipLevel)),
         EquipmentStatusChip(
             icon: Icons.home_outlined,
             glyph: simple ? const EquipmentGlyph.dome(color: AraColors.textPrimary) : null,
@@ -238,7 +266,7 @@ class TopEquipmentChips extends StatelessWidget {
             panelId: 'eq.dome',
             device: EquipmentDeviceType.dome,
             faultTypes: const {'dome'},
-            watchLevel: (ref) => equipmentChipLevel(ref.watch(domeProvider))),
+            watchLevel: (ref) => watchChipLevel(ref, domeProvider, equipmentChipLevel)),
     ];
   }
 }
@@ -339,8 +367,7 @@ class SwitchStatusChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final level = ref.watch(serverLinkUpProvider)
         ? blendFaultLevel(
-            switchChipLevel(ref.watch(switchListProvider),
-                acting: ref.watch(switchActingProvider)),
+            _switchLevel(ref),
             ref.watch(activeFaultsProvider).worstFor(const {'switch'}))
         : StatusLevel.disconnected;
     return EquipmentChip(

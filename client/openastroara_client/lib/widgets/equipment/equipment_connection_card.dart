@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'; // AsyncValue/AsyncData
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
 import '../../services/equipment_device_api.dart';
+import '../../state/equipment/awaited_answers.dart';
 import '../../state/equipment/live_reading.dart';
 import '../../state/settings/equipment_connection_state.dart';
 import '../../state/ws/ws_providers.dart';
@@ -11,9 +12,9 @@ import '../../theme/ara_colors.dart';
 import 'alpaca_chooser_dialog.dart';
 import 'device_driver_rows.dart';
 import 'equipment_state_chip.dart';
+import 'kept_device_part.dart';
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
-import '../adaptive_controls.dart';
 
 /// Shared connection card for the single-instance equipment panels (everything on
 /// the generic [EquipmentDeviceNotifier] core — i.e. all but the multi-instance
@@ -74,6 +75,10 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // The app came back and the device has not answered since (#2502).
+    final awaited = ref.watch(
+      awaitedAnswersProvider.select((a) => a.containsValue(deviceType)),
+    );
     return Card(
       color: AraColors.bgPanel,
       margin: const EdgeInsets.only(top: 4, bottom: 8),
@@ -82,31 +87,51 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
         // Stale-guard: with the server link down, the held status is stale and
         // connect/disconnect can't reach anything — show a clear "server offline"
         // state instead of a misleading connected/disconnected device layout.
-        child: !ref.watch(serverLinkUpProvider)
-            ? _withStop(const EquipmentOfflineRow())
-            : switch (status) {
-          // A device that's never been connected 404s (null) → the bare
-          // "nothing known" row (Reconnect + Connect…). One disconnected after a
-          // session reports a NON-null status with state == disconnected: the
-          // daemon still knows it, so it keeps its card — name, chip, Connect
-          // (that device, no chooser) and Remove — like a Switch card does.
-          AsyncData(:final value) => value == null
-              ? _noDevice(context)
-              : _device(context, value),
+        child: _inPlace(
+          context,
           // A failed first read too, while Riverpod tries it again.
-          AsyncValue(failure: final error?) => _withStop(_MessageRow(
-              icon: Icons.error_outline,
-              color: AraColors.accentError,
-              text: context.l10n.equipmentUnread(
-                  deviceTypeLabel, failureReason(context.l10n, error)),
-              onRetry: onRetry,
-            )),
-          _ => _withStop(const Padding(
-              padding: EdgeInsets.all(12),
-              child: Center(child: AdaptiveProgressIndicator()),
-            )),
-        },
+          oldReading(
+            linkUp: ref.watch(serverLinkUpProvider),
+            readFailed: status.failure != null,
+            waiting: awaited || status is AsyncLoading,
+          ),
+        ),
       ),
+    );
+  }
+
+  /// The device, or what is said in its place while its reading is [old]. The
+  /// text a person typed stays (#2502), but not past a change of rig or for a
+  /// device with another name: it is another device then.
+  ///
+  /// A device that's never been connected 404s (null) → the bare "nothing known"
+  /// row (Reconnect + Connect…). One disconnected after a session reports a
+  /// NON-null status with state == disconnected: the daemon still knows it, so it
+  /// keeps its card — name, chip, Connect (that device, no chooser) and Remove —
+  /// like a Switch card does.
+  Widget _inPlace(BuildContext context, OldReading? old) {
+    final last = status is AsyncLoading ? null : status.value;
+    final message = switch (old) {
+      null => null,
+      OldReading.linkDown => const EquipmentOfflineRow(),
+      OldReading.readFailed => _MessageRow(
+          icon: Icons.error_outline,
+          color: AraColors.accentError,
+          text: context.l10n.equipmentUnread(
+              deviceTypeLabel, failureReason(context.l10n, status.failure!)),
+          onRetry: onRetry,
+        ),
+      OldReading.unread => const DeviceReadingWheel(),
+    };
+    if (last == null) {
+      return message == null ? _noDevice(context) : _withStop(message);
+    }
+    return KeptDevicePart(
+      key: ValueKey(last.name),
+      awaited: old == OldReading.unread,
+      gone: old == OldReading.linkDown || old == OldReading.readFailed,
+      over: message == null ? const SizedBox.shrink() : _withStop(message),
+      child: _device(context, last),
     );
   }
 

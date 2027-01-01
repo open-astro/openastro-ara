@@ -11,6 +11,7 @@ import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import 'equipment_connection_card.dart' show EquipmentOfflineRow;
 import 'equipment_state_chip.dart';
+import 'kept_device_part.dart';
 import '../adaptive_controls.dart';
 import '../focus/focus_section.dart' show InlineNotice;
 
@@ -52,6 +53,7 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(guiderStatusProvider);
+    final reading = ref.watchReading(guiderStatusProvider);
     final notifier = ref.read(guiderStatusProvider.notifier);
     final busy = async.isLoading;
     final status = async.asData?.value;
@@ -68,13 +70,10 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
       margin: const EdgeInsets.only(top: 4, bottom: 8),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: ref.watchReading(guiderStatusProvider).old == OldReading.linkDown
+        child: reading.old == OldReading.linkDown
             ? const EquipmentOfflineRow()
-            : busy && status == null
-            ? const Padding(
-                padding: EdgeInsets.all(12),
-                child: Center(child: AdaptiveProgressIndicator()),
-              )
+            : busy
+            ? const DeviceReadingWheel()
             : async.hasError
                 ? Row(
                     children: [
@@ -91,54 +90,57 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                       ),
                     ],
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(status?.name ?? 'OpenAstro Guider', style: text.titleMedium), // l10n-ok
-                          ),
-                          EquipmentStateChip(state: _chipState(status?.connectionState)),
-                          if (connected)
-                            IconButton(
-                              tooltip: context.l10n.shellDisconnect,
-                              icon: busy ? const _BusySpinner() : const Icon(Icons.link_off, size: 18),
-                              onPressed: actionsLocked ? null : () => notifier.disconnect(),
-                            )
-                          else ...[
-                            IconButton(
-                              tooltip: context.l10n.shellConnect,
-                              icon: busy ? const _BusySpinner() : const Icon(Icons.link, size: 18),
-                              onPressed: actionsLocked ? null : () => _connect(notifier),
+                : KeptDevicePart(
+                    awaited: reading.reading,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(status?.name ?? 'OpenAstro Guider', style: text.titleMedium), // l10n-ok
                             ),
-                            if (waiting)
+                            EquipmentStateChip(state: _chipState(status?.connectionState)),
+                            if (connected)
                               IconButton(
-                                tooltip: context.l10n.equipmentStopWaiting,
-                                icon: const Icon(Icons.close, size: 18),
+                                tooltip: context.l10n.shellDisconnect,
+                                icon: const Icon(Icons.link_off, size: 18),
                                 onPressed: actionsLocked ? null : () => notifier.disconnect(),
+                              )
+                            else ...[
+                              IconButton(
+                                tooltip: context.l10n.shellConnect,
+                                icon: const Icon(Icons.link, size: 18),
+                                onPressed: actionsLocked ? null : () => _connect(notifier),
                               ),
+                              if (waiting)
+                                IconButton(
+                                  tooltip: context.l10n.equipmentStopWaiting,
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: actionsLocked ? null : () => notifier.disconnect(),
+                                ),
+                            ],
                           ],
+                        ),
+                        const Divider(height: 20, color: AraColors.border),
+                        if (status == null)
+                          Text(context.l10n.guiderCardNone,
+                              style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
+                        else if (waiting)
+                          const EquipmentWaitingNote(EquipmentDeviceType.guider)
+                        else if (!connected)
+                          Text(context.l10n.equipmentNotConnected,
+                              style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
+                        else ...[
+                          if (guideCameraNote(context.l10n, status) case final lost?)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8, bottom: 8),
+                              child: (status.cameraGone ? InlineNotice.error : InlineNotice.warning)(lost, key: const Key('guide-camera-lost')),
+                            ),
+                          _StatusBody(status: status),
                         ],
-                      ),
-                      const Divider(height: 20, color: AraColors.border),
-                      if (status == null)
-                        Text(context.l10n.guiderCardNone,
-                            style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
-                      else if (waiting)
-                        const EquipmentWaitingNote(EquipmentDeviceType.guider)
-                      else if (!connected)
-                        Text(context.l10n.equipmentNotConnected,
-                            style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
-                      else ...[
-                        if (guideCameraNote(context.l10n, status) case final lost?)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8, bottom: 8),
-                            child: (status.cameraGone ? InlineNotice.error : InlineNotice.warning)(lost, key: const Key('guide-camera-lost')),
-                          ),
-                        _StatusBody(status: status),
                       ],
-                    ],
+                    ),
                   ),
       ),
     );

@@ -13,7 +13,7 @@ import 'simple_device_windows.dart' show SimpleWindowButton;
 /// In a device window that has no state to show, why: the app has no link to
 /// the rig, the device does not answer, it connects, the rig waits for it
 /// (#1901), or it is not connected.
-class SimpleNoReading extends StatelessWidget {
+class SimpleNoReading extends StatefulWidget {
   const SimpleNoReading(
     this.device, {
     super.key,
@@ -33,8 +33,46 @@ class SimpleNoReading extends StatelessWidget {
   final VoidCallback? onStop;
 
   @override
+  State<SimpleNoReading> createState() => _SimpleNoReadingState();
+}
+
+/// The device's controls are not there meanwhile, so its window gets short and
+/// scrolls to the top: it goes back to its place when they are (#2502).
+class _SimpleNoReadingState extends State<SimpleNoReading> {
+  ScrollPosition? _scroll;
+  double _place = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _remember();
+  }
+
+  @override
+  void didUpdateWidget(SimpleNoReading old) {
+    super.didUpdateWidget(old);
+    if (_scroll == null) _remember();
+  }
+
+  void _remember() {
+    if (widget.old == null) return;
+    _scroll = context.findAncestorStateOfType<ScrollableState>()?.position;
+    _place = _scroll?.pixels ?? 0;
+  }
+
+  // Before the layout that has the controls again, so that nothing jumps.
+  @override
+  void deactivate() {
+    if (_scroll case final scroll? when _place > scroll.pixels) {
+      scroll.correctPixels(_place);
+    }
+    super.deactivate();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final SimpleNoReading(:device, :old, :state, :onStop) = widget;
     final failed =
         old == OldReading.readFailed ||
         old == null && state == EquipmentConnectionState.error;

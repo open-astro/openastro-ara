@@ -9,11 +9,13 @@ import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/guider_api.dart';
+import '../equipment/awaited_answers.dart';
 import '../equipment/live_poll.dart';
 import '../equipment/missed_reads.dart';
 import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
 import '../saved_server_state.dart';
+import '../settings/equipment_connection_state.dart' show EquipmentDeviceType;
 import '../ws/ws_providers.dart';
 import 'guide_darks_state.dart' show guideDarksApiProvider;
 
@@ -59,10 +61,14 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   int _readIssue = 0;
 
   final _missed = MissedReads();
+  AwaitedAnswers get _awaited => ref.read(awaitedAnswersProvider.notifier);
   // An error too: the next good read takes it away, also that of a refused connect.
   late final _live = LivePoll(
     refresh,
-    connected: () => state.hasError || (state.value?.isConnected ?? false),
+    connected: () =>
+        _awaited.awaits(EquipmentDeviceType.guider) ||
+        state.hasError ||
+        (state.value?.isConnected ?? false),
   );
 
   /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
@@ -119,6 +125,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     // loading: wait for what it writes. With no data yet, a failed read writes too.
     while (_onRig(api) && issue != _readIssue && state is AsyncLoading) {
       await written.future;
+    }
+    if (_onRig(api) && issue == _readIssue && !read.hasError) {
+      _awaited.answered(EquipmentDeviceType.guider);
     }
     return switch (_onRig(api) && issue != _readIssue ? state : read) {
       AsyncError(:final error, :final stackTrace) => Error.throwWithStackTrace(error, stackTrace),
@@ -373,8 +382,12 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
           if (!next.hasError) {
             _missed.clear();
             state = next;
-          } else if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
-            state = next;
+            _awaited.answered(EquipmentDeviceType.guider);
+          } else {
+            _awaited.failed(EquipmentDeviceType.guider, refresh);
+            if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
+              state = next;
+            }
           }
         }
         _live.again();

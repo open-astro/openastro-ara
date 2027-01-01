@@ -9,8 +9,8 @@ import '../../models/server.dart';
 import '../../services/rotation_assist_api.dart';
 import '../equipment/live_reading.dart';
 import '../equipment/missed_reads.dart';
-import '../imaging/old_picture.dart';
 import '../saved_server_state.dart';
+import '../ws/ws_providers.dart' show serverLinkUpProvider;
 
 /// What the rotation card renders: the readout's status, a start/stop in
 /// flight and the last request error.
@@ -263,11 +263,11 @@ final rotationAssistProvider =
 /// Why what the readout said last is old; null while it is of now. Old, it gives
 /// no advice, and of its commands only Stop stays.
 final rotationAssistOldProvider = Provider.autoDispose<OldReading?>(
-  (ref) => ref
-      .watchReading(
-        rotationAssistProvider.select((s) => pictureReads(silent: s.silent)),
-      )
-      .old,
+  (ref) => oldReading(
+    linkUp: ref.watch(serverLinkUpProvider),
+    readFailed: ref.watch(rotationAssistProvider.select((s) => s.silent)),
+    waiting: false,
+  ),
 );
 
 /// The planetarium `scopeBox` command for the readout's latest solve — where
