@@ -491,6 +491,102 @@ void main() {
     expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
   });
 
+  group('another device changes the plan', () {
+    final dark = darkStart(_site, _day)!;
+    final other = childrenOf(buildImagingRunBody(
+            raDeg: 83, decDeg: -5, targetName: 'M42', exposureSeconds: 60, frameCount: 5))
+        .firstWhere((n) => n['Name'] == 'M42');
+    List<(Object?, Object?)> waits() => [
+          for (final c in childrenOf(rig.stored))
+            if (isType(c, waitForTimeType)) (c['Hours'], c['Minutes']),
+        ];
+    // With no dawn stop of its own: that is an answer of the start dialog here.
+    void addM42() => rig
+      ..stored = withChildren(rig.stored, [...childrenOf(rig.stored), other])
+      ..modified = 'v3';
+
+    /// Run at dark, with "Is the mount at Home?" open.
+    Future<void> askHome(WidgetTester tester) async {
+      final plan = _plan();
+      final cooled = withChildren(plan, [instructionForType(coolCameraType)!.build(), ...childrenOf(plan)]);
+      await pressRun(tester, now: dark.subtract(const Duration(minutes: 30)), plan: cooled, mount: _HomeMount());
+      await tester.tap(find.textContaining('At dark'));
+      await tester.pump();
+      rig.poseUnknown = true;
+      await answer(tester, 'Start at ${_hhmm(dark.toLocal())}');
+      expect(waits(), hasLength(2));
+    }
+
+    Future<void> yes(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('home-ask-yes')));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (answered, minutes, left) in [
+      ('after the time to cool', -8, [(dark.hour, dark.minute)]),
+      ('after the hour', 1, <(int, int)>[]),
+    ]) {
+      testWidgets('a target added while the Home question is open runs too, with a yes $answered', (tester) async {
+        await askHome(tester);
+        c.read(sequenceEditorProvider.notifier)
+            .load(SequenceDetail(id: 'seq-1', name: 'M31', body: rig.stored, modifiedUtc: 'v2'));
+        addM42();
+        later = dark.add(Duration(minutes: minutes));
+        await yes(tester);
+        expect(rig.calls, ['save', 'save', 'start']);
+        expect(waits(), left);
+        final at = indexOfTargetBlock(rig.stored, 'M42');
+        expect(at, greaterThanOrEqualTo(0));
+        expect(dawnStopsIn(childrenOf(rig.stored)[at]), {'Astronomical Dawn'});
+        expect(indexOfTargetBlock(c.read(sequenceEditorProvider)!.body, 'M42'), at);
+      });
+    }
+
+    testWidgets('a target added while the Home question is open shows here, also with nothing to save', (tester) async {
+      await askHome(tester);
+      c.read(sequenceEditorProvider.notifier)
+          .load(SequenceDetail(id: 'seq-1', name: 'M31', body: rig.stored, modifiedUtc: 'v2'));
+      rig.stored = appendTargetToRunBody(rig.stored, other); // as Simple Mode: it stops at dawn
+      later = dark.subtract(const Duration(minutes: 25));
+      await yes(tester);
+      expect(rig.calls, ['save', 'start']);
+      expect(indexOfTargetBlock(c.read(sequenceEditorProvider)!.body, 'M42'), greaterThanOrEqualTo(0));
+    });
+
+    testWidgets('a wait or a dawn stop changed while the Home question is open: the answers given here count', (tester) async {
+      await askHome(tester);
+      final mine = waits();
+      rig.stored = withoutDawnStops(scheduleRunBody(rig.stored, dark.add(const Duration(hours: 2)),
+          now: _day, daemonUtcOffsetMinutes: 0));
+      expect(waits(), isNot(mine));
+      later = dark.subtract(const Duration(minutes: 25));
+      await yes(tester);
+      expect(rig.calls, ['save', 'save', 'start']);
+      expect(waits(), mine);
+      expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
+    });
+
+    testWidgets('a target added while the start dialog is open runs too', (tester) async {
+      await pressRun(tester, now: _day);
+      addM42();
+      await tester.tap(find.textContaining('At dark'));
+      await tester.pump();
+      await answer(tester, 'Start at ${_hhmm(dark.toLocal())}');
+      expect(rig.calls, ['save', 'start']);
+      expect(indexOfTargetBlock(rig.stored, 'M42'), greaterThanOrEqualTo(0));
+    });
+
+    testWidgets('a plan that cannot be read after a yes at Home is not started, and a message says so', (tester) async {
+      await askHome(tester);
+      later = dark.add(const Duration(minutes: 1));
+      rig.readError = DioException(requestOptions: RequestOptions(), type: DioExceptionType.receiveTimeout);
+      await yes(tester);
+      expect(rig.calls, ['save']);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(c.read(sequenceCommandBusyProvider), isFalse);
+    });
+  });
+
   testWidgets('at midnight the hour of the plan says tomorrow no more', (tester) async {
     final day = DateTime(2026, 9, 25);
     // The sun is lowest about an hour after midnight, in each zone of the computer.

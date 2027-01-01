@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../models/sequence/draft_sequence.dart';
-import '../../models/sequence/imaging_run_body.dart' show scheduleRunBody;
 import '../../models/sequence/nina_dom.dart';
 import '../../models/sequence/node_display.dart' show nodeLabel;
 import '../../models/sequence/sequence_summary.dart';
@@ -687,10 +686,9 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
   if (!context.mounted) return;
   // When it starts, and how it ends. A body that is no container has nowhere to
   // put the answers.
-  var run = body;
-  DateTime? hour;
+  RunStart? start;
   if (isContainer(body)) {
-    final start = await RunStartDialog.show(context,
+    start = await RunStartDialog.show(context,
         body: body, daemonUtcOffsetMinutes: utcOffset);
     if (start == null || !context.mounted) return;
     if (start.at != null && noOffset != null) {
@@ -698,15 +696,17 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
       refuse(l.runStartClockFailed);
       return;
     }
-    hour = start.at;
-    run = start.applyTo(body,
-        now: read(clockProvider)(), daemonUtcOffsetMinutes: utcOffset);
   }
+  Map<String, dynamic> answered(Map<String, dynamic> plan) =>
+      start?.applyTo(plan,
+          now: read(clockProvider)(), daemonUtcOffsetMinutes: utcOffset) ??
+      plan;
   // #2168 — Run starts what the editor shows: unsaved edits are saved first.
   // Started from the stored copy, they could never join the run (a running
   // plan can't take them), and Resume would be stuck behind them.
-  if (!await _saveBeforeRun(context, read, id, from: body, to: run) ||
-      !context.mounted) {
+  if ((_editorFor(read, id)?.isDirty ?? false) &&
+      (!await _saveBeforeRun(context, read, id, from: body, to: answered(body)) ||
+          !context.mounted)) {
     return;
   }
   // Item L — a plan that moves an unverified mount asks "Is the mount at
@@ -720,16 +720,26 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
           context,
           MountHomeAction.plan,
           () async {
-            // The hour, or the time to cool before it, can come while a
-            // question is open: the rig would wait for it until tomorrow.
-            final again = hour == null
-                ? run
-                : scheduleRunBody(run, hour,
-                    now: read(clockProvider)(), daemonUtcOffsetMinutes: utcOffset);
-            if (!const DeepCollectionEquality().equals(again, run) &&
-                (!context.mounted ||
-                    !await _saveBeforeRun(context, read, id, from: run, to: again))) {
-              return ''; // no operation: nothing started
+            // While a question is open, the hour or the time to cool before
+            // it can come (the rig would wait for it until tomorrow), and
+            // another device can change the plan: the answers go into the
+            // rig's copy as it is now.
+            if (start != null) {
+              final stored = await api.getSequenceDetail(id);
+              final editor = _editorFor(read, id);
+              const same = DeepCollectionEquality();
+              if (editor != null &&
+                  !editor.isDirty &&
+                  !same.equals(editor.body, stored.body)) {
+                read(sequenceEditorProvider.notifier).load(stored);
+              }
+              final run = answered(stored.body);
+              if (!same.equals(run, stored.body) &&
+                  (!context.mounted ||
+                      !await _saveBeforeRun(context, read, id,
+                          from: stored.body, to: run))) {
+                return ''; // no operation: nothing started
+              }
             }
             return api.start(id);
           },
