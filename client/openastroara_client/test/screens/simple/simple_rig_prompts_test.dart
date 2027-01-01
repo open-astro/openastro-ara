@@ -121,6 +121,25 @@ void main() {
     }
   });
 
+  for (final (locale, words) in [
+    (const Locale('en'), 'pressed while this app had no link to the rig'),
+    (const Locale('pt', 'BR'), 'acionada enquanto este app estava sem conexão'),
+  ]) {
+    testWidgets('a missed Emergency Stop stays until it is closed, in $locale', (tester) async {
+      await pump(tester, locale: locale);
+      prompts.now([
+        RigPrompt(RigPromptKind.emergencyStopMissed, at: DateTime(2026, 1, 2, 2, 14)),
+      ]);
+      await tester.pumpAndSettle();
+      final pill = pills().single;
+      expect(pill.title, allOf(contains('02:14'), contains(words)));
+      expect(pill.sticky, isTrue);
+      c.read(simpleMessagesProvider.notifier).dismiss(pill.id);
+      await tester.pumpAndSettle();
+      expect(c.read(rigPromptsProvider), isEmpty);
+    });
+  }
+
   testWidgets('the filter swap pill is in Brazilian Portuguese', (tester) async {
     await pump(tester, locale: const Locale('pt', 'BR'));
     prompts.now([const RigPrompt(RigPromptKind.filterSwap, slot: 3)]);

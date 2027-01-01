@@ -227,10 +227,16 @@ class RigLink {
     unawaited(_frames.close());
   }
 
-  void comeBack() {
+  /// [missed]: what the rig sends again; null = it does not know any more.
+  void comeBack({List<String>? missed}) {
     _down = false;
     _frames = StreamController<dynamic>()
-      ..add('{"resumed":false,"code":"resume_token_expired"}');
+      ..add(
+        missed == null
+            ? '{"resumed":false,"code":"resume_token_expired"}'
+            : '{"resumed":true,"missed_events":${missed.length}}',
+      );
+    missed?.forEach(send);
   }
 }
 

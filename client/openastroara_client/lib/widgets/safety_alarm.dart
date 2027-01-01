@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
@@ -9,6 +8,7 @@ import '../state/alarm/alarm_sound_state.dart';
 import '../state/alarm/safety_alarm_state.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
+import '../util/rig_time.dart';
 import 'alarm_sound_text.dart';
 import 'emergency_stop_button.dart'
     show EmergencyStopButton, emergencyStopInFlightProvider;
@@ -17,12 +17,9 @@ import 'keyboard_keeper.dart';
 /// What the alarm is for, and since when the conditions are unsafe.
 String safetyAlarmText(AppLocalizations l10n, SafetyAlarmState alarm) {
   final reason = alarm.reason.isEmpty ? l10n.safetyUnsafe : alarm.reason;
-  final since = alarm.since?.toLocal();
+  final since = alarm.since;
   if (since == null) return reason;
-  final time = DateUtils.isSameDay(since, DateTime.now())
-      ? DateFormat.Hm(l10n.localeName)
-      : DateFormat.MMMd(l10n.localeName).add_Hm();
-  return '$reason\n${l10n.deviceUnsafeSince(time.format(since))}';
+  return '$reason\n${l10n.deviceUnsafeSince(rigTimeText(l10n, since))}';
 }
 
 /// §35.5 — the safety alarm over every page, in either look. It goes into the

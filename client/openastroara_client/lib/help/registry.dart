@@ -61,7 +61,8 @@ const Map<String, Help> helpRegistry = {
         'seconds before the tone starts looping at full volume — if you are at the screen '
         'you can silence it before it ever rings; if you are asleep, it rings. The server '
         'fires the event BEFORE its reaction runs, so the alarm and the park happen in '
-        'parallel. Conditions clearing (safety.safe) auto-silences.',
+        'parallel. Weather that is safe again ends its alarm by '
+        'itself; an emergency stop rings until you press Silence.',
     relatedSettings: ['session.notifications.alarm_tone'],
     keywords: ['alarm', 'delay', 'safety', 'unsafe', 'siren'],
   ),
