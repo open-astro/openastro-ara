@@ -219,6 +219,35 @@ void main() {
     }));
   }
 
+  test('the first read of a guider leaves no timer when a newer one has written', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.disconnected, readTakes: const Duration(seconds: 1));
+    c.read(_rig.notifier).go(guider);
+    time.flushMicrotasks();
+    guider.readTakes = const Duration(milliseconds: 1100);
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    time.elapse(const Duration(milliseconds: 1101));
+    expect(c.read(guiderStatusProvider), isA<AsyncData<GuiderStatus?>>());
+    c.dispose();
+    expect(time.pendingTimers, isEmpty);
+  }));
+
+  test('a Disconnect whose first read fails does not say what a read from before it said', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.connected);
+    c.read(_rig.notifier).go(guider);
+    time.elapse(const Duration(seconds: 1));
+    guider.readTakes = const Duration(milliseconds: 200);
+    final answer = guider.command = Completer();
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    unawaited(c.read(guiderStatusProvider.notifier).disconnect());
+    time.elapse(const Duration(milliseconds: 300));
+    guider
+      ..state = GuiderConnectionState.disconnected
+      ..readFails = true;
+    answer.complete();
+    time.elapse(const Duration(milliseconds: 210));
+    expect(c.read(guiderStatusProvider), isA<AsyncError<GuiderStatus?>>());
+  }));
+
   test('a retry of the first read ends when a newer read fails once', () => run((time, c, seen) {
     final guider = _Guider(GuiderConnectionState.connected)..readFails = true;
     c.read(_rig.notifier).go(guider);

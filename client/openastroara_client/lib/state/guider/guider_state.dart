@@ -89,9 +89,13 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     _missed.clear();
     _live.follow(ref);
     ref.onDispose(() => _followBootConnect(null));
+    // Ends at the next write of the state.
+    var written = Completer<void>();
     listenSelf((_, next) {
       _followBootConnect(next.value);
       _live.again();
+      written.complete();
+      written = Completer();
     });
     // #1871 — the guide camera went, came back or did not reconnect: read it now,
     // also where nothing polls the guider.
@@ -107,9 +111,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     final issue = ++_readIssue;
     final read = await AsyncValue.guard(api.getStatus);
     // A newer read or a connect counts, not this one, which would end its
-    // loading: wait for what it writes.
+    // loading: wait for what it writes. With no data yet, a failed read writes too.
     while (_onRig(api) && issue != _readIssue && state is AsyncLoading) {
-      await Future<void>.delayed(settleInterval);
+      await written.future;
     }
     return switch (_onRig(api) && issue != _readIssue ? state : read) {
       AsyncError(:final error, :final stackTrace) => Error.throwWithStackTrace(error, stackTrace),
@@ -201,6 +205,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       return;
     }
     if (!_onRig(api)) return;
+    // As in connect: a read from before the accept can have ended it.
+    state = const AsyncValue<GuiderStatus?>.loading();
     await refresh(api);
   }
 
