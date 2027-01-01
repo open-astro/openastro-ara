@@ -1777,8 +1777,11 @@ is connected, straight from its GuideStep events):
       30 s of sample) → done | unavailable (reason). pa_error_min_arcmin is a
       lower bound. #2524: it is the star's drift in the stretches without a
       Dec pulse (30 s or more each, 120 s or more in all); sample_seconds and
-      frames of a done run count those. Too few of them, with Dec pulses in
-      the run: unavailable, reason dec_pulses. dec_pulses_unanswered is always
+      frames of a done run count those. Too few of them: unavailable, reason
+      dec_pulses when there were Dec pulses and the quiet time is less than
+      half of the clean guiding, else no_fit. #2525: above_align is absent
+      when align_sigma_arcmin is above 2′ and above half of
+      align_error_arcmin. dec_pulses_unanswered is always
       sent, and true only on a listed row from before #2524, whose figure
       counted the pulses: reliable is then false and above_align absent.
       #2103: a listed row (GET …/guider/pa-residuals) keeps the above_align

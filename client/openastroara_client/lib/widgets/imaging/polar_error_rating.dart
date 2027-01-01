@@ -138,7 +138,7 @@ String paResidualDetail(AppLocalizations l, PaResidual r) {
       l.paResidualDetailBacklash
     else if (!r.reliable)
       l.paResidualDetailNoisy,
-    if (alignText != null && r.alignTooRough)
+    if (alignText != null && r.alignTooRough && !r.aboveAlign)
       l.paResidualDetailAlignRough(alignText, formatPoleOffset(r.alignSigmaArcmin!, l).$1)
     else if (alignText != null)
       r.alignEndedUtc == null

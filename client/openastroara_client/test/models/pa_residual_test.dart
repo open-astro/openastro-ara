@@ -233,6 +233,9 @@ void main() {
     expect(paResidualDetail(_en, r), contains('19′ ± 13′, is too rough to compare with'));
     expect(paResidualDetail(_en, r), isNot(contains("Polar Align's figure:")));
     expect(paResidualDetail(_pt, r), contains('19′ ± 13′, é impreciso demais'));
+    final older = PaResidual.fromJson({...done, 'pa_error_min_arcmin': 60.0, 'uncertainty_arcmin': 1.0, 'align_error_arcmin': 19.43, 'align_sigma_arcmin': 13.04, 'above_align': true})!;
+    expect(paResidualDetail(_en, older), contains('disagree'), reason: 'a verdict from an older daemon stands');
+    expect(paResidualDetail(_en, older), isNot(contains('too rough')), reason: 'and is not contradicted a line later');
     final sure = PaResidual.fromJson({...done, 'align_error_arcmin': 0.2, 'align_sigma_arcmin': 1.1})!;
     expect(paResidualDetail(_en, sure), contains("Polar Align's figure: 12″"));
   });
