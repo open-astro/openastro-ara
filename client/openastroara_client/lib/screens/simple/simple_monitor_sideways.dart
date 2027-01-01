@@ -15,7 +15,7 @@ import 'phone_banner.dart';
 import 'phone_sheet.dart';
 import 'sideways_rows.dart' show WholeWords;
 import 'simple_device_windows.dart' show simpleClockTime;
-import 'simple_monitor_screen.dart' show MonitorDestination;
+import 'simple_monitor_screen.dart' show MonitorDestination, monitorNoDarkWords;
 import 'simple_plan_panel.dart' show simpleRunDuration;
 import 'simple_preview_panel.dart' show simpleCountdown;
 
@@ -342,7 +342,7 @@ class MonitorSideways extends ConsumerWidget {
         id: 'night',
         label: [
           l10n.monitorTonight,
-          if (!known) l10n.monitorNoDark,
+          if (!known) monitorNoDarkWords(l10n, n),
           for (final (at, what) in [...marks]..sort((a, b) => a.$1.compareTo(b.$1)))
             '${simpleClockTime(at)} $what',
         ].join(', '),
@@ -369,7 +369,7 @@ class MonitorSideways extends ConsumerWidget {
                   )
                 : Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(l10n.monitorNoDark, style: kSimpleUnit),
+                    child: Text(monitorNoDarkWords(l10n, n), style: kSimpleUnit),
                   ),
           ),
         ),

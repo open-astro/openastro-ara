@@ -11,6 +11,7 @@ import '../../state/sky_atlas/tonights_best_list_state.dart';
 import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../util/sky_tonight.dart' show NightDark;
 import '../../state/settings/site_settings_state.dart';
 import 'simple_best_phone.dart';
 import 'simple_plan_panel.dart' show simpleSelectionOf;
@@ -56,6 +57,7 @@ class TonightsBestScreen extends ConsumerWidget {
     final site = ref.watch(siteSettingsProvider).value;
     final noSite =
         site == null || (site.latitudeDeg == 0 && site.longitudeDeg == 0);
+    final noDark = ref.watch(nightDarkProvider) == NightDark.never;
     final linkUp = ref.watch(serverLinkUpProvider);
     final rows = list.value;
     // Hide the controls when there is nothing to sort: no site, or nothing
@@ -75,8 +77,8 @@ class TonightsBestScreen extends ConsumerWidget {
       (_, AsyncData(:final value)) when value.isEmpty && !(choices.filtered && anyRises) =>
         _Empty(
           key: const Key('best-empty-none'),
-          title: l10n.bestNoneTitle,
-          body: l10n.bestNoneBody,
+          title: noDark ? l10n.nightNoFullDark : l10n.bestNoneTitle,
+          body: noDark ? l10n.bestNoFullDarkBody : l10n.bestNoneBody,
           action: l10n.bestSearch,
           actionKey: 'best-search',
           onAction: onSearch,

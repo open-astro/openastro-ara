@@ -22,7 +22,7 @@ import '../../util/imaging_regions.dart' show regionAwareName;
 import '../../util/integration_budget.dart';
 import '../../util/coord_format.dart';
 import '../../util/reduce_motion.dart';
-import '../../util/sky_tonight.dart' show TargetTrack;
+import '../../util/sky_tonight.dart' show NightDark, TargetTrack;
 import 'optimal_sub_calculator_dialog.dart';
 import 'best_controls.dart';
 import 'night_curve.dart';
@@ -259,6 +259,15 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
                     );
                   }
                   if (rows.isEmpty) {
+                    final l10n = context.l10n;
+                    final dark = ref.watch(nightDarkProvider);
+                    if (dark != NightDark.noSite) {
+                      return _Message(
+                        message: dark == NightDark.never
+                            ? '${l10n.nightNoFullDark}. ${l10n.bestNoFullDarkBody}'
+                            : '${l10n.bestNoneTitle}. ${l10n.bestNoneBody}',
+                      );
+                    }
                     // Distinguish "no server" (offline ranking found no usable
                     // cached site) from "connected, but nothing's up / no site
                     // set" — the advice differs. Offline WITH a cached site

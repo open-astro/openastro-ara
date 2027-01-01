@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/profile_api.dart';
 import '../../services/tonight_sky_api.dart';
+import '../../util/sky_tonight.dart' show NightDark, darkOfNight;
 import '../../util/tonight_sky_local.dart';
 import '../planning/planning_prefs_state.dart';
 import '../planning/sky_model_calibration_state.dart';
@@ -201,3 +202,12 @@ final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 final skyClockProvider = StreamProvider<int>(
   (_) => Stream<int>.periodic(const Duration(minutes: 5), (i) => i),
 );
+
+/// [darkOfNight] tonight, for the target lists.
+final nightDarkProvider = Provider.autoDispose<NightDark>((ref) {
+  ref.watch(skyClockProvider);
+  return darkOfNight(
+    ref.watch(siteSettingsProvider).value,
+    ref.watch(clockProvider)(),
+  );
+});

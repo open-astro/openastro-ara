@@ -44,9 +44,20 @@ bool unparksFirst(Map<String, dynamic> root) => stepsIn(
   root,
 ).takeWhile((step) => !isTargetStep(step)).any(_isUnpark);
 
-/// The dawn labels of the dawn stops in [root].
-Set<String> dawnStopsIn(Map<String, dynamic> root) => {
-  for (final c in conditionsOf(root)) ?dawnLabel(c),
+/// A dawn stop: the label of its dawn, and the minutes after it (negative:
+/// before it) that the editor calls Offset.
+typedef PlanDawn = ({String label, int offset});
+
+PlanDawn? _dawnIn(Map<String, dynamic> condition) =>
+    switch ((dawnLabel(condition), condition['MinutesOffset'])) {
+      (null, _) => null,
+      (final label?, final num offset) => (label: label, offset: offset.toInt()),
+      (final label?, _) => (label: label, offset: 0),
+    };
+
+/// The dawn stops in [root].
+Set<PlanDawn> dawnStopsIn(Map<String, dynamic> root) => {
+  for (final c in conditionsOf(root)) ?_dawnIn(c),
   for (final c in childrenOf(root)) ...dawnStopsIn(c),
 };
 
@@ -57,15 +68,18 @@ bool _lightsPastDawn(Map<String, dynamic> node) =>
       (c) => isLightFrame(c) || (isContainer(c) && _lightsPastDawn(c)),
     );
 
-/// [root] with its light frames ending at the dawn named [label], and whether
+/// [root] with its light frames ending at [dawn], and whether
 /// all of them do. One condition on the outermost block is enough: the rig
 /// checks the conditions of every block around a step before it runs it. A dawn
 /// stop the plan already has stays as it is. A light frame right in the plan,
 /// or in a block that also ends the night, has no block to stop.
+/// The plan's stops of [insteadOf] move to [dawn].
 ({Map<String, dynamic> body, bool all}) withDawnStops(
   Map<String, dynamic> root,
-  String label,
-) {
+  PlanDawn dawn, {
+  Set<PlanDawn> insteadOf = const {},
+}) {
+  if (insteadOf.isNotEmpty) root = _dawnsMoved(root, insteadOf, dawn);
   Map<String, dynamic> stop(Map<String, dynamic> node) {
     if (!isContainer(node) || !_lightsPastDawn(node)) return node;
     // The steps of a parallel block do not look at its conditions.
@@ -79,13 +93,34 @@ bool _lightsPastDawn(Map<String, dynamic> node) =>
       if (conditions.isEmpty)
         conditionForType(loopConditionType)!.build()..['Iterations'] = 1,
       ...conditions,
-      dawnCondition(label),
+      _stopAt(dawn),
     ]);
   }
 
   if (!_lightsPastDawn(root)) return (body: root, all: true);
   final body = withChildren(root, [for (final c in childrenOf(root)) stop(c)]);
   return (body: body, all: !_lightsPastDawn(body));
+}
+
+Map<String, dynamic> _stopAt(PlanDawn dawn) =>
+    dawnCondition(dawn.label)..['MinutesOffset'] = dawn.offset;
+
+Map<String, dynamic> _dawnsMoved(
+  Map<String, dynamic> node,
+  Set<PlanDawn> from,
+  PlanDawn to,
+) {
+  final conditions = conditionsOf(node);
+  final kids = childrenOf(node);
+  final out = kids.isEmpty
+      ? node
+      : withChildren(node, [for (final c in kids) _dawnsMoved(c, from, to)]);
+  return !conditions.any((c) => from.contains(_dawnIn(c)))
+      ? out
+      : withConditions(out, [
+          for (final c in conditions)
+            from.contains(_dawnIn(c)) ? _stopAt(to) : c,
+        ]);
 }
 
 const _parallelType =

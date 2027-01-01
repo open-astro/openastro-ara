@@ -78,10 +78,12 @@ import 'sideways_rows.dart' show SideRevealed, WholeWords;
 import 'simple_live_stack_row.dart';
 import 'simple_night_plan.dart';
 import 'simple_plan_sideways.dart';
+import '../../util/night_dark_words.dart';
 import '../../util/planned_start.dart' show startClock;
 import '../../util/sky_tonight.dart'
-    show altitudeDegAt, hoursAboveInSpan, kRankMinAltDeg,
-        dawnStopAt, maxAltitudeDeg, restOfNightSpan;
+    show DawnStopTime, NightDark, altitudeDegAt, darkOfNight, dawnStopAt,
+        hoursAboveInSpan, kRankMinAltDeg, maxAltitudeDeg, restOfNightSpan,
+        twilightOfDawn;
 import '../../widgets/settings/section_load_state.dart';
 import '../../widgets/platform_context_menu.dart';
 import '../../widgets/sequencer/sub_length_notes.dart';
@@ -1031,11 +1033,12 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   /// Built sideways: null before the first build.
   bool? _wasSide;
 
-  // #1560 — when a plan that starts at [start] stops at dawn (local), or null
-  // when it won't; a minute-by-minute sun scan, so worked out once per minute
-  // and site (Start now is a new instant on every rebuild).
-  (DateTime, SiteSettings?, DateTime?)? _dawn;
-  DateTime? _stopsAtDawn(DateTime start) {
+  // #1560 — the dawn a start at [start] stops at (a queue settles it at the
+  // start), and how dark that night gets; a minute-by-minute sun scan, so
+  // worked out once per minute and site (Start now is a new instant on every
+  // rebuild).
+  (DateTime, SiteSettings?, DawnStopTime?, NightDark)? _night;
+  (DawnStopTime?, NightDark) _nightOf(DateTime start) {
     final site = ref.read(siteSettingsProvider).value;
     final minute = DateTime(
       start.year,
@@ -1044,13 +1047,32 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       start.hour,
       start.minute,
     );
-    if (_dawn case (final m, final s, final dawn)
+    if (_night case (final m, final s, final stop, final dark)
         when m == minute && identical(s, site)) {
-      return dawn;
+      return (stop, dark);
     }
-    final dawn = dawnStopAt(site, minute)?.toLocal();
-    _dawn = (minute, site, dawn);
-    return dawn;
+    final stop = dawnStopAt(site, minute.toUtc());
+    final dark = darkOfNight(site, minute);
+    _night = (minute, site, stop, dark);
+    return (stop, dark);
+  }
+
+  /// The dawn that a plan which starts at [start] stops at, and with [lights]
+  /// why the night has no full dark or no end.
+  List<String> _dawnWords(DateTime start, {required bool lights}) {
+    final l = context.l10n;
+    final (stop, dark) = _nightOf(start);
+    final why = lights ? nightDarkWords(l, dark) : null;
+    return [
+      ?why,
+      if (stop != null)
+        l.planStopsAtDawn(
+          stop.lighter?.name ?? 'other',
+          _hhmm(stop.at.toLocal()),
+        )
+      else if (why != null)
+        l.planNoDawnStop,
+    ];
   }
 
   @override
@@ -1760,6 +1782,10 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         setState(() => _picking = when == 2);
       },
     );
+    final dawnWords = _dawnWords(
+      startAt ?? now,
+      lights: sel != null || run.takesLights,
+    );
     final starts = <Widget>[
         if (inPreflight && editing == null)
           Text(context.l10n.preflightImagingStartsAfter, style: _dim)
@@ -1776,11 +1802,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             key: const Key('simple-run-starts'),
             style: _dim,
           ),
-          if (_stopsAtDawn(startAt ?? now) case final dawn?)
-            Text(
-              context.l10n.planStopsAtDawn(_hhmm(dawn)),
-              style: kSimpleText,
-            ),
+          for (final words in dawnWords) Text(words, style: kSimpleText),
           ?wheel,
         ],
     ];
@@ -2344,8 +2366,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                       else if (!imaging) ...[
                         startChoice,
                         ?wheel,
-                        if (_stopsAtDawn(startAt ?? now) case final dawn?)
-                          PhoneRow(label: l10n.planStopsAtDawn(_hhmm(dawn))),
+                        for (final words in dawnWords) PhoneRow(label: words),
                       ],
                       const _TargetGuiding(),
                     ],
@@ -3365,7 +3386,10 @@ class _NightDone extends ConsumerWidget {
     final site = ref.watch(siteSettingsProvider).value;
     final dawn = start == null || run.dawnStop == null
         ? null
-        : restOfNightSpan(site, start)?.to;
+        : restOfNightSpan(
+            site?.copyWith(twilightDefinition: twilightOfDawn(run.dawnStop!)),
+            start,
+          )?.to;
     final longestSub = run.steps.fold(
       0.0,
       (s, p) => math.max(s, p.exposureSeconds),

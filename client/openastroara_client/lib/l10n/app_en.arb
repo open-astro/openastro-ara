@@ -3254,14 +3254,29 @@
       }
     }
   },
-  "planStopsAtDawn": "Stops at dawn · {time}",
+  "planStopsAtDawn": "Stops at {dawn, select, nautical{nautical dawn} civil{civil dawn} other{dawn}} · {time}",
   "@planStopsAtDawn": {
-    "description": "Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition)",
+    "description": "Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition); on a night without full dark it names the lighter dawn",
     "placeholders": {
+      "dawn": {
+        "type": "String"
+      },
       "time": {
         "type": "String"
       }
     }
+  },
+  "planNoDawnStop": "No dawn stop",
+  "@planNoDawnStop": {
+    "description": "Plan sheet and run dialog, after nightNoFullDark or nightAlwaysDark: nothing ends the plan at dawn"
+  },
+  "nightNoFullDark": "It does not get fully dark tonight",
+  "@nightNoFullDark": {
+    "description": "Plan, run dialog, Monitor and the target lists: the sun does not go below the site's twilight line this night"
+  },
+  "nightAlwaysDark": "It stays dark all day",
+  "@nightAlwaysDark": {
+    "description": "Plan, run dialog and Monitor: polar night, no dawn comes"
   },
   "planSquareParks": "Parks",
   "@planSquareParks": {
@@ -12325,6 +12340,10 @@
   "@bestNoneBody": {
     "description": "Empty state text"
   },
+  "bestNoFullDarkBody": "Ara lists Targets only for hours of full dark. You can still search for a Target by name.",
+  "@bestNoFullDarkBody": {
+    "description": "Empty target list, after nightNoFullDark"
+  },
   "bestSearch": "Search",
   "@bestSearch": {
     "description": "Empty state action"
@@ -13571,12 +13590,20 @@
   },
   "runStartStopAtDawn": "Stop at dawn",
   "@runStartStopAtDawn": {"description": "Run dialog, tick box: the light frames end at dawn"},
-  "runStartStopAtDawnAt": "Stop at dawn ({time})",
-  "@runStartStopAtDawnAt": {"description": "Run dialog, tick box: the light frames end at dawn (HH:MM)", "placeholders": {"time": {"type": "String"}}},
+  "runStartStopAtDawnAt": "Stop at {dawn} ({time})",
+  "@runStartStopAtDawnAt": {"description": "Run dialog, tick box: the light frames end at {dawn} (runStartDawnName), at {time} (HH:MM)", "placeholders": {"dawn": {"type": "String"}, "time": {"type": "String"}}},
   "runStartNoSite": "Set where you observe in Settings, so Ara knows when dawn is.",
   "@runStartNoSite": {"description": "Run dialog, under the greyed Stop at dawn: the site is not set"},
   "runStartNotDark": "It is not dark at that start, so there is no dawn to stop at yet.",
   "@runStartNotDark": {"description": "Run dialog, under the greyed Stop at dawn: the run would start by day"},
+  "runStartLaterStart": "It is not dark yet at that start. A start at night can stop at dawn.",
+  "@runStartLaterStart": {"description": "Run dialog, after nightNoFullDark and planNoDawnStop: the run would start by day, and a dawn to stop at comes later that night"},
+  "runStartDawnName": "{dawn, select, astronomical{astronomical dawn} nautical{nautical dawn} civil{civil dawn} other{dawn}}{offset}",
+  "@runStartDawnName": {"description": "Run dialog, a dawn inside runStartStopAtDawnAt and runStartDawnMoved. {offset} is empty or minutes before or after it, such as ' +40 min'", "placeholders": {"dawn": {"type": "String"}, "offset": {"type": "String"}}},
+  "runStartDawnMoved": "A dawn stop that cannot come moves to {dawn} ({time}){dropped, select, true{, without its offset} other{}}.",
+  "@runStartDawnMoved": {"description": "Run dialog, under Stop at dawn: a stop of the sequence cannot come after this start. {dawn} is runStartDawnName, {time} is HH:MM. {dropped} is true when the old stop was some minutes before or after its dawn (Offset in the editor)", "placeholders": {"dawn": {"type": "String"}, "time": {"type": "String"}, "dropped": {"type": "String"}}},
+  "runStartDawnChanged": "The dawn stop changed just now. Check it, then start again.",
+  "@runStartDawnChanged": {"description": "Run dialog, beside the buttons: Start was pressed after a dawn passed, so the dialog shows the new dawn stop and did not start yet"},
   "runStartLooseLights": "Light frames outside a block go on after dawn.",
   "@runStartLooseLights": {"description": "Run dialog, under Stop at dawn: part of the sequence cannot be stopped. A block is a container in the sequence tree"},
   "runStartPark": "Park the mount at the end",
@@ -13597,6 +13624,8 @@
   "@runStartKeepMine": {"description": "Answer to runStartWhichVersion: save the version of this device over the rig's"},
   "runStartTakeTheirs": "Take the rig's version",
   "@runStartTakeTheirs": {"description": "Answer to runStartWhichVersion: drop the unsaved changes and load the copy on the rig"},
+  "runStartDawnOver": "The dawn to stop at has passed, so the run didn't start. Press Run to start without a stop at dawn.",
+  "@runStartDawnOver": {"description": "Run in the Sequence tab: that dawn passed while another question was open"},
   "runStartClockFailed": "The rig's clock couldn't be read, so the start time wasn't set and the run didn't start. Try again, or start now.",
   "@runStartClockFailed": {"description": "Run dialog answered with a later start, but the rig's time zone is not known"},
   "rigPromptsTitle": "The rig needs you",

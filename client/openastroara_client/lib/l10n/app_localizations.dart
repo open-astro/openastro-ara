@@ -4602,11 +4602,29 @@ abstract class AppLocalizations {
   /// **'Starts at dark ({time})'**
   String planStartsAtDark(String time);
 
-  /// Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition)
+  /// Plan sheet: imaging stops at dawn (HH:MM, the site's twilight definition); on a night without full dark it names the lighter dawn
   ///
   /// In en, this message translates to:
-  /// **'Stops at dawn · {time}'**
-  String planStopsAtDawn(String time);
+  /// **'Stops at {dawn, select, nautical{nautical dawn} civil{civil dawn} other{dawn}} · {time}'**
+  String planStopsAtDawn(String dawn, String time);
+
+  /// Plan sheet and run dialog, after nightNoFullDark or nightAlwaysDark: nothing ends the plan at dawn
+  ///
+  /// In en, this message translates to:
+  /// **'No dawn stop'**
+  String get planNoDawnStop;
+
+  /// Plan, run dialog, Monitor and the target lists: the sun does not go below the site's twilight line this night
+  ///
+  /// In en, this message translates to:
+  /// **'It does not get fully dark tonight'**
+  String get nightNoFullDark;
+
+  /// Plan, run dialog and Monitor: polar night, no dawn comes
+  ///
+  /// In en, this message translates to:
+  /// **'It stays dark all day'**
+  String get nightAlwaysDark;
 
   /// Plan square caption on the queue's last target: the mount parks once the queue ends. One short word: the square has 60 px for it at 11.5 px
   ///
@@ -16745,6 +16763,12 @@ abstract class AppLocalizations {
   /// **'No Target stays above 30° long enough for this rig tonight. Try again tomorrow, or search for a Target by name.'**
   String get bestNoneBody;
 
+  /// Empty target list, after nightNoFullDark
+  ///
+  /// In en, this message translates to:
+  /// **'Ara lists Targets only for hours of full dark. You can still search for a Target by name.'**
+  String get bestNoFullDarkBody;
+
   /// Empty state action
   ///
   /// In en, this message translates to:
@@ -19032,11 +19056,11 @@ abstract class AppLocalizations {
   /// **'Stop at dawn'**
   String get runStartStopAtDawn;
 
-  /// Run dialog, tick box: the light frames end at dawn (HH:MM)
+  /// Run dialog, tick box: the light frames end at {dawn} (runStartDawnName), at {time} (HH:MM)
   ///
   /// In en, this message translates to:
-  /// **'Stop at dawn ({time})'**
-  String runStartStopAtDawnAt(String time);
+  /// **'Stop at {dawn} ({time})'**
+  String runStartStopAtDawnAt(String dawn, String time);
 
   /// Run dialog, under the greyed Stop at dawn: the site is not set
   ///
@@ -19049,6 +19073,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'It is not dark at that start, so there is no dawn to stop at yet.'**
   String get runStartNotDark;
+
+  /// Run dialog, after nightNoFullDark and planNoDawnStop: the run would start by day, and a dawn to stop at comes later that night
+  ///
+  /// In en, this message translates to:
+  /// **'It is not dark yet at that start. A start at night can stop at dawn.'**
+  String get runStartLaterStart;
+
+  /// Run dialog, a dawn inside runStartStopAtDawnAt and runStartDawnMoved. {offset} is empty or minutes before or after it, such as ' +40 min'
+  ///
+  /// In en, this message translates to:
+  /// **'{dawn, select, astronomical{astronomical dawn} nautical{nautical dawn} civil{civil dawn} other{dawn}}{offset}'**
+  String runStartDawnName(String dawn, String offset);
+
+  /// Run dialog, under Stop at dawn: a stop of the sequence cannot come after this start. {dawn} is runStartDawnName, {time} is HH:MM. {dropped} is true when the old stop was some minutes before or after its dawn (Offset in the editor)
+  ///
+  /// In en, this message translates to:
+  /// **'A dawn stop that cannot come moves to {dawn} ({time}){dropped, select, true{, without its offset} other{}}.'**
+  String runStartDawnMoved(String dawn, String time, String dropped);
+
+  /// Run dialog, beside the buttons: Start was pressed after a dawn passed, so the dialog shows the new dawn stop and did not start yet
+  ///
+  /// In en, this message translates to:
+  /// **'The dawn stop changed just now. Check it, then start again.'**
+  String get runStartDawnChanged;
 
   /// Run dialog, under Stop at dawn: part of the sequence cannot be stopped. A block is a container in the sequence tree
   ///
@@ -19109,6 +19157,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Take the rig\'s version'**
   String get runStartTakeTheirs;
+
+  /// Run in the Sequence tab: that dawn passed while another question was open
+  ///
+  /// In en, this message translates to:
+  /// **'The dawn to stop at has passed, so the run didn\'t start. Press Run to start without a stop at dawn.'**
+  String get runStartDawnOver;
 
   /// Run dialog answered with a later start, but the rig's time zone is not known
   ///

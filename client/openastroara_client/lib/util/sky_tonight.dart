@@ -75,6 +75,22 @@ DateTime? darkStart(SiteSettings? site, DateTime nowUtc) {
   return _nextTransition(now, darkness.isDark);
 }
 
+/// The twilights lighter than [own], the darkest first.
+List<TwilightDefinition> _lighterThan(TwilightDefinition? own) => [
+  if (own == TwilightDefinition.astronomical) TwilightDefinition.nautical,
+  if (own != TwilightDefinition.civil) TwilightDefinition.civil,
+];
+
+/// [darkStart]; on a night without full dark, that of the next lighter twilight
+/// that does come.
+DateTime? darkStartOrLighter(SiteSettings? site, DateTime nowUtc) {
+  for (final twilight in _lighterThan(site?.twilightDefinition)) {
+    if (darkOfNight(site, nowUtc) != NightDark.never) break;
+    site = site?.copyWith(twilightDefinition: twilight);
+  }
+  return darkStart(site, nowUtc);
+}
+
 /// Whether a start later today can be scheduled: not while the sun is below
 /// the horizon and rising (the night's end, until sunrise), when the daemon's
 /// clock rolls over at sunrise and reads an evening time as yesterday's.
@@ -134,33 +150,120 @@ double hoursAboveInSpan(
   return slots * skySampleStepMinutes / 60.0;
 }
 
+/// How dark a night gets at a site, by the site's twilight line.
+enum NightDark { noSite, never, always, some }
+
+/// The dark of the night that [atUtc] is in, or by day of the next one: read at
+/// the sun's lowest. [NightDark.always]: no dawn ends it (a polar winter).
+NightDark darkOfNight(SiteSettings? site, DateTime atUtc) {
+  final darkness = _SolarDarkness(site);
+  if (site == null || !darkness.hasSite) return NightDark.noSite;
+  final lowest = _lowestSun(site, atUtc);
+  if (!darkness._belowLine(darkness.sunAltitudeAt(lowest) + _leastUnderLine)) {
+    return NightDark.never;
+  }
+  return nightEnd(site, lowest) == null ? NightDark.always : NightDark.some;
+}
+
+/// When the sun is lowest in the night that [atUtc] is in, or by day in the next.
+DateTime _lowestSun(SiteSettings site, DateTime atUtc) {
+  final at = atUtc.toUtc();
+  final hourAngle = mod360(
+    localSiderealTimeDeg(at, site.longitudeDeg) - _sunEquatorialDeg(at).$1,
+  );
+  var turn = (180 - hourAngle) / 360;
+  // The sun rises: from sunrise on, the night meant is the coming one.
+  if (turn < 0 && _SolarDarkness(site).sunAltitudeAt(at) >= 0) turn += 1;
+  return at.add(Duration(seconds: (turn * 86400).round()));
+}
+
+/// A dawn to stop at: its `TimeCondition` provider label ('Civil Dawn' …) and
+/// when it comes. [lighter]: the dawn it is, when it is not the site's own.
+typedef DawnStopTime = ({
+  String label,
+  DateTime at,
+  TwilightDefinition? lighter,
+});
+
+/// #1560 — the dawn a plan that starts at [startUtc] stops at, or null for
+/// none: a start in daylight (an indoor test runs on), or no dawn to come. On a
+/// night without full dark it is the next lighter dawn (#2501).
+DawnStopTime? dawnStopAt(SiteSettings? site, DateTime startUtc) {
+  final own = site?.twilightDefinition;
+  if (dawnOfNight(site, own, startUtc) case final at?) {
+    return at.isAfter(startUtc)
+        ? (label: _dawnLabels[own]!, at: at, lighter: null)
+        : null;
+  }
+  for (final twilight in _lighterThan(own)) {
+    final at = dawnOfNight(site, twilight, startUtc);
+    if (canStopAt(at, startUtc)) {
+      return (label: _dawnLabels[twilight]!, at: at!, lighter: twilight);
+    }
+  }
+  return null;
+}
+
 /// The sun this far down has set for the daemon too: its sunset is at 0.833
 /// degrees at any height of the site, and never below 0.86 by the sun here.
 const double _sunHasSetDeg = -1.5;
 
-/// #1560 — when the dawn stop of a plan starting at [startUtc] comes, or null
-/// for none: a start in daylight (an indoor test runs on), or a night with no
-/// dawn. The daemon takes a dawn as the next one from sunset on, so a start in
-/// the dusk has one: the dark of yesterday is a minute before the one of today,
-/// and the plan would go on into daylight (#2501).
-DateTime? dawnStopAt(SiteSettings? site, DateTime startUtc) {
-  final darkness = _SolarDarkness(site);
-  if (!darkness.hasSite) return null;
-  final dusk = darkness.sunAltitudeAt(startUtc.toUtc()) < _sunHasSetDeg
-      ? darkStart(site, startUtc)
-      : null;
-  return nightEnd(site, dusk ?? startUtc);
+/// The dawn of [twilight] that ends the night of [startUtc], over or still to
+/// come; null when that night has none. By day it is the dawn of the last night:
+/// a stop some time after it can still come.
+DateTime? dawnOfNight(
+  SiteSettings? site,
+  TwilightDefinition? twilight,
+  DateTime startUtc,
+) {
+  final by = site?.copyWith(twilightDefinition: twilight);
+  final darkness = _SolarDarkness(by);
+  if (by == null || twilight == null || !darkness.hasSite) return null;
+  var lowest = _utcMinute(_lowestSun(by, startUtc));
+  // The daemon takes a dawn as the next one from sunset on.
+  if (lowest.isAfter(startUtc) &&
+      darkness.sunAltitudeAt(startUtc) >= _sunHasSetDeg) {
+    lowest = lowest.subtract(const Duration(days: 1));
+  }
+  final sun = darkness.sunAltitudeAt(lowest);
+  return darkness._belowLine(sun + _leastUnderLine) ? nightEnd(by, lowest) : null;
 }
 
-/// [dawnStopAt] as a `TimeCondition` provider label ('Civil Dawn' …).
-String? dawnStopFor(SiteSettings? site, DateTime startUtc) {
-  if (site == null || dawnStopAt(site, startUtc) == null) return null;
-  return switch (site.twilightDefinition) {
-    TwilightDefinition.civil => 'Civil Dawn',
-    TwilightDefinition.nautical => 'Nautical Dawn',
-    TwilightDefinition.astronomical => 'Astronomical Dawn',
-  };
+/// Whether a start at [startUtc] by day, or at dusk, has a night to come with a
+/// dawn to stop at.
+bool dawnComesLater(SiteSettings? site, DateTime startUtc) {
+  final civil = site?.copyWith(twilightDefinition: TwilightDefinition.civil);
+  return darkOfNight(civil, startUtc) == NightDark.some &&
+      darkStart(civil, startUtc) != null;
 }
+
+/// Whether a run that starts at [startUtc] can still stop at [dawn].
+bool canStopAt(DateTime? dawn, DateTime startUtc) =>
+    dawn != null && dawn.difference(startUtc) >= _leastBeforeDawn;
+
+/// The daemon works a dawn out by itself, some minutes off this one, and takes
+/// no frame that would end after it: a start closer to it than this would end
+/// at once.
+const _leastBeforeDawn = Duration(minutes: 10);
+
+/// Degrees: where the sun only grazes the line, the daemon may find no dawn.
+const _leastUnderLine = 0.02;
+
+const _dawnLabels = {
+  TwilightDefinition.civil: 'Civil Dawn',
+  TwilightDefinition.nautical: 'Nautical Dawn',
+  TwilightDefinition.astronomical: 'Astronomical Dawn',
+};
+
+/// The twilight whose dawn has the provider label [label].
+TwilightDefinition? twilightOfDawn(String label) => _dawnLabels.entries
+    .where((e) => e.value == label)
+    .firstOrNull
+    ?.key;
+
+/// [dawnStopAt]'s label.
+String? dawnStopFor(SiteSettings? site, DateTime startUtc) =>
+    dawnStopAt(site, startUtc)?.label;
 
 /// The sun altitude below which [twilight] counts as dark.
 double _twilightSunAltitudeDeg(TwilightDefinition twilight) =>

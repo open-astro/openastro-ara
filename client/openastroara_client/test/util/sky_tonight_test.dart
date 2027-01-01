@@ -132,7 +132,7 @@ void main() {
       for (final minutes in [0, 1, 45]) {
         final start = dark.subtract(Duration(minutes: minutes));
         expect(dawnStopFor(site, start), 'Astronomical Dawn');
-        expect(dawnStopAt(site, start), dawn);
+        expect(dawnStopAt(site, start)?.at, dawn);
       }
     });
 
@@ -167,18 +167,163 @@ void main() {
       );
     });
 
-    test('no dawn to stop at: a site never astronomically dark (high-latitude summer), or no site', () {
-      const north = TestSiteSettings(
-        latitudeDeg: 51.477833,
-        longitudeDeg: -0.001500,
-        twilightDefinition: TwilightDefinition.astronomical,
-      );
-      expect(dawnStopFor(north, DateTime.utc(2026, 6, 21, 23)), isNull);
+    test('no dawn to stop at: no site', () {
       expect(
         dawnStopFor(const TestSiteSettings(), DateTime.utc(2026, 1, 15, 3)),
         isNull,
       );
     });
+  });
+
+  group('the dawn stop of a night without full dark (#2501)', () {
+    SiteSettings at(
+      double lat, [
+      TwilightDefinition twilight = TwilightDefinition.astronomical,
+    ]) => TestSiteSettings(
+      latitudeDeg: lat,
+      longitudeDeg: 0.1,
+      twilightDefinition: twilight,
+    );
+    DateTime june(int day, int hour, [int minute = 0]) =>
+        DateTime.utc(2026, 6, day, hour, minute);
+
+    for (final (why, site, start, stop) in [
+      ('before midnight', at(53), june(21, 23, 30), 'Nautical Dawn'),
+      ('after midnight', at(53), june(22, 0, 30), 'Nautical Dawn'),
+      (
+        'between civil and nautical dusk',
+        at(53),
+        june(21, 22),
+        'Nautical Dawn',
+      ),
+      ('after nautical dawn', at(53), june(22, 2), 'Civil Dawn'),
+      ('after civil dawn', at(53), june(22, 3, 15), null),
+      ('minutes before nautical dawn', at(53), june(22, 1, 8), 'Civil Dawn'),
+      ('in the evening, by day', at(53), june(21, 20, 30), null),
+      ('in the dusk', at(53), june(21, 20, 45), 'Nautical Dawn'),
+      ('in the dusk, only civil dark', at(58), june(21, 21, 20), 'Civil Dawn'),
+      ('in the afternoon', at(53), june(21, 15), null),
+      (
+        'in the polar night, where civil dark does not end',
+        at(78, TwilightDefinition.civil),
+        DateTime.utc(2026, 12, 21, 23),
+        null,
+      ),
+      ('only civil dark', at(58), june(21, 23, 30), 'Civil Dawn'),
+      ('no dark at all', at(63), june(21, 23, 59), null),
+      ('polar day', at(78), june(21, 23, 59), null),
+      (
+        'a site that calls nautical dark dark',
+        at(58, TwilightDefinition.nautical),
+        june(21, 23, 30),
+        'Civil Dawn',
+      ),
+      (
+        'a site that calls civil dark dark',
+        at(63, TwilightDefinition.civil),
+        june(21, 23, 59),
+        null,
+      ),
+      (
+        'the south in December',
+        at(-53),
+        DateTime.utc(2026, 12, 21, 23, 30),
+        'Nautical Dawn',
+      ),
+      (
+        'polar night, always past nautical dusk',
+        at(85, TwilightDefinition.nautical),
+        DateTime.utc(2026, 12, 21, 23),
+        null,
+      ),
+      (
+        'a usual night, after its dawn',
+        at(53),
+        DateTime.utc(2026, 12, 22, 6, 50),
+        null,
+      ),
+      ('no site', at(0).copyWith(longitudeDeg: 0), june(21, 23, 30), null),
+    ]) {
+      test('a start $why stops at $stop', () {
+        expect(dawnStopFor(site, start), stop);
+      });
+    }
+  });
+
+  test('how dark the night of a moment gets (#2501)', () {
+    SiteSettings at(double lat, TwilightDefinition twilight) => TestSiteSettings(
+      latitudeDeg: lat,
+      longitudeDeg: 0.1,
+      twilightDefinition: twilight,
+    );
+    const full = TwilightDefinition.astronomical;
+    final june = DateTime.utc(2026, 6, 21);
+    for (final hour in [0, 3, 9, 15, 21, 23]) {
+      final t = june.add(Duration(hours: hour));
+      expect(darkOfNight(at(53, full), t), NightDark.never, reason: '$t');
+      expect(darkOfNight(at(45, full), t), NightDark.some, reason: '$t');
+      expect(darkOfNight(at(78, full), t), NightDark.never, reason: '$t');
+      expect(darkOfNight(null, t), NightDark.noSite);
+      expect(darkOfNight(const TestSiteSettings(), t), NightDark.noSite);
+      final winter = DateTime.utc(2026, 12, 21, hour);
+      expect(
+        darkOfNight(at(78, TwilightDefinition.civil), winter),
+        NightDark.always,
+        reason: '$winter',
+      );
+    }
+    // The season ends at 53 N: the night before the first full dark is without,
+    // also when the dark of the next one is less than a day away.
+    final site = at(53, full);
+    var day = DateTime.utc(2026, 7, 1, 12);
+    while (darkOfNight(site, day) == NightDark.never) {
+      day = day.add(const Duration(days: 1));
+    }
+    final before = DateTime.utc(2026, day.month, day.day, 1);
+    expect(darkSpan(site, before).start, isNotNull);
+    expect(darkOfNight(site, before), NightDark.never);
+    final morning = DateTime.utc(2026, day.month, day.day, 9);
+    expect(
+      darkOfNight(site, morning),
+      NightDark.some,
+      reason: 'by day: the night to come',
+    );
+  });
+
+  test('a lighter dark that the sun only grazes gives no dawn stop (#2501)', () {
+    TestSiteSettings at(double lat) =>
+        TestSiteSettings(latitudeDeg: lat, longitudeDeg: 0.1);
+    SiteSettings nautical(double lat) =>
+        at(lat).copyWith(twilightDefinition: TwilightDefinition.nautical);
+    final start = DateTime.utc(2026, 6, 21, 23);
+    // The sun goes 12.01 degrees under at most. A degree of latitude is one.
+    expect(darkStart(nautical(54.552), start), isNotNull);
+    expect(dawnStopFor(at(54.552), start), 'Civil Dawn');
+    expect(dawnStopFor(at(54.532), start), 'Nautical Dawn');
+    // The dawn of the site's own setting too.
+    expect(dawnStopFor(nautical(54.552), start), 'Civil Dawn');
+    expect(darkOfNight(nautical(54.552), start), NightDark.never);
+    expect(darkOfNight(nautical(54.532), start), NightDark.some);
+  });
+
+  test('a lighter dark that comes back tomorrow gives no dawn stop tonight (#2501)', () {
+    const north = TestSiteSettings(latitudeDeg: 57, longitudeDeg: 0.1);
+    final nautical = north.copyWith(
+      twilightDefinition: TwilightDefinition.nautical,
+    );
+    // The last night without nautical dark, some minutes before its middle.
+    var night = DateTime.utc(2026, 7, 2);
+    while (darkOfNight(nautical, night.add(const Duration(days: 1))) ==
+        NightDark.never) {
+      night = night.add(const Duration(days: 1));
+    }
+    expect(darkOfNight(nautical, night), NightDark.never);
+    expect(
+      darkStart(nautical, night),
+      isNotNull,
+      reason: 'within a day: tomorrow\'s',
+    );
+    expect(dawnStopFor(north, night), 'Civil Dawn');
   });
 
   test('darkStart: none from the end of the night until sunrise (the daemon reads evening times then as yesterday)', () {
