@@ -222,6 +222,38 @@ namespace OpenAstroAra.Test {
             never.Release(10);
         }
 
+        /// <summary>#2450 — what ends the wait for a wheel that turns, before the change is sent: the limit, a Stop, a loss.</summary>
+        [TestCase("limit")]
+        [TestCase("stop")]
+        [TestCase("loss")]
+        public async Task A_wheel_that_turns_gets_no_position_until_it_rests(string end) {
+            using var wheel = new FakeFilterWheelDevice();
+            using var svc = await ConnectedAsync(wheel, Policy(maxPolls: end == "limit" ? 10 : 100_000));
+            var (sent, reads) = (0, 0);
+            wheel.OnSetPosition = _ => Interlocked.Increment(ref sent);
+            wheel.PositionScript = () => { Interlocked.Increment(ref reads); return -1; };
+            var ex = await Assert.CatchAsync<Exception>(async () => {
+                using var stop = new CancellationTokenSource();
+                var change = Run(svc, stop.Token);
+                if (end != "limit") {
+                    await FakeMountRig.WaitForAsync(() => Volatile.Read(ref reads) > 3, "the wait");
+                }
+                if (end == "stop") {
+                    await stop.CancelAsync();
+                } else if (end == "loss") {
+                    (wheel.Answers, wheel.ReadFails) = (false, true);
+                }
+                await change.WaitAsync(TimeSpan.FromSeconds(20), CancellationToken.None);
+            });
+
+            Assert.That(ex, end == "stop" ? Is.InstanceOf<OperationCanceledException>()
+                : end == "loss" ? Is.InstanceOf<EquipmentRefusedException>() : Is.InstanceOf<SequenceEntityFailedException>());
+            if (end == "limit") {
+                Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.StallTimeout));
+            }
+            Assert.That(sent, Is.Zero);
+        }
+
         [Test]
         public async Task A_sequencer_cancel_during_the_wait_propagates_with_no_fault() {
             using var wheel = new FakeFilterWheelDevice();

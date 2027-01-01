@@ -138,6 +138,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
                         await PauseAsync(gate, lost ? NotChanged("the connection to the filter wheel was lost — check its cable and its power")
                             : ex is EquipmentRefusedException ? ex.Message // it names the filter already
                             : NotChanged(ex.Message.TrimEnd('.')), progress, token);
+                        LostWheel.End(); // here too: a pause that was open already is not a new one for LookAgainAsync
                         throw new SequenceItemNotReadyException("the run was paused", ex);
                     }
                 }

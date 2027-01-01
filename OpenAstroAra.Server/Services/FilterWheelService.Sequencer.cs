@@ -140,13 +140,15 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             var what = other.Name.Length > 0 ? $"the {other.Name} filter: it is in" : $"position {target + 1}, which has no name: it is";
             progress?.Report(new ApplicationStatus { Status = $"Switching to {what} the position that the plan gives for {filter.Name}" });
         }
-        lock (_gate) {
-            _focusOwed = true;
-        }
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
         // Safe to retry: re-issuing the same target against a wheel that DID land settles immediately.
         try {
+            await WaitUntilAtRestAsync(client, target, token).ConfigureAwait(false);
+            lock (_gate) {
+                _focusBaseline ??= _runtime.CurrentSlot; // it can have turned at the first look
+                _focusOwed = true;
+            }
             await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
         } catch (SequenceEntityFailedException) {
             // #2450 — a wheel that dropped off a moment ago still reads as connected. The step waits only for one that is lost.
@@ -221,6 +223,20 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         lock (ProfileFiltersLock) {
             var filters = ProfileFilters();
             return filters is null ? null : new List<FilterInfo>(filters);
+        }
+    }
+
+    // #2450 — a wheel can still turn for the first-connect home, after a connect or for a change by the person, and some refuse
+    // a position then. That is no jam, until the limit of a change is over. A failed read is no turn: the change finds out.
+    private async Task WaitUntilAtRestAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
+        var turns = false;
+        var look = new DeviceCommandRequest($"the turn of the filter wheel before the change to position {target}",
+            Call: () => turns = PollPosition(client) < 0,
+            IsLive: () => _lifecycle.IsLive(client),
+            CurrentDevice: () => _lifecycle.DeviceIfCurrent(client));
+        await Command.RunAsync(look, ct).ConfigureAwait(false);
+        if (turns) {
+            await Command.RunAsync(look with { Terminal = () => PollPosition(client) is short p ? p >= 0 : null }, ct).ConfigureAwait(false);
         }
     }
 

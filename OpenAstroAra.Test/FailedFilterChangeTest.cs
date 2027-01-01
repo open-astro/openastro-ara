@@ -652,6 +652,86 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Frames, Is.EqualTo(LightsOfL + ", R through R, R through R"));
         }
 
+        /// <summary>A wheel that refuses a position while it turns, and turns when it connects or for the first-connect home.
+        /// <paramref name="atHome"/>: it connects at rest, and the home makes it turn. Else it was lost and comes back turning.</summary>
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task A_healthy_wheel_that_still_turns_is_no_jam_unless_it_turns_for_ever(bool atHome, bool rests) {
+            short slot = 1;
+            var turning = false;
+            void Set(short to) {
+                if (Volatile.Read(ref turning)) {
+                    throw new InvalidOperationException("the wheel is moving");
+                }
+                slot = to;
+                Volatile.Write(ref turning, atHome && to == 0);
+            }
+            FakeFilterWheelDevice Plugged() => new() { PositionScript = () => Volatile.Read(ref turning) ? (short)-1 : slot, OnSetPosition = Set };
+            using var first = Plugged();
+            using var second = Plugged();
+            var next = first;
+            using var wheel = new FilterWheelService { DeviceFactory = _ => next, RefreshPeriod = TimeSpan.FromMilliseconds(20), FilterChangeSettleMaxPolls = rests ? 600 : 5 };
+            var connect = new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false));
+            await wheel.ConnectAsync(connect, null, CancellationToken.None);
+            if (atHome) {
+                await UntilAsync(() => Volatile.Read(ref turning), "the first-connect home");
+            } else {
+                await UntilAsync(() => slot == 0 && wheel.GetInstalledFilter() == "L", "the first-connect home");
+                first.Answers = false;
+                await UntilAsync(() => wheel.GetReading().MayComeBack && !wheel.GetReading().Connected, "the loss");
+            }
+            var night = new Night(wheel, () => wheel.GetInstalledFilter() ?? "?");
+            night.Root.Add(night.SwitchTo("R", 1));
+            night.Root.Add(night.Flats());
+            using var stop = new CancellationTokenSource();
+
+            var run = night.Start(stop.Token);
+            if (!atHome) {
+                Volatile.Write(ref turning, true);
+                next = second;
+                await wheel.ConnectAsync(connect, null, CancellationToken.None);
+            }
+            await Task.Delay(rests ? 400 : 0);
+            Assert.That(night.Gate.IsPauseRequested && rests, Is.False, night.Said.LastOrDefault());
+            if (rests) {
+                Volatile.Write(ref turning, false);
+                await run.WaitAsync(Soon);
+                Assert.That((night.Frames, night.Gate.Pauses), Is.EqualTo(("flats through R", 0)));
+            } else {
+                await night.PausedAsync(run);
+                Assert.That((night.Frames, night.Said.Any(s => s.StartsWith("Waiting for the filter wheel", StringComparison.Ordinal))), Is.EqualTo(("", false)));
+                await stop.CancelAsync();
+                await run.WaitAsync(Soon, CancellationToken.None);
+            }
+        }
+
+        [Test]
+        public async Task A_step_that_joins_a_pause_that_is_already_open_needs_only_one_Resume() {
+            var wheel = new FakeWheel();
+            wheel.Lose();
+            var night = new Night(wheel, () => wheel.In) { Wait = new(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(5)) };
+            var together = new ParallelContainer();
+            together.Add(night.SwitchTo("Ha", 1));
+            night.Root.Add(together);
+            night.Root.Add(night.Flats());
+
+            var run = night.Start();
+            await UntilAsync(() => night.Said.Any(SaysItWaits), "the wait");
+            night.Gate.RequestPause(PauseKind.AwaitingUser); // by a step beside it
+            await UntilAsync(() => night.Said.Any(s => s.Contains("was lost", StringComparison.Ordinal)), "the step to join the pause");
+            await Task.Delay(50);
+            var waits = night.Said.Count(SaysItWaits);
+            night.Gate.Resume();
+            await UntilAsync(() => night.Said.Count(SaysItWaits) > waits || night.Gate.Pauses > 1, "the wait again");
+            wheel.ComeBack();
+            await UntilAsync(() => run.IsCompleted || night.Gate.Pauses > 1, "the end");
+
+            Assert.That(night.Gate.Pauses, Is.EqualTo(1));
+            await run.WaitAsync(Soon);
+            Assert.That(night.Frames, Is.EqualTo("flats through Ha"));
+        }
+
         /// <summary>After a start of the daemon the profile has no filters until the wheel has told them, a moment after it reads as connected.</summary>
         [TestCase("R", (short)-1, "R")]
         [TestCase("R", (short)1, "R")]

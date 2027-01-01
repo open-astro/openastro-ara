@@ -228,8 +228,14 @@ public sealed partial class SequencerService {
                 }
                 undo.Add((target!, prop, prop.GetValue(target)));
                 prop.SetValue(target, value);
-                if (value is OpenAstroAra.Core.Model.Equipment.FilterInfo wanted && target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter { IsInProfile: false }) {
-                    return Refuse(SequenceLiveEditOutcome.InvalidItem, $"{wanted.Name} isn't one of the filter wheel's filters.");
+                if (value is OpenAstroAra.Core.Model.Equipment.FilterInfo wanted && target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter step) {
+                    bool known;
+                    lock (FilterWheelService.ProfileFiltersLock) { // an import from the wheel can change the list meanwhile
+                        known = step.IsInProfile;
+                    }
+                    if (!known) {
+                        return Refuse(SequenceLiveEditOutcome.InvalidItem, $"{wanted.Name} isn't one of the filter wheel's filters.");
+                    }
                 }
             }
             // Only a problem the change brought in refuses it: a camera that is off right now

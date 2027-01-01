@@ -694,6 +694,39 @@ namespace OpenAstroAra.Test {
             Assert.That(changedTo.Select(f => (f.Name, f.Position)), Is.EqualTo(new[] { ("Ha", (short)4) }));
         }
 
+        /// <summary>#2450: an import from the wheel changes the profile's filters under this lock. A read in the middle of it can throw,
+        /// and the plan kept half of the edit.</summary>
+        [Test]
+        public async Task A_filter_change_waits_while_the_filters_of_the_wheel_are_imported() {
+            var profile = new HeadlessProfileService();
+            var filters = profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters;
+            filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("L", 0, 0));
+            filters.Add(new OpenAstroAra.Core.Model.Equipment.FilterInfo("Ha", 0, 4));
+            var id = Guid.NewGuid();
+            var rig = new ExposureRig(profile);
+            var (svc, store) = rig.Service(id, iterations: 1, after: root => {
+                var sw = (OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter)rig.Factory.Items
+                    .OfType<OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter>().First().Clone();
+                sw.Filter = filters[0];
+                root.Add(sw);
+            });
+            await PauseAfterFirstFrameAsync(svc, id, rig);
+            var change = Fields(new SequenceRunFieldChangeDto(Path: [1], Target: "item", Index: null, Key: "Filter",
+                Value: JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["_name"] = "Ha", ["_position"] = 4 })));
+
+            Task<SequenceLiveEditResult> edit;
+            lock (FilterWheelService.ProfileFiltersLock) {
+                edit = Task.Run(() => svc.SetRunFieldsAsync(id, change, null, CancellationToken.None));
+                Assert.That(((IAsyncResult)edit).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(2)), Is.False, "the edit read the list during an import");
+            }
+
+            var result = await edit.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(result.Outcome, Is.EqualTo(SequenceLiveEditOutcome.Applied), result.Reason);
+            Assert.That(store.ReplacedBody!.Value.GetRawText().Replace(" ", "", StringComparison.Ordinal), Does.Contain("\"_name\":\"Ha\""));
+            await svc.StopAsync(id, null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+        }
+
         [Test]
         public async Task Filter_the_wheel_does_not_have_is_refused() {
             var profile = new HeadlessProfileService();

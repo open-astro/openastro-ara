@@ -310,8 +310,8 @@ public static class CalibrationSequenceBuilder {
         };
     }
 
-    /// <summary>The SwitchFilter step, resolving by NAME against the active profile's filter
-    /// list (_position -1 on purpose: only a recorded position >= 0 wins as a slot-index
+    /// <summary>The SwitchFilter step, by NAME: the wheel finds the filter
+    /// (_position -1 on purpose: only a recorded position >= 0 wins as a slot-index
     /// fallback, and a stale index from a re-ordered wheel must not).</summary>
     private static JsonObject SwitchFilterStep(string filterName) => new() {
         ["$type"] = SwitchFilterType,

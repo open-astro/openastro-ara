@@ -284,6 +284,54 @@ namespace OpenAstroAra.Test {
             Assert.That(_moves, Is.Empty);
         }
 
+        /// <summary>#2450 — the wheel turns when the change begins, and then rests on L: that is the filter before. After a loss during a
+        /// change to R (<paramref name="owed"/>) the focuser still stands for L, wherever the wheel rests.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_wheel_that_turns_at_the_start_of_a_change_moves_the_focuser_from_the_filter_that_it_left(bool owed) {
+            short slot = owed ? (short)0 : (short)-1;
+            FakeFilterWheelDevice Plugged() => new() { PositionScript = () => slot, OnSetPosition = p => slot = p, FocusOffsets = [100, 40] };
+            using var first = Plugged();
+            using var second = Plugged();
+            var next = first;
+            using var wheel = new FilterWheelService(focusOffset: Offsets()) { DeviceFactory = _ => next, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            var device = new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false));
+            async Task Connected() {
+                await wheel.ConnectAsync(device, null, CancellationToken.None);
+                await WaitForAsync(() => wheel.GetReading().Connected && wheel.GetAsync(CancellationToken.None).Result?.Slots.Count > 0, "no slots");
+            }
+            await Connected();
+            if (owed) {
+                await WaitForAsync(() => wheel.GetInstalledFilter() == "L", "no filter");
+                first.OnSetPosition = _ => {
+                    (slot, first.Answers, first.ReadFails) = (-1, false, true);
+                    throw new InvalidOperationException("gone");
+                };
+                await Assert.ThatAsync(() => wheel.ChangeFilter(new FilterInfo("R", 0, 1)), Throws.InstanceOf<OpenAstroAra.Core.Model.SequenceEntityFailedException>());
+                next = second;
+                await Connected();
+            }
+
+            var change = wheel.ChangeFilter(new FilterInfo("R", 0, 1));
+            slot = owed ? (short)1 : (short)0;
+            await change.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(_moves, Is.EqualTo(new[] { -60 }));
+            Assert.That(_log.Warnings, Is.Empty);
+        }
+
+        [TestCase(true, 1)]
+        [TestCase(false, 0)]
+        public async Task An_offset_that_is_not_applied_because_the_filter_before_is_not_known_is_a_warning(bool on, int warnings) {
+            if (!on) {
+                OffsetsOff();
+            }
+
+            await Offsets().MoveAsync(null, new FilterInfo("Ha", -20, 2), CancellationToken.None);
+
+            Assert.That(_log.Warnings.Count, Is.EqualTo(warnings));
+        }
+
         [Test]
         public async Task Two_filters_with_the_same_offset_make_no_move() {
             await using var wheel = new Wheel("0", "[100,100,100]", Offsets());

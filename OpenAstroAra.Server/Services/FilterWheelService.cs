@@ -45,7 +45,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private Func<DiscoveredDeviceDto, IFilterWheelDevice> _createDevice = AlpacaFilterWheelDevice.Create;
     // The Sequencer-facing profile (null in REST-only unit tests): the §14e mediator partial imports
     // the connected wheel's slot list into ActiveProfile.FilterWheelSettings.FilterWheelFilters
-    // (NINA's import-on-connect semantics) so SwitchFilter can resolve its filter by name/position.
+    // (NINA's import-on-connect semantics), which keeps each filter's autofocus settings.
     private readonly OpenAstroAra.Profile.Interfaces.IProfileService? _profileService;
     // #1075 — the Ara profile store (null in REST-only unit tests): the first-connect home is a
     // profile policy (FilterWheelPolicyDto.HomeOnFirstConnect) the user can turn off.

@@ -157,8 +157,8 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
             SetStateLocked(EquipmentConnectionState.Connected);
             SignalLocked();
         }
-        // Now that the wheel is connected, sync the NINA filter list straight away: a sequence
-        // loaded right after a boot auto-connect resolves SwitchFilter by name against it.
+        // Now that the wheel is connected, sync the NINA filter list straight away: a live
+        // edit of a SwitchFilter step is checked against it.
         RefreshSlots();
         LogConnected(slots.Count, restored);
         return Task.FromResult(Accepted("filter-wheel.connect", idempotencyKey));
