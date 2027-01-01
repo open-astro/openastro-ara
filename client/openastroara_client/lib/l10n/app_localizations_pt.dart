@@ -11186,6 +11186,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String paResidualDetailAlignRough(String value, String sigma) {
+    return 'Polar Align\'s last figure, $value ± $sigma, is too rough to compare with. Run Polar Align again.';
+  }
+
+  @override
   String paResidualDetailAlignAt(String value, String time) {
     return 'Polar Align\'s figure: $value, from plate solves at $time.';
   }
@@ -26518,6 +26523,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String paResidualDetailAlign(String value) {
     return 'Número do Polar Align: $value, por plate solve na hora da execução.';
+  }
+
+  @override
+  String paResidualDetailAlignRough(String value, String sigma) {
+    return 'O último número do Polar Align, $value ± $sigma, é impreciso demais para comparar. Rode o Polar Align de novo.';
   }
 
   @override

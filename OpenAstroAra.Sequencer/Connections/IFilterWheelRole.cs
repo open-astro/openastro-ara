@@ -23,7 +23,9 @@ namespace OpenAstroAra.Sequencer.Connections;
 /// <summary>What the filter wheel says now. <see cref="Filter"/> is null when the wheel is not connected, when it turns and when
 /// it does not say which filter it is on. While a person is asked to change it by hand it is the filter from before. The default
 /// value is not connected.</summary>
-public readonly record struct FilterWheelReading(bool Connected, FilterInfo? Filter);
+/// <param name="MayComeBack">#2450 — the wheel is not connected, but it is being connected, or it was lost and Ara tries to get it
+/// back. False when nobody connected one, or the person disconnected it.</param>
+public readonly record struct FilterWheelReading(bool Connected, FilterInfo? Filter, bool MayComeBack = false);
 
 /// <summary>
 /// The Sequencer's one view of the rig's filter wheel (#1545, ADR 0023), motorised or changed by hand; the Server's
@@ -34,11 +36,13 @@ public interface IFilterWheelRole {
     /// stops, and then the wheel is not connected.</summary>
     FilterWheelReading GetReading();
 
-    /// <summary>Changes to a filter and returns when it is in place. A wheel changed by hand waits for the person, without a
-    /// time limit.</summary>
+    /// <summary>Changes to the filter that the plan asks for and returns when it is in place. The wheel finds it among its own
+    /// (<see cref="AskedFilter"/>). A wheel changed by hand waits for the person, without a time limit.</summary>
+    /// <returns>Null: it is the filter that was asked for. Else the filter that is in now, with the name that the wheel has for it,
+    /// or an empty one: only its position is the one that was asked for.</returns>
     /// <exception cref="EquipmentRefusedException">The wheel is not connected, has no such filter, or does not say which filters
-    /// it has. Nothing was sent.</exception>
+    /// it has: nothing was sent. Also not connected: the connection that the change went to is over, whether or not there is a new one.</exception>
     /// <exception cref="SequenceEntityFailedException">The wheel failed the change or did not confirm it.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
-    Task ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
+    Task<FilterInfo?> ChangeFilter(FilterInfo filter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default);
 }

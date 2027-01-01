@@ -79,6 +79,13 @@ class PaResidual {
   /// disagreement with Polar Align.
   bool get backlash => decPulsesUnanswered == true;
 
+  /// #2525 the Polar Align result is too rough to compare with: its 1σ is
+  /// above 2′ and above half of it (the daemon's `AlignTooRough`).
+  bool get alignTooRough {
+    final sigma = alignSigmaArcmin;
+    return sigma != null && sigma > math.max(alignDisagreementMarginArcmin, 0.5 * (alignErrorArcmin ?? 0));
+  }
+
   /// #1731 / #2072 — the lower bound sits past the total error Polar Align
   /// measured: the two numbers disagree. The daemon's `above_align` decides;
   /// without it (an older daemon, a row stored before it, #2103) the same rule
@@ -89,6 +96,7 @@ class PaResidual {
     if (backlash) return false; // the daemon sends no verdict: the figure says nothing about the alignment
     final flag = aboveAlignFlag;
     if (flag != null) return flag;
+    if (alignTooRough) return false; // no verdict
     final value = paErrorMinArcmin,
         sigma = uncertaintyArcmin,
         align = alignErrorArcmin,

@@ -21,6 +21,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -53,6 +54,19 @@ namespace OpenAstroAra.Test {
             wheel.Dispose();
 
             Assert.That((wheel.GetReading(), wheel.GetInstalledFilter()), Is.EqualTo((default(FilterWheelReading), (string?)null)));
+        }
+
+        [Test]
+        public async Task A_wheel_may_come_back_when_it_was_lost_but_not_when_the_person_let_it_go() {
+            using var device = new FakeFilterWheelDevice();
+            using var wheel = await ConnectAsync(device);
+            await wheel.DisconnectAsync(null, CancellationToken.None);
+            Assert.That(wheel.GetReading(), Is.EqualTo(default(FilterWheelReading)));
+
+            using var lost = new FilterWheelService { DeviceFactory = _ => throw new InvalidOperationException("not there") };
+            await lost.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => lost.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Error, "the failed connect");
+            Assert.That(lost.GetReading(), Is.EqualTo(new FilterWheelReading(false, null, MayComeBack: true)));
         }
 
         [Test]
@@ -105,11 +119,161 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>A wheel of four slots that goes where it is told; the person's names for them are in the profile.</summary>
+        private static async Task<FilterWheelService> ConnectNamedAsync(FakeFilterWheelDevice device, params string[] labels) {
+            var at = (short)Array.IndexOf(device.Names, "L");
+            device.PositionScript = () => at;
+            device.OnSetPosition = p => at = p;
+            var store = new InMemoryProfileStore();
+            store.PutFilterWheelLabels(new FilterWheelLabelsDto(labels));
+            store.PutFilterWheelPolicy(new FilterWheelPolicyDto(HomeOnFirstConnect: false));
+            var profile = new HeadlessProfileService();
+            profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo("R", 0, 0)); // from another wheel
+            var wheel = new FilterWheelService(profileService: profile, profileStore: store) { DeviceFactory = _ => device, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            await wheel.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => wheel.GetInstalledFilter() == "L", "the wheel's own names");
+            return wheel;
+        }
+
+        /// <summary>#2450 — the wheel says "L", "R ", nothing, "R"; the person named the third slot Ha.</summary>
+        [TestCase("R", (short)-1, 1)]
+        [TestCase("R", (short)0, 1)]
+        [TestCase("R", (short)3, 3)]
+        [TestCase("L", (short)2, 0)]
+        [TestCase("Ha", (short)-1, 2)]
+        [TestCase("Ha ", (short)0, 0)]
+        [TestCase("Ha ", (short)2, 2)]
+        [TestCase("Ha ", (short)9, 2)]
+        [TestCase("OIII", (short)1, 1)]
+        [TestCase("", (short)3, 3)]
+        [TestCase("OIII", (short)-1, null)]
+        [TestCase("OIII", (short)4, null)]
+        public async Task A_wheel_finds_a_filter_by_the_name_of_its_slot_and_else_by_the_position(string name, short position, int? expected) {
+            using var device = new FakeFilterWheelDevice { Names = ["L", "R ", "", "R"], FocusOffsets = [0, 0, 0, 0] };
+            using var wheel = await ConnectNamedAsync(device, "L", "Red", "Ha", "R");
+
+            var change = wheel.ChangeFilter(new FilterInfo(name, 0, position));
+
+            if (expected is null) {
+                Assert.That((await Assert.ThrowsAsync<EquipmentRefusedException>(() => change))!.Cause, Is.EqualTo(EquipmentRefusalCause.NotSupported));
+            } else {
+                await change;
+                Assert.That(device.Position, Is.EqualTo(expected));
+                Assert.That(wheel.GetInstalledFilter(), Is.EqualTo(device.Names[expected.Value]));
+            }
+        }
+
+        /// <summary>#2450 — each name that a slot can have from the wheel and from the person, for a plan that asks for Ha by name and
+        /// position, by name, by position, and by neither. "asked": the slot is the filter asked for. "none": refused. Else the
+        /// wheel uses the slot and says that it is another one.</summary>
+        [TestCase("Ha", "Ha", "asked", "asked", "asked", "none")]
+        [TestCase("Ha", "Red", "asked", "asked", "asked", "none")]
+        [TestCase("Ha", "", "asked", "asked", "asked", "none")]
+        [TestCase("", "Ha", "asked", "asked", "asked", "none")]
+        [TestCase("Red", "Red", "other: Red", "none", "asked", "none")]
+        [TestCase("Red", "Ha", "other: Red", "none", "asked", "none")]
+        [TestCase("Red", "", "other: Red", "none", "asked", "none")]
+        [TestCase("", "Red", "other: Red", "none", "asked", "none")]
+        [TestCase("", "", "other: ", "none", "asked", "none")]
+        public async Task A_wheel_says_when_the_filter_that_it_uses_is_another_one(string own, string label, string both, string byName, string byPosition, string neither) {
+            using var device = new FakeFilterWheelDevice { Names = ["L", own] };
+            using var wheel = await ConnectNamedAsync(device, "L", label);
+
+            async Task<string> Ask(string name, short position) {
+                await wheel.ChangeFilter(new FilterInfo("L", 0, 0));
+                try {
+                    var other = await wheel.ChangeFilter(new FilterInfo(name, 0, position));
+                    Assert.That((device.Position, wheel.GetInstalledFilter()), Is.EqualTo(((short)1, own)));
+                    return other is null ? "asked" : $"other: {other.Name}";
+                } catch (EquipmentRefusedException ex) when (ex.Cause == EquipmentRefusalCause.NotSupported) {
+                    return "none";
+                }
+            }
+
+            Assert.That((await Ask("Ha", 1), await Ask("Ha", -1), await Ask("", 1), await Ask("", -1)), Is.EqualTo((both, byName, byPosition, neither)));
+        }
+
+        /// <summary>#2450 — the labels that a new profile has, and nobody typed: L is slot 0 there, and slot 1 of this wheel.</summary>
+        [TestCase("L", 1)]
+        [TestCase("R", 2)]
+        [TestCase("B", 4)]
+        public async Task A_name_from_Settings_never_takes_the_place_of_a_name_that_the_wheel_gives(string name, int expected) {
+            using var device = new FakeFilterWheelDevice { Names = ["", "L", "R", "", "B"], FocusOffsets = [0, 0, 0, 0, 0] };
+            using var wheel = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
+
+            Assert.That(await wheel.ChangeFilter(new FilterInfo(name, 0, -1)), Is.Null);
+
+            Assert.That(((int)device.Position, wheel.GetInstalledFilter()), Is.EqualTo((expected, name)));
+        }
+
+        /// <summary>#2450 — a wheel that names only L, with the names that a new profile has. Only a plan with no position gets the slot
+        /// by such a name: with a position it is the slot from before, and the person hears of the other name.</summary>
+        [TestCase("OIII", (short)4, 4, "Hα")]
+        [TestCase("SII", (short)5, 5, "OIII")]
+        [TestCase("R", (short)3, 3, "B")]
+        [TestCase("SII", (short)7, 7, "")]
+        [TestCase("R", (short)1, 1, null)]
+        [TestCase("OIII", (short)-1, 5, null)]
+        [TestCase("OIII", (short)8, 5, null)]
+        public async Task A_name_from_Settings_does_not_overrule_the_position_that_the_plan_gives(string name, short position, int expected, string? other) {
+            using var device = new FakeFilterWheelDevice { Names = ["L", "", "", "", "", "", "", ""], FocusOffsets = new int[8] };
+            using var wheel = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
+
+            var told = await wheel.ChangeFilter(new FilterInfo(name, 0, position));
+
+            Assert.That(((int)device.Position, told?.Name), Is.EqualTo((expected, other)));
+        }
+
+        /// <summary>#2450 — each wheel of three slots, with each set of names from Settings, for each plan. A plan gets the slot that it
+        /// got before there were names from Settings, and those only help a plan that had none. Two differences: of two slots that
+        /// the wheel names alike, the plan's position wins, and a plan that gives no name means its position, not the first slot
+        /// with no name. The wheel says so when it goes by the position to a filter with another name, or with none.</summary>
+        [Test]
+        public void Each_plan_gets_the_slot_that_it_got_before_and_names_from_Settings_only_help_the_others() {
+            string[] names = ["", "L", "R"];
+            var threes = (from a in names from b in names from c in names select new[] { a, b, c }).ToList();
+            var plans = (from name in names from position in Enumerable.Range(-1, 5) select new FilterInfo(name, 0, (short)position)).ToList();
+            Assert.Multiple(() => {
+                foreach (var own in threes) {
+                    foreach (var labels in threes) {
+                        string[] shown = [.. own.Select((n, i) => n.Length > 0 ? n : own.Contains(labels[i]) ? "" : labels[i])];
+                        foreach (var plan in plans) {
+                            var at = plan.Position is >= 0 and < 3 ? plan.Position : -1;
+                            var before = Array.IndexOf(own, plan.Name) is >= 0 and var named ? named : at;
+                            var expected = plan.Name.Length == 0 || (at >= 0 && own[at] == plan.Name) ? at
+                                : before >= 0 ? before : Array.IndexOf(shown, plan.Name);
+                            var told = expected >= 0 && plan.Name.Length > 0 && shown[expected] != plan.Name ? shown[expected] : null;
+
+                            var found = FilterWheelService.FindSlot([.. own.Select((n, i) => new FilterSlotDto(i, n, 0))], labels, plan);
+
+                            Assert.That((found?.Position ?? -1, found is null ? null : AskedFilter.Other(found, plan)?.Name), Is.EqualTo((expected, told)),
+                                $"wheel {string.Join("|", own)}, Settings {string.Join("|", labels)}, plan {plan.Name} at {plan.Position}");
+                        }
+                    }
+                }
+            });
+        }
+
+        /// <summary>#2450 — a name from Settings helps a plan find its slot, and goes no further: the FITS header and the app do not
+        /// get a name that nobody need have typed.</summary>
+        [Test]
+        public async Task A_slot_with_no_name_has_none_in_the_frames_nor_in_the_app() {
+            using var device = new FakeFilterWheelDevice { Names = ["L", ""] };
+            using var wheel = await ConnectNamedAsync(device, [.. FilterWheelLabelsDto.Default.Labels]);
+
+            await wheel.ChangeFilter(new FilterInfo("R", 0, -1));
+
+            Assert.That((device.Position, wheel.GetInstalledFilter()), Is.EqualTo(((short)1, "")));
+            Assert.That(string.Join("|", (await wheel.GetAsync(CancellationToken.None))!.Slots.Select(s => s.Name)), Is.EqualTo("L|"));
+        }
+
         // The stand-in from before said that the filter was in place.
         [Test]
         public async Task A_sequencer_built_without_a_filter_wheel_refuses_its_step() {
-            var step = HeadlessSequencerFactory.WithDefaults().GetItem<SwitchFilter>()!;
+            var profile = new HeadlessProfileService();
+            var step = HeadlessSequencerFactory.WithDefaults(profileService: profile).GetItem<SwitchFilter>()!;
             step.Filter = new FilterInfo("R", 0, 1);
+            profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(step.Filter);
 
             Assert.That(step.Validate(), Is.False);
             var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => step.Execute(new Progress<ApplicationStatus>(), CancellationToken.None));

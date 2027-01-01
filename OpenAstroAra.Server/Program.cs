@@ -466,8 +466,8 @@ public partial class Program {
         builder.Services.AddSingleton<IFocuserService>(sp => sp.GetRequiredService<FocuserService>());
         // §14e — sixth real device service: live filter wheel (slots + current position) + change
         // slot. One singleton backs the REST IFilterWheelService, the Sequencer's IFilterWheelRole and
-        // the daemon's IFilterWheelPort (wired below), so SwitchFilter drives the live device. On connect the wheel's filter
-        // list imports into the active profile so SwitchFilter resolves filters by name/position.
+        // the daemon's IFilterWheelPort (wired below), so SwitchFilter drives the live device, which
+        // finds the filter. On connect the wheel's filter list imports into the active profile, for each filter's autofocus settings.
         builder.Services.AddSingleton(sp => new FilterFocusOffset(
             () => sp.GetService<OpenAstroAra.Sequencer.Connections.IFocuserRole>(),
             sp.GetRequiredService<IProfileStore>(),
@@ -1401,7 +1401,7 @@ public partial class Program {
             sp => sp.GetRequiredService<CameraService>());
         // #1545 / ADR 0023 — the router serves the Sequencer's role and the daemon's own port, so SwitchFilter
         // drives the live wheel. An Alpaca wheel's filters import into IProfileService.ActiveProfile on connect
-        // (SwitchFilter resolves by name/position against that list).
+        // (the wheel, not that list, decides where a SwitchFilter goes).
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.IFilterWheelRole>(
             sp => sp.GetRequiredService<FilterWheelRouter>());
         builder.Services.AddSingleton<IFilterWheelPort>(sp => sp.GetRequiredService<FilterWheelRouter>());

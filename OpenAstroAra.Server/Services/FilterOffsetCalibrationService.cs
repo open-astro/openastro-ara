@@ -338,7 +338,8 @@ public sealed class FilterOffsetCalibrationService {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "One filter's autofocus may throw any device or math exception; it fails that filter, not the run. Cancellation still propagates.")]
     private async Task<(int? Best, double? RSquared, string? Failure)> MeasureAsync(Row row, CancellationToken ct) {
-        await _wheelRole.ChangeFilter(new FilterInfo(row.Name, row.PreviousOffset, (short)row.Position), null, ct).ConfigureAwait(false);
+        // #2450 — without the name: the calibration means the slot, and another slot can have the name by now.
+        await _wheelRole.ChangeFilter(new FilterInfo(string.Empty, row.PreviousOffset, (short)row.Position), null, ct).ConfigureAwait(false);
         _tracker.StampNextTrigger(Trigger);
         bool ok;
         try {
@@ -379,7 +380,7 @@ public sealed class FilterOffsetCalibrationService {
             if (await _wheel.GetAsync(CancellationToken.None).ConfigureAwait(false) is { Manual: true }) {
                 throw new InvalidOperationException("the manual filter wheel can't change filters by itself");
             }
-            await _wheelRole.ChangeFilter(new FilterInfo(reference.Name, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
+            await _wheelRole.ChangeFilter(new FilterInfo(string.Empty, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
             await _focuserPort.MoveToAsync(position, CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
             lock (_gate) {

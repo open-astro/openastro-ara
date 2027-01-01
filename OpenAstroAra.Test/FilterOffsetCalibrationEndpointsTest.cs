@@ -123,7 +123,8 @@ namespace OpenAstroAra.Test {
                         if (BreakReturn && !ct.CanBeCanceled) {
                             throw new InvalidOperationException("the wheel jammed");
                         }
-                        CurrentSlot = f.Position;
+                        CurrentSlot = AskedFilter.Find([.. Names.Select((n, i) => new FilterInfo(n, 0, (short)i))], f)!.Position; // as the wheels do
+                        return null;
                     });
                 var focuser = new Mock<IFocuserService>();
                 focuser.Setup(f => f.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
@@ -293,6 +294,21 @@ namespace OpenAstroAra.Test {
             Assert.That(Row(result, 1).GetProperty("r_squared").GetDouble(), Is.EqualTo(0.97));
             Assert.That(rig.CurrentSlot, Is.EqualTo(0), "the reference filter is back in place");
             Assert.That(rig.FocuserPosition, Is.EqualTo(1010), "the focuser sits at the reference's latest best");
+        }
+
+        /// <summary>#2450 — the calibration means the slots that it started with, by their position.</summary>
+        [Test]
+        public async Task A_calibration_measures_its_slots_also_when_a_wheel_with_other_names_is_connected_meanwhile() {
+            await using var rig = new Rig();
+            rig.Seed([1000, 1010], [1050], [990]);
+            await rig.StartAsync();
+            rig.Names = ["R", "G", "L", "B"]; // the calibration still reads L, R, G, B
+
+            using var started = await rig.CalibrateAsync(0, 1, 2);
+            await rig.WaitForEndAsync();
+
+            Assert.That(string.Join(" ", rig.AutofocusRuns.Select(r => r.Slot)), Is.EqualTo("0 1 2 0"));
+            Assert.That(rig.CurrentSlot, Is.EqualTo(0), "the reference filter goes back to its slot");
         }
 
         [Test]

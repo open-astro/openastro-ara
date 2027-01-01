@@ -127,7 +127,7 @@ namespace OpenAstroAra.Test {
             Assert.That(change.IsCompleted, Is.False, "the wait is still confirming against the never-landing wheel");
             await svc.DisconnectAsync(null, CancellationToken.None);
 
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => change,
+            await Assert.ThrowsAsync<OpenAstroAra.Sequencer.Connections.EquipmentRefusedException>(() => change,
                 "a wheel that never confirmed its slot must not hand back the requested filter");
         }
 

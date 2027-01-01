@@ -13128,6 +13128,14 @@
       "value": {"type": "String"}
     }
   },
+  "paResidualDetailAlignRough": "Polar Align's last figure, {value} ± {sigma}, is too rough to compare with. Run Polar Align again.",
+  "@paResidualDetailAlignRough": {
+    "description": "Guiding residual tooltip: tonight's last Polar Align result has an uncertainty above half of itself (#2525)",
+    "placeholders": {
+      "value": {"type": "String"},
+      "sigma": {"type": "String"}
+    }
+  },
   "paResidualDetailAlignAt": "Polar Align's figure: {value}, from plate solves at {time}.",
   "@paResidualDetailAlignAt": {
     "description": "Guiding residual tooltip: tonight's last Polar Align result and when it was measured",

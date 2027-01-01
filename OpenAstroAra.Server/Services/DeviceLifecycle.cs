@@ -204,6 +204,10 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     /// to its end: an app that does not know the wait would show its "did not connect" again at every try.</summary>
     public EquipmentConnectionState State { get { lock (Gate) { return IsWaitingForDevice ? EquipmentConnectionState.Error : _state; } } }
 
+    /// <summary>A plan can wait for the device: it is connected, being connected or was lost. False when nobody connected it, when
+    /// the person disconnected it, and once disposed.</summary>
+    public bool MayComeBack { get { lock (Gate) { return !_disposed && State != EquipmentConnectionState.Disconnected; } } }
+
     /// <summary>#1901 — the device did not answer the connect on boot and Ara keeps trying.</summary>
     public bool IsWaitingForDevice { get { lock (Gate) { return _bootWait && _bootTryFailed; } } }
 
@@ -606,6 +610,20 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
         Justification = "The probe's whole job is turning any transport/driver exception into a failed-probe observation. CA1031's log-and-recover boundary applies.")]
     private static bool ProbeConnected(TDevice c) {
         try { return c.Connected; } catch (Exception) { return false; }
+    }
+
+    /// <summary>After a command of <paramref name="device"/> failed: one question whether it is still there, off the caller's
+    /// thread. No answer within <paramref name="limit"/> is a lost connection now, not after the streak of the next ticks.</summary>
+    public async Task TripIfSilentAsync(TDevice device, string reason, TimeSpan limit, CancellationToken ct) {
+        bool answers;
+        try {
+            answers = await Task.Run(() => ProbeConnected(device), CancellationToken.None).WaitAsync(limit, ct).ConfigureAwait(false);
+        } catch (TimeoutException) {
+            answers = false;
+        }
+        if (!answers) {
+            TripConnectionLost(device, reason);
+        }
     }
 
     // Only a probe of the LIVE client may feed the streak: the blocking probe runs outside the gate,

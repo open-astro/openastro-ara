@@ -228,8 +228,14 @@ public sealed partial class SequencerService {
                 }
                 undo.Add((target!, prop, prop.GetValue(target)));
                 prop.SetValue(target, value);
-                if (value is OpenAstroAra.Core.Model.Equipment.FilterInfo wanted && MatchToWheel(target!, prop) is null) {
-                    return Refuse(SequenceLiveEditOutcome.InvalidItem, $"{wanted.Name} isn't one of the filter wheel's filters.");
+                if (value is OpenAstroAra.Core.Model.Equipment.FilterInfo wanted && target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter step) {
+                    bool known;
+                    lock (FilterWheelService.ProfileFiltersLock) { // an import from the wheel can change the list meanwhile
+                        known = step.IsInProfile;
+                    }
+                    if (!known) {
+                        return Refuse(SequenceLiveEditOutcome.InvalidItem, $"{wanted.Name} isn't one of the filter wheel's filters.");
+                    }
                 }
             }
             // Only a problem the change brought in refuses it: a camera that is off right now
@@ -299,17 +305,6 @@ public sealed partial class SequencerService {
             || t == typeof(DateTime) || t == typeof(DateTimeOffset) || t == typeof(TimeSpan)
             || t == typeof(OpenAstroAra.Core.Model.Equipment.BinningMode)
             || t == typeof(OpenAstroAra.Core.Model.Equipment.FilterInfo);
-    }
-
-    /// <summary>A filter sent by the client is a copy; the item must hold the profile's own filter
-    /// (offsets, autofocus settings, wheel position). Run Switch Filter's load-time match (by
-    /// name, then by position), the same thing that happens when a plan is opened. Null when
-    /// the wheel has no such filter.</summary>
-    private static object? MatchToWheel(object target, PropertyInfo prop) {
-        if (target is OpenAstroAra.Sequencer.SequenceItem.FilterWheel.SwitchFilter switchFilter) {
-            switchFilter.OnDeserialized(default);
-        }
-        return prop.GetValue(target);
     }
 
     private static bool TryReadFieldValue(JsonElement raw, Type type, out object? value) {

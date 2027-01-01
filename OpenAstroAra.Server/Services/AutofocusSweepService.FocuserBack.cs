@@ -14,8 +14,8 @@
 
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Sequencer.Connections;
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -28,12 +28,9 @@ namespace OpenAstroAra.Server.Services;
 /// </summary>
 public sealed partial class AutofocusSweepService {
 
-    /// <summary>How long a plan waits for a lost focuser: the first four reconnects of
-    /// <see cref="FaultPolicyMatrix.HotReconnectLadder"/> are over by then, also when each takes its time.</summary>
-    internal TimeSpan FocuserBackTimeout { get; set; } = TimeSpan.FromMinutes(2);
-
-    /// <summary>The time between two looks at the focuser: as often as its position is read.</summary>
-    internal TimeSpan FocuserBackPoll { get; set; } = TimeSpan.FromSeconds(2);
+    // Test seams: a test waits for milliseconds.
+    internal TimeSpan FocuserBackTimeout { get; set; } = LostDeviceWait.DefaultTimeout;
+    internal TimeSpan FocuserBackPoll { get; set; } = LostDeviceWait.DefaultPoll;
 
     // A focuser that answers and still does not go back this many times is not away: the next run says what is wrong with it.
     private const int MaxRestoreMoves = 3;
@@ -50,8 +47,7 @@ public sealed partial class AutofocusSweepService {
         await _sweepGate.WaitAsync(token).ConfigureAwait(false);
         try {
             NoteEmergencyStops();
-            var waited = Stopwatch.StartNew();
-            var said = false;
+            var wait = new LostDeviceWait(FocuserBackTimeout, FocuserBackPoll);
             for (var moves = 0; ;) {
                 if (_focuser.GetPosition() is int at) {
                     if (_owedRestore is not { } owed) {
@@ -73,16 +69,13 @@ public sealed partial class AutofocusSweepService {
                 } else if (!_focuser.MayComeBack) {
                     return null; // nobody connected one, or the person let it go: the run says so at once
                 }
-                if (waited.Elapsed >= FocuserBackTimeout) {
+                if (!await wait.LookAgainAsync(() => {
+                    LogWaitForFocuser(FocuserBackTimeout.TotalSeconds);
+                    Report(progress, "Autofocus: waiting for the focuser to come back");
+                }, token).ConfigureAwait(false)) {
                     return (_focuser.GetReading().Connected ? "the focuser does not say where it is" : "the focuser was lost and did not come back")
                         + " — check its cable and its power";
                 }
-                if (!said) {
-                    said = true;
-                    LogWaitForFocuser(FocuserBackTimeout.TotalSeconds);
-                    Report(progress, "Autofocus: waiting for the focuser to come back");
-                }
-                await Task.Delay(FocuserBackPoll, token).ConfigureAwait(false);
             }
         } finally {
             _sweepGate.Release();

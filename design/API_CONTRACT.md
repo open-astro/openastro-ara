@@ -1012,6 +1012,8 @@ The card now keeps a known device's card while it is not live: name, state chip,
 
 ### 2026-10-08 — #1311 polar alignment residual from guiding
 
+> Superseded in part by the 2026-12-31 entry for #2524: the Dec pulses and the calibration rate are no longer part of the figure.
+
 **Endpoint(s) or area:** new WS event `guider.pa_residual`; `GET /api/v1/equipment/guider` (`runtime.pa_residual`, nullable); new `GET /api/v1/equipment/guider/pa-residuals?sessionId=&limit=`.
 
 **Decision:** each guided run (guiding started → stopped) is measured once, over its first 300 s of clean guiding (frames inside a dither settle or a guider pause are left out; a dither, settle, pause or lost star closes a segment and each segment gets its own intercept). The daemon rebuilds the uncorrected Dec motion as the Dec offset minus every Dec pulse already applied × the calibration's Dec rate (`get_calibration_data` yRate, read once per run), fits its slope, and reports `pa_error_min_arcmin = |drift ″/min| / (3600 ω)` ≈ 3.809 × drift. Payload (`PaResidualDto`): `{ id, status: measuring|done|unavailable, started_utc, completed_utc?, sample_seconds, target_seconds, frames, drift_arcsec_per_min?, pa_error_min_arcmin?, uncertainty_arcmin?, reliable?, hour_angle_hours?, dec_deg?, align_error_arcmin?, align_ended_utc?, session_id?, reason? }`. `measuring` is published at the start and every 30 s of sample; `done` once. `reason` on `unavailable`: `lock_shift` (comet tracking moves the star in Dec on purpose), `ao` (an adaptive-optics unit is connected, so the Dec corrections are AO steps, not mount pulses; checked with `get_current_equipment` at the run's start), `no_calibration`, `no_pixel_scale`, `no_fit`, `guiding_not_holding` (an axis ran away: 10 consecutive steps with the pulse pinned at its maximum and the distance growing), `settle_failed` (a settle ended in an error other than "Stopped capturing"), `mount_not_tracking` (the mount was not tracking when the run started); the first reason set is kept. `reliable` is false when the 1σ uncertainty (least squares, widened by the residuals' lag-1 autocorrelation) exceeds max(1′, half the value), or when the value less 2σ is more than 2′ above `align_error_arcmin` (#1731: a lower bound cannot exceed the total error Polar Align measured; Dec pulses eaten by lost motion read as drift, and under closed-loop guiding the share that reached the star cannot be fitted). Guiding that stops after 120 s of sample still reports; earlier, the measurement is dropped and the previous result is re-published (`{ status: "idle" }` when there is none); a run already reported `unavailable` stays so whenever guiding stops. `align_error_arcmin` is the newest Polar Align result with a measured error (complete, or stopped while adjusting) in the 12 h before. Hour angle and Dec are the mount's at the end. A `done` result is logged to the `pa_residuals` table with the running imaging session (`ActiveRunSessionRegistry.Current`); the list route returns rows newest first, `?sessionId=` narrows to one session, `limit` defaults to 20 (1–500).
@@ -1775,8 +1777,11 @@ is connected, straight from its GuideStep events):
       30 s of sample) → done | unavailable (reason). pa_error_min_arcmin is a
       lower bound. #2524: it is the star's drift in the stretches without a
       Dec pulse (30 s or more each, 120 s or more in all); sample_seconds and
-      frames of a done run count those. Too few of them, with Dec pulses in
-      the run: unavailable, reason dec_pulses. dec_pulses_unanswered is always
+      frames of a done run count those. Too few of them: unavailable, reason
+      dec_pulses when there were Dec pulses and the quiet time is less than
+      half of the clean guiding, else no_fit. #2525: above_align is absent
+      when align_sigma_arcmin is above 2′ and above half of
+      align_error_arcmin. dec_pulses_unanswered is always
       sent, and true only on a listed row from before #2524, whose figure
       counted the pulses: reliable is then false and above_align absent.
       #2103: a listed row (GET …/guider/pa-residuals) keeps the above_align
@@ -4138,7 +4143,7 @@ What the daemon cannot see: another program that disconnects the mount in the br
 
 **Decision:**
 - The figure is the drift of the guide star in the stretches of a run without a Dec pulse. A stretch lasts 30 s or more, and a figure needs 120 s in all. The frame that set off a pulse and the frame after it are left out. Each stretch has its own intercept.
-- A run with less, and with Dec pulses in it, ends as `unavailable` with the new reason `dec_pulses`. It has no figure, no `reliable`, no `above_align` and no row.
+- A run with less ends as `unavailable`. The reason is the new `dec_pulses` when the quiet time is less than half of the clean guiding, else `no_fit`. It has no figure, no `reliable`, no `above_align` and no row.
 - In a `done` run `sample_seconds` and `frames` count those stretches. While `measuring`, `sample_seconds` still counts all clean guiding up to `target_seconds`.
 - The calibration's Dec rate is no longer read, so the reason `no_calibration` is not sent any more.
 - `pa_residuals` gains the column `without_dec_pulses`. A row from before it is listed with `reliable` false, no `above_align` and `dec_pulses_unanswered` true. Its figure stays as it was stored.
@@ -4175,3 +4180,19 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Contracts/ProfileDtos.cs` (`SettingSetBy`), `Services/OneWayDecMode.cs`, `Services/GuiderService.ProfilePush.cs` (`SendTuningChangedWhileConnectingAsync`), `Services/GuidingTuneService.cs` (`ApplyAssistantResultsAsync`), `Services/MeridianFlipExecutor.cs` (`LookAtOneWayDecMode`), `Services/EquipmentIdentityReconciler.cs` (`ResetDecGuiding`), `Services/FileProfileRepository.cs` (`CloneOfLive`).
 
 **Related:** #2518, #1448, #1362, #1589; tests `GuidingTuneServiceTest`, `MeridianFlipExecutorTest`, `MeridianFlipGuiderEndToEndTest`, `EquipmentIdentityReconcilerTest`, `FileProfileRepositoryTest`, `DaemonProfileWriteEventTest`, `GuiderLiveFakeIntegrationTest`.
+
+---
+
+## 2026-12-31 — A rough Polar Align result gives no `above_align` (#2525)
+
+**Endpoint(s) or area:** `PaResidualDto.above_align` (`guider.pa_residual`, `runtime.pa_residual`, `GET /api/v1/equipment/guider/pa-residuals`).
+
+**Decision:** `above_align` is absent when `align_sigma_arcmin` is above 2′ and above half of `align_error_arcmin`. `reliable` then depends on the figure's own uncertainty only. `align_error_arcmin` and `align_sigma_arcmin` are still sent.
+
+**Reasoning:** the limit is twice the combined 1σ. With a result of 19.43′ ± 13.04′ it passed every figure up to 45′, so `above_align: false` said nothing.
+
+**Compatibility:** the field could be absent before. An older app applies the same limit itself, and shows no disagreement in most of these cases.
+
+**Spec ref:** `Services/GuiderService.PaResidual.cs` (`AlignTooRough`); client `lib/models/pa_residual.dart` (`alignTooRough`).
+
+**Related:** #2525, #2524, #2072; tests `GuiderFakeIntegrationTest`, `PolarAlignServiceTest`, `pa_residual_test`.
