@@ -651,7 +651,7 @@ void main() {
       // The plan that is about to start misses a device: that is what matters now.
       final soon = await _rig(
           guiderStatus: waiting,
-          plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: _plan.targets, startAt: notice.now.add(const Duration(hours: 1))));
+          plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: _plan.targets, start: SimpleStartHour(onRig: notice.now.add(const Duration(hours: 1)))));
       expect(soon.read().verdict.kind, MonitorVerdictKind.waitingForDevice);
     });
 
@@ -803,7 +803,7 @@ void main() {
     test('a plan stopped before its start time waits for nothing any more', () async {
       final r = await _rig(
           plan: SimpleRun(
-              sequenceId: 'seq-1', started: true, targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))),
+              sequenceId: 'seq-1', started: true, targets: const [_m42], start: SimpleStartHour(onRig: _t0.add(const Duration(hours: 1)))),
           run: const SequenceRunStateInfo(sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.stopped));
       expect(r.read().verdict.kind, MonitorVerdictKind.noPlan);
       expect(r.read().now.word, MonitorNowWord.idle);
@@ -820,13 +820,13 @@ void main() {
       expect((paused.read().verdict.kind, paused.read().verdict.status), (MonitorVerdictKind.paused, MonitorStatus.changing));
       // The run state does not say who paused it, and a person's own pause never resumes on its own.
       expect(monitorVerdictText(lookupAppLocalizations(const Locale('en')), paused.read(), _t0), ('Paused', null));
-      final dusk = await _rig(plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))));
+      final dusk = await _rig(plan: SimpleRun(sequenceId: 'seq-1', started: true, targets: const [_m42], start: SimpleStartHour(onRig: _t0.add(const Duration(hours: 1)))));
       expect(dusk.read().verdict.kind, MonitorVerdictKind.waitingForDark);
       expect(dusk.read().now.countdownTo, _t0.add(const Duration(hours: 1)));
     });
 
     test('a list with a start time that nobody started is not waiting for the dark', () async {
-      final ready = await _rig(plan: SimpleRun(sequenceId: 'seq-1', targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))));
+      final ready = await _rig(plan: SimpleRun(sequenceId: 'seq-1', targets: const [_m42], start: SimpleStartHour(onRig: _t0.add(const Duration(hours: 1)))));
       expect(ready.read().verdict.kind, MonitorVerdictKind.noPlan);
       expect(ready.read().now.word, MonitorNowWord.idle);
       expect(ready.read().now.countdownTo, isNull);

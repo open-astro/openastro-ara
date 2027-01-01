@@ -72,7 +72,7 @@ class _Plan extends SimpleRunNotifier {
   void queued() => state = const SimpleRun(sequenceId: 'seq-1');
   void started() => state = const SimpleRun(sequenceId: 'seq-1', started: true);
   @override
-  Future<bool> startQueue({DateTime? startAt}) async {
+  Future<bool> startQueue() async {
     started();
     return true;
   }

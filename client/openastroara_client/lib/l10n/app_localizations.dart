@@ -3876,6 +3876,18 @@ abstract class AppLocalizations {
   /// **'Tap the shutter to start the plan'**
   String get planTapShutter;
 
+  /// planTapShutter when the plan has a start hour that is still ahead (HH:MM): the tap starts it on the rig, which waits
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter. The plan waits until {time}, then starts'**
+  String planTapShutterAt(String time);
+
+  /// The plan would start at dark, but the rig has not given its site. In the middle of the screen in place of planTapShutter, on the Plan sheet in place of planStartsNow, on the shutter for a screen reader, and as the error of a start. Now is planStartNowShort
+  ///
+  /// In en, this message translates to:
+  /// **'Not known yet when it gets dark. Pick Now or a time in Plan.'**
+  String get planDarkNotKnown;
+
   /// Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself
   ///
   /// In en, this message translates to:
@@ -4602,6 +4614,24 @@ abstract class AppLocalizations {
   /// **'Parks'**
   String get planSquareParks;
 
+  /// A start hour of the next day, after this night. It takes the place of {time} in planStartsAt, planStartAt and planTapShutterAt: 'Starts at 20:00 tomorrow'
+  ///
+  /// In en, this message translates to:
+  /// **'{time} tomorrow'**
+  String planTimeTomorrow(String time);
+
+  /// Plan my night, above its suggestion: the person pressed Add on a suggestion whose first slot was over, so Ara made a new one and added nothing
+  ///
+  /// In en, this message translates to:
+  /// **'The time of that suggestion has passed. This is a new one. Nothing was added yet.'**
+  String get nightPlanRenewed;
+
+  /// Plan my night, above its suggestion: the hours From and To are over for tonight, so the plan is for the next day
+  ///
+  /// In en, this message translates to:
+  /// **'This window is tomorrow.'**
+  String get nightPlanTomorrow;
+
   /// Plan sheet: the run starts at a picked time (HH:MM)
   ///
   /// In en, this message translates to:
@@ -4667,6 +4697,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start now'**
   String get planStartNow;
+
+  /// Plan sheet start button when a queue exists and the hour of dark is not known yet
+  ///
+  /// In en, this message translates to:
+  /// **'Start at dark'**
+  String get planStartAtDark;
+
+  /// Simple Mode: Emergency Stop was pressed on this device while the plan was being started
+  ///
+  /// In en, this message translates to:
+  /// **'Not started: Emergency Stop was pressed. Check the mount, then start again.'**
+  String get planStoppedMeanwhile;
 
   /// Plan sheet start button: create the plan and start it
   ///

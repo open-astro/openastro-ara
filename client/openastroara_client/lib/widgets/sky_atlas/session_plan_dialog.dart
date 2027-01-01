@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../services/tonight_sky_api.dart';
 import '../../state/sequencer/create_imaging_run.dart';
 import '../../state/settings/optics_settings_state.dart';
+import '../../state/settings/site_settings_state.dart';
 import '../../state/sky_atlas/session_plan_maker.dart';
 import '../../state/sky_atlas/session_plan_state.dart';
 import '../../state/sky_atlas/sky_atlas_state.dart';
@@ -11,6 +13,7 @@ import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/imaging_regions.dart' show regionAwareName;
 import '../../util/mosaic_geometry.dart';
+import '../../util/planned_start.dart' show isTomorrow;
 import '../../util/session_planner.dart';
 import '../../util/tonight_sky_local.dart' show opticsFovArcmin;
 import 'target_preview.dart';
@@ -193,6 +196,7 @@ class _SessionPlanDialogState extends ConsumerState<SessionPlanDialog> {
     final theme = Theme.of(context);
     final s = ref.watch(sessionPlanProvider);
     final plan = s.plan;
+    ref.watch(skyClockProvider); // midnight ends "tomorrow"
     final frameFov = opticsFovArcmin(ref.watch(opticsSettingsProvider).value);
 
     return AlertDialog(
@@ -283,6 +287,15 @@ class _SessionPlanDialogState extends ConsumerState<SessionPlanDialog> {
                             color: AraColors.textSecondary),
                       )
                     else ...[
+                      if (isTomorrow(
+                        ref.watch(siteSettingsProvider).value,
+                        plan.targets.first.startUtc.toLocal(),
+                        ref.read(clockProvider)(),
+                      ))
+                        Text(
+                          context.l10n.nightPlanTomorrow,
+                          style: theme.textTheme.bodySmall,
+                        ),
                       for (var i = 0; i < plan.targets.length; i++)
                         _PlanTargetCard(
                           target: plan.targets[i],

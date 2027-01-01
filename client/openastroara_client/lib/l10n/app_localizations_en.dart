@@ -2223,6 +2223,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planTapShutterAt(String time) {
+    return 'Tap the shutter. The plan waits until $time, then starts';
+  }
+
+  @override
+  String get planDarkNotKnown =>
+      'Not known yet when it gets dark. Pick Now or a time in Plan.';
+
+  @override
   String planWaitsForRise(String time) {
     return 'The target rises at $time. You can start the plan then.';
   }
@@ -2677,6 +2686,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planSquareParks => 'Parks';
 
   @override
+  String planTimeTomorrow(String time) {
+    return '$time tomorrow';
+  }
+
+  @override
+  String get nightPlanRenewed =>
+      'The time of that suggestion has passed. This is a new one. Nothing was added yet.';
+
+  @override
+  String get nightPlanTomorrow => 'This window is tomorrow.';
+
+  @override
   String planStartsAt(String time) {
     return 'Starts at $time';
   }
@@ -2716,6 +2737,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planStartNow => 'Start now';
+
+  @override
+  String get planStartAtDark => 'Start at dark';
+
+  @override
+  String get planStoppedMeanwhile =>
+      'Not started: Emergency Stop was pressed. Check the mount, then start again.';
 
   @override
   String get planCreateAndStart => 'Create and start';

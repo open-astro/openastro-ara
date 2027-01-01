@@ -57,14 +57,14 @@ class _Prefs extends SimpleModePrefsService {
 }
 
 class _Plan extends SimpleRunNotifier {
-  final starts = <DateTime?>[];
+  final starts = <String?>[];
   @override
   SimpleRun build() => const SimpleRun();
   void queued() => state = const SimpleRun(sequenceId: 'seq-1');
   void started() => state = const SimpleRun(sequenceId: 'seq-1', started: true);
   @override
-  Future<bool> startQueue({DateTime? startAt}) async {
-    starts.add(startAt);
+  Future<bool> startQueue() async {
+    starts.add(state.sequenceId);
     started();
     return true;
   }

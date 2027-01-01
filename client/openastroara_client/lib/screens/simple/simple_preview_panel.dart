@@ -2063,7 +2063,8 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     // A scheduled plan waits on the rig: it says when it starts instead.
     final startAt = simpleStartAhead(
       ref.watch(simpleRunProvider.select((r) => r.sequenceId)),
-      ref.watch(simpleRunProvider.select((r) => r.startAt)),
+      // Only of a list that was started: one in the queue just keeps its hour.
+      ref.watch(simpleRunProvider.select((r) => r.started ? r.startAt : null)),
       run,
       DateTime.now(),
     );

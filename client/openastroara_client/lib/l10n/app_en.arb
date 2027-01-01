@@ -2929,6 +2929,15 @@
   "@planTapShutter": {
     "description": "Plan with a target: hint in the middle of the screen before the first picture"
   },
+  "planTapShutterAt": "Tap the shutter. The plan waits until {time}, then starts",
+  "@planTapShutterAt": {
+    "description": "planTapShutter when the plan has a start hour that is still ahead (HH:MM): the tap starts it on the rig, which waits",
+    "placeholders": {"time": {"type": "String"}}
+  },
+  "planDarkNotKnown": "Not known yet when it gets dark. Pick Now or a time in Plan.",
+  "@planDarkNotKnown": {
+    "description": "The plan would start at dark, but the rig has not given its site. In the middle of the screen in place of planTapShutter, on the Plan sheet in place of planStartsNow, on the shutter for a screen reader, and as the error of a start. Now is planStartNowShort"
+  },
   "planWaitsForRise": "The target rises at {time}. You can start the plan then.",
   "@planWaitsForRise": {
     "description": "Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself",
@@ -3258,6 +3267,23 @@
   "@planSquareParks": {
     "description": "Plan square caption on the queue's last target: the mount parks once the queue ends. One short word: the square has 60 px for it at 11.5 px"
   },
+  "planTimeTomorrow": "{time} tomorrow",
+  "@planTimeTomorrow": {
+    "description": "A start hour of the next day, after this night. It takes the place of {time} in planStartsAt, planStartAt and planTapShutterAt: 'Starts at 20:00 tomorrow'",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "nightPlanRenewed": "The time of that suggestion has passed. This is a new one. Nothing was added yet.",
+  "@nightPlanRenewed": {
+    "description": "Plan my night, above its suggestion: the person pressed Add on a suggestion whose first slot was over, so Ara made a new one and added nothing"
+  },
+  "nightPlanTomorrow": "This window is tomorrow.",
+  "@nightPlanTomorrow": {
+    "description": "Plan my night, above its suggestion: the hours From and To are over for tonight, so the plan is for the next day"
+  },
   "planStartsAt": "Starts at {time}",
   "@planStartsAt": {
     "description": "Plan sheet: the run starts at a picked time (HH:MM)",
@@ -3317,6 +3343,14 @@
   "planStartNow": "Start now",
   "@planStartNow": {
     "description": "Plan sheet start button when a queue exists: start this target now"
+  },
+  "planStartAtDark": "Start at dark",
+  "@planStartAtDark": {
+    "description": "Plan sheet start button when a queue exists and the hour of dark is not known yet"
+  },
+  "planStoppedMeanwhile": "Not started: Emergency Stop was pressed. Check the mount, then start again.",
+  "@planStoppedMeanwhile": {
+    "description": "Simple Mode: Emergency Stop was pressed on this device while the plan was being started"
   },
   "planCreateAndStart": "Create and start",
   "@planCreateAndStart": {

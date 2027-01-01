@@ -7,11 +7,14 @@ import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/time_sync_api.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/time_sync_state.dart';
 
 import '../support/safety_section.dart';
+import '../support/settings_values.dart';
 
 // The daemon's GET carries no clock_set flag: a clock the daemon could not set
 // stays off by its tracked offset (positive = the daemon clock is slow).
@@ -61,6 +64,13 @@ class _Seq implements SequenceClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Set at 0, 0: no dark to wait for.
+class _Site extends SiteSettingsNotifier {
+  @override
+  LoadedSection<SiteSettings> build() =>
+      const LoadedSection(value: TestSiteSettings(), source: SectionSource.rig);
+}
+
 class _Queued extends SimpleRunNotifier {
   @override
   SimpleRun build() => const SimpleRun(sequenceId: 'seq-1');
@@ -74,6 +84,7 @@ class _Queued extends SimpleRunNotifier {
       timeSyncApiFactoryProvider.overrideWithValue((_) => _Clock(offset)),
       sequenceApiProvider.overrideWithValue(seq),
       simpleRunProvider.overrideWith(_Queued.new),
+      siteSettingsProvider.overrideWith(_Site.new),
       // Start reads the park setting.
       safetyFromRig(),
     ],

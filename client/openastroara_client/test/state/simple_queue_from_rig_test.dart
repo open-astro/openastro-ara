@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/state/time_sync_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/models/server.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
@@ -18,11 +22,16 @@ import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
+import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/simple_start_state.dart';
 import 'package:openastroara/state/sky_atlas/custom_targets_state.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
@@ -32,6 +41,7 @@ import 'package:openastroara/util/input_coordinates.dart';
 import 'package:openastroara/util/sky_tonight.dart';
 import 'package:openastroara/widgets/sequencer/run_start_dialog.dart';
 
+import '../support/fake_section_rig.dart';
 import '../support/imaging_sections.dart';
 import '../support/phd2_section.dart';
 import '../support/settings_values.dart';
@@ -101,8 +111,23 @@ class _Rig implements SequenceClient {
 
   int writes = 0;
 
+  /// The link drops at every write.
+  bool writeFails = false;
+
+  /// Runs at the next read of a run.
+  void Function()? whileRun;
+
+  /// Runs once the next write counts.
+  void Function()? whileWriting;
+
+  /// The next write counts, and its answer does not come.
+  bool answerLost = false;
+
   /// Runs while the rig answers a read of a sequence.
   void Function()? whileReading;
+
+  /// Runs while the rig makes a sequence.
+  void Function()? whileMaking;
 
   @override
   Future<String> create(
@@ -111,6 +136,7 @@ class _Rig implements SequenceClient {
     String? description,
     String? idempotencyKey,
   }) async {
+    whileMaking?.call();
     final id = 'seq-${bodies.length + 1}';
     bodies[id] = body;
     descriptions[id] = description;
@@ -132,9 +158,17 @@ class _Rig implements SequenceClient {
     String? description,
     Map<String, dynamic>? body,
   }) async {
+    if (writeFails) throw StateError('link dropped');
     if (body != null) bodies[id] = body;
     writes++;
     changed[id] = now;
+    final then = whileWriting;
+    whileWriting = null;
+    then?.call();
+    if (answerLost) {
+      answerLost = false;
+      throw StateError('answer lost');
+    }
     return SequenceDetail(id: id, body: bodies[id]!);
   }
 
@@ -162,8 +196,12 @@ class _Rig implements SequenceClient {
   }
 
   @override
-  Future<SequenceRunStateInfo?> getRunState(String id) async =>
-      runs[id] == null
+  Future<SequenceRunStateInfo?> getRunState(String id) async {
+    if (starts.isNotEmpty) await holdRun?.future;
+    final then = whileRun;
+    whileRun = null;
+    then?.call();
+    return runs[id] == null
       ? null
       : SequenceRunStateInfo(
           sequenceId: id,
@@ -175,6 +213,10 @@ class _Rig implements SequenceClient {
           currentBlockName: places[id]?.$1,
           planFramesDone: places[id]?.$2 ?? 0,
         );
+  }
+
+  /// Holds back the state of a run that was started here.
+  Completer<void>? holdRun;
 
   @override
   Future<Map<String, List<int>>?> getPlanFrames(String id) async =>
@@ -190,9 +232,25 @@ class _Rig implements SequenceClient {
   /// One plan at a time, as the rig has it (#1185). A plan that runs already is
   /// answered as if it had just started. False: a rig from before that.
   bool onePlan = true;
+
+  /// The next start is refused: the position of the mount is not verified.
+  bool poseUnknown = false;
   @override
   Future<String> start(String id) async {
     starts.add(id);
+    if (poseUnknown) {
+      poseUnknown = false;
+      final request = RequestOptions(path: '/api/v1/sequences/$id/start');
+      throw DioException.badResponse(
+        statusCode: 409,
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 409,
+          data: {'reason': 'mount-position-unverified'},
+        ),
+      );
+    }
     for (final MapEntry(key: other, value: state) in runs.entries) {
       if (onePlan && other != id && other != ownFlats && state.isActive) {
         final request = RequestOptions(path: '/api/v1/sequences/$id/start');
@@ -302,6 +360,46 @@ class _Guider extends GuiderStatusNotifier {
   });
 }
 
+const _serverA = AraServer(hostname: 'a.invalid', port: 5555);
+
+/// The rig the app is on.
+class _Server extends Notifier<AraServer?> {
+  @override
+  AraServer? build() => _serverA;
+  void go(AraServer? to) => state = to;
+}
+
+class _SiteAt extends SiteSettingsNotifier {
+  _SiteAt(this.site);
+  final SiteSettings site;
+
+  @override
+  LoadedSection<SiteSettings> build() =>
+      LoadedSection(value: site, source: SectionSource.rig);
+}
+
+/// A site that is in once [answer] comes, when it is asked for; with [opened]
+/// not for the read as the app opens, and at once after the one that waits.
+class _SlowSite extends SiteSettingsNotifier {
+  _SlowSite(this.site, this.answer, {this.opened = false});
+  final bool opened;
+  int _asked = 0;
+  final SiteSettings site;
+  final Future<void> answer;
+
+  @override
+  LoadedSection<SiteSettings> build() => const LoadedSection();
+
+  @override
+  Future<SiteSettings?> rigCopy() async {
+    final n = ++_asked;
+    if (opened && n == 1) return null;
+    if (!opened || n == 2) await answer;
+    if (ref.mounted) state = LoadedSection(value: site, source: SectionSource.rig);
+    return site;
+  }
+}
+
 class _Recent extends CustomTargetsNotifier {
   _Recent(this.targets);
   final List<CustomTarget> targets;
@@ -332,11 +430,30 @@ ProviderContainer _device(
   bool connected = true,
   List<CustomTarget> recent = const [],
   Future<void>? catalogReady,
+  SiteSettings? site,
+  ProfileApi? profile,
+  Future<TimeSyncClockError?> Function()? clock,
+  _SlowSite? slowSite,
+  NotifierProvider<_Server, AraServer?>? server,
+  _Rig? otherRig,
 }) {
   final c = ProviderContainer(
     overrides: [
       ...imagingSectionsFromRig(),
-      sequenceApiProvider.overrideWith((ref) => rig),
+      if (clock != null)
+        timeSyncClockErrorProvider.overrideWith((ref) => clock()),
+      if (server != null) ...[
+        activeServerProvider.overrideWith((ref) => ref.watch(server)),
+        timeSyncApiProvider.overrideWithValue(null),
+        profileApiProvider.overrideWithValue(null),
+      ],
+      sequenceApiProvider.overrideWith(
+        (ref) => switch (server == null ? _serverA : ref.watch(server)) {
+          _serverA => rig,
+          null => null,
+          _ => otherRig,
+        },
+      ),
       planetariumSelectionProvider.overrideWith(_Sel.new),
       filterWheelProvider.overrideWith(_Wheel.new),
       if (guider) ...[
@@ -346,6 +463,13 @@ ProviderContainer _device(
         phd2FromRig(),
       ],
       clockProvider.overrideWithValue(() => rig.now),
+      // A [profile] says itself whether the site can be read.
+      if (profile == null)
+        siteSettingsProvider.overrideWith(
+          () => slowSite ?? _SiteAt(site ?? const TestSiteSettings()),
+        )
+      else
+        profileApiProvider.overrideWithValue(profile),
       customTargetsProvider.overrideWith(() => _Recent(recent)),
       bundledCatalogProvider.overrideWith(
         (ref) async => const [
@@ -419,6 +543,11 @@ Future<SimpleRun> _open(ProviderContainer c) async {
 List<(String, double, int)> _rows(SimpleTarget t) => [
   for (final s in t.steps) (s.filterName, s.exposureSeconds, s.frameCount),
 ];
+
+Map<String, dynamic> calibrationBlock() => {
+  ...instructionForType(sequentialContainerType)!.build(),
+  'Name': kCalibrationBlockName,
+};
 
 void main() {
   late _Rig rig;
@@ -737,9 +866,9 @@ void main() {
     setUp(() async {
       rig.now = DateTime(2026, 12, 16, 18).toUtc();
       await _queue(phone, _m31, _oiii);
-      final started = await phone
-          .read(simpleRunProvider.notifier)
-          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      final started = await (phone.read(simpleRunProvider.notifier)
+          ..pickStart(DateTime(2026, 12, 16, 21)))
+          .startQueue();
       expect(started, isTrue);
       id = phone.read(simpleRunProvider).sequenceId!;
       expect(waits(), contains('21:0'));
@@ -750,7 +879,7 @@ void main() {
       rig.now = DateTime(2026, 12, 16, 22, 30).toUtc();
       final again = _device(rig);
       final run = await _open(again);
-      expect((run.started, run.startAt), (false, null));
+      expect((run.started, run.startAt), (false, DateTime(2026, 12, 16, 21)), reason: 'its hour, passed: now');
       expect(await again.read(simpleRunProvider.notifier).start(), isTrue);
       expect(waits(), isEmpty);
     });
@@ -759,7 +888,8 @@ void main() {
       rig.now = DateTime(2026, 12, 16, 20).toUtc();
       final again = _device(rig);
       await _open(again);
-      expect(await again.read(simpleRunProvider.notifier).startQueue(), isTrue);
+      final list = again.read(simpleRunProvider.notifier)..pickStart(null);
+      expect(await list.startQueue(), isTrue);
       expect(waits(), isEmpty);
       expect(again.read(simpleRunProvider).startAt, isNull);
     });
@@ -771,6 +901,708 @@ void main() {
       expect((run.started, run.startAt), (false, DateTime(2026, 12, 16, 21)));
       expect(await again.read(simpleRunProvider.notifier).start(), isTrue);
       expect(waits(), ['20:45', '21:0']);
+    });
+  });
+
+  // #2501 — the start hour is part of the list, not of the sheet or the button.
+  group('the start hour of a list not started yet', () {
+    final nine = DateTime(2026, 12, 16, 21);
+    SimpleRunNotifier list(ProviderContainer c) => c.read(simpleRunProvider.notifier);
+    List<String> waits() => [
+      for (final c in childrenOf(rig.bodies['seq-1']!))
+        if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+    ];
+
+    setUp(() => rig.now = DateTime(2026, 12, 16, 18).toUtc());
+
+    test('is on the rig: a restarted app and a second device start at it', () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      expect(waits(), ['20:45', '21:0']);
+
+      final again = _device(rig);
+      final run = await _open(again);
+      expect((run.started, run.startAt), (false, nine));
+      expect(await list(again).startQueue(), isTrue);
+      expect(waits(), ['20:45', '21:0']);
+    });
+
+    test('follows the last hour the sheet showed at Add to queue', () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      rig.writes = 0;
+      await _queue(phone, _m42, _oiii);
+      expect(rig.writes, 1, reason: 'the target alone: the hour is there already');
+      list(phone).pickStart(null);
+      await _queue(phone, _m45, _oiii);
+      expect(waits(), isEmpty, reason: 'now');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42', 'M45']);
+    });
+
+    test("is the first slot's for Plan my night, also in a queue that had another", () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      phone.read(planetariumSelectionProvider.notifier).set(_m42);
+      phone.read(simpleRunPlanProvider.notifier).load(_oiii);
+      expect(await list(phone).create(startsAt: DateTime(2026, 12, 16, 22, 7)), isTrue);
+      expect(await list(phone).start(), isTrue);
+      expect(waits(), ['21:52', '22:7']);
+    });
+
+    test('is picked for one start: a refused one keeps the hour, one the rig took does too, and no pick', () async {
+      await _queue(phone, _m31, _oiii);
+      rig.names['other'] = 'M31 night';
+      rig.runs['other'] = SequenceRunState.running;
+      list(phone).pickStart(nine);
+      expect(await list(phone).start(), isFalse);
+      expect((phone.read(simpleRunProvider).start.pick, phone.read(simpleRunProvider).startAt), (null, nine));
+      rig.runs.remove('other');
+      expect(await list(phone).start(), isTrue);
+      expect(phone.read(simpleRunProvider).start.pick, isNull);
+      expect(phone.read(simpleRunProvider).startAt, nine);
+    });
+
+    test('a write that fails costs no target, and the start sends the hour', () async {
+      list(phone).pickStart(nine);
+      rig.writeFails = true;
+      await _queue(phone, _m31, _oiii);
+      expect(waits(), isEmpty);
+      rig.writeFails = false;
+      expect(await list(phone).start(), isTrue);
+      expect(waits(), ['20:45', '21:0']);
+    });
+
+    test('does not hold back "Start the queue now?" after calibration frames', () async {
+      list(phone).pickStart(nine);
+      await _queue(phone, _m31, _oiii);
+      await list(phone).runCalibration(calibrationBlock());
+      phone.read(simpleMessagesProvider).single.actions.last.onPressed();
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1']);
+      expect(waits(), isEmpty);
+    });
+
+    group('and its night', () {
+      final site = TestSiteSettings(
+        latitudeDeg: 40,
+        longitudeDeg: DateTime(2026, 12, 16).timeZoneOffset.inMinutes / 4,
+      );
+      late ProviderContainer tablet;
+      setUp(() {
+        phone = _device(rig, site: site);
+        tablet = _device(rig, site: site);
+      });
+      void at(int day, int hour, [int minute = 0]) =>
+          rig.now = DateTime(2026, 12, day, hour, minute).toUtc();
+      DateTime darkOf(int day) =>
+          darkStart(site, DateTime(2026, 12, day, 12).toUtc())!.toLocal();
+      DateTime? shown(ProviderContainer c) => c.read(simpleStartHourProvider(false)).at;
+      String hm(DateTime t) => '${t.hour}:${t.minute}';
+
+      for (final (name, hour, pick) in [
+        ('dark', 15, () => darkOf(16)),
+        ('now', 23, () => null),
+        ('an hour', 15, () => DateTime(2026, 12, 16, 22)),
+      ]) {
+        test('a pick of $name ends with its night: the next day starts at dark', () async {
+          at(16, hour);
+          list(phone).pickStart(pick());
+          expect(shown(phone), pick());
+          at(17, 15);
+          phone.invalidate(simpleStartHourProvider);
+          phone.invalidate(simpleDarkStartProvider);
+          expect(shown(phone), darkOf(17));
+          await _queue(phone, _m31, _oiii);
+          expect(await list(phone).start(), isTrue);
+          expect(waits(), contains(hm(darkOf(17))));
+        });
+      }
+
+      test('a pick for a list another device started is not for the next list', () async {
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        list(tablet).pickStart(null);
+        rig.runs['seq-1'] = SequenceRunState.running;
+        rig.began['seq-1'] = rig.now;
+        final run = await _open(tablet);
+        expect((run.started, run.start.pick), (true, null));
+      });
+
+      test('a list made after one that was stopped keeps the hour that the sheet shows', () async {
+        at(16, 16);
+        list(phone).pickStart(nine);
+        await _queue(phone, _m31, _oiii);
+        expect(await list(phone).start(), isTrue);
+        at(16, 16, 30);
+        rig.runs['seq-1'] = SequenceRunState.stopped;
+        // Another finished plan is the open one: this app shows the list as ready.
+        rig.bodies['other'] = const {};
+        rig.runs['other'] = SequenceRunState.completed;
+        phone.read(selectedSequenceIdProvider.notifier).select('other');
+        await pumpEventQueue();
+        expect(phone.read(simpleStartHourProvider(true)).at, nine);
+        phone.read(planetariumSelectionProvider.notifier).set(_m42);
+        phone.read(simpleRunPlanProvider.notifier).load(_oiii);
+        expect(await list(phone).createAndStart(), isTrue);
+        final made = rig.bodies[phone.read(simpleRunProvider).sequenceId!]!;
+        expect(
+          [
+            for (final c in childrenOf(made))
+              if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+          ],
+          ['20:45', '21:0'],
+        );
+      });
+
+      test('a start whose site was not in loads it first, so the plan keeps its stop at dawn', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        final stop = dawnStopOf(rig.bodies['seq-1']!);
+        expect(stop, isNotNull);
+        // Made while nobody knew the dawn.
+        rig.bodies['seq-1'] = withDawnStop(rig.bodies['seq-1']!, null);
+        final profile = FakeSectionRig({
+          'site': {
+            ...rigDefaults['site']!,
+            'latitude_deg': site.latitudeDeg,
+            'longitude_deg': site.longitudeDeg,
+          },
+        })..failGet.add('site');
+        final c = _device(rig, profile: profile.api());
+        await _open(c);
+        c.read(siteSettingsProvider);
+        await pumpEventQueue();
+        profile.failGet.clear(); // the rig answers again
+        expect(await list(c).start(), isTrue);
+        expect(dawnStopOf(rig.bodies['seq-1']!), stop);
+        expect(waits(), contains(hm(darkOf(16))));
+      });
+
+      test('an Emergency Stop while Start looks for another plan that runs: nothing starts', () async {
+        await _queue(phone, _m31, _oiii);
+        rig.bodies['other'] = const {};
+        rig.runs['other'] = SequenceRunState.running;
+        phone.read(selectedSequenceIdProvider.notifier).select('other');
+        await pumpEventQueue();
+        rig.runs['other'] = SequenceRunState.completed; // not heard of here
+        list(phone).pickStart(nine); // so that Start writes it
+        rig.whileWriting = () => rig.whileRun = phone.read(localEmergencyStopProvider.notifier).pressed;
+        expect(await list(phone).start(), isFalse);
+        expect(rig.whileRun, isNull);
+        expect(rig.starts, isEmpty);
+      });
+
+      for (final (way, begin) in [
+        ('the shutter', (SimpleRunNotifier n) => n.start()),
+        ("Preflight's last step", (SimpleRunNotifier n) => n.startQueue()),
+      ]) {
+        test('dark comes while "Is the mount at Home?" is open after $way: the plan starts now and stops at dawn', () async {
+          final dark = darkOf(16);
+          at(16, dark.hour, dark.minute - 5);
+          await _queue(phone, _m31, _oiii);
+          rig.poseUnknown = true;
+          var asked = 0;
+          list(phone).askHome = (_) async {
+            asked++;
+            rig.now = dark.add(const Duration(minutes: 2)).toUtc();
+            return true;
+          };
+          expect(await begin(list(phone)), isTrue);
+          expect((asked, rig.starts.length), (1, 2));
+          expect(waits(), isEmpty, reason: 'the rig would wait for the hour of tomorrow');
+          expect(dawnStopOf(rig.bodies['seq-1']!), 'Astronomical Dawn');
+          expect(phone.read(simpleRunProvider).started, isTrue);
+        });
+      }
+
+      test('"Start the queue now?" stays now after "Is the mount at Home?"', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        await list(phone).runCalibration(calibrationBlock());
+        rig.poseUnknown = true;
+        list(phone).askHome = (_) async => true;
+        phone.read(simpleMessagesProvider).single.actions.last.onPressed();
+        await pumpEventQueue();
+        expect(rig.starts, hasLength(2));
+        expect(waits(), isEmpty);
+      });
+
+      test('the dark of yesterday, a minute before the one of today, keeps the stop at dawn', () async {
+        at(16, 15);
+        list(phone).pickStart(darkOf(16).subtract(const Duration(minutes: 1)));
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        expect(await list(tablet).start(), isTrue);
+        expect(dawnStopOf(rig.bodies['seq-1']!), 'Astronomical Dawn');
+      });
+
+      test('a list of last night does not come back while the site is not in yet', () async {
+        at(16, 16);
+        await _queue(phone, _m31, _oiii);
+        at(17, 15);
+        final c = _device(rig, slowSite: _SlowSite(site, Future<void>.delayed(Duration.zero)));
+        expect((await _open(c)).targets, isEmpty);
+      });
+
+      test('a start with no answer about the site leaves the stop at dawn that the plan has', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        final c = _device(rig, profile: (FakeSectionRig(const {})..failGet.add('site')).api());
+        await _open(c);
+        list(c).pickStart(null);
+        expect(await list(c).start(), isTrue);
+        expect(dawnStopOf(rig.bodies['seq-1']!), 'Astronomical Dawn');
+      });
+
+      test('a stop at dawn that was taken out with the answer lost comes back at the next start', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        rig.answerLost = true;
+        list(phone).pickStart(null); // by day: no stop at dawn
+        expect(await list(phone).start(), isFalse);
+        expect(dawnStopOf(rig.bodies['seq-1']!), isNull);
+        list(phone).pickStart(nine);
+        expect(await list(phone).start(), isTrue);
+        expect(dawnStopOf(rig.bodies['seq-1']!), 'Astronomical Dawn');
+      });
+
+      test('a failed start does not count an hour as written', () async {
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(nine);
+        rig.writeFails = true;
+        expect(await list(phone).start(), isFalse);
+        rig.writeFails = false;
+        await _queue(phone, _m42, _oiii);
+        expect(waits(), ['20:45', '21:0']);
+      });
+
+      test('an hour another device wrote later replaces the one picked here', () async {
+        list(phone).pickStart(nine);
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        list(tablet).pickStart(DateTime(2026, 12, 16, 23));
+        await _queue(tablet, _m42, _oiii);
+        await _open(phone);
+        expect(shown(phone), DateTime(2026, 12, 16, 23));
+        await _queue(phone, _m45, _oiii);
+        expect(waits(), ['22:45', '23:0']);
+      });
+
+      test('an hour picked while the one before is written is not lost', () async {
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(nine);
+        rig.whileReading = () {
+          if (!rig.blocks('seq-1').contains('M42')) return; // the hour is written after the target
+          rig.whileReading = null;
+          list(phone).pickStart(DateTime(2026, 12, 16, 23));
+        };
+        await _queue(phone, _m42, _oiii);
+        expect(shown(phone), DateTime(2026, 12, 16, 23));
+      });
+
+      test('an hour more than 12 hours ahead is the same on a second device', () async {
+        at(16, 15);
+        final late = DateTime(2026, 12, 17, 4);
+        list(phone).pickStart(late);
+        await _queue(phone, _m31, _oiii);
+        await _open(tablet);
+        expect(shown(tablet), late);
+        expect(await list(tablet).start(), isTrue);
+        expect(waits(), ['3:45', '4:0']);
+      });
+
+      test('an hour that has passed is now on every device', () async {
+        at(16, 15);
+        final early = darkOf(16).subtract(const Duration(hours: 1));
+        list(phone).pickStart(early);
+        await _queue(phone, _m31, _oiii);
+        rig.now = early.add(const Duration(minutes: 5)).toUtc(); // dark is ahead
+        await _open(tablet);
+        phone.invalidate(simpleStartHourProvider);
+        expect((shown(phone), shown(tablet)), (null, null));
+        expect(await list(tablet).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      test('a morning hour that has just passed is now, also after a read of the rig', () async {
+        at(16, 9);
+        list(phone).pickStart(DateTime(2026, 12, 16, 10));
+        await _queue(phone, _m31, _oiii);
+        expect(waits(), ['9:45', '10:0']);
+        at(16, 10, 5);
+        await _open(phone);
+        await _open(tablet);
+        for (final c in [phone, tablet]) {
+          c.invalidate(simpleStartHourProvider);
+          expect(shown(c), isNull);
+        }
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      for (final (name, queued, press) in <(String, bool, Future<Object?> Function())>[
+        ('Start', true, () => list(phone).start()),
+        ('Create and start', true, () {
+          phone.read(planetariumSelectionProvider.notifier).set(_m42);
+          phone.read(simpleRunPlanProvider.notifier).load(_oiii);
+          return list(phone).createAndStart();
+        }),
+        ('the start of calibration frames', false, () => list(phone).runCalibration(calibrationBlock())),
+      ]) {
+        test('an Emergency Stop during $name: nothing starts, and a message says why', () async {
+          if (queued) await _queue(phone, _m31, _oiii);
+          rig.whileReading = () {
+            rig.whileReading = null;
+            phone.read(localEmergencyStopProvider.notifier).pressed();
+          };
+          expect(await press(), anyOf(isFalse, isNull));
+          expect(rig.whileReading, isNull);
+          expect(rig.starts, isEmpty);
+          expect(phone.read(simpleMessagesProvider).single.title, startsWith('Not started: Emergency Stop'));
+          expect(await list(phone).start(), isTrue, reason: 'a new press starts it');
+        });
+      }
+
+      /// Each way to start the list, by its name.
+      Future<Object?> press(ProviderContainer c, String way) async {
+        final run = list(c);
+        switch (way) {
+          case 'Start':
+            return run.start();
+          case 'Preflight':
+            return run.startQueue();
+          case 'Create and start':
+            c.read(planetariumSelectionProvider.notifier).set(_m42);
+            c.read(simpleRunPlanProvider.notifier).load(_oiii);
+            return run.createAndStart();
+          default:
+            await run.runCalibration(calibrationBlock());
+            c.read(simpleMessagesProvider).last.actions.last.onPressed();
+            return pumpEventQueue();
+        }
+      }
+
+      for (final way in ['Start', 'Preflight', 'Create and start', 'Start the queue now']) {
+        test('an Emergency Stop while $way reads the clock of the rig: nothing starts', () async {
+          var clock = Future<TimeSyncClockError?>.value();
+          final c = _device(rig, site: site, clock: () => clock);
+          await _queue(c, _m31, _oiii);
+          final held = Completer<TimeSyncClockError?>();
+          clock = held.future;
+          final going = press(c, way);
+          await pumpEventQueue();
+          c.read(localEmergencyStopProvider.notifier).pressed();
+          held.complete(null);
+          await going;
+          await pumpEventQueue();
+          expect(rig.starts, isEmpty);
+          expect(c.read(simpleRunProvider).busy, isFalse);
+          expect(c.read(simpleMessagesProvider).map((m) => m.title), contains(startsWith('Not started: Emergency Stop')));
+          clock = Future.value();
+          expect(await list(c).start(), isTrue, reason: 'a new press starts it');
+        });
+
+        test('an Emergency Stop while $way asks about the clock: Start anyway starts nothing', () async {
+          final c = _device(rig, site: site, clock: () async => const TimeSyncClockError(seconds: 120, slow: true));
+          await _queue(c, _m31, _oiii);
+          final going = press(c, way);
+          await pumpEventQueue();
+          expect(c.read(simpleRunProvider).busy, isFalse, reason: 'the question holds nothing');
+          c.read(localEmergencyStopProvider.notifier).pressed();
+          c.read(simpleMessagesProvider).last.actions.last.onPressed();
+          await going;
+          await pumpEventQueue();
+          expect(rig.starts, isEmpty);
+          expect(c.read(simpleRunProvider).busy, isFalse);
+        });
+      }
+
+      for (final (name, to) in [
+        ('another rig', const AraServer(hostname: 'b.invalid', port: 5555)),
+        ('no rig', null),
+      ]) {
+        for (final read in ['clock', 'site', 'plan']) {
+          test('a change to $name while Start reads the $read: nothing starts', () async {
+            at(16, 15);
+            final other = _Rig()..now = rig.now;
+            await _queue(_device(other, site: site), _m42, _oiii);
+            final theirs = other.bodies['seq-1'];
+            final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+            final held = Completer<void>();
+            final slow = _SlowSite(site, held.future, opened: true);
+            final c = _device(rig, site: site, server: server, otherRig: other,
+                slowSite: read == 'site' ? slow : null,
+                clock: () async {
+                  if (read == 'clock') await held.future;
+                  return null;
+                });
+            await _queue(phone, _m31, _oiii);
+            await _open(c);
+            void move() => c.read(server.notifier).go(to);
+            if (read == 'plan') rig.whileReading = move;
+            final going = list(c).start();
+            if (read != 'plan') {
+              await pumpEventQueue();
+              move();
+            }
+            if (to != null && read != 'plan') await _open(c);
+            held.complete();
+            expect(await going, isFalse);
+            expect([...rig.starts, ...other.starts], isEmpty);
+            expect(other.bodies['seq-1'], theirs);
+            final now = c.read(simpleRunProvider);
+            expect((now.busy, now.started), (false, false));
+            if (to != null && read != 'plan') expect(now.targets.single.name, 'M42');
+          });
+        }
+      }
+
+      test('a change to another rig while the list of calibration frames is made: it starts nothing there', () async {
+        final other = _Rig()..now = rig.now;
+        final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+        final c = _device(rig, site: site, server: server, otherRig: other);
+        rig.whileMaking = () {
+          c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+          c.read(simpleRunProvider); // the screen shows the other rig
+        };
+        expect(await list(c).runCalibration(calibrationBlock()), isNull);
+        expect([...rig.starts, ...other.starts], isEmpty);
+        final now = c.read(simpleRunProvider);
+        expect((now.sequenceId, now.busy), (null, false));
+      });
+
+      test('an app that closes while Start reads the clock: nothing starts', () async {
+        final held = Completer<TimeSyncClockError?>();
+        final c = _device(rig, site: site, clock: () => held.future);
+        await _queue(c, _m31, _oiii);
+        final going = list(c).start();
+        await pumpEventQueue();
+        c.dispose();
+        held.complete(null);
+        expect(await going, isFalse);
+        expect(rig.starts, isEmpty);
+      });
+
+      group('with the question on a wrong clock open, the last press on Start is the one it asks about:', () {
+        const wrong = TimeSyncClockError(seconds: 120, slow: true);
+        SimpleMessage question(ProviderContainer c) =>
+            c.read(simpleMessagesProvider).singleWhere((m) => m.title.contains(wrong.label));
+        Future<void> startAnyway(ProviderContainer c) async {
+          question(c).actions.last.onPressed();
+          await pumpEventQueue();
+        }
+
+        test('the hour picked after "Start the queue now?"', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          await _queue(c, _m31, _oiii);
+          await press(c, 'Start the queue now');
+          list(c).pickStart(nine);
+          unawaited(list(c).start());
+          await pumpEventQueue();
+          await startAnyway(c);
+          expect(rig.starts, hasLength(1));
+          expect(waits(), ['20:45', '21:0']);
+        });
+
+        test('a press after an Emergency Stop', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          await _queue(c, _m31, _oiii);
+          final first = list(c).start();
+          await pumpEventQueue();
+          c.read(localEmergencyStopProvider.notifier).pressed();
+          final second = list(c).start();
+          await pumpEventQueue();
+          await startAnyway(c);
+          expect((await first, await second), (false, true));
+          expect(rig.starts, hasLength(1));
+        });
+
+        test('a press whose clock read finds no error takes the question away', () async {
+          TimeSyncClockError? error = wrong;
+          final c = _device(rig, site: site, clock: () async => error);
+          await _queue(c, _m31, _oiii);
+          final first = list(c).start();
+          await pumpEventQueue();
+          expect(question(c).actions, hasLength(2));
+          error = null;
+          expect(await list(c).start(), isTrue);
+          expect(await first, isFalse);
+          expect(c.read(simpleMessagesProvider), isEmpty);
+          expect(rig.starts, hasLength(1));
+        });
+
+        test('a list that is not shown any more is not started, nor the one in its place', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          await _queue(c, _m31, _oiii);
+          final first = list(c).start();
+          await pumpEventQueue();
+          // Another device deleted the list and made one.
+          rig.bodies['seq-9'] = rig.bodies.remove('seq-1')!;
+          rig.descriptions['seq-9'] = kSimpleQueueDescription;
+          rig.changed['seq-9'] = rig.now;
+          expect((await _open(c)).sequenceId, 'seq-9');
+          await startAnyway(c);
+          expect(await first, isFalse);
+          expect(rig.starts, isEmpty);
+          expect(c.read(simpleRunProvider).busy, isFalse);
+        });
+
+        test('"Create and start" makes its list first, and that one starts', () async {
+          final c = _device(rig, site: site, clock: () async => wrong);
+          final going = press(c, 'Create and start');
+          await pumpEventQueue();
+          expect(rig.starts, isEmpty);
+          await startAnyway(c);
+          expect(await going, isTrue);
+          expect(rig.starts, ['seq-1']);
+        });
+
+        test('a press on another rig', () async {
+          final other = _Rig()..now = rig.now;
+          await _queue(phone, _m31, _oiii);
+          await _queue(_device(other, site: site), _m42, _oiii);
+          final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+          final c = _device(rig, site: site, server: server, otherRig: other, clock: () async => wrong);
+          await _open(c);
+          unawaited(list(c).start());
+          await pumpEventQueue();
+          c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+          await _open(c);
+          final second = list(c).start();
+          await pumpEventQueue();
+          await startAnyway(c);
+          expect(await second, isTrue);
+          expect((rig.starts.length, other.starts.length), (0, 1));
+        });
+      });
+
+      test('a second tap before the run that began is read starts and writes nothing more', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(null);
+        rig.holdRun = Completer();
+        final first = list(phone).start();
+        await pumpEventQueue();
+        expect(rig.starts, hasLength(1));
+        final writes = rig.writes;
+        final second = list(phone).start();
+        await pumpEventQueue();
+        rig.holdRun!.complete();
+        expect((await first, await second), (true, false));
+        expect((rig.starts.length, rig.writes), (1, writes));
+        expect(phone.read(simpleRunProvider).busy, isFalse);
+      });
+
+      test('a start whose run is not read yet holds no start on another rig', () async {
+        final other = _Rig()..now = rig.now;
+        await _queue(phone, _m31, _oiii);
+        await _queue(_device(other, site: site), _m42, _oiii);
+        final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+        final c = _device(rig, site: site, server: server, otherRig: other);
+        await _open(c);
+        rig.holdRun = Completer();
+        final first = list(c).start();
+        while (rig.starts.isEmpty) {
+          await pumpEventQueue();
+        }
+        c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+        await _open(c);
+        expect(await list(c).start(), isTrue);
+        expect(other.starts, hasLength(1));
+        rig.holdRun!.complete();
+        expect(await first, isTrue);
+      });
+
+      test('a run that cannot be read holds no later start', () async {
+        await _queue(phone, _m31, _oiii);
+        rig.holdRun = Completer();
+        final first = list(phone).start();
+        await pumpEventQueue();
+        rig.holdRun!.completeError(StateError('link dropped'));
+        expect(await first, isTrue);
+        rig.holdRun = null;
+        expect(await list(phone).start(), isTrue);
+        expect(rig.starts, hasLength(2));
+      });
+
+      test('a double tap with Now picked: the plan that runs gets no pick', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(null);
+        final both = await Future.wait([list(phone).start(), list(phone).start()]);
+        expect(both, [true, false]);
+        expect(rig.starts, hasLength(1));
+        final run = phone.read(simpleRunProvider);
+        expect((run.started, run.busy, run.start.pick), (true, false, null));
+      });
+
+      test('a refused "Start the queue now?" leaves the hour as it was', () async {
+        list(phone).pickStart(nine);
+        await _queue(phone, _m31, _oiii);
+        await list(phone).runCalibration(calibrationBlock());
+        rig.names['other'] = 'M31 night';
+        rig.runs['other'] = SequenceRunState.running;
+        phone.read(simpleMessagesProvider).single.actions.last.onPressed();
+        await pumpEventQueue();
+        expect(shown(phone), nine);
+        rig.runs.remove('other');
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), ['20:45', '21:0']);
+      });
+
+      test('calibration frames whose start was refused do not wait for dark', () async {
+        at(16, 12);
+        rig.names['other'] = 'M31 night';
+        rig.runs['other'] = SequenceRunState.running;
+        await list(phone).runCalibration(calibrationBlock());
+        expect(phone.read(simpleRunProvider).started, isFalse);
+        rig.runs.remove('other');
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      test('calibration frames left alone in a list do not wait for dark, but do for a picked hour', () async {
+        at(16, 12);
+        await _queue(phone, _m31, _oiii);
+        await list(phone).addCalibration(calibrationBlock());
+        expect(waits(), contains(hm(darkOf(16))), reason: 'put there for the target');
+        expect(await list(phone).remove(0), isTrue);
+        expect(shown(phone), isNull);
+        list(phone).pickStart(nine);
+        expect(shown(phone), nine);
+        list(phone).pickStart(null);
+        expect(await list(phone).start(), isTrue);
+        expect(waits(), isEmpty);
+      });
+
+      test('a second tap while Start loads the site starts nothing more', () async {
+        final profile = FakeSectionRig({'site': rigDefaults['site']});
+        final c = _device(rig, profile: profile.api());
+        await _queue(c, _m31, _oiii);
+        c.invalidate(siteSettingsProvider);
+        final both = await Future.wait([list(c).start(), list(c).start()]);
+        expect(both.where((ok) => ok), hasLength(1));
+        expect(rig.starts, hasLength(1));
+        expect(c.read(simpleMessagesProvider), hasLength(1), reason: 'the second tap says that the plan is busy');
+      });
+
+      test('a start before the site is loaded waits for it, and for dark', () async {
+        final json = {
+          ...rigDefaults['site']!,
+          'latitude_deg': site.latitudeDeg,
+          'longitude_deg': site.longitudeDeg,
+        };
+        final profile = FakeSectionRig({'site': json})..failGet.add('site');
+        at(16, 15);
+        final c = _device(rig, profile: profile.api());
+        await _queue(c, _m31, _oiii);
+        expect(await list(c).start(), isFalse);
+        expect(rig.starts, isEmpty);
+        expect(c.read(simpleMessagesProvider), hasLength(1), reason: 'and says why');
+        profile.failGet.clear();
+        expect(await list(c).start(), isTrue);
+        expect(waits(), contains(hm(darkOf(16))));
+      });
     });
   });
 
@@ -861,10 +1693,6 @@ void main() {
       phone.read(sequenceRunStateProvider).value,
     );
 
-    Map<String, dynamic> calibrationBlock() => {
-      ...instructionForType(sequentialContainerType)!.build(),
-      'Name': kCalibrationBlockName,
-    };
 
     /// The plan another device made and started, open on this one or not.
     Future<void> otherRuns({required bool open}) async {
@@ -1003,9 +1831,9 @@ void main() {
       await otherRuns(open: true);
       rig.runs['other'] = SequenceRunState.stopped;
 
-      final started = await phone
-          .read(simpleRunProvider.notifier)
-          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      final started = await (phone.read(simpleRunProvider.notifier)
+          ..pickStart(DateTime(2026, 12, 16, 21)))
+          .startQueue();
       expect(started, isTrue);
       expect(
         [

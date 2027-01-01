@@ -1033,7 +1033,7 @@ void main() {
         simplePreflightProvider.overrideWith(_OnGuide.new),
         simpleRunProvider.overrideWith(
           () => _Queue(
-            SimpleRun(sequenceId: 'q', targets: const [SimpleTarget(name: 'M31')], started: true, startAt: startAt),
+            SimpleRun(sequenceId: 'q', targets: const [SimpleTarget(name: 'M31')], started: true, start: SimpleStartHour(onRig: startAt)),
           ),
         ),
       ]);

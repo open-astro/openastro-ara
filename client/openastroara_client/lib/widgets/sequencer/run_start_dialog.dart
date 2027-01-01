@@ -11,9 +11,10 @@ import '../../state/equipment/mount_state.dart';
 import '../../state/profile_management_state.dart' show profileApiProvider;
 import '../../state/settings/safety_policies_state.dart';
 import '../../state/settings/site_settings_state.dart';
-import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import '../../state/turns_by_hand_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/planned_start.dart';
 import '../../util/sky_tonight.dart';
 
 /// What the run's start dialog was answered with.
@@ -105,24 +106,17 @@ class RunStartDialog extends ConsumerStatefulWidget {
 }
 
 class _RunStartDialogState extends ConsumerState<RunStartDialog> {
-  /// The next time the clock shows the hour the plan already waits for.
-  late final DateTime? _planned = scheduledStartOf(
+  /// The hour the plan already waits for, as Simple Mode reads it.
+  late final DateTime? _planned = plannedStartOf(
     widget.body,
+    site: ref.read(siteSettingsProvider.notifier).saved,
     now: ref.read(clockProvider)(),
-    within: const Duration(days: 1),
     daemonUtcOffsetMinutes: widget.daemonUtcOffsetMinutes,
   );
 
-  /// That time when it is tonight's, or the one picked here. At 22:30 a wait
-  /// until 21:00 has passed; at 08:00 one until 21:30 is still today's.
-  late DateTime? _picked = () {
-    final now = ref.read(clockProvider)();
-    final at = _planned;
-    if (at == null) return null;
-    final today =
-        at.year == now.year && at.month == now.month && at.day == now.day;
-    return today || at.difference(now) <= const Duration(hours: 12) ? at : null;
-  }();
+  /// That hour while it is still to come, or the one picked here.
+  late DateTime? _picked =
+      _planned?.isAfter(ref.read(clockProvider)()) ?? false ? _planned : null;
   late _When _when = _picked == null ? _When.now : _When.time;
   bool _stopAtDawn = true;
 
@@ -173,12 +167,15 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
         ref.watch(profileApiProvider) != null;
     final siteSet =
         site != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0);
+    ref.watch(skyClockProvider); // dark comes, and midnight ends "tomorrow"
     final now = ref.read(clockProvider)();
     final dark = darkStart(site, now.toUtc())?.toLocal();
-    // As Simple Mode: no later start while the night ends.
+    // As Simple Mode: no new hour while the night ends, but one that the plan
+    // has and that is still to come stays.
     final canSchedule = scheduleAllowed(site, now.toUtc());
 
-    final when = !canSchedule || (_when == _When.dark && dark == null)
+    final when = (!canSchedule && _picked == null) ||
+            (_when == _When.dark && dark == null)
         ? _When.now
         : _when;
     final at = switch (when) {
@@ -193,7 +190,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     final lights = takesLights(widget.body);
     final lightsFrom = at ?? (waitsForTheNight(widget.body) ? dark : null) ?? now;
     final dawn = dawnStopFor(site, lightsFrom.toUtc());
-    final dawnAt = nightEnd(site, lightsFrom.toUtc())?.toLocal();
+    final dawnAt = dawnStopAt(site, lightsFrom.toUtc())?.toLocal();
     final stops = dawn == null ? null : withDawnStops(widget.body, dawn);
     final own = dawnStopsIn(widget.body);
     final stopAtDawn = dawn != null && _stopAtDawn;
@@ -258,17 +255,19 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.runStartAtDark(_hhmm(dark))),
                     ),
-                  if (canSchedule)
+                  if (canSchedule || _picked != null)
                     RadioListTile<_When>(
                       value: _When.time,
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         _picked == null
                             ? l.runStartAtTime
-                            : l.planStartsAt(_hhmm(_picked!)),
+                            : l.planStartsAt(
+                                startClock(l, site: site, at: _picked!, now: now),
+                              ),
                       ),
                       secondary: TextButton(
-                        onPressed: () => _pick(dark),
+                        onPressed: canSchedule ? () => _pick(dark) : null,
                         child: Text(l.planPickATime),
                       ),
                     ),

@@ -46,6 +46,22 @@ Simple Mode's list of targets for the night is kept on the rig. Close the app or
 phone or tablet: the list is there when Simple Mode opens, started or not. A list nobody started is
 gone after dawn.
 
+The plan sheet shows when the plan starts: **Now**, **Dark** or a **Time** that you pick. The shutter,
+the sheet's Start button and Preflight all start the plan for that hour, and the rig then waits for it.
+**Add to queue** saves the hour with the list. An hour that you pick after that is saved when you add
+another target or start the plan. An hour that has passed starts the plan now, until that night is over:
+the next day the plan starts at dark again. **Now** is not saved: after you restart the app, the plan
+has the hour of the last Add to queue again. If you picked Now before that Add to queue, the plan starts
+at dark, or now if it is dark already. If the rig has not given its site, the app does not know
+when it gets dark: the plan sheet says so, and you pick Now or a time. A list with only calibration
+frames does not wait for dark. The list and its hour are for this night. For an hour of the next evening,
+pick it and press Start on the same evening, not only Add to queue: the rig then waits for that hour.
+With **Plan my night** the plan starts when its first target does. Inside the hours that you give, that is
+now. When those hours are over for tonight, the form says that the window is tomorrow. Before you start,
+the shutter's hint names the hour, and says **tomorrow** when the plan waits past this night. A plan that
+starts in the dark or in the dusk before it stops at dawn. One that starts before sunset, or in the first
+minutes after it, does not stop at dawn: for a whole night, start at dark.
+
 With a Bahtinov mask (**Focus › Focus by hand** in Simple Mode), a tap on the picture picks the star to
 measure; **Whole frame** in the panel goes back to the whole picture. Pinch or turn the mouse wheel to zoom
 any focus picture, or use the panel's 1×, 2× and 4× for the mask's.

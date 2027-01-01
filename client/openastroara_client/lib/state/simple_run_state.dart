@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,8 @@ import 'sequencer/sequence_list_state.dart';
 import 'settings/filter_set_state.dart';
 import 'simple_messages_state.dart';
 import 'stop_state.dart';
+import 'simple_run_end.dart';
+import 'simple_start_hour.dart';
 import 'time_sync_state.dart';
 import 'settings/imaging_defaults_state.dart';
 import 'settings/phd2_settings_state.dart' show phd2SettingsProvider;
@@ -47,21 +50,25 @@ import '../services/tonight_sky_api.dart' show TonightFilterAdvice;
 import '../util/mosaic_geometry.dart' show MosaicGridX;
 import '../util/session_planner.dart' show SessionOverheads, SessionPlanTarget;
 import '../l10n/l10n.dart';
+import 'alarm/local_emergency_stop_state.dart';
 import 'app_locale_state.dart';
 import '../util/dedupe_catalog.dart' show separationArcmin;
 import '../util/friendly_error.dart';
+import '../util/planned_start.dart';
 import '../util/sky_tonight.dart'
     show
         darkStart,
         dawnStopFor,
         nextRiseUtc,
-        restOfNightSpan,
-        scheduleAllowed;
+        restOfNightSpan;
 import '../widgets/sequencer/target_plan_dialog.dart'
     show planFrameCount, planOptionsAvailable;
 import 'ws/ws_providers.dart';
 import '../models/ws_event_types.dart';
 import '../widgets/stop_mount_overlay.dart' show slewStopPausesPlan;
+
+export 'simple_run_end.dart';
+export 'simple_start_hour.dart';
 
 /// The filters of a first plan: LRGB when the set has any of it, else the
 /// narrowband filters, else every filter; one unnamed row when there is no
@@ -226,34 +233,6 @@ bool simpleFramingFits(PlanFraming f, PlanetariumSelection sel) =>
 /// target at ([ra], [dec]), when nothing says what it was made for.
 bool _frameReaches(double raDeg, double decDeg, double ra, double dec) =>
     separationArcmin(raDeg, decDeg, ra, dec) <= 5 * 60;
-
-/// [t]'s time of day at its next occurrence after [now], on the wheel's
-/// 5-minute grid.
-DateTime simpleNextAt(DateTime t, DateTime now) {
-  final at = DateTime(now.year, now.month, now.day, t.hour, t.minute ~/ 5 * 5);
-  return at.isAfter(now) ? at : at.add(const Duration(days: 1));
-}
-
-/// When it gets dark tonight (local), or null once dark: worked out once per
-/// site and 5-minute tick, not on every rebuild of the sheet (a minute-by-
-/// minute sun scan).
-final simpleDarkStartProvider = Provider<DateTime?>((ref) {
-  ref.watch(skyClockProvider);
-  return darkStart(
-    ref.watch(siteSettingsProvider).value,
-    ref.watch(clockProvider)().toUtc(),
-  )?.toLocal();
-});
-
-/// Whether a start time can be picked now: not from the night's end until
-/// sunrise (the daemon would read it as yesterday's and start at once).
-final simpleScheduleAllowedProvider = Provider<bool>((ref) {
-  ref.watch(skyClockProvider);
-  return scheduleAllowed(
-    ref.watch(siteSettingsProvider).value,
-    ref.watch(clockProvider)().toUtc(),
-  );
-});
 
 /// Tonight's dark hours left for the picked target, from the ranking; null
 /// when the ranking doesn't have it.
@@ -843,7 +822,7 @@ class SimpleRun {
     this.pausingAfterFrame = false,
     this.error,
     this.noStorage = false,
-    this.startAt,
+    this.start = const SimpleStartHour(),
     this.dawnStop,
     this.parks = false,
   });
@@ -865,8 +844,10 @@ class SimpleRun {
   /// The daemon refused for want of a storage disk: [error] offers Storage.
   final bool noStorage;
 
-  /// A scheduled start: the run waits on the rig until then.
-  final DateTime? startAt;
+  final SimpleStartHour start;
+
+  /// The hour the list has on the rig.
+  DateTime? get startAt => start.onRig;
 
   /// #1560 — the dawn every target block stops at (a `TimeCondition`
   /// provider label), or null: guessed when the queue is made, settled from
@@ -885,6 +866,10 @@ class SimpleRun {
   /// Every target's rows, in order.
   List<FilterPlanStep> get steps => [for (final t in targets) ...t.steps];
 
+  /// Not calibration frames alone.
+  bool get takesLights =>
+      targets.isEmpty || targets.any((t) => !t.calibration);
+
   /// The first target, which the run starts on.
   String? get targetName => targets.firstOrNull?.name;
 
@@ -896,8 +881,7 @@ class SimpleRun {
     bool? pausingAfterFrame,
     String? error,
     bool noStorage = false,
-    DateTime? startAt,
-    bool startNow = false,
+    SimpleStartHour? start,
     // The dawn stop the queue starts with; null with [settleDawn] = none.
     String? dawnStop,
     bool settleDawn = false,
@@ -911,7 +895,7 @@ class SimpleRun {
     pausingAfterFrame: pausingAfterFrame ?? this.pausingAfterFrame,
     error: error,
     noStorage: noStorage,
-    startAt: startNow ? null : startAt ?? this.startAt,
+    start: start ?? this.start,
     dawnStop: settleDawn ? dawnStop : this.dawnStop,
     parks: parks ?? this.parks,
   );
@@ -922,55 +906,6 @@ enum SimpleRunPhase { none, ready, imaging, pausing, paused, done }
 
 bool simpleRunPaused(SequenceRunState? s) =>
     s == SequenceRunState.paused || s == SequenceRunState.pausedAwaitingUser;
-
-/// The run ended: finished, stopped or failed.
-bool simpleRunOver(SequenceRunState? s) => const {
-  SequenceRunState.completed,
-  SequenceRunState.stopped,
-  SequenceRunState.failed,
-}.contains(s);
-
-/// A run that gave up before its first step, because the run before it did not
-/// let go of the rig in time (`rig_not_free`, #1185): its plan did not begin.
-bool simpleRunNeverBegan(SequenceRunStateInfo? info) =>
-    info?.state == SequenceRunState.failed &&
-    info?.reasonCode == 'rig_not_free';
-
-/// The list of this run is over. One that never began is not: it stays ready.
-bool simpleListOver(SequenceRunStateInfo? info) =>
-    simpleRunOver(info?.state) && !simpleRunNeverBegan(info);
-
-/// When the plan [id] with the start time [startAt] starts, while that is still
-/// to come. Null once its run is over (it gave up, failed or was stopped):
-/// nothing starts at that time any more, so nothing may say that it does.
-DateTime? simpleStartAhead(
-  String? id,
-  DateTime? startAt,
-  SequenceRunStateInfo? info,
-  DateTime now,
-) {
-  final over =
-      id != null && info?.sequenceId == id && simpleRunOver(info?.state);
-  return startAt != null && startAt.isAfter(now) && !over ? startAt : null;
-}
-
-/// A finished run in which a step failed (`instruction_failed`) or that
-/// stopped on an error (`run_failed`): the daemon's reason text says why.
-bool simpleRunHadErrors(String? reasonCode) =>
-    reasonCode == 'instruction_failed' || reasonCode == 'run_failed';
-
-/// A run that is over and did not end cleanly: a step failed, or the run
-/// itself failed. Plan's squares and Monitor's top line say so until the
-/// next run.
-bool simpleRunEndedWithErrors(SequenceRunStateInfo? info) =>
-    info != null &&
-    !(info.state?.isActive ?? false) &&
-    (info.state == SequenceRunState.failed ||
-        simpleRunHadErrors(info.reasonCode));
-
-/// The short line for a run that [simpleRunEndedWithErrors].
-String simpleRunErrorWords(AppLocalizations l, SequenceRunStateInfo? info) =>
-    simpleRunNeverBegan(info) ? l.planNeverBegan : l.planSomeStepsFailed;
 
 /// Pure — unit-tested. A run in progress wins (Simple Mode's or one adopted
 /// from the daemon); a plan this app started ends once the daemon reports it
@@ -1025,6 +960,15 @@ DateTime? simpleNextRise(
   );
 }
 
+/// What was here when the person pressed Start: it starts nothing on another
+/// rig, for another list, or after a newer Emergency Stop.
+typedef _Press = ({AraServer? rig, String? list, DateTime? stop});
+
+/// The press on its way is not the one for what is here any more.
+class _PressGone implements Exception {
+  const _PressGone();
+}
+
 class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The rig the list below is of.
   AraServer? _rig;
@@ -1075,7 +1019,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           now.sequenceId.isNotEmpty &&
           now.sequenceId == state.sequenceId &&
           (now.state?.isActive ?? false)) {
-        state = state.copyWith(started: true);
+        state = state.copyWith(started: true, start: state.start.started());
         // Its start time and dawn stop were chosen there, or in the full UI.
         unawaited(readFromRig());
       }
@@ -1117,7 +1061,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// the rig cannot be read or this device changed the queue meanwhile.
   /// [openWaiting]: with nothing open, a list that does not run is opened too.
   Future<void> readFromRig({bool openWaiting = true}) async {
-    if (state.busy) return;
+    // Which night is over, and what its hour means, depends on the site.
+    if (ref.read(siteSettingsProvider).value == null) {
+      await ref.read(siteSettingsProvider.notifier).rigCopy();
+    }
+    if (!ref.mounted || state.busy) return;
     // Held open for the reads, as [createImagingRun] does.
     final held = ref.container.listen(sequenceApiProvider, (_, _) {});
     try {
@@ -1162,8 +1110,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final body = (await api.getSequenceDetail(pick.id)).body;
       final runs = active(pick);
       final info = runs ? await api.getRunState(pick.id) : null;
-      // A list that is not running can still hold the wait of a start the rig
-      // forgot (a restart). Read from now on: one that has passed is none.
       final waitsFrom = runs ? info?.startedUtc : now;
       final waits = !identical(scheduleRunBody(body, null, now: now), body);
       final clock = waitsFrom == null || !waits
@@ -1181,6 +1127,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           _targetOf(b, known[b.name], body, site, now),
       ];
       if (targets.isEmpty) return;
+      final shown = same ? before.start : const SimpleStartHour();
+      final hour = runs && waitsFrom == null
+          ? shown.onRig
+          : plannedStartOf(
+              body,
+              site: site,
+              now: now.toLocal(),
+              began: runs ? waitsFrom?.toLocal() : null,
+              daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
+            );
+      final start = shown.readBack(hour, now);
       _shownRead = read;
       _showRead(SimpleRun(
         sequenceId: pick.id,
@@ -1194,18 +1151,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         pausingAfterFrame: same && before.pausingAfterFrame,
         error: same ? before.error : null,
         noStorage: same && before.noStorage,
-        startAt: waitsFrom == null
-            ? (same ? before.startAt : null)
-            : scheduledStartOf(
-                    body,
-                    now: waitsFrom.toLocal(),
-                    within: Duration(hours: runs ? 24 : 12),
-                    daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
-                  ) ??
-                  // Chosen here, by day: further ahead than the hour alone says.
-                  (same && waits && (before.startAt?.isAfter(now) ?? false)
-                      ? before.startAt
-                      : null),
+        start: runs ? start.started() : start,
         dawnStop: dawnStopOf(body),
         parks: _parks(body),
       ));
@@ -1410,15 +1356,87 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
     }
-    if (simpleListOver(run) && state.sequenceId == id && !state.busy) newPlan();
+    if (simpleListOver(run) && state.sequenceId == id && !state.busy) {
+      state = SimpleRun(start: state.start.forNextList());
+    }
     return true;
+  }
+
+  /// Plan's sheet: the list starts at [at], or at once (null).
+  void pickStart(DateTime? at) => _showRead(
+    state.copyWith(
+      start: state.start.picked(at, ref.read(clockProvider)()),
+      error: state.error,
+      noStorage: state.noStorage,
+    ),
+  );
+
+  /// [SimpleStartHour.when] now; [adds]: with a target more. The dark is worked
+  /// out again: the sheet's own can be a day old in an app that slept.
+  SimpleStartsWhen _startsWhen({bool adds = false}) {
+    final now = ref.read(clockProvider)();
+    final site = ref.read(siteSettingsProvider).value;
+    return state.start.when(
+      site: site,
+      dark: darkStart(site, now.toUtc())?.toLocal(),
+      now: now,
+      lights: adds || state.takesLights,
+    );
+  }
+
+  /// The dawn a new list stops at when it starts at [startsAt], else at its
+  /// start hour: a guess until it starts.
+  String? _newListDawn([DateTime? startsAt]) => dawnStopFor(
+    ref.read(siteSettingsProvider).value,
+    (startsAt ?? _startsWhen(adds: true).at ?? ref.read(clockProvider)())
+        .toUtc(),
+  );
+
+  /// Writes the start hour ([startsAt] from now on, when given) into the list
+  /// [id], unless it runs: after a restart of the app, on a second device and
+  /// in Standard Mode it is still the hour of this plan. A write that fails
+  /// loses no target: the start writes the hour again.
+  Future<void> _keepStart(String id, [DateTime? startsAt]) async {
+    final api = ref.read(sequenceApiProvider);
+    if (startsAt != null && !state.started) pickStart(startsAt);
+    final hour = _startsWhen(adds: true).at;
+    final pick = state.start.pick;
+    // No hour and no pick: the one on the rig has passed, or dark is not known.
+    if (api == null || hour == state.startAt || hour == null && pick == null) {
+      return;
+    }
+    try {
+      if (await _queueRuns(api, id)) return;
+      final body = (await api.getSequenceDetail(id)).body;
+      final kept = await _scheduled(body, hour);
+      if (!identical(kept, body)) await _save(api, id, kept);
+      state = state.copyWith(start: state.start.written(hour, pick));
+    } catch (e) {
+      debugPrint('[simple] could not keep the start hour on the rig: $e');
+    }
+  }
+
+  /// [body] with the wait for [startAt], on the rig's own clock.
+  Future<Map<String, dynamic>> _scheduled(
+    Map<String, dynamic> body,
+    DateTime? startAt,
+  ) async {
+    final clock = startAt == null
+        ? null
+        : await ref.read(timeSyncApiProvider)?.getState();
+    return scheduleRunBody(
+      body,
+      startAt,
+      now: ref.read(clockProvider)(),
+      daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
+    );
   }
 
   /// Add to queue: the picked target joins the end of the queue (the one
   /// sequence; live when it is imaging), or makes it. [first] puts it at the
-  /// front instead (Start now). A new queue stops at dawn when it starts in
-  /// the dark: at [startsAt], else when Preflight starts it (at dark before
-  /// dark, else now). True once on the rig.
+  /// front instead (Start now). The queue keeps its start hour; with [startsAt]
+  /// (Plan my night's first slot) that is the hour from now on. True once on
+  /// the rig.
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
     final sel = ref.read(planetariumSelectionProvider);
     final gain = ref.read(simpleRunGainProvider);
@@ -1451,17 +1469,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return queued == 0 || await reorder(queued, 0);
     }
     final queue = state.sequenceId;
-    final dawn = queue != null
-        ? state.dawnStop
-        : dawnStopFor(
-            ref.read(siteSettingsProvider).value,
-            (startsAt ??
-                    (ref.read(simpleScheduleAllowedProvider)
-                        ? ref.read(simpleDarkStartProvider)
-                        : null) ??
-                    ref.read(clockProvider)())
-                .toUtc(),
-          );
+    final dawn = queue != null ? state.dawnStop : _newListDawn(startsAt);
     state = state.copyWith(busy: true);
     try {
       if (queue != null) _openList(queue);
@@ -1497,6 +1505,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         _fail(l10nFor(ref.read(appLocaleProvider)).planRigUnreachable);
         return false;
       }
+      await _keepStart(r.sequenceId, startsAt);
       final target = SimpleTarget(
         name: sel.name,
         tag: simpleTargetTag(sel.name, sel.designations),
@@ -1516,6 +1525,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         state = SimpleRun(
           sequenceId: r.sequenceId,
           targets: [target],
+          start: state.start,
           dawnStop: dawn,
           parks: parks,
         );
@@ -1579,16 +1589,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       return false;
     }
     final queue = state.sequenceId;
-    final dawn = queue != null
-        ? state.dawnStop
-        : dawnStopFor(
-            ref.read(siteSettingsProvider).value,
-            ((ref.read(simpleScheduleAllowedProvider)
-                        ? ref.read(simpleDarkStartProvider)
-                        : null) ??
-                    ref.read(clockProvider)())
-                .toUtc(),
-          );
+    final dawn = queue != null ? state.dawnStop : _newListDawn();
     // Queued below the horizon, it waits for the rise, as a pick does.
     final sel = ref.read(planetariumSelectionProvider);
     final rise = sel != null && sel.belowHorizon && sel.name == mosaic.name
@@ -1630,6 +1631,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         _fail(l.planRigUnreachable);
         return false;
       }
+      await _keepStart(r.sequenceId);
       final panels = [
         for (var i = 0; i < n; i++)
           SimpleTarget(
@@ -1651,6 +1653,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         state = SimpleRun(
           sequenceId: r.sequenceId,
           targets: panels,
+          start: state.start,
           dawnStop: dawn,
           parks: parks,
         );
@@ -2020,6 +2023,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<String?> runCalibration(Map<String, dynamic> block) async {
     final api = ref.read(sequenceApiProvider);
     if (api == null || state.busy) return null;
+    final press = _press;
     // What the queue's own run says: the one open here can be another plan's
     // (#1185), and the queue can have ended while that one was.
     final queue = state.sequenceId;
@@ -2029,28 +2033,34 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       run = queue == null ? null : await runOnRig(api, queue);
       other = queue == null ? null : await _planInTheWay(api, queue);
     } catch (e) {
-      _fail(_why(e, (l) => l.calibrationActionShoot));
+      if (_shows(press)) _fail(_why(e, (l) => l.calibrationActionShoot));
       return null;
     }
-    if (state.busy || state.sequenceId != queue) return null;
+    if (state.busy || _gone(press)) return null;
     if (queue == null || simpleListOver(run)) {
       state = const SimpleRun().copyWith(busy: true);
+      final empty = _again(press);
       try {
         final id = await api.create(
           kCalibrationBlockName,
           calibrationQueueBody(block),
           description: kSimpleQueueDescription,
         );
+        if (!_shows(empty)) return null;
         _openList(id);
         final time = calibrationBlockTime(block);
         state = SimpleRun(
           sequenceId: id,
           targets: [_calibrationTarget(time)],
+          busy: true,
         );
         // Calibration frames do not depend on the clock: no #1945 question.
-        return await _start() ? id : null;
+        final own = _again(press);
+        return await _settlePlan(null, own) && await _send(own) ? id : null;
       } catch (e) {
-        _fail(_why(e, (l) => l.calibrationActionShoot), undo: const SimpleRun());
+        if (_shows(empty)) {
+          _fail(_why(e, (l) => l.calibrationActionShoot), undo: const SimpleRun());
+        }
         return null;
       }
     }
@@ -2077,7 +2087,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             bothLooks: true,
             actions: [
               SimpleMessageAction(l.calibrationNotNow, () {}),
-              SimpleMessageAction(l.calibrationStartQueueNow, () => startQueue()),
+              SimpleMessageAction(
+                l.calibrationStartQueueNow,
+                () => _askClock(
+                  (rig: press.rig, list: queue, stop: _press.stop),
+                  (press) => _startQueue(press, atOnce: true),
+                  wait: false,
+                ),
+              ),
             ],
           );
     }
@@ -2176,22 +2193,77 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   }
 
   /// Create and start (or ▶ with a target picked and no plan yet); with a
-  /// queue, Start now: the target goes first. With [startAt] the run starts
-  /// at once but waits on the rig until then (cooling 15 min before).
-  Future<bool> createAndStart({DateTime? startAt}) async {
-    final startsAt = startAt ?? ref.read(clockProvider)();
-    if (!await create(first: state.sequenceId != null, startsAt: startsAt)) {
-      return false;
-    }
+  /// queue, Start now: the target goes first. The run starts at once but waits
+  /// on the rig for the start hour (cooling 15 min before).
+  Future<bool> createAndStart() async {
+    final press = _press;
+    if (!await create(first: state.sequenceId != null)) return false;
     // Waits for the #1945 answer: the sheet closes only on a real start.
-    return _askClock(() => _startQueue(startAt));
+    return _askClock(_again(press), _startQueue);
   }
 
-  /// Starts the queue as it stands (Preflight's last Done). With [startAt]
-  /// the run starts at once but waits on the rig until then. False while
-  /// the #1945 clock question is open; Start anyway starts it.
-  Future<bool> startQueue({DateTime? startAt}) =>
-      _askClock(() => _startQueue(startAt), wait: false);
+  /// Starts the queue as it stands (Preflight's last Done). False while the
+  /// #1945 clock question is open; Start anyway starts it.
+  Future<bool> startQueue() =>
+      _askClock(_press, _startQueue, wait: false);
+
+  _Press get _press => (
+    rig: ref.read(activeServerProvider),
+    list: state.sequenceId,
+    stop: ref.read(localEmergencyStopProvider),
+  );
+
+  /// [press] for the list shown now.
+  _Press _again(_Press press) =>
+      (rig: press.rig, list: state.sequenceId, stop: press.stop);
+
+  /// The list of [press] is still the one shown. Without a rig it stays shown.
+  bool _shows(_Press press) =>
+      ref.mounted &&
+      state.sequenceId == press.list &&
+      (ref.read(activeServerProvider) ?? press.rig) == press.rig;
+
+  /// Ends the start of [press] when its rig or list is not the one here any
+  /// more, or Emergency Stop was pressed here since; with [undo] as the list.
+  bool _gone(_Press press, {SimpleRun? undo}) {
+    if (ref.mounted && _press == press) return false;
+    if (!_shows(press)) return true; // what is shown now has its own state
+    if (_press.stop != press.stop) {
+      _fail(
+        l10nFor(ref.read(appLocaleProvider)).planStoppedMeanwhile,
+        undo: undo,
+      );
+    } else {
+      state = (undo ?? state).copyWith(busy: false);
+    }
+    return true;
+  }
+
+  /// The start that the rig took while its run is not read yet: a second one of
+  /// the same list would write into the plan that runs.
+  _Press? _unread;
+
+  /// Takes the list for the start of [press]: one at a time.
+  bool _take(_Press press) {
+    if (!_shows(press) ||
+        (press.list ?? '').isEmpty ||
+        ref.read(sequenceApiProvider) == null) {
+      return false;
+    }
+    if (state.busy ||
+        (_unread?.rig, _unread?.list) == (press.rig, press.list)) {
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            SimpleMessageKind.error,
+            l10nFor(ref.read(appLocaleProvider)).planQueueBusy,
+            origin: SimpleStatusOrigin.plan,
+          );
+      return false;
+    }
+    state = state.copyWith(busy: true);
+    return true;
+  }
 
   /// The question open on a wrong rig clock, and its pill.
   Completer<bool>? _clockAsk;
@@ -2199,19 +2271,23 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// #1945: a rig clock that could not be set. Asks before [go] runs; with
   /// [wait], gives the answer: Start anyway [go]'s result, Not now false.
-  /// A second Start while the question is open adds no second pill.
-  Future<bool> _askClock(Future<bool> Function() go, {bool wait = true}) async {
+  /// The question is about the newest Start: an open one goes.
+  Future<bool> _askClock(
+    _Press press,
+    Future<bool> Function(_Press press) go, {
+    bool wait = true,
+  }) async {
+    if (!_take(press)) return false;
     final clockErr = await ref.read(timeSyncClockErrorProvider.future);
-    if (clockErr == null) return go();
+    if (_gone(press)) return false;
     final messages = ref.read(simpleMessagesProvider.notifier);
     final open = _clockAsk;
     if (open != null && !open.isCompleted) {
-      if (ref.read(simpleMessagesProvider).any((m) => m.id == _clockAskId)) {
-        messages.raise(_clockAskId!);
-        return false;
-      }
-      open.complete(false); // its pill went unanswered (the shell closed)
+      messages.dismiss(_clockAskId!);
+      open.complete(false);
     }
+    if (clockErr == null) return go(press);
+    state = state.copyWith(busy: false); // free while the question is open
     final l = l10nFor(ref.read(appLocaleProvider));
     final answer = _clockAsk = Completer<bool>();
     int? qid;
@@ -2228,28 +2304,38 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         }),
         SimpleMessageAction(l.clockWrongStartAnyway, () {
           messages.dismiss(qid!);
-          if (!answer.isCompleted) answer.complete(go());
+          if (answer.isCompleted) return;
+          answer.complete(_take(press) ? go(press) : false);
         }),
       ],
     );
     return wait ? answer.future : false;
   }
 
-  Future<bool> _startQueue(DateTime? startAt) async {
-    // An edit or reorder still on its way: _op would skip the start quietly
-    // and this would report success (review of #1486).
-    if (state.busy) {
-      ref
-          .read(simpleMessagesProvider.notifier)
-          .show(
-            SimpleMessageKind.error,
-            l10nFor(ref.read(appLocaleProvider)).planQueueBusy,
-            origin: SimpleStatusOrigin.plan,
-          );
+  /// At the start hour, or [atOnce]. A start that fails changes nothing about
+  /// the hour: what it took out of the list on the rig is a pick again.
+  Future<bool> _startQueue(
+    _Press press, {
+    bool atOnce = false,
+    bool homeAsked = false,
+  }) async {
+    // The dawn stop needs the site too, whatever the hour.
+    if (ref.read(siteSettingsProvider).value == null) {
+      await ref.read(siteSettingsProvider.notifier).rigCopy();
+    }
+    if (_gone(press)) return false;
+    final when = _startsWhen();
+    if (when is SimpleDarkNotKnown && !atOnce) {
+      _fail(l10nFor(ref.read(appLocaleProvider)).planDarkNotKnown);
       return false;
     }
-    state = state.copyWith(startAt: startAt, startNow: startAt == null);
-    return _start();
+    if (!await _settlePlan(atOnce ? null : when.at, press)) return false;
+    if (when is! SimpleDarkNotKnown && _startsWhen() != when) pickStart(when.at);
+    return _send(
+      press,
+      homeAsked: homeAsked,
+      again: () => _startQueue(press, atOnce: atOnce, homeAsked: true),
+    );
   }
 
   /// Item L — set by the Simple shell while it shows: asks "Is the mount at
@@ -2257,28 +2343,35 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// unverified. Null: the refusal is said in a pill, as before.
   MountHomeAsk? askHome;
 
-  /// The shutter's actions. Starting asks first on a wrong rig clock (#1945)
-  /// and settles the dawn stop.
-  Future<bool> start() => _askClock(_start);
+  /// The shutter's actions, and the sheet's Start with no target picked.
+  /// Starting asks first on a wrong rig clock (#1945) and settles the dawn
+  /// stop.
+  Future<bool> start() => _askClock(_press, _startQueue);
 
-  Future<bool> _start() async {
-    if (!await _settlePlan()) return false;
-    return _op(
-      (api, id) async {
-        // A rig from before #1185 starts the list beside the plan that runs.
-        if (await _planInTheWay(api, id) case final refusal?) throw refusal;
-        return api.start(id);
-      },
-      (l) => l.planActionStart,
-      before: state.copyWith(started: true),
-      ownQueue: true,
-    );
-  }
+  /// [again] settles the plan once more and sends it, after a yes to the Home
+  /// question: its hour can have come, and the rig would wait until tomorrow.
+  Future<bool> _send(
+    _Press press, {
+    bool homeAsked = false,
+    Future<bool> Function()? again,
+  }) => _op(
+    (api, id) async {
+      // A rig from before #1185 starts the list beside the plan that runs.
+      if (await _planInTheWay(api, id) case final refusal?) throw refusal;
+      if (_press != press) throw const _PressGone();
+      return api.start(id);
+    },
+    (l) => l.planActionStart,
+    before: state.copyWith(started: true, start: state.start.started()),
+    press: press,
+    homeAsked: homeAsked,
+    again: again,
+  );
 
   /// Writes what the start decides into the queue on the rig. True when it can
   /// start.
   ///
-  /// The wait for [SimpleRun.startAt]: without one, a wait of an earlier start
+  /// The wait for [startAt]: without one, a wait of an earlier start
   /// goes out, or the rig would hold the run until that hour comes again, the
   /// next evening.
   ///
@@ -2293,46 +2386,44 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// #2456: the park at the end is the setting's, as it is now, and only for a
   /// queue with targets: calibration frames alone get none. A setting that
   /// cannot be read changes nothing.
-  Future<bool> _settlePlan() async {
+  Future<bool> _settlePlan(DateTime? startAt, _Press press) async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
     final info = ref.read(sequenceRunStateProvider).value;
     final active = (info?.state?.isActive ?? false) && info!.sequenceId == id;
-    if (api == null || id == null || active || state.busy) return true;
+    if (api == null || id == null || active) return true;
     final now = ref.read(clockProvider)();
-    // One that has passed starts now.
-    final startAt = state.startAt?.isAfter(now) ?? false ? state.startAt : null;
-    final dawn = dawnStopFor(
-      ref.read(siteSettingsProvider).value,
-      (startAt ?? now).toUtc(),
-    );
+    final pick = state.start.pick;
+    final site = ref.read(siteSettingsProvider).value;
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      final clock = startAt == null
-          ? null
-          : await ref.read(timeSyncApiProvider)?.getState();
-      var settled = scheduleRunBody(
-        body,
-        startAt,
-        now: now,
-        daemonUtcOffsetMinutes: clock?.utcOffsetMinutes,
-      );
-      final newDawn = dawn != state.dawnStop;
-      if (newDawn) settled = withDawnStop(settled, dawn);
+      var settled = await _scheduled(body, startAt);
+      // Nobody knows the dawn without a site: the plan keeps its own. Else by
+      // the plan itself: a write whose answer was lost is not known here.
+      final dawn = site == null
+          ? dawnStopOf(body)
+          : dawnStopFor(site, (startAt ?? now).toUtc());
+      if (site != null && (dawn ?? dawnStopOf(body)) != null) {
+        settled = withDawnStop(settled, dawn);
+      }
       settled = await _withGuiding(settled);
       final park = await _parkSetting();
       if (park != null) {
         settled = withParkAtEnd(settled, park && takesLights(settled));
       }
-      if (!identical(settled, body)) {
+      if (!const DeepCollectionEquality().equals(settled, body)) {
         await _save(api, id, settled);
       }
-      final parks = _parks(settled);
-      if (newDawn || parks != state.parks) {
-        state = state.copyWith(dawnStop: dawn, settleDawn: true, parks: parks);
-      }
+      if (!_shows(press)) return false;
+      state = state.copyWith(
+        start: state.start.written(startAt, pick),
+        dawnStop: dawn,
+        settleDawn: true,
+        parks: _parks(settled),
+      );
       return true;
     } catch (e) {
+      if (!_shows(press)) return false;
       _fail(
         _why(
           e,
@@ -2457,18 +2548,25 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// Night done's New plan: back to the sheet.
   void newPlan() => state = const SimpleRun();
 
-  /// [ownQueue]: a Start is for the queue here, whatever runs. The rig answers
-  /// the Start of a plan that runs already as if it had just started (#1185).
+  /// [press]: a Start is for its list, whatever runs, and has taken it. The rig
+  /// answers the Start of a plan that runs as if it had just started (#1185).
+  /// [again]: how a start goes once more, and whether the person has answered
+  /// the Home question ([homeAsked]); without it [op] is sent a second time.
   Future<bool> _op(
     Future<String> Function(SequenceClient api, String id) op,
     String Function(AppLocalizations l) action, {
     SimpleRun? before,
-    bool ownQueue = false,
+    _Press? press,
+    bool homeAsked = false,
+    Future<bool> Function()? again,
   }) async {
+    if (press != null && _gone(press)) return false;
     final api = ref.read(sequenceApiProvider);
-    final id = ownQueue ? state.sequenceId : _runId;
+    final id = press != null ? press.list : _runId;
     // One at a time: a second tap while the first is on its way isn't sent.
-    if (api == null || id == null || id.isEmpty || state.busy) return false;
+    if (api == null || id == null || id.isEmpty || state.busy && press == null) {
+      return false;
+    }
     final undo = state;
     state = (before ?? state).copyWith(busy: true);
     try {
@@ -2477,15 +2575,26 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       } catch (e) {
         // Item L — a plan that moves an unverified mount: the shell asks "Is
         // the mount at Home?", and after a yes the start goes once more.
-        final ask = askHome;
+        final ask = homeAsked ? null : askHome;
         if (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e)) {
           rethrow;
         }
+        if (again != null) {
+          if (_gone(press!, undo: undo)) return false;
+          state = undo;
+          return await again();
+        }
         await op(api, id);
       }
+      _unread = press ?? _unread;
       state = state.copyWith(busy: false);
-      if (ownQueue) ref.read(selectedSequenceIdProvider.notifier).select(id);
+      if (press != null) ref.read(selectedSequenceIdProvider.notifier).select(id);
     } catch (e) {
+      if (press != null && !_shows(press)) return false;
+      if (e is _PressGone) {
+        _gone(press!, undo: undo);
+        return false;
+      }
       ref.read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);
       _fail(
         _why(e, action),
@@ -2495,7 +2604,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       await ref.read(sequenceRunStateProvider.notifier).refresh();
       return false;
     }
-    await ref.read(sequenceRunStateProvider.notifier).refresh();
+    try {
+      await ref.read(sequenceRunStateProvider.notifier).refresh();
+    } finally {
+      if (_unread == press) _unread = null;
+    }
     return true;
   }
 

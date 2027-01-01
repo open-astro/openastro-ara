@@ -9,13 +9,16 @@ import '../../l10n/l10n.dart';
 import '../../models/sequence/imaging_run_body.dart' show FilterPlanStep;
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/planning/suggested_sub.dart';
+import '../../state/settings/site_settings_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../state/sky_atlas/planetarium_selection_state.dart';
 import '../../state/sky_atlas/session_plan_maker.dart';
 import '../../state/sky_atlas/session_plan_state.dart';
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/imaging_regions.dart' show regionAwareName;
+import '../../util/planned_start.dart' show isTomorrow;
 import '../../util/session_planner.dart';
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/sequencer/sub_length_notes.dart';
@@ -47,8 +50,8 @@ class SimpleNightPlanForm extends ConsumerStatefulWidget {
 
   final VoidCallback onClose;
 
-  /// The targets added, by name, and when the first slot starts.
-  final void Function(List<String> names, DateTime firstStartUtc) onAdded;
+  /// The targets added, by name.
+  final ValueChanged<List<String>> onAdded;
 
   @override
   ConsumerState<SimpleNightPlanForm> createState() =>
@@ -59,6 +62,9 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
   bool _planning = false;
   bool _adding = false;
 
+  /// Add found the suggestion over: the one that shows now is new.
+  bool _renewed = false;
+
   /// The wheel folded out under From (true) or To (false); null: none.
   bool? _wheel;
   Timer? _again;
@@ -68,7 +74,11 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     super.initState();
     // The suggestion at once, for the window as it stands.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && ref.read(sessionPlanProvider).plan == null) _plan();
+      if (!mounted) return;
+      final plan = ref.read(sessionPlanProvider).plan;
+      if (plan == null || sessionPlanOver(plan, ref.read(clockProvider)())) {
+        _plan();
+      }
     });
   }
 
@@ -80,7 +90,10 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
 
   Future<void> _plan() async {
     _again?.cancel();
-    setState(() => _planning = true);
+    setState(() {
+      _planning = true;
+      _renewed = false;
+    });
     try {
       await makeSessionPlan(ref, alive: () => mounted);
     } finally {
@@ -124,24 +137,34 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
   }
 
   /// Each slot joins Simple's plan in order, as a picked target with its
-  /// rows does on Add to queue. Stops at the first that fails (the sheet
-  /// says why).
+  /// rows does on Add to queue, and the queue starts when the first slot does.
+  /// Stops at the first that fails (the sheet says why).
   Future<void> _add(SessionPlan plan, SessionOverheads overheads) async {
     if (_adding) return;
-    setState(() => _adding = true);
+    // Open since the day before: what it adds shows first.
+    if (sessionPlanOver(plan, ref.read(clockProvider)())) {
+      await _plan();
+      if (mounted) setState(() => _renewed = true);
+      return;
+    }
+    setState(() {
+      _adding = true;
+      _renewed = false;
+    });
     // Held past the awaits: the sheet may close before the last answer.
     final container = ProviderScope.containerOf(context, listen: false);
     final run = ref.read(simpleRunProvider.notifier);
     final rows = ref.read(simpleRunPlanProvider.notifier);
     final selection = ref.read(planetariumSelectionProvider.notifier);
     final added = <String>[];
+    final firstStart = plan.targets.first.startUtc.toLocal();
     try {
       final slots = [for (final t in plan.targets) (t, _steps(t, overheads))];
       for (final (t, steps) in slots) {
         if (steps.isEmpty) break;
         selection.set(simpleSelectionOf(t.object));
         rows.load(steps);
-        if (!await run.create()) break;
+        if (!await run.create(startsAt: firstStart)) break;
         added.add(t.object.name);
       }
     } finally {
@@ -150,9 +173,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
       if (added.isNotEmpty) selection.set(null);
       if (mounted) setState(() => _adding = false);
     }
-    if (added.isNotEmpty && mounted) {
-      widget.onAdded(added, plan.targets.first.startUtc);
-    }
+    if (added.isNotEmpty && mounted) widget.onAdded(added);
   }
 
   /// What there is to know about the lengths of [plan]'s slots.
@@ -195,6 +216,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     final l10n = context.l10n;
     final s = ref.watch(sessionPlanProvider);
     final plan = s.plan;
+    ref.watch(skyClockProvider); // midnight ends "tomorrow"
     // The slots' subs, as [_steps] reads them.
     ref.watch(suggestedSubInputsProvider);
     final busy = _planning || _adding;
@@ -268,6 +290,13 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
           Text(plan.notes.join(' '), style: dim)
         else ...[
           PanelHead(l10n.nightPlanSuggests),
+          if (_renewed) Text(l10n.nightPlanRenewed, style: kSimpleText),
+          if (isTomorrow(
+            ref.watch(siteSettingsProvider).value,
+            plan.targets.first.startUtc.toLocal(),
+            ref.read(clockProvider)(),
+          ))
+            Text(l10n.nightPlanTomorrow, style: kSimpleText),
           for (final (i, t) in plan.targets.indexed)
             _Slot(
               key: Key('simple-night-plan-slot-$i'),

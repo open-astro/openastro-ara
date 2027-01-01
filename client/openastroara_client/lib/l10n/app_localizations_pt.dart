@@ -2223,6 +2223,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planTapShutterAt(String time) {
+    return 'Tap the shutter. The plan waits until $time, then starts';
+  }
+
+  @override
+  String get planDarkNotKnown =>
+      'Not known yet when it gets dark. Pick Now or a time in Plan.';
+
+  @override
   String planWaitsForRise(String time) {
     return 'The target rises at $time. You can start the plan then.';
   }
@@ -2677,6 +2686,18 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planSquareParks => 'Parks';
 
   @override
+  String planTimeTomorrow(String time) {
+    return '$time tomorrow';
+  }
+
+  @override
+  String get nightPlanRenewed =>
+      'The time of that suggestion has passed. This is a new one. Nothing was added yet.';
+
+  @override
+  String get nightPlanTomorrow => 'This window is tomorrow.';
+
+  @override
   String planStartsAt(String time) {
     return 'Starts at $time';
   }
@@ -2716,6 +2737,13 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get planStartNow => 'Start now';
+
+  @override
+  String get planStartAtDark => 'Start at dark';
+
+  @override
+  String get planStoppedMeanwhile =>
+      'Not started: Emergency Stop was pressed. Check the mount, then start again.';
 
   @override
   String get planCreateAndStart => 'Create and start';
@@ -17554,6 +17582,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planTapShutter => 'Toque no obturador para iniciar o plano';
 
   @override
+  String planTapShutterAt(String time) {
+    return 'Toque no obturador. O plano espera até $time e então começa';
+  }
+
+  @override
+  String get planDarkNotKnown =>
+      'Ainda não se sabe quando escurece. Escolha Agora ou um horário no Plano.';
+
+  @override
   String planWaitsForRise(String time) {
     return 'O alvo nasce às $time. Você pode iniciar o plano nessa hora.';
   }
@@ -18011,6 +18048,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planSquareParks => 'Estaciona';
 
   @override
+  String planTimeTomorrow(String time) {
+    return '$time de amanhã';
+  }
+
+  @override
+  String get nightPlanRenewed =>
+      'O horário daquela sugestão já passou. Esta é uma nova. Nada foi adicionado ainda.';
+
+  @override
+  String get nightPlanTomorrow => 'Este horário é de amanhã.';
+
+  @override
   String planStartsAt(String time) {
     return 'Começa às $time';
   }
@@ -18050,6 +18099,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planStartNow => 'Começar agora';
+
+  @override
+  String get planStartAtDark => 'Começar ao escurecer';
+
+  @override
+  String get planStoppedMeanwhile =>
+      'Não começou: a Parada de emergência foi pressionada. Verifique a montagem e comece de novo.';
 
   @override
   String get planCreateAndStart => 'Criar e começar';

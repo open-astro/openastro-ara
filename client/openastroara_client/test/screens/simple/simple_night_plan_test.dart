@@ -64,12 +64,14 @@ class _Wheel extends FilterWheelNotifier {
 /// Simple's plan, as Add to queue fills it: the picked target and its rows.
 class _Queue extends SimpleRunNotifier {
   final added = <(String, List<FilterPlanStep>)>[];
+  final startHours = <DateTime?>{};
 
   @override
   SimpleRun build() => const SimpleRun();
 
   @override
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
+    startHours.add(startsAt);
     added.add((
       ref.read(planetariumSelectionProvider)!.name,
       ref.read(simpleRunPlanProvider),
@@ -93,8 +95,8 @@ TonightSkyObject _object(
   altitudeDeg: 50,
   maxAltitudeDeg: 80,
   // A dark window that covers any plannable night window.
-  windowStartUtc: DateTime.now().toUtc().subtract(const Duration(hours: 12)),
-  windowEndUtc: DateTime.now().toUtc().add(const Duration(hours: 36)),
+  windowStartUtc: DateTime.utc(2026),
+  windowEndUtc: DateTime.utc(2100),
   score: score,
   hoursFreeScore: score - 20,
   optimalSubS: 300,
@@ -110,7 +112,8 @@ final _sky = [
   _object('far', 'Far Galaxy', 40, TonightFilterAdvice.broadband),
 ];
 
-List<Object> _overrides(_Queue queue, List<Object>? rig) => [
+List<Object> _overrides(_Queue queue, List<Object>? rig, DateTime Function()? clock) => [
+  clockProvider.overrideWithValue(clock ?? () => DateTime(2027, 1, 16, 15)),
   targetPreviewProvider.overrideWith((ref, key) async => null),
   statsTargetsProvider.overrideWith(_NoStats.new),
   tonightSkyAtProvider.overrideWith((ref, at) async => _sky),
@@ -126,8 +129,9 @@ Future<ProviderContainer> _show(
   Widget child,
   _Queue q, {
   List<Object>? rig,
+  DateTime Function()? clock,
 }) async {
-  final container = ProviderContainer(overrides: _overrides(q, rig).cast());
+  final container = ProviderContainer(overrides: _overrides(q, rig, clock).cast());
   addTearDown(container.dispose);
   tester.view.physicalSize = const Size(1024, 1400);
   tester.view.devicePixelRatio = 1;
@@ -170,7 +174,7 @@ void main() {
         SingleChildScrollView(
           child: SimpleNightPlanForm(
             onClose: () {},
-            onAdded: (names, _) => added = names,
+            onAdded: (names) => added = names,
           ),
         ),
         queue,
@@ -202,15 +206,105 @@ void main() {
       expect([for (final s in narrow.$2) s.filterName], ['Ha', 'OIII', 'SII']);
       expect([for (final s in narrow.$2) s.exposureSeconds], [130, 290, 130]);
       expect(added, [for (final t in mine) t.object.name]);
+      expect(queue.startHours, {mine.first.startUtc.toLocal()}, reason: 'the queue starts with the first slot (#2501)');
     },
   );
+
+  group('Plan my night and the clock:', () {
+    late DateTime now;
+    late _Queue queue;
+    Widget form() => SingleChildScrollView(
+      child: SimpleNightPlanForm(onClose: () {}, onAdded: (_) {}),
+    );
+    Future<ProviderContainer> open(WidgetTester tester, [Widget? child]) =>
+        _show(tester, child ?? form(), queue = _Queue(), clock: () => now);
+    Future<void> add(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('simple-night-plan-add')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('inside the window the plan starts now', (tester) async {
+      now = DateTime(2027, 1, 16, 22, 30); // the window is 22:00 to 01:00
+      await open(tester);
+      expect(find.text('22:30–01:00'), findsOneWidget);
+      expect(find.text('This window is tomorrow.'), findsNothing);
+      await add(tester);
+      expect(queue.startHours, {now});
+    });
+
+    testWidgets('a window that is over is the one of tomorrow, and both looks say so', (tester) async {
+      now = DateTime(2027, 1, 16, 21, 30);
+      for (final look in [form(), const SessionPlanDialog()]) {
+        final c = await open(tester, look);
+        c.read(sessionPlanProvider.notifier)
+          ..setStart(const TimeOfDay(hour: 20, minute: 0))
+          ..setEnd(const TimeOfDay(hour: 21, minute: 0));
+        await tester.pump();
+        await tester.tap(
+          look is SessionPlanDialog
+              ? find.text('Plan it')
+              : find.byKey(const Key('simple-night-plan-count-2')),
+        );
+        await tester.pumpAndSettle();
+        expect(c.read(sessionPlanProvider).plan!.targets.first.startUtc.toLocal(), DateTime(2027, 1, 17, 20));
+        expect(find.text('This window is tomorrow.'), findsOneWidget);
+        now = DateTime(2027, 1, 17, 0, 2);
+        await tester.pump(const Duration(minutes: 5));
+        await tester.pump();
+        expect(find.text('This window is tomorrow.'), findsNothing, reason: 'midnight has passed');
+        now = DateTime(2027, 1, 16, 21, 30);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a plan of the day before is made again when the form opens', (tester) async {
+      now = DateTime(2027, 1, 16, 15);
+      final c = await open(tester);
+      await tester.pumpWidget(const SizedBox());
+      now = DateTime(2027, 1, 17, 15);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: form()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await add(tester);
+      expect(queue.startHours, {DateTime(2027, 1, 17, 22)});
+    });
+
+    testWidgets('a form open since the day before shows a new plan before it adds one', (tester) async {
+      now = DateTime(2027, 1, 16, 15);
+      await open(tester);
+      now = DateTime(2027, 1, 17, 15);
+      await add(tester);
+      expect(queue.added, isEmpty);
+      const said = 'The time of that suggestion has passed. This is a new one. Nothing was added yet.';
+      expect(find.text(said), findsOneWidget);
+      await add(tester);
+      expect(find.text(said), findsNothing);
+      expect(queue.startHours, {DateTime(2027, 1, 17, 22)});
+    });
+
+    testWidgets('a slot that began a moment ago is added as it is', (tester) async {
+      now = DateTime(2027, 1, 16, 21, 59);
+      await open(tester);
+      now = DateTime(2027, 1, 16, 22, 1);
+      await add(tester);
+      expect(queue.startHours, {DateTime(2027, 1, 16, 22)});
+    });
+  });
 
   testWidgets('Plan my night says why its lengths are what they are', (tester) async {
     Future<List<String>> notes(List<Object> rig) async {
       await _show(
         tester,
         SingleChildScrollView(
-          child: SimpleNightPlanForm(onClose: () {}, onAdded: (_, _) {}),
+          child: SimpleNightPlanForm(onClose: () {}, onAdded: (_) {}),
         ),
         _Queue(),
         rig: rig,
@@ -252,7 +346,7 @@ void main() {
     final simple = await _show(
       tester,
       SingleChildScrollView(
-        child: SimpleNightPlanForm(onClose: () {}, onAdded: (_, _) {}),
+        child: SimpleNightPlanForm(onClose: () {}, onAdded: (_) {}),
       ),
       _Queue(),
     );

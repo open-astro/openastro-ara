@@ -126,13 +126,25 @@ void main() {
       );
     });
 
-    test('a start at dusk (Wait for dark) gets it; a start a minute earlier, in daylight, does not', () {
+    test('a start at dark gets it, and one in the dusk before it gets the same', () {
       final dark = darkStart(site, DateTime.utc(2026, 1, 14, 20))!;
-      expect(dawnStopFor(site, dark), 'Astronomical Dawn');
-      expect(
-        dawnStopFor(site, dark.subtract(const Duration(minutes: 1))),
-        isNull,
-      );
+      final dawn = nightEnd(site, dark);
+      for (final minutes in [0, 1, 45]) {
+        final start = dark.subtract(Duration(minutes: minutes));
+        expect(dawnStopFor(site, start), 'Astronomical Dawn');
+        expect(dawnStopAt(site, start), dawn);
+      }
+    });
+
+    test('a start before sunset gets none: the daemon reads the dawn as past until then', () {
+      var t = DateTime.utc(2026, 1, 14, 20);
+      while (sun(t) > -1.5) {
+        expect(dawnStopFor(site, t), isNull, reason: '$t');
+        t = t.add(const Duration(minutes: 1));
+      }
+      expect(dawnStopFor(site, t.add(const Duration(minutes: 1))), 'Astronomical Dawn');
+      // The morning dusk too: that dawn has passed.
+      expect(dawnStopFor(site, nightEnd(site, DateTime.utc(2026, 1, 15, 3))!), isNull);
     });
 
     test('daylight and after dawn: no dawn stop (an indoor test runs on)', () {

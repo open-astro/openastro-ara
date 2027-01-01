@@ -6,9 +6,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/screens/simple/simple_calibration.dart';
 import 'package:openastroara/screens/simple/simple_focus_panel.dart';
+import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/state/focus/bahtinov_focus_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/polar_align/polar_align_routine_state.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
@@ -21,6 +24,12 @@ import 'way_in.dart';
 /// Simple's words in the middle of the screen before the first picture: what
 /// the shutter does in the mode that shows (#1911), and none while that already
 /// runs or, in Preflight, comes later by itself.
+
+/// Dark at the rig's site, so a plan starts at once.
+final _night = DateTime.utc(2026, 1, 11, 3).toLocal();
+final _later = _night.add(const Duration(hours: 1));
+final _laterAt = _hm(_later);
+String _hm(DateTime t) => '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}';
 
 const _upright = Size(390, 844);
 const _side = Size(844, 390);
@@ -122,7 +131,7 @@ Future<ProviderContainer> _show(
     size: size,
     frame: false,
     socket: (link ?? RigLink()).call,
-    clock: clock,
+    clock: clock ?? () => _night,
     overrides: overrides,
   );
   await settle(tester);
@@ -193,6 +202,27 @@ final _ways = <(String, String, _Pick, String, String)>[
     'Tap the shutter to start the plan',
     'Toque no obturador para iniciar o plano',
   ),
+  (
+    'Plan while the site is not in',
+    'plan',
+    (app, rig, _) {
+      app.read(planetariumSelectionProvider.notifier).set(_m42);
+      rig.answers.remove('/api/v1/profile/site');
+      app.read(siteSettingsProvider.notifier).state = const LoadedSection();
+    },
+    'Not known yet when it gets dark. Pick Now or a time in Plan.',
+    'Ainda não se sabe quando escurece. Escolha Agora ou um horário no Plano.',
+  ),
+  (
+    'Plan with an hour picked',
+    'plan',
+    (app, _, _) {
+      app.read(planetariumSelectionProvider.notifier).set(_m42);
+      app.read(simpleRunProvider.notifier).pickStart(_later);
+    },
+    'Tap the shutter. The plan waits until $_laterAt, then starts',
+    'Toque no obturador. O plano espera até $_laterAt e então começa',
+  ),
   ('Calibration, Flats', 'calibration', _asItOpens, 'Tap the shutter to take the flats', 'Toque no obturador para fazer os flats'),
   (
     'Calibration, Darks',
@@ -247,6 +277,32 @@ void main() {
         expect(_says(tester), en, reason: _at(size));
         await closeLook(tester, shell);
       }
+    });
+  }
+
+  for (final size in [_upright, _side]) {
+    testWidgets('at ${_at(size)} with the site not in, the sheet picks no start and says so, and Now can be tapped', (tester) async {
+      final rig = _rig()..answers.remove('/api/v1/profile/site');
+      final shell = await _show(tester, size: size, rig: rig);
+      shell.read(planetariumSelectionProvider.notifier).set(_m42);
+      await _mode(tester, 'plan');
+      expect(_says(tester), 'Not known yet when it gets dark. Pick Now or a time in Plan.');
+      await tester.tap(_key('simple-settings'));
+      await settle(tester);
+      expect(find.text('Starts now'), findsNothing);
+      if (size == _side) {
+        await tester.tap(_key('simple-run-starts-open'));
+        await settle(tester);
+      }
+      SimpleSegment segment(String name) => tester.widget(_key('simple-run-start-$name'));
+      expect([segment('now').selected, segment('time').selected], [false, false]);
+      await tester.ensureVisible(_key('simple-run-start-now'));
+      await settle(tester);
+      await tester.tap(_key('simple-run-start-now').hitTestable());
+      await settle(tester);
+      expect(segment('now').selected, isTrue);
+      expect(shell.read(simpleRunProvider).start.pick, (at: null, made: _night));
+      await closeLook(tester, shell);
     });
   }
 
@@ -381,7 +437,7 @@ void main() {
   });
 
   testWidgets("the hint in the middle says when a plan's target that is down rises; at its rise it says to start", (tester) async {
-    var now = DateTime(2026, 1, 10, 21);
+    var now = _night;
     final shell = await _show(
       tester,
       clock: () => now,
@@ -392,7 +448,7 @@ void main() {
       ],
     );
     await _mode(tester, 'plan');
-    expect((_says(tester), _live(tester)), ('The target rises at 21:00. You can start the plan then.', false));
+    expect((_says(tester), _live(tester)), ('The target rises at ${_hm(_night)}. You can start the plan then.', false));
     now = now.add(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
@@ -400,8 +456,53 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  testWidgets('the hint in the middle says tomorrow for a start past this night', (tester) async {
+    final at = _night.add(const Duration(hours: 22));
+    final shell = await _show(
+      tester,
+      overrides: [
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(
+              sequenceId: 'q',
+              targets: const [SimpleTarget(name: 'M31')],
+              start: SimpleStartHour(onRig: at),
+            ),
+          ),
+        ),
+      ],
+    );
+    await _mode(tester, 'plan');
+    expect(_says(tester), 'Tap the shutter. The plan waits until ${_hm(at)} tomorrow, then starts');
+    await closeLook(tester, shell);
+  });
+  testWidgets('at midnight the hint says tomorrow no more', (tester) async {
+    var now = DateTime(_night.year, _night.month, _night.day, 23, 58);
+    final shell = await _show(
+      tester,
+      clock: () => now,
+      overrides: [
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(
+              sequenceId: 'q',
+              targets: const [SimpleTarget(name: 'M31')],
+              start: SimpleStartHour(onRig: DateTime(now.year, now.month, now.day + 1, 20)),
+            ),
+          ),
+        ),
+      ],
+    );
+    await _mode(tester, 'plan');
+    expect(_says(tester), 'Tap the shutter. The plan waits until 20:00 tomorrow, then starts');
+    now = now.add(const Duration(minutes: 5));
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pump();
+    expect(_says(tester), 'Tap the shutter. The plan waits until 20:00, then starts');
+    await closeLook(tester, shell);
+  });
   testWidgets("a target that rose while the device slept can be started 10 s after it wakes", (tester) async {
-    var now = DateTime(2026, 1, 10, 21);
+    var now = _night;
     final shell = await _show(
       tester,
       clock: () => now,
@@ -410,7 +511,7 @@ void main() {
       ],
     );
     await _mode(tester, 'plan');
-    expect((_says(tester), _live(tester)), ('The target rises at 22:00. You can start the plan then.', false));
+    expect((_says(tester), _live(tester)), ('The target rises at $_laterAt. You can start the plan then.', false));
     // Asleep: the clock goes on, the app's timers stand still.
     now = now.add(const Duration(hours: 2));
     await tester.pump(const Duration(seconds: 10));

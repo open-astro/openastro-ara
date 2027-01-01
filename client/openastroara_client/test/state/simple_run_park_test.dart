@@ -138,7 +138,7 @@ void main() {
     c = ProviderContainer(
       overrides: [
         ...imagingSectionsFromRig(),
-        profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
+        profileApiProvider.overrideWithValue(FakeSectionRig({'site': rigDefaults['site']}).api()),
         safetyPoliciesProvider.overrideWith(() => safety),
         sequenceApiProvider.overrideWith((ref) => seq),
         planetariumSelectionProvider.overrideWith(_Sel.new),
