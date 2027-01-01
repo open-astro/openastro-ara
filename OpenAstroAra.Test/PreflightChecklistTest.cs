@@ -265,6 +265,37 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_alarm_sound_follows_the_switch_of_the_profile() {
+            // The app's alarm obeys this switch alone (#2467).
+            var store = new InMemoryProfileStore();
+            var svc = new PreflightChecklistService(store, fileExists: _ => false);
+            foreach (var on in new[] { false, true, false }) {
+                store.PutNotificationsSettings(store.GetNotificationsSettings() with { SoundAlert = on });
+                Assert.That((await svc.BuildAsync(CancellationToken.None)).AlarmSoundEnabled, Is.EqualTo(on));
+            }
+        }
+
+        [Test]
+        public async Task The_alarm_sound_is_that_of_the_profile_switched_to() {
+            var dir = Directory.CreateTempSubdirectory("ara-preflight-").FullName;
+            try {
+                var store = new InMemoryProfileStore();
+                using var profiles = new FileProfileRepository(dir, store);
+                var loud = profiles.Create("Loud", settings: null, makeActive: true);
+                var quiet = profiles.Create("Quiet", settings: null, makeActive: true);
+                store.PutNotificationsSettings(store.GetNotificationsSettings() with { SoundAlert = false });
+                var svc = new PreflightChecklistService(store, fileExists: _ => false);
+
+                Assert.That(profiles.SelectProfile(loud.Id), Is.True);
+                Assert.That((await svc.BuildAsync(CancellationToken.None)).AlarmSoundEnabled, Is.True);
+                Assert.That(profiles.SelectProfile(quiet.Id), Is.True);
+                Assert.That((await svc.BuildAsync(CancellationToken.None)).AlarmSoundEnabled, Is.False);
+            } finally {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [Test]
         public async Task A_throwing_device_reader_grades_as_unknown() {
             var store = new InMemoryProfileStore();
             var svc = new PreflightChecklistService(store, camera: new ThrowingCamera(), telescope: new ThrowingTelescope(), fileExists: _ => false);
