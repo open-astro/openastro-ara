@@ -51,12 +51,19 @@ namespace OpenAstroAra.Test {
 
         private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
 
+        /// <summary>A target on the celestial equator: see <see cref="PolarSite"/>.</summary>
+        private static DeepSkyObjectContainer DsoTarget() {
+            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            dso.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByHours(5.5), Angle.Zero, Epoch.J2000));
+            return dso;
+        }
+
         /// <summary>Root holding one DSO target block with two slow leaves — pause
         /// during the first, and the boundary suspension leaves the DSO RUNNING.</summary>
         private static JsonElement DsoBody(HeadlessSequencerFactory factory) {
             var converter = new SequenceJsonConverter(factory);
             var root = new SequentialContainer { Name = "resume-test root" };
-            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            var dso = DsoTarget();
             dso.Items.Add(new WaitForTimeSpan { Time = 1 });
             dso.Items.Add(new WaitForTimeSpan { Time = 1 });
             root.Items.Add(dso);
@@ -64,7 +71,7 @@ namespace OpenAstroAra.Test {
             return doc.RootElement.Clone();
         }
 
-        /// <summary>A near-pole site (89.9°N): the default dec-0° target hugs the
+        /// <summary>A near-pole site (89.9°N): the dec-0° target hugs the
         /// horizon (altitude ≈ ±0.1° regardless of time), so the guard's verdict
         /// is decided purely by the flat [floorDeg] horizon floor: +20° → too
         /// low, −20° → clears it. No custom horizon, no NOVAS involved.</summary>
@@ -93,7 +100,7 @@ namespace OpenAstroAra.Test {
         /// the target, a SlewScopeToRaDec holding its coordinates, two slow waits.</summary>
         private static SequentialContainer SimpleBlock(string name, double raHours, double decDeg) {
             var block = new SequentialContainer { Name = name };
-            block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()) {
+            block.Items.Add(new SlewScopeToRaDec(NestedBlocks.Mount(_ => { }), Mock.Of<IGuiderRole>()) {
                 Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(decDeg), Epoch.J2000)),
             });
             block.Items.Add(new WaitForTimeSpan { Time = 1 });
@@ -169,6 +176,30 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
             }
             return await svc.GetRunStateAsync(id, CancellationToken.None);
+        }
+
+        [Test]
+        public async Task A_resume_in_a_block_without_a_target_ignores_the_old_copy_on_its_go_to() {
+            // #2501 — the step was dragged here from the block of M 42: it says that it takes the target of its block.
+            var id = Guid.NewGuid();
+            var (svc, centering, _) = BuildService(id, bodyBuilder: factory => {
+                var goTo = (SlewScopeToRaDec)SimpleBlock("M42", 5.5, -5.0).Items[0];
+                goTo.Inherited = true;
+                var block = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "New block" };
+                block.Items.Add(new WaitForTimeSpan { Time = 1 });
+                block.Items.Add(goTo);
+                var root = new SequentialContainer { Name = "resume-test root" };
+                root.Items.Add(block);
+                using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
+                return doc.RootElement.Clone();
+            });
+            await PauseAtBoundaryAsync(svc, id);
+
+            await svc.ResumeAsync(id, new SequenceResumeRequestDto(Recenter: true, Refocus: false), null, CancellationToken.None);
+            await WaitForTerminalAsync(svc, id);
+
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Test]
@@ -345,7 +376,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(b).And.Not.SameAs(paused),
                 "the resume's ReferenceEquals guard sees the plan moved on");
-            Assert.That(SequencerService.TargetCoordinates(b)!.Dec, Is.EqualTo(20).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(b)!.Dec, Is.EqualTo(20).Within(1e-6));
         }
 
         [Test]
@@ -399,7 +430,7 @@ namespace OpenAstroAra.Test {
             var found = SequencerService.FindActiveTarget(root);
 
             Assert.That(found, Is.SameAs(block));
-            Assert.That(SequencerService.TargetCoordinates(found!)!.Dec, Is.EqualTo(-12).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(found!)!.Dec, Is.EqualTo(-12).Within(1e-6));
         }
 
         private static OpenAstroAra.Sequencer.Conditions.AboveHorizonCondition HorizonOf(double raHours, double decDeg) {
@@ -412,17 +443,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void An_edited_go_to_wins_over_the_horizon_condition_that_kept_the_old_target() {
+        public async Task An_edited_go_to_wins_over_the_horizon_condition_that_kept_the_old_target() {
             var block = SimpleBlock("edited", 2, 61);
             block.Conditions.Add(HorizonOf(1.3, 58));
 
-            Assert.That(SequencerService.TargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6), "before it ran");
-            block.Items[0].Status = SequenceEntityStatus.FINISHED;
-            Assert.That(SequencerService.TargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6), "before it ran");
+            block.Status = SequenceEntityStatus.RUNNING;
+            await NestedBlocks.RanAsync(block.Items[0]);
+            Assert.That(ItemUtility.BlockTargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6));
         }
 
         [Test]
-        public void A_panel_is_the_active_target_not_the_block_around_it() {
+        public async Task A_panel_is_the_active_target_not_the_block_around_it() {
             var outer = new SequentialContainer { Name = "mosaic" };
             var first = SimpleBlock("panel 1", 1.9, 61);
             var second = SimpleBlock("panel 2", 2, 61);
@@ -434,30 +466,28 @@ namespace OpenAstroAra.Test {
             outer.Status = SequenceEntityStatus.RUNNING;
             first.Status = SequenceEntityStatus.FINISHED;
             second.Status = SequenceEntityStatus.RUNNING;
-            second.Items[0].Status = SequenceEntityStatus.FINISHED;
+            await NestedBlocks.RanAsync(second.Items[0]);
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(second));
-            Assert.That(SequencerService.TargetCoordinates(second)!.RA, Is.EqualTo(2).Within(1e-6));
+            Assert.That(ItemUtility.BlockTargetCoordinates(second)!.RA, Is.EqualTo(2).Within(1e-6));
         }
 
         [Test]
-        public void A_block_that_moved_on_to_its_flats_has_no_place_to_go_back_to() {
+        public async Task A_block_that_moved_on_to_its_flats_has_no_place_to_go_back_to() {
             var profile = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
             profile.SetupGet(p => p.ActiveProfile.AstrometrySettings).Returns(Mock.Of<OpenAstroAra.Profile.Interfaces.IAstrometrySettings>());
             var block = SimpleBlock("target and flats", 2, 61);
             block.Conditions.Add(HorizonOf(2, 61));
-            block.Items.Add(new SlewScopeToAltAz(profile.Object, Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()));
+            block.Items.Add(new SlewScopeToAltAz(profile.Object, NestedBlocks.Mount(_ => { }), Mock.Of<IGuiderRole>()));
             block.Items.Add(new WaitForTimeSpan { Time = 1 });
-            foreach (var step in block.Items.Take(4)) {
-                step.Status = SequenceEntityStatus.FINISHED;
-            }
+            await NestedBlocks.RanAsync(block.Items[0], block.Items[3]);
             block.Status = SequenceEntityStatus.RUNNING;
             var root = new SequentialContainer { Name = "root" };
             root.Items.Add(block);
             root.Items.Add(SimpleBlock("next", 3, 30));
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(block), "not the next target");
-            Assert.That(SequencerService.TargetCoordinates(block), Is.Null);
+            Assert.That(ItemUtility.BlockTargetCoordinates(block), Is.Null);
         }
 
         private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<SequencerService> {
@@ -929,7 +959,7 @@ namespace OpenAstroAra.Test {
 
         private static JsonElement ParallelBody(HeadlessSequencerFactory factory, bool asksAgain) {
             var root = new SequentialContainer { Name = "resume-test root" };
-            var dso = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Target A" };
+            var dso = DsoTarget();
             var both = new ParallelContainer { Name = "side by side" };
             var prompted = new SequentialContainer { Name = "prompted" };
             prompted.Items.Add(new WaitForUser { Text = "Switch to the Ha filter" });

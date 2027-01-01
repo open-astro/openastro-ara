@@ -173,7 +173,7 @@ public sealed partial class SequencerService {
         // pause the target may have sunk below the horizon limit; re-centering (and refocusing)
         // on it would waste minutes of rig time on a target the plan's altitude conditions are
         // about to abandon. Unknown altitude proceeds — the guard only ever SKIPS work.
-        var coords = TargetCoordinates(target);
+        var coords = OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
         if (coords is not null && MoveAdmission.TargetTooLow(MoveAsker.ResumeRefinement, _profileStore, coords, _logger) is { } low) {
             LogResumeTargetTooLow(id, low.AltitudeDeg, low.LimitDeg);
             await NotifyTargetTooLowAsync(low.AltitudeDeg, low.LimitDeg, recenter, refocus).ConfigureAwait(false);

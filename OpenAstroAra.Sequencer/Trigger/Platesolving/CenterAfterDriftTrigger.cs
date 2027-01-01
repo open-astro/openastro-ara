@@ -31,6 +31,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -83,7 +84,6 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 AfterExposures = AfterExposures,
                 // Null-safe: a malformed import could deserialize Coordinates as null.
                 Coordinates = Coordinates?.Clone() ?? new InputCoordinates(),
-                Inherited = Inherited,
             };
         }
 
@@ -99,8 +99,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         private InputCoordinates coordinates = null!;
 
-        /// <summary>The target the drift is measured against. Inherited from the enclosing DSO
-        /// container when there is one (NINA), otherwise the client writes it explicitly.</summary>
+        /// <summary>The place to stay on when the plan does not say where the mount is (<see cref="PlaceIn"/>).</summary>
         [JsonProperty]
         public InputCoordinates Coordinates {
             get => coordinates;
@@ -109,6 +108,13 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 RaisePropertyChanged();
             }
         }
+
+        private Coordinates? Own => Coordinates?.Coordinates is { } set && !ItemUtility.IsUnset(set) ? set : null;
+
+        /// <summary>#2501 — the place to stay on while <paramref name="context"/> runs: where the plan has the mount, for a go-to in a block can
+        /// have coordinates of its own. The trigger's own coordinates count only when the plan names no target: in a block with a target NINA
+        /// stores a copy of that one. Null: nobody named a place, so there is no drift from it.</summary>
+        private Coordinates? PlaceIn(ISequenceContainer? context) => ItemUtility.RecenterTarget(context) ?? Own;
 
         private double distanceArcMinutes;
 
@@ -137,18 +143,13 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             }
         }
 
-        private bool inherited;
-
-        public bool Inherited {
-            get => inherited;
-            set {
-                inherited = value;
-                RaisePropertyChanged();
-            }
-        }
-
         private readonly object gate = new();
         private double lastDistanceArcMinutes;
+        // #2501 — where the last go-to or re-center took the mount; before the first one, the place of the first light. The next round
+        // of the block keeps it: the mount is still there.
+        private Coordinates? mountAt;
+        // A light was solved. Before that a rig can be without a solver, and each move back would fail and pause the plan.
+        private bool solverWorks;
         private long lastSeenSequence = -1;
         private int lightsSinceSolve;
         private Task? solveInFlight;
@@ -190,7 +191,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 if (Volatile.Read(ref blockGeneration) != generation) {
                     return false;
                 }
-                lastDistanceArcMinutes = arcMinutes;
+                (lastDistanceArcMinutes, solverWorks) = (arcMinutes, true);
             }
             RaisePropertyChanged(nameof(LastDistanceArcMinutes));
             return true;
@@ -211,34 +212,50 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                     lightsSinceSolve++;
                     if (lightsSinceSolve >= AfterExposures && !SolveInFlight) {
                         lightsSinceSolve = 0;
-                        StartSolve(latest.FrameId);
+                        StartSolve(latest.FrameId, PlaceIn(previousItem.Parent));
                     }
                 }
             }
 
+            var goTo = nextItem is ParallelContainer together ? together.GetItemsSnapshot().FirstOrDefault(item => item is ISkyTargetStep && item.Status != SequenceEntityStatus.DISABLED) : nextItem;
+            if (goTo is ISkyTargetStep step && BlockTarget.Find(step) is { } target) {
+                mountAt = target;
+            }
             if (nextItem is not IExposureItem exposureItem) { return false; }
             if (exposureItem.ImageType != "LIGHT") { return false; }
 
-            var drift = LastDistanceArcMinutes;
-            if (drift >= DistanceArcMinutes) {
-                Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift exceeded threshold: {drift:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
-                if (IsVetoedByImminentMeridianFlip(nextItem)) {
-                    Logger.Warning("CenterAfterDrift should be triggered, however the meridian flip is too close to be executed");
-                    return false;
+            var place = PlaceIn(nextItem.Parent);
+            double drift;
+            lock (gate) {
+                // The plan went into or out of a block, and no go-to took the mount to the place of the light.
+                if (place is not null && mountAt is not null && solverWorks) {
+                    lastDistanceArcMinutes = Math.Max(lastDistanceArcMinutes, ArcMinutes(mountAt, place));
                 }
-                return true;
+                drift = lastDistanceArcMinutes; // here: a solve that ends now writes the distance of the light before over it
             }
+            // Without a place now (a move to an altitude and azimuth since), the drift from the place before counts no more.
+            if (drift >= DistanceArcMinutes && place is not null) {
+                Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift exceeded threshold: {drift:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
+                if (!IsVetoedByImminentMeridianFlip(nextItem)) {
+                    return true;
+                }
+                Logger.Warning("CenterAfterDrift should be triggered, however the meridian flip is too close to be executed");
+            }
+            mountAt ??= place;
             return false;
         }
 
-        private void StartSolve(Guid frameId) {
+        private static double ArcMinutes(Coordinates from, Coordinates to) =>
+            (from.Transform(Epoch.J2000) - to.Transform(Epoch.J2000)).Distance.ArcMinutes;
+
+        private void StartSolve(Guid frameId, Coordinates? place) {
             var generation = Volatile.Read(ref blockGeneration);
-            Volatile.Write(ref solveInFlight, Task.Run(() => MeasureDriftAsync(frameId, generation), CancellationToken.None));
+            Volatile.Write(ref solveInFlight, Task.Run(() => MeasureDriftAsync(frameId, place, generation), CancellationToken.None));
         }
 
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Background measurement boundary: a solver/IO fault must degrade to 'no measurement' (logged), never fault the run loop. Log-and-recover boundary.")]
-        private async Task MeasureDriftAsync(Guid frameId, int generation) {
+        private async Task MeasureDriftAsync(Guid frameId, Coordinates? place, int generation) {
             try {
                 var solved = feed is null ? null : await feed.SolveFrameAsync(frameId, CancellationToken.None).ConfigureAwait(false);
                 if (Volatile.Read(ref blockGeneration) != generation) {
@@ -251,12 +268,10 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                     }
                     return;
                 }
-                var target = Coordinates?.Coordinates;
-                if (target is null) {
+                if (place is not { } target) {
                     return;
                 }
-                var separation = solved.Transform(Epoch.J2000) - target.Transform(Epoch.J2000);
-                var distance = separation.Distance.ArcMinutes;
+                var distance = ArcMinutes(solved, target);
                 if (!TryKeepDrift(distance, generation)) {
                     return; // the block ended while measuring
                 }
@@ -271,8 +286,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 // Prototype-only construction — fail loudly rather than silently skipping the re-centre.
                 throw new SequenceEntityFailedException("Center-after-drift is not wired for sequence execution on this daemon.");
             }
-            var target = Coordinates?.Coordinates
-                ?? ItemUtility.RetrieveContextCoordinates(context)?.Coordinates
+            var target = PlaceIn(context)
                 ?? throw new SequenceEntityFailedException("Center-after-drift has no target coordinates.");
             var drift = LastDistanceArcMinutes;
             progress?.Report(new ApplicationStatus {
@@ -306,20 +320,13 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 throw CenteringFailedException.For(centered);
             }
             ResetSolveState();
+            mountAt = target;
         }
 
         public override void AfterParentChanged() {
             if (Parent is null) {
                 SequenceBlockTeardown();
                 return;
-            }
-            var contextCoordinates = ItemUtility.RetrieveContextCoordinates(Parent);
-            if (contextCoordinates is not null) {
-                Coordinates ??= new InputCoordinates();
-                Coordinates.Coordinates = contextCoordinates.Coordinates;
-                Inherited = true;
-            } else {
-                Inherited = false;
             }
             Validate();
             if (Parent.Status == SequenceEntityStatus.RUNNING) {
@@ -329,9 +336,6 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
 
         public bool Validate() {
             var i = new List<string>();
-            if (Coordinates?.Coordinates is null) {
-                i.Add("Center after drift: no target coordinates");
-            }
             if (camera?.GetReading() is { Connected: false }) {
                 i.Add("Camera not connected");
             }

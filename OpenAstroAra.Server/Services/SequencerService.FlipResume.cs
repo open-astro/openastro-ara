@@ -126,7 +126,7 @@ public sealed partial class SequencerService {
             return true;
         }
         var target = TargetToGoBackTo(run.PausedTarget, root, flip);
-        var coords = target is null ? null : TargetCoordinates(target);
+        var coords = target is null ? null : OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
         if (target is null || coords is null) {
             if (atRest is null) {
                 return false; // in use on a plan with no target: the mount is the user's to point
@@ -278,7 +278,7 @@ public sealed partial class SequencerService {
             return true;
         }
         var target = TargetToGoBackTo(run.PausedTarget, root, flip);
-        var coords = target is null ? null : TargetCoordinates(target);
+        var coords = target is null ? null : OpenAstroAra.Sequencer.Utility.ItemUtility.BlockTargetCoordinates(target);
         if (target is null || coords is null) {
             return false; // a plan with no target: the mount is the user's to point, as after a failed flip
         }

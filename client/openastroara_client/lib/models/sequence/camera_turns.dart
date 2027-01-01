@@ -1,3 +1,4 @@
+import 'block_target.dart';
 import 'instruction_catalog.dart';
 import 'nina_dom.dart';
 
@@ -31,11 +32,26 @@ Set<int> cameraTurnsAt(List<double?> anglesDeg) {
 }
 
 /// Whether somebody chose the angle of [goTo], a Center and Rotate step: the
-/// rule the rig has too. NINA writes 0° on every step that takes the angle of
-/// its target, and Simple Mode marks a frame whose angle nobody touched.
-bool hasFramingAngle(Map<String, dynamic> goTo) =>
-    ((goTo['PositionAngle'] as num?) ?? 0) != 0 ||
-    goTo['Inherited'] != true && goTo['AngleChosen'] != false;
+/// rule the rig has too. NINA writes 0° on every step that takes over its
+/// target, so such a 0° counts only when `AngleChosen` says it. Simple Mode
+/// marks a frame whose angle nobody touched.
+bool hasFramingAngle(Map<String, dynamic> goTo) {
+  if (((goTo['PositionAngle'] as num?) ?? 0) != 0) return true;
+  final chosen = goTo['AngleChosen'];
+  return chosen is bool ? chosen : !goesToBlockTarget(goTo);
+}
+
+/// The fields of a Center and Rotate whose angle somebody typed, 0° too.
+Map<String, Object?> framingAngle(double deg) => {
+  'PositionAngle': deg,
+  'AngleChosen': true,
+};
+
+/// What to write with a change of where [goTo] goes, so that its 0° stays the
+/// chosen or not chosen one that it is. Empty for another step.
+Map<String, Object?> sameFramingAngle(Map<String, dynamic> goTo) => {
+  if (goTo[r'$type'] == centerAndRotateType) 'AngleChosen': hasFramingAngle(goTo),
+};
 
 /// The same as [cameraTurnsAt], read from a sequence's body.
 List<CameraTurnTo> cameraTurnsIn(Map<String, dynamic> root) {

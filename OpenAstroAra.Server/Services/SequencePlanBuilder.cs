@@ -120,12 +120,13 @@ internal static class SequencePlanBuilder {
     private static LoopCondition? LoopOf(ISequenceContainer c) =>
         (c as IConditionable)?.GetConditionsSnapshot().OfType<LoopCondition>().FirstOrDefault();
 
-    // J2000 degrees: the horizon condition's coordinates (how the client writes a target block), else a
-    // DSO container's target. An unset position (0, 0) is none: nothing may slew to RA 0 / Dec 0.
+    // J2000 degrees: a DSO container's target (its conditions hold a copy, which can be an old one), else the
+    // horizon condition's coordinates (how the client writes a target block). An unset position (0, 0) is none: nothing may slew to RA 0 / Dec 0.
     private static (double? Ra, double? Dec) Position(ISequenceContainer entry) {
-        Coordinates? coords = (entry as IConditionable)?.GetConditionsSnapshot().OfType<AboveHorizonCondition>()
-            .FirstOrDefault()?.Data.Coordinates.Coordinates;
-        coords ??= (entry as IDeepSkyObjectContainer)?.Target?.InputCoordinates?.Coordinates;
+        var coords = entry is IDeepSkyObjectContainer block
+            ? block.Target?.InputCoordinates?.Coordinates
+            : (entry as IConditionable)?.GetConditionsSnapshot().OfType<AboveHorizonCondition>()
+                .FirstOrDefault()?.Data.Coordinates.Coordinates;
         if (coords is null) {
             return (null, null);
         }

@@ -78,6 +78,10 @@ enum InstructionFieldType {
   /// An `InputCoordinates` object (decomposed RA/Dec).
   coordinates,
 
+  /// An `InputTarget` object: a Deep Sky Object block's target (its name and
+  /// coordinates).
+  target,
+
   /// A Set Switch Value switch number (`-1` = first connected switch), picked by
   /// name from the daemon's switch list; an integer field while the list is unknown.
   switchDevice,
@@ -118,6 +122,15 @@ const Map<String, dynamic> defaultCoordinates = {
   'DecDegrees': 0,
   'DecMinutes': 0,
   'DecSeconds': 0.0,
+};
+
+/// The `Target` of a new Deep Sky Object block: nobody filled it in yet.
+const Map<String, dynamic> defaultTarget = {
+  r'$type': 'OpenAstroAra.Astrometry.InputTarget, OpenAstroAra.Astrometry',
+  'Expanded': true,
+  'TargetName': '',
+  'PositionAngle': 0.0,
+  'InputCoordinates': defaultCoordinates,
 };
 
 /// `TrackingMode` enum (Equipment/Interfaces/ITelescope.cs) — integer order.
@@ -358,6 +371,7 @@ class InstructionDef {
     // its palette label, set `defaultName` explicitly so the right name
     // round-trips into NINA.
     'Name': defaultName ?? label,
+    for (final f in fields) f.key: deepCloneJson(f.defaultValue),
     'Conditions': <String, dynamic>{
       r'$type': conditionsWrapperType,
       r'$values': <dynamic>[],
@@ -434,6 +448,11 @@ const int skipInstructionSetOnError = 1;
 /// catalog for a trigger's `TriggerRunner`).
 const String sequentialContainerType =
     'OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer';
+
+/// The assembly-qualified `$type` of the Deep Sky Object block, the container
+/// that carries a target.
+const String deepSkyObjectContainerType =
+    'OpenAstroAra.Sequencer.Container.DeepSkyObjectContainer, OpenAstroAra.Sequencer';
 
 /// The assembly-qualified `$type` of the "Slew to RA/Dec" telescope instruction
 /// — the single source of truth, reused by the Planning tab's "Add to sequence"
@@ -827,6 +846,8 @@ const List<InstructionDef> instructionCatalog = [
         'Inherit from target',
         InstructionFieldType.boolean,
         defaultValue: false,
+        // Set by the coordinates editor of a step in a Deep Sky Object block.
+        editable: false,
       ),
     ],
   ),
@@ -854,6 +875,8 @@ const List<InstructionDef> instructionCatalog = [
         'Inherit from target',
         InstructionFieldType.boolean,
         defaultValue: false,
+        // Set by the coordinates editor of a step in a Deep Sky Object block.
+        editable: false,
       ),
     ],
   ),
@@ -1116,11 +1139,18 @@ const List<InstructionDef> instructionCatalog = [
   // §38 NINA import — the per-target block. A SequentialContainer subclass that also carries a
   // Target (name + coordinates); the target name is surfaced in the tree label (see node_display).
   InstructionDef(
-    type:
-        'OpenAstroAra.Sequencer.Container.DeepSkyObjectContainer, OpenAstroAra.Sequencer',
+    type: deepSkyObjectContainerType,
     label: 'Deep Sky Object',
     category: InstructionCategory.container,
     icon: Icons.travel_explore_outlined,
+    fields: [
+      InstructionField(
+        'Target',
+        'Target',
+        InstructionFieldType.target,
+        defaultValue: defaultTarget,
+      ),
+    ],
     strategyType:
         'OpenAstroAra.Sequencer.Container.ExecutionStrategy.SequentialStrategy, OpenAstroAra.Sequencer',
   ),

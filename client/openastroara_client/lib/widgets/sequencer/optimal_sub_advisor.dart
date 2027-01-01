@@ -2,7 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/sequence/instruction_catalog.dart'
-    show filterInfoName, slewScopeToRaDecType, switchFilterType;
+    show
+        centerAndRotateType,
+        deepSkyObjectContainerType,
+        filterInfoName,
+        slewScopeToRaDecType,
+        switchFilterType;
+import '../../models/sequence/block_target.dart';
 import '../../models/sequence/nina_dom.dart';
 import '../../l10n/l10n.dart';
 import '../../state/planning/suggested_sub.dart';
@@ -15,17 +21,11 @@ import '../../util/unguided_advice.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../theme/ara_colors.dart';
-import '../../util/input_coordinates.dart';
 import '../adaptive_controls.dart';
 import 'sub_length_notes.dart' show subLengthText;
 
 // TakeExposure (the node the advisor attaches to) and SwitchFilter (the
-// sibling it scans for) come from the instruction catalog's named constants;
-// the two below are advisor-only scan targets with no catalog entry.
-const String _deepSkyObjectContainerType =
-    'OpenAstroAra.Sequencer.Container.DeepSkyObjectContainer, OpenAstroAra.Sequencer';
-const String _centerAndRotateType =
-    'OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer';
+// sibling it scans for) come from the instruction catalog's named constants.
 
 /// The filter name a TakeExposure at [path] runs under, or null: the nearest
 /// preceding SwitchFilter, level by level from the root (NINA executes a
@@ -64,10 +64,9 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
 /// what follows. Deeper context wins over outer, and among siblings the last
 /// one before the exposure wins. A zeroed position (RA 0h 0m 0s, Dec +0° 0′ 0″
 /// — the catalog default of a freshly-added instruction) is treated as
-/// not-set-yet rather than "the celestial equator at RA 0", and a slew with
-/// `Inherited: true` is skipped entirely — NINA resolves it from the enclosing
-/// target at runtime, so its own `Coordinates` may be stale leftovers from
-/// before the toggle (the DSO container's Target is the truth in that case).
+/// not-set-yet rather than "the celestial equator at RA 0". A slew that takes
+/// the target of its block counts as that target ([goToPosition]), and not as
+/// its own `Coordinates`, which may be an old copy.
 ({double raDeg, double decDeg})? targetPositionForExposure(
   Map<String, dynamic> body,
   NodePath path,
@@ -76,15 +75,14 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
   for (var depth = 0; depth < path.length; depth++) {
     final parent = nodeAt(body, path.sublist(0, depth));
     if (parent == null) return found;
+    final block = deepSkyBlockAt(body, path.sublist(0, depth));
     final siblings = childrenOf(parent);
     final index = path[depth];
     for (var i = 0; i < index && i < siblings.length; i++) {
       final sibling = siblings[i];
       final type = sibling[r'$type'];
-      if ((type == slewScopeToRaDecType || type == _centerAndRotateType) &&
-          sibling['Inherited'] != true) {
-        found =
-            _nonZero(degFromInputCoordinates(sibling['Coordinates'])) ?? found;
+      if (type == slewScopeToRaDecType || type == centerAndRotateType) {
+        found = goToPosition(sibling, block) ?? found;
       }
     }
     if (index < siblings.length) {
@@ -97,15 +95,9 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
 }
 
 ({double raDeg, double decDeg})? _dsoTarget(Map<String, dynamic> node) {
-  if (node[r'$type'] != _deepSkyObjectContainerType) return null;
-  final target = node['Target'];
-  if (target is! Map) return null;
-  return _nonZero(degFromInputCoordinates(target['InputCoordinates']));
+  if (node[r'$type'] != deepSkyObjectContainerType) return null;
+  return positionIn(blockTargetCoordinates(node));
 }
-
-({double raDeg, double decDeg})? _nonZero(
-  ({double raDeg, double decDeg})? pos,
-) => pos != null && pos.raDeg == 0 && pos.decDeg == 0 ? null : pos;
 
 /// NEXTGEN §5 — the per-filter "Optimal Sub" advisor under a TakeExposure's
 /// fields: the Glover read-noise floor (criterion popularised by Dr. Robin

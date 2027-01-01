@@ -1,4 +1,5 @@
 import '../../util/input_coordinates.dart';
+import 'block_target.dart';
 import 'camera_turns.dart' show hasFramingAngle;
 import 'condition_catalog.dart';
 import 'imaging_run_body.dart';
@@ -111,6 +112,10 @@ QueuedBlock? _blockOf(Map<String, dynamic> block) {
 ({double raDeg, double decDeg})? _positionOf(Map<String, dynamic> block) {
   for (final c in conditionsOf(block)) {
     if (c[r'$type'] != aboveHorizonConditionType) continue;
+    // Its condition has a copy of the target, which can be an old one.
+    if (block[r'$type'] == deepSkyObjectContainerType) {
+      return positionIn(blockTargetCoordinates(block));
+    }
     final data = c['Data'];
     return degFromInputCoordinates(data is Map ? data['Coordinates'] : null);
   }

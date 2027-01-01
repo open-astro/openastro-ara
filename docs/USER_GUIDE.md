@@ -304,6 +304,19 @@ The **Sequence** tab is where the night gets defined.
 
 - Build sequences in the tree editor: drag instructions from the catalog, reorder by drag,
   edit coordinates/filters inline, and **Validate** checks the plan against connected gear.
+- **Deep Sky Object block** — select the block to fill in its target: a name and the coordinates. A slew
+  or a **Center and Rotate** in the block goes to that target and says so. Change the coordinates of the
+  step to send it somewhere else. A block without a target never moves the mount: the step fails, the
+  message names the block, nothing else in the block runs, and the plan goes on after the block.
+  RA 0h with Dec 0° counts as no target.
+  **Center After Drift**, a **Dither** step that centers again before guiding starts, Resume, the return after
+  bad weather and the search for a lost guide star all take the mount to the same place: where the last slew or
+  centering step of the running block sent it. After a slew to an altitude and azimuth, a park, Find Home or
+  another block inside this one, that place is the target of the block. Only for lights before the first slew of
+  the block there is a difference: Resume, the return and the search already go to the place of that slew, and
+  the other two do not. The trigger **Dither After Exposures** does not center again. The altitude and horizon
+  conditions of the block look at the target of the block. New coordinates on a **Center and Rotate** do not
+  change whether you are asked to turn the camera: an angle of 0° counts when you typed it.
 - **Import from NINA** — existing NINA JSON sequences import with high fidelity (the common
   instruction set executes natively; anything unknown is shown and skipped safely). **Loop While Safe**
   and **Loop While Unsafe** follow your safety monitor: a monitor that is not connected, or cannot be

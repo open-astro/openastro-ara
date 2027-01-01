@@ -65,9 +65,9 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A light: with one still to come the plan needs a mount that tracks.</summary>
-        private sealed class Light : SequenceItem, IExposureItem {
+        internal class Light : SequenceItem, IExposureItem {
             public Light() { }
-            private Light(Light cloneMe) : base(cloneMe) { }
+            protected Light(Light cloneMe) : base(cloneMe) { }
             public double ExposureTime { get; set; }
             public int Gain { get; set; }
             public int Offset { get; set; }
@@ -82,13 +82,14 @@ namespace OpenAstroAra.Test {
         private SequencerService sequencer = null!;
         private Guid id;
         private int centred;
+        private Coordinates? centredOn;
         private readonly List<NotificationDto> told = new();
 
         [SetUp]
         public async Task SetUp() {
             gear = await RealMountAndDome.ConnectAsync();
             rig = new DomeRigForSafety();
-            (centred, id) = (0, Guid.NewGuid());
+            (centred, centredOn, id) = (0, null, Guid.NewGuid());
             told.Clear();
             FrameInHand.Ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
@@ -101,8 +102,8 @@ namespace OpenAstroAra.Test {
             gear.Dispose();
         }
 
-        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false) {
-            var factory = HeadlessSequencerFactory.WithDefaults();
+        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false, bool withLight = false, (DeepSkyObjectContainer Plan, int WaitsAt)? nested = null) {
+            var factory = nested is not null ? HeadlessSequencerFactory.WithDefaults(telescopeMediator: NestedBlocks.Mount(_ => { })) : HeadlessSequencerFactory.WithDefaults();
             factory.Items.Add(new FrameInHand());
             factory.Items.Add(new Light());
             var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
@@ -112,7 +113,7 @@ namespace OpenAstroAra.Test {
             target.Items.Add(withFrame ? new FrameInHand() : new WaitForTimeSpan { Time = 2 });
             target.Items.Add(withLight ? new Light() : new Annotation { Name = "after the pause" });
             var root = new SequentialContainer { Name = "Night" };
-            root.Items.Add(target);
+            root.Items.Add(nested?.Plan ?? target);
             using var body = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
             var plan = body.RootElement.Clone();
             var store = new Mock<ISequenceService>();
@@ -123,7 +124,9 @@ namespace OpenAstroAra.Test {
                 .Callback<NotificationDto, CancellationToken>((n, _) => { lock (told) { told.Add(n); } }).Returns(Task.CompletedTask);
             var centring = new Mock<ICenteringService>();
             centring.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
-                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync((Coordinates place, CenterOptions _, IProgress<PlateSolveProgress>? _,
+                    IProgress<ApplicationStatus>? _, CancellationToken _) => {
+                    centredOn = place;
                     Interlocked.Increment(ref centred);
                     return new PlateSolveResult { Success = true };
                 });
@@ -138,7 +141,7 @@ namespace OpenAstroAra.Test {
             };
             rig.Restart(sequencer: () => sequencer, dome: withDome ? () => gear.Dome : () => null, telescope: gear.Mount.Service, faults: () => faults);
             await sequencer.StartAsync(id, StartReq, null, CancellationToken.None);
-            await UntilAsync(s => s is { State: SequenceRunState.Running, CurrentInstructionIndex: 0 }, "the first step");
+            await UntilAsync(s => s?.State == SequenceRunState.Running && s.CurrentInstructionIndex == (nested?.WaitsAt ?? 0), "the first step");
         }
 
         private async Task UntilAsync(Func<SequenceRunStateDto?, bool> reached, string what) {
@@ -175,7 +178,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Rain_closes_the_dome_on_the_parked_mount_and_the_person_opens_it_and_resumes_the_plan() {
-            await StartAsync();
+            await StartAsync(aimed: true);
             await ItRainsAsync();
             Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedOnTheParkedMount));
             Assert.That(gear.Reads, Is.EqualTo(DomeShutter.Closed));
@@ -313,7 +316,7 @@ namespace OpenAstroAra.Test {
         // The person resumed the plan that was left to them, and a full disk pauses it: the next weather does not own that pause.
         [Test]
         public async Task A_plan_the_person_took_on_and_something_else_paused_is_not_resumed_after_the_next_bad_weather() {
-            await StartAsync(withDome: false);
+            await StartAsync(withDome: false, aimed: true);
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
             await PausedAsync();

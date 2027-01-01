@@ -35,7 +35,7 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
     [JsonObject(MemberSerialization.OptIn)]
-    public class SlewScopeToRaDec : SequenceItem, IValidatable, IGoToTargetStep {
+    public class SlewScopeToRaDec : SequenceItem, IValidatable, ISkyTargetStep {
 
         public SlewScopeToRaDec(ITelescopeMediator telescopeMediator, IGuiderRole guider,
                 IProfileService? profileService = null, ICenteringExecutor? centeringExecutor = null, IAutofocusExecutor? autofocusExecutor = null) {
@@ -55,6 +55,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         public override object Clone() {
             return new SlewScopeToRaDec(this) {
                 Coordinates = Coordinates.Clone(),
+                Inherited = Inherited,
                 Center = Center
             };
         }
@@ -100,12 +101,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (Inherited) {
-                var contextCoordinates = ItemUtility.RetrieveContextCoordinates(this.Parent);
-                if (contextCoordinates != null) {
-                    Coordinates.Coordinates = contextCoordinates.Coordinates;
-                }
-            }
+            var target = BlockTarget.Of(this);
 
             var stoppedGuiding = false;
             await GoToOrPause.RunAsync(this, async atTarget => {
@@ -113,36 +109,29 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
                 stoppedGuiding |= await OwedGuiding.StopForAsync(this, guider, token);
-                await GoToTarget(atTarget, progress, token);
+                await GoToTarget(target, atTarget, progress, token);
             }, progress, token, autofocusExecutor);
             await Guider.StartGuiding.RestartAfterSlew(guider, this, stoppedGuiding, progress, token);
         }
 
-        private async Task GoToTarget(bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task GoToTarget(Coordinates target, bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
             // #1446 — Settings → Plate Solving → "Center target after slew" makes the step centre on its
             // target (slew, plate-solve, sync, re-slew) instead of trusting the mount's pointing model.
             // Prototype construction has no executor and keeps the blind slew.
             if (centeringExecutor is not null && CentersAfterSlew) {
                 var centered = atTarget
-                    ? await centeringExecutor.CenterAgainAsync(Coordinates.Coordinates, null, progress, token)
-                    : await centeringExecutor.CenterAsync(Coordinates.Coordinates, progress, token);
+                    ? await centeringExecutor.CenterAgainAsync(target, null, progress, token)
+                    : await centeringExecutor.CenterAsync(target, progress, token);
                 if (!centered.Success) {
                     // Same rule as Center and Rotate: an off-target field would quietly ruin every frame after it.
                     throw CenteringFailedException.For(centered);
                 }
-            } else if (!await telescopeMediator.SlewToCoordinatesAsync(Coordinates.Coordinates, MoveAsker.Session, token)) {
+            } else if (!await telescopeMediator.SlewToCoordinatesAsync(target, MoveAsker.Session, token)) {
                 throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
             }
         }
 
         public override void AfterParentChanged() {
-            var coordinates = ItemUtility.RetrieveContextCoordinates(this.Parent);
-            if (coordinates != null) {
-                Coordinates.Coordinates = coordinates.Coordinates;
-                Inherited = true;
-            } else {
-                Inherited = false;
-            }
             Validate();
         }
 

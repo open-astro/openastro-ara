@@ -16,6 +16,7 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
@@ -93,6 +94,8 @@ namespace OpenAstroAra.Test {
             private int _tries, _recovered;
             /// <summary>How often a go-to to the target was asked for. The first one does not succeed.</summary>
             public int Tries => Volatile.Read(ref _tries);
+            /// <summary>Where the last go-to went.</summary>
+            public Coordinates? WentTo { get; private set; }
             /// <summary>The episode is over.</summary>
             public bool Recovered => Volatile.Read(ref _recovered) > 0;
             public System.Collections.Concurrent.ConcurrentQueue<string> Told { get; } = new();
@@ -102,7 +105,9 @@ namespace OpenAstroAra.Test {
 
             public LostStar(Func<ISequencerService> sequencer, Func<SafetyReactionService> safety) {
                 _solver.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
-                    It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                    It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync((Coordinates place, CenterOptions _, IProgress<PlateSolveProgress>? _,
+                        IProgress<ApplicationStatus>? _, CancellationToken _) => {
+                        WentTo = place;
                         Clouds(true);
                         return new PlateSolveResult { Success = Interlocked.Increment(ref _tries) > 1 };
                     });
@@ -174,11 +179,11 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private async Task<LostStar> GuidedPlanAsync(bool autoResume, bool weatherStopsTheGuider = true) {
+        private async Task<LostStar> GuidedPlanAsync(bool autoResume, bool weatherStopsTheGuider = true, (DeepSkyObjectContainer Plan, int WaitsAt)? nested = null) {
             rig.AutoResume = autoResume;
             var star = new LostStar(() => sequencer, () => rig.Safety);
             await star.GuidesAsync();
-            await StartAsync(withDome: false, aimed: true); // its first step takes 2 s: the star is lost right after
+            await StartAsync(withDome: false, aimed: true, nested: nested); // its first step takes 2 s: the star is lost right after
             rig.Restart(sequencer: () => sequencer, dome: () => null, telescope: gear.Mount.Service, guider: weatherStopsTheGuider ? star.Service : null);
             return star;
         }

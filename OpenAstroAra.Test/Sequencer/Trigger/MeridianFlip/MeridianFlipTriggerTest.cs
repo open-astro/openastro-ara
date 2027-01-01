@@ -20,9 +20,11 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Sequencer.Utility;
 using System;
@@ -750,22 +752,15 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 () => sut.Execute(null!, new Progress<ApplicationStatus>(), CancellationToken.None));
         }
 
-        private static Mock<IDeepSkyObjectContainer> TargetContext(Coordinates coords) {
-            // A real context chain: RetrieveContextCoordinates needs Target.InputCoordinates
-            // AND Target.DeepSkyObject non-null before it yields the coordinates.
-            var target = new InputTarget(Angle.ByDegree(45), Angle.ByDegree(0), null) {
-                InputCoordinates = new InputCoordinates(coords),
-                DeepSkyObject = new DeepSkyObject("test-target", coords, null),
-            };
-            var container = new Mock<IDeepSkyObjectContainer>();
-            container.Setup(x => x.GetItemsSnapshot()).Returns([]);
-            container.SetupGet(x => x.Target).Returns(target);
-            return container;
+        private Task FlipBeforeAGoTo(Coordinates target) {
+            var sut = CreateSUT();
+            sut.FlipDueBefore(new SlewScopeToRaDec(telescopeMediatorMock.Object, Mock.Of<IGuiderRole>()) { Coordinates = new InputCoordinates(target) });
+            return sut.Execute(new SequentialContainer(), new Progress<ApplicationStatus>(), CancellationToken.None);
         }
 
         [Test]
         public async Task Execute_keeps_a_real_vernal_equinox_target_when_the_mount_points_there() {
-            // RA 0h / Dec 0° from the context is only "unset" when the mount is elsewhere;
+            // RA 0h / Dec 0° of the go-to that comes next is only "unset" when the mount is elsewhere;
             // pointing at it (within 1°) means the user really is imaging the equinox region.
             var equinox = new Coordinates(Angle.ByHours(0), Angle.ByDegree(0), Epoch.J2000);
             var nearby = new Coordinates(Angle.ByDegree(0.2), Angle.ByDegree(0.2), Epoch.J2000);
@@ -777,7 +772,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 .Callback<Coordinates, TimeSpan, IProgress<ApplicationStatus>, CancellationToken>((c, _, _, _) => flipped = c)
                 .ReturnsAsync(true);
 
-            await CreateSUT().Execute(TargetContext(equinox).Object, new Progress<ApplicationStatus>(), CancellationToken.None);
+            await FlipBeforeAGoTo(equinox);
 
             Assert.That(flipped, Is.Not.Null);
             Assert.That(flipped!.RA, Is.EqualTo(0));
@@ -798,7 +793,7 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
                 .Callback<Coordinates, TimeSpan, IProgress<ApplicationStatus>, CancellationToken>((c, _, _, _) => flipped = c)
                 .ReturnsAsync(true);
 
-            await CreateSUT().Execute(TargetContext(zero).Object, new Progress<ApplicationStatus>(), CancellationToken.None);
+            await FlipBeforeAGoTo(zero);
 
             Assert.That(flipped, Is.Not.Null);
             Assert.That(flipped!.RA, Is.EqualTo(5).Within(1e-9));

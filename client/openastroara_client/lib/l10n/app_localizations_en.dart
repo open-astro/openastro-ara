@@ -11076,6 +11076,52 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sequenceLoopWhileUnsafe => 'Loop While Unsafe';
 
   @override
+  String get sequenceContainerName => 'Name';
+
+  @override
+  String get sequenceBlockTargetName => 'Target name';
+
+  @override
+  String get sequenceBlockHasNoTarget =>
+      'No target yet. A step that goes to the target of this block fails until you fill in the coordinates.';
+
+  @override
+  String sequenceStepGoesToBlockTarget(String name) {
+    return 'Goes to the target of this block, $name. Change the coordinates to send it somewhere else.';
+  }
+
+  @override
+  String get sequenceStepBlockHasNoTarget =>
+      'This block has no target, so this step fails. Fill in the target of the block, or coordinates here.';
+
+  @override
+  String get sequenceStepHasOwnCoordinates =>
+      'Goes to its own coordinates, not to the target of this block.';
+
+  @override
+  String sequenceStepUseBlockTarget(String name) {
+    return 'Go to $name instead';
+  }
+
+  @override
+  String sequenceUsesBlockTarget(String name) {
+    return 'Uses the target of this block, $name.';
+  }
+
+  @override
+  String get sequenceStepHasNoCoordinates =>
+      'No coordinates yet. This step sends the mount to RA 0h Dec 0° until you fill them in.';
+
+  @override
+  String sequenceDriftStaysInBlock(String name) {
+    return 'Keeps the mount where the last slew or centering step sent it. Without one, on the target of this block, $name.';
+  }
+
+  @override
+  String get sequenceDriftStays =>
+      'Keeps the mount where the last slew or centering step sent it. These coordinates count only without one.';
+
+  @override
   String get sequenceImportConfirm => 'Import';
 
   @override

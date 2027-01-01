@@ -1,5 +1,6 @@
 import '../models/sequence/instruction_catalog.dart'
     show sequentialContainerType;
+import '../models/sequence/nina_dom.dart' show objectsById;
 import '../models/sequence/sequence_v2_kinds.dart';
 import '../models/sequence/slew_target_body.dart' show sequenceSchemaVersion;
 
@@ -97,7 +98,7 @@ const _runCounters = {'CompletedIterations', 'ExposureCount'};
 
 /// Makes the body of [ninaSequenceToUpload].
 class _Upload {
-  _Upload(Map<String, dynamic> file) : _ids = _objectsById(file);
+  _Upload(Map<String, dynamic> file) : _ids = objectsById(file);
 
   final Map<String, Map> _ids;
   final _copying = Set<Object>.identity();
@@ -157,23 +158,6 @@ String _araType(String type) {
         : 'OpenAstroAra.Sequencer.${full.substring(namespace.length)}, OpenAstroAra.Sequencer';
   }
   return type;
-}
-
-/// The objects in [root] by their `$id`.
-Map<String, Map> _objectsById(Object? root) {
-  final ids = <String, Map>{};
-  void index(Object? v) {
-    if (v is Map) {
-      final id = v[r'$id'];
-      if (id is String) ids[id] = v;
-      v.values.forEach(index);
-    } else if (v is List) {
-      v.forEach(index);
-    }
-  }
-
-  index(root);
-  return ids;
 }
 
 const _reasonNoKind = 'OpenAstro Ara has no kind for this NINA type.';
@@ -279,7 +263,7 @@ enum _List {
 }
 
 class _Mapper {
-  _Mapper(Map<String, dynamic> root) : _ids = _objectsById(root);
+  _Mapper(Map<String, dynamic> root) : _ids = objectsById(root);
 
   final targets = <Map<String, dynamic>>[];
   final warnings = <NinaImportWarning>[];

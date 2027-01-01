@@ -2102,6 +2102,7 @@ namespace OpenAstroAra.Test {
             var svc = BuildService(id, BuildBody(c => {
                 var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M51" };
                 target.Target.TargetName = "M51";
+                target.Target.InputCoordinates = new OpenAstroAra.Astrometry.InputCoordinates { RAHours = 13, DecDegrees = 47 };
                 target.Items.Add(new OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec(mount.Object, guider) {
                     Center = false,
                     Attempts = 1,

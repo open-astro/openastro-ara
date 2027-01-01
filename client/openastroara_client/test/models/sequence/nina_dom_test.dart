@@ -482,7 +482,51 @@ void main() {
     });
   });
 
+  group('copyOfValue', () {
+    test('leaves the ids out, of the value and inside it, and nothing else', () {
+      final stored = {
+        r'$id': '5',
+        r'$type': 'X.Target',
+        'At': {r'$id': '6', 'Ra': 10},
+        'List': [{r'$id': '7', 'N': 1}, 2],
+      };
+      expect(copyOfValue(stored), {
+        r'$type': 'X.Target',
+        'At': {'Ra': 10},
+        'List': [{'N': 1}, 2],
+      });
+      expect(stored[r'$id'], '5', reason: 'the stored plan stays as it is');
+    });
+
+    test('writes a reference to a part of the value out, and leaves one to another part of the plan', () {
+      expect(
+        copyOfValue({
+          'First': {r'$id': '6', 'Ra': 10},
+          'Same': {r'$ref': '6'},
+          'Elsewhere': {r'$ref': '2'},
+        }),
+        {
+          'First': {'Ra': 10},
+          'Same': {'Ra': 10},
+          'Elsewhere': {r'$ref': '2'},
+        },
+      );
+    });
+  });
+
   group('moving setting edits onto a newer copy (#2168)', () {
+    test('a value takes no ids along: they name other objects there', () {
+      final applied = applyFieldChanges(sampleBody(), [
+        const FieldChange(path: [0], target: 'item', key: 'Target', value: {
+          r'$id': '5',
+          'InputCoordinates': {r'$id': '6', 'RAHours': 1},
+        }),
+      ]);
+      expect(nodeAt(applied, const [0])!['Target'], {
+        'InputCoordinates': {'RAHours': 1},
+      });
+    });
+
     Map<String, dynamic> target(String name, {String ns = 'X', double t = 5}) =>
         withConditions(
             withChildren({

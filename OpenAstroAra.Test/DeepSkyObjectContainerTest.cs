@@ -35,6 +35,25 @@ namespace OpenAstroAra.Test {
                 "a multi-target plan re-centers the target the pause interrupted, not the plan's first");
         }
 
+        /// <summary>#2501 — the mount is on the target of the inner block. One that names no target leaves the mount on the outer one's.</summary>
+        [Test]
+        public void FindActiveDeepSkyTarget_goes_on_into_a_running_inner_block_with_a_target([Values] bool innerHasTarget) {
+            var root = new OpenAstroAra.Sequencer.Container.SequentialContainer();
+            var outer = new DeepSkyObjectContainer(new HeadlessProfileService());
+            var set = new OpenAstroAra.Sequencer.Container.SequentialContainer();
+            var inner = new DeepSkyObjectContainer(new HeadlessProfileService());
+            if (innerHasTarget) {
+                inner.Target.InputCoordinates = new OpenAstroAra.Astrometry.InputCoordinates(new OpenAstroAra.Astrometry.Coordinates(10, 41,
+                    OpenAstroAra.Astrometry.Epoch.J2000, OpenAstroAra.Astrometry.Coordinates.RAType.Degrees));
+            }
+            root.Items.Add(outer);
+            outer.Items.Add(set);
+            set.Items.Add(inner);
+            outer.Status = set.Status = inner.Status = OpenAstroAra.Core.Enums.SequenceEntityStatus.RUNNING;
+
+            Assert.That(OpenAstroAra.Server.Services.SequencerService.FindActiveDeepSkyTarget(root), Is.SameAs(innerHasTarget ? inner : outer));
+        }
+
         [Test]
         public void FindActiveDeepSkyTarget_falls_back_to_the_first_when_none_is_running() {
             var root = new OpenAstroAra.Sequencer.Container.SequentialContainer();

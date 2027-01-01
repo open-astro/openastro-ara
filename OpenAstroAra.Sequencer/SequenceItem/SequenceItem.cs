@@ -88,6 +88,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
         /// of a SmartExposure loop still dithered). Not persisted: it describes this run only.</summary>
         public bool? LastRunFinished { get; private set; }
 
+        private static long starts;
+
+        /// <summary>#2501 — the running number of this item's most recent start, over all items: the higher one started later. 0 before it has run,
+        /// and a skip or a reset leaves it alone. Neither copied nor persisted, as <see cref="LastRunFinished"/>.</summary>
+        internal long StartedAs { get; private set; }
+
         private InstructionErrorBehavior errorBehavior = InstructionErrorBehavior.ContinueOnError;
 
         [JsonProperty]
@@ -220,6 +226,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                     _ = root?.Interrupt();
                     break;
 
+                case InstructionErrorBehavior.ContinueOnError or InstructionErrorBehavior.SkipInstructionSetOnError
+                        when this is ISkyTargetStep step && BlockTarget.BlockLeftWithoutTarget(step) is { } block:
+                    // #2501 — each set up to the block: Interrupt tells the sets inside a little later, and they would start their next step.
+                    Logger.Error($"Instruction {Name} failed after {Attempts} {attemptWord}. The block {block.Name} has no target, so the rest of it is skipped.");
+                    for (var c = Parent; c is not null; c = ReferenceEquals(c, block) ? null : c.Parent) {
+                        _ = c.Interrupt();
+                    }
+                    break;
+
                 case InstructionErrorBehavior.SkipInstructionSetOnError:
                     Logger.Error($"Instruction {Name} failed after {Attempts} {attemptWord}. Error behavior is set to {ErrorBehavior}. Skipping current instruction set.");
                     _ = Parent?.Interrupt();
@@ -249,6 +264,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                 if (Status == SequenceEntityStatus.CREATED) {
                     Status = SequenceEntityStatus.RUNNING;
                     LastRunFinished = false;
+                    StartedAs = Interlocked.Increment(ref starts);
 
                     var root = ItemUtility.GetRootContainer(this.Parent);
 

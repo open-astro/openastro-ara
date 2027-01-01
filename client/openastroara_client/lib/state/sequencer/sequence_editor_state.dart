@@ -708,13 +708,22 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
 
   /// Set scalar field [key] to [value] on the node at [path], keeping selection
   /// (structure is unchanged). No-op for an unresolvable path.
-  void setNodeField(NodePath path, String key, Object? value) {
+  void setNodeField(NodePath path, String key, Object? value) =>
+      setNodeFields(path, {key: value});
+
+  /// [setNodeField] for [fields] that belong together, in one edit. [typed]: the
+  /// next keystroke joins its undo; false for a choice, which has its own.
+  void setNodeFields(NodePath path, Map<String, Object?> fields, {bool typed = true}) {
     final s = state;
     final node = s == null ? null : nodeAt(s.body, path);
     if (s == null || node == null) return;
-    if (_refuseLiveValue(key, node[key], value)) return;
-    _commitBody(s, s._copyWith(body: setField(s.body, path, key, value)),
-        coalesceKey: 'f:${path.join('.')}/$key', liveField: true);
+    var body = s.body;
+    for (final MapEntry(:key, :value) in fields.entries) {
+      if (_refuseLiveValue(key, node[key], value)) return;
+      body = setField(body, path, key, value);
+    }
+    _commitBody(s, s._copyWith(body: body),
+        coalesceKey: typed ? 'f:${path.join('.')}/${fields.keys.join(',')}' : null, liveField: true);
   }
 
   /// Append a fresh condition built from [def] to the container at
