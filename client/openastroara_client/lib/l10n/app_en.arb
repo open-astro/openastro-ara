@@ -11532,7 +11532,7 @@
       "sigma": {"type": "String"}
     }
   },
-  "paResidualDetailDisagreeSigma": "Polar Align and guiding disagree ({align} ± {alignSigma} vs at least {guiding} ± {guidingSigma}), by more than their combined uncertainty. Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.",
+  "paResidualDetailDisagreeSigma": "Polar Align and guiding disagree ({align} ± {alignSigma} vs at least {guiding} ± {guidingSigma}), by more than their combined uncertainty. The mount shifted since the alignment, the guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.",
   "@paResidualDetailDisagreeSigma": {
     "description": "Guiding residual tooltip (#2072): the residual is above Polar Align's figure by more than their combined 1σ; both figures with their uncertainty, both causes and how to tell them apart",
     "placeholders": {
@@ -12979,7 +12979,7 @@
       "target": {"type": "String"}
     }
   },
-  "paResidualTipMeasuring": "Guiding's figure for polar alignment: measuring the error left after Align from the Dec corrections over the first {target} of clean guiding (dithers and settling are left out).",
+  "paResidualTipMeasuring": "Guiding's figure for polar alignment: measuring the error left after Align from the guide star's Dec drift while no Dec correction is sent, in the first {target} of clean guiding (dithers and settling are left out).",
   "@paResidualTipMeasuring": {
     "description": "Guiding strip chip tooltip while the polar-alignment residual is measured",
     "placeholders": {
@@ -13046,6 +13046,10 @@
   "@paResidualReasonMountNotTracking": {
     "description": "Why a guiding run has no polar-alignment residual"
   },
+  "paResidualReasonDecPulses": "Guiding sent Dec corrections too often to see the star drift by itself, and the mount's gears can swallow part of each one. This is normal when the mount is some way off the pole. “Get guiding ready” measures the drift with guiding off.",
+  "@paResidualReasonDecPulses": {
+    "description": "Guiding strip tooltip: why this guiding run gives no polar alignment figure (reason dec_pulses, #2524). Get guiding ready is the title of the Checklist step (gsCardTitle)"
+  },
   "paResidualReasonNoCalibration": "The guider's calibration data could not be read.",
   "@paResidualReasonNoCalibration": {
     "description": "Why a guiding run has no polar-alignment residual"
@@ -13058,7 +13062,7 @@
   "@paResidualReasonNoFit": {
     "description": "Why a guiding run has no polar-alignment residual"
   },
-  "paResidualDetailFigure": "Guiding's figure: the polar alignment left after Align, read from the guider's Dec corrections over {duration} of guiding: at least {value}.",
+  "paResidualDetailFigure": "Guiding's figure: the polar alignment left after Align, read from the guide star's Dec drift over {duration} without a Dec correction: at least {value}.",
   "@paResidualDetailFigure": {
     "description": "Guiding residual tooltip, first line: what the figure measures and its value (a lower bound)",
     "placeholders": {
@@ -13066,7 +13070,7 @@
       "value": {"type": "String"}
     }
   },
-  "paResidualDetailFigureSigma": "Guiding's figure: the polar alignment left after Align, read from the guider's Dec corrections over {duration} of guiding: at least {value} (± {sigma}).",
+  "paResidualDetailFigureSigma": "Guiding's figure: the polar alignment left after Align, read from the guide star's Dec drift over {duration} without a Dec correction: at least {value} (± {sigma}).",
   "@paResidualDetailFigureSigma": {
     "description": "Guiding residual tooltip, first line with the 1-sigma uncertainty",
     "placeholders": {
@@ -13101,7 +13105,7 @@
   "@paResidualDetailLowerBound": {
     "description": "Guiding residual tooltip: why the figure is a lower bound"
   },
-  "paResidualDetailDisagree": "Polar Align and guiding disagree ({align} vs at least {guiding}). Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.",
+  "paResidualDetailDisagree": "Polar Align and guiding disagree ({align} vs at least {guiding}). The mount shifted since the alignment, the guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.",
   "@paResidualDetailDisagree": {
     "description": "Guiding residual tooltip: the residual is well above Polar Align's figure; names both causes and how to tell them apart (#2072)",
     "placeholders": {

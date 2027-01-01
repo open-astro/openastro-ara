@@ -337,6 +337,9 @@ public sealed partial class SqliteAraDatabase : IAraDatabase {
         // #2103 — the verdict against Polar Align (1 above it, 0 not); NULL with no Polar Align result to compare, on Dec
         // backlash, and on a row written before this column.
         await AddColumnIfMissingAsync(conn, "pa_residuals", "above_align", "INTEGER", ct);
+        // #2524 — 1 when the figure came from stretches without a Dec pulse; 0 on a row written before this column, whose
+        // figure counted the pulses as drift and is never rated.
+        await AddColumnIfMissingAsync(conn, "pa_residuals", "without_dec_pulses", "INTEGER NOT NULL DEFAULT 0", ct);
         await ExecAsync(conn, "CREATE INDEX IF NOT EXISTS idx_pa_residuals_completed_at ON pa_residuals(completed_at);", ct);
         await ExecAsync(conn, "CREATE INDEX IF NOT EXISTS idx_pa_residuals_session_id ON pa_residuals(session_id);", ct);
 

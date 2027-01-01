@@ -1773,14 +1773,14 @@ is connected, straight from its GuideStep events):
       #1311 — the polar alignment residual from the first 300 s of clean
       guiding of each guided run: status measuring (at the start, then every
       30 s of sample) → done | unavailable (reason). pa_error_min_arcmin is a
-      lower bound. #2072: frames after a Dec pulse reversal are left out until
-      the star answers the new pulses (at most 60 s), and Dec pulses the star
-      did not answer (one-sided, the star's offset on the far side growing)
-      publish reliable false with no above_align and dec_pulses_unanswered
-      true (always sent; false otherwise, and on a row stored before it).
+      lower bound. #2524: it is the star's drift in the stretches without a
+      Dec pulse (30 s or more each, 120 s or more in all); sample_seconds and
+      frames of a done run count those. Too few of them, with Dec pulses in
+      the run: unavailable, reason dec_pulses. dec_pulses_unanswered is always
+      sent, and true only on a listed row from before #2524, whose figure
+      counted the pulses: reliable is then false and above_align absent.
       #2103: a listed row (GET …/guider/pa-residuals) keeps the above_align
       it was published with; null on a row stored before the column.
-      The client words that case as Dec backlash, not as noisy guiding.
       A dropped measurement re-publishes the previous result, or
       { status: "idle" }. The same object is runtime.pa_residual on
       GET /equipment/guider.
@@ -4129,3 +4129,25 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/GuidingTuneService.cs` (`StartAsync`, `GuidingTuneRig.SlewAsync`), `Services/TelescopeService.cs` (`ThrowIfMountHeld`), `Services/TelescopeService.HeldSlew.cs`, `Services/MoveAdmission.cs` (`MountHeldRefusal`), `Services/MountStopReasons.cs` (`GuidingStep`).
 
 **Related:** #2503, ADR 0025, ADR 0026; tests `GuidingTuneMoveTest`.
+
+---
+
+## 2026-12-31 — The polar error from guiding leaves the Dec pulses out: reason `dec_pulses` (#2524)
+
+**Endpoint(s) or area:** `PaResidualDto` (`guider.pa_residual`, `runtime.pa_residual`, `GET /api/v1/equipment/guider/pa-residuals`).
+
+**Decision:**
+- The figure is the drift of the guide star in the stretches of a run without a Dec pulse. A stretch lasts 30 s or more, and a figure needs 120 s in all. The frame that set off a pulse and the frame after it are left out. Each stretch has its own intercept.
+- A run with less, and with Dec pulses in it, ends as `unavailable` with the new reason `dec_pulses`. It has no figure, no `reliable`, no `above_align` and no row.
+- In a `done` run `sample_seconds` and `frames` count those stretches. While `measuring`, `sample_seconds` still counts all clean guiding up to `target_seconds`.
+- The calibration's Dec rate is no longer read, so the reason `no_calibration` is not sent any more.
+- `pa_residuals` gains the column `without_dec_pulses`. A row from before it is listed with `reliable` false, no `above_align` and `dec_pulses_unanswered` true. Its figure stays as it was stored.
+- This replaces the hold of 60 s after a Dec reversal and the check for unanswered pulses of 2026-11-22 (#2072).
+
+**Reasoning:** the Dec pulses were added back to the star's offset as if each had moved the star. After a start the gears can swallow the first pulses. On one night a true error of about 18′ then read 48.6′ and 27.8′, both marked reliable. Nothing in the guide data tells a swallowed pulse from a delivered one.
+
+**Compatibility:** the shape does not change. An older app shows a `dec_pulses` run as "n/a" with its general text.
+
+**Spec ref:** `Services/PaResidualEstimator.cs` (`QuietStretches`, `Fit`), `Services/PaResidualTracker.cs`, `Services/GuiderService.PaResidual.cs`, `Services/SqlitePaResidualLog.cs`; client `lib/widgets/imaging/polar_error_rating.dart`, `lib/screens/library/image_library_screen.dart`.
+
+**Related:** #2524, #1311, #1731, #2072, #2525; tests `PaResidualEstimatorTest`, `PaResidualTrackerTest`, `SqlitePaResidualLogTest`.

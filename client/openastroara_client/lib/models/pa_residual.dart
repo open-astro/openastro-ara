@@ -46,8 +46,8 @@ class PaResidual {
   /// result to compare.
   final bool? aboveAlignFlag;
 
-  /// #2072 the star did not answer the Dec pulses (`dec_pulses_unanswered`):
-  /// Dec backlash, so the figure is the pulses, not drift. Nullable with no
+  /// #2072 the figure counted Dec pulses that the gears can swallow
+  /// (`dec_pulses_unanswered`): a row from before #2524, or an older daemon. Nullable with no
   /// default because an older daemon does not send it, and a missing key must
   /// not make the whole residual unreadable: it only picks the wording (null
   /// reads as plain "noisy"). A display hint, not a safety key, so it is not
