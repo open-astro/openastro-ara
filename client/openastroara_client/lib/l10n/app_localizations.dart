@@ -1002,10 +1002,16 @@ abstract class AppLocalizations {
   /// **'Slewing…'**
   String get domePanelSlewing;
 
+  /// Standard, the guider page: under equipmentAutoConnect
+  ///
+  /// In en, this message translates to:
+  /// **'On by default. Ara connects to the guider when it starts.'**
+  String get guiderPanelAutoConnectHint;
+
   /// Standard, the dome page: under equipmentAutoConnect
   ///
   /// In en, this message translates to:
-  /// **'Off by default — dome connect actuates shutter'**
+  /// **'On by default, for a dome that was connected before. Connecting sends no shutter command. If \"Follow the mount\" is on, Ara can then turn the dome.'**
   String get domePanelAutoConnectHint;
 
   /// Standard, the dome page: button
@@ -1557,7 +1563,7 @@ abstract class AppLocalizations {
   /// Focuser window: what the picked Keep focus sharp preset does
   ///
   /// In en, this message translates to:
-  /// **'Refocus after a filter change, when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.'**
+  /// **'Refocus when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.'**
   String deviceKeepSharpHint(String temp, String hfr, String hours);
 
   /// Focuser window: under Keep focus sharp when the triggers match no preset
@@ -1602,13 +1608,13 @@ abstract class AppLocalizations {
   /// **'the stored first-sweep step'**
   String get autofocusStepSourceDefault;
 
-  /// Autofocus settings, under a trigger: the Keep focus sharp preset these four triggers currently match
+  /// Autofocus settings, under a trigger: the Keep focus sharp preset these three triggers currently match
   ///
   /// In en, this message translates to:
   /// **'Keep focus sharp: {preset}'**
   String autofocusTriggerSetBy(String preset);
 
-  /// Focuser window row: the filter autofocus runs through, one chip per filter in the wheel
+  /// Focuser window row: the reference filter for focus offsets, one chip per filter in the wheel
   ///
   /// In en, this message translates to:
   /// **'AF filter'**
@@ -1617,7 +1623,7 @@ abstract class AppLocalizations {
   /// Focuser window: under the AF filter chips
   ///
   /// In en, this message translates to:
-  /// **'Luminance is brightest, so autofocus finishes fastest.'**
+  /// **'Ara measures focus offsets against this filter. Autofocus does not switch to it.'**
   String get deviceAfFilterHint;
 
   /// Focuser window row: the focuser's position in steps
@@ -5189,6 +5195,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'dome shutter still closing'**
   String get estopDomeShutterCloses;
+
+  /// Message after a reconnect: an Emergency Stop that this app missed. It is over, so no alarm rings. time is 24 h, with the day when it is not today
+  ///
+  /// In en, this message translates to:
+  /// **'Emergency Stop, {time}: pressed while this app had no link to the rig.'**
+  String estopMissed(String time);
 
   /// Emergency Stop result; parts is the comma-separated list of what each step did
   ///
@@ -12165,7 +12177,7 @@ abstract class AppLocalizations {
   /// Simple Focus panel, Offsets: the hint after Save
   ///
   /// In en, this message translates to:
-  /// **'Offsets saved. Autofocus after a filter change can now be turned off.'**
+  /// **'Offsets saved. Ara uses them while \"Move the focuser by each filter\'s offset\" is on.'**
   String get focusOffsetsSaved;
 
   /// Simple Filter wheel window: the filter in place's saved focus offset, signed (e.g. Offset +42 steps)
@@ -14639,12 +14651,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} on each side of focus'**
   String wizardReviewStepsEachSide(int count);
-
-  /// Wizard step 5 (review): row label: whether autofocus runs after a filter change
-  ///
-  /// In en, this message translates to:
-  /// **'After a filter change'**
-  String get wizardReviewRowAfterFilterChange;
 
   /// Wizard step 5 (review): row label
   ///
@@ -17156,6 +17162,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Highest safe altitude (°)'**
   String get safetyClearanceMaxAltitudeLabel;
+
+  /// Settings, under a row or a choice that cannot be changed because the rig only stores it (#2466). {instead} is one of the settingInstead sentences
+  ///
+  /// In en, this message translates to:
+  /// **'Ara does not act on this yet. {instead}'**
+  String settingNotActedOn(String instead);
+
+  /// Settings > Unattended running > When to stop, Skip target if recovery fails: after settingNotActedOn. The quoted names are English on the page
+  ///
+  /// In en, this message translates to:
+  /// **'To skip a target when the guider is lost, choose \"Skip target\" under \"On guider lost\".'**
+  String get settingInsteadSkipTarget;
+
+  /// Settings > Your night > Notifications, Sequence complete, Autofocus failed and Plate solve failed: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'This switch sends no message.'**
+  String get settingInsteadNoMessage;
+
+  /// Settings > Imaging > Autofocus, Method: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'Ara picks the curve itself.'**
+  String get settingInsteadFocusMethod;
+
+  /// Settings > Imaging > Autofocus, Triggers, After filter change: after settingNotActedOn. The three triggers are temperature, HFR drift and hours
+  ///
+  /// In en, this message translates to:
+  /// **'In a plan, the three triggers below refocus.'**
+  String get settingInsteadFilterChange;
+
+  /// Settings > Imaging > Autofocus, Abort sequence if AF fails: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'When autofocus fails again and again, Ara pauses the plan and waits for you.'**
+  String get settingInsteadFocusFailure;
+
+  /// Settings > Your night > Files & headers, Date separator: after settingNotActedOn
+  ///
+  /// In en, this message translates to:
+  /// **'The file name template decides where the date goes.'**
+  String get settingInsteadDateSeparator;
+
+  /// Settings > Unattended running > When something breaks, criticalPause and criticalAbort: after settingNotActedOn. When to stop is English in the list of pages
+  ///
+  /// In en, this message translates to:
+  /// **'What Ara does when the guider is lost or the drive is nearly full is set in \"When to stop\".'**
+  String get settingInsteadCritical;
+
+  /// Settings > Unattended running: the page with the choice of what Ara does on a critical fault
+  ///
+  /// In en, this message translates to:
+  /// **'When something breaks'**
+  String get settingsWhenSomethingBreaks;
+
+  /// Settings > Unattended running > When something breaks: first choice
+  ///
+  /// In en, this message translates to:
+  /// **'Notify only (default)'**
+  String get criticalNotifyOnly;
+
+  /// Under criticalNotifyOnly
+  ///
+  /// In en, this message translates to:
+  /// **'Ara tells you what went wrong. It does not pause or stop a plan because of this choice.'**
+  String get criticalNotifyOnlyHint;
+
+  /// Settings > Unattended running > When something breaks: second choice
+  ///
+  /// In en, this message translates to:
+  /// **'Pause on critical'**
+  String get criticalPause;
+
+  /// Settings > Unattended running > When something breaks: third choice
+  ///
+  /// In en, this message translates to:
+  /// **'Abort on critical'**
+  String get criticalAbort;
 
   /// Settings > Unattended running > When to stop: the heading over the switch Park the mount at the end (runStartPark), #2456
   ///
@@ -22691,7 +22775,7 @@ abstract class AppLocalizations {
   /// **'Follow mount'**
   String get deviceFollowMount;
 
-  /// Focuser panel on a sideways phone: the filter that autofocus runs with
+  /// Focuser panel on a sideways phone: the reference filter for focus offsets
   ///
   /// In en, this message translates to:
   /// **'Autofocus filter'**

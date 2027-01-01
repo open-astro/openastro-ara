@@ -6,8 +6,7 @@ import '../../services/profile_api.dart';
 
 /// §29.2 File-saving naming options that don't already live in
 /// `StorageSettings`. Keeps state non-overlapping with the storage panel:
-///   - dateSeparator: how `$$DATE*$$` tokens render (`/` = directory hop,
-///     `_` = flat filename)
+///   - dateSeparator: stored, but nothing acts on it
 ///   - compressDarksAndBias: XISF only — bias/dark frames are written with
 ///     lossless Zstandard even when Storage compression is off (default on
 ///     since they're highly compressible and don't lose information); FITS
@@ -70,8 +69,6 @@ class FilenamesSettings {
 }
 
 class FilenamesSettingsNotifier extends SectionNotifier<FilenamesSettings> {
-  void setDateSeparator(DateSeparator d) =>
-      edit((c) => c.copyWith(dateSeparator: d));
   void setCompressDarksAndBias(bool v) =>
       edit((c) => c.copyWith(compressDarksAndBias: v));
   void setHeaderIdentity(bool v) => edit((c) => c.copyWith(headerIdentity: v));

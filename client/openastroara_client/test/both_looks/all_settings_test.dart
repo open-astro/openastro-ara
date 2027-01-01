@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/screens/settings/settings_shell.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
@@ -256,7 +257,7 @@ void main() {
       expect(await follow(tester, look, _all), isNull);
       for (final page in simpleSettingsGroups.first.panels) {
         final row = find.ancestor(
-          of: find.text(page.label!).last,
+          of: find.text(page.name(lookupAppLocalizations(const Locale('en')))).last,
           matching: find.byType(InkWell),
         );
         expect(tester.getSize(row.first).height, greaterThanOrEqualTo(44));

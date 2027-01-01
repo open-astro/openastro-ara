@@ -114,6 +114,7 @@ const renamedFeatures = <String, String>{
   'Switch between Simple and Full': 'Switch between Simple and Standard',
   'STOP MOUNT banner, then resume, skip, end or verify position':
       'After a stop of the mount: resume, skip, end or verify position',
+  'Extra logging': 'When something breaks',
 };
 
 /// One the app no longer has goes here as name: reason.
@@ -298,15 +299,15 @@ const features = <Feature>[
     full: Way(['tip:Settings', 'Logs & bug report'], shows: 'Restart now…'),
   ),
   Feature(
-    'Extra logging',
+    'When something breaks',
     simple: Way([
       'tip:Settings',
       '#simple-all-settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
     full: Way([
       'tip:Settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
     covers: ['safety.diagnostics', 'DiagnosticsModePanel'],
   ),
@@ -396,6 +397,19 @@ const features = <Feature>[
       'the app opens, comes back or gets its link again',
       provenBy: 'test/both_looks/alarm_after_a_gap_test.dart',
       test: r'${look.title}: a gap with no replay starts the alarm that was missed, and ends the one that is over',
+    ),
+  ),
+  Feature(
+    'Message for an Emergency Stop that was pressed while the app had no link',
+    simple: ByItself(
+      'the link to the rig comes back by itself after such a stop',
+      provenBy: 'test/both_looks/missed_emergency_stop_test.dart',
+      test: r'${look.title}: an Emergency Stop the app missed is a message with its time and no alarm, and a live one still rings',
+    ),
+    full: ByItself(
+      'the link to the rig comes back by itself after such a stop',
+      provenBy: 'test/both_looks/missed_emergency_stop_test.dart',
+      test: r'${look.title}: an Emergency Stop the app missed is a message with its time and no alarm, and a live one still rings',
     ),
   ),
   Feature(

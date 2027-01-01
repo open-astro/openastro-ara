@@ -55,24 +55,27 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   'eq.auto_connect_on_boot': HelpWords(
     title: 'Conectar sozinho ao ligar',
     body:
-        'Define se o Ara abre sozinho a conexão Alpaca com este dispositivo quando inicia. Um dispositivo que '
-        'ainda não responde, como uma montagem que entra no Wi-Fi mais tarde, é tentado de novo até responder.\n\n'
-        '**O padrão depende do que a conexão pode mover:**\n\n'
-        '*Conecta sozinho por padrão* (nada se move, ou quase nada):\n'
-        '* Câmera — só liga o link USB\n'
-        '* Montagem — o rastreamento sideral liga\n'
+        'Define se o Ara se conecta sozinho a este dispositivo quando inicia. Ligado por padrão em todos os '
+        'dispositivos. O Ara só tenta um dispositivo que já foi conectado antes; para o guia, ele usa o endereço do '
+        'perfil. Um dispositivo que ainda não responde, como uma montagem que entra no Wi-Fi mais tarde, é tentado '
+        'de novo até responder.\n\n'
+        '**O que acontece ao conectar:**\n\n'
+        '* Câmera — só a conexão é aberta\n'
+        '* Montagem — o Ara grava nela o seu local e a hora; não move a montagem e não liga o rastreamento\n'
         '* Focalizador e rotador — a posição é lida ao conectar, sem movimento\n'
         '* Roda de filtros — na primeira vez que a roda se conecta depois que o Ara inicia no setup (sozinha ou à '
         'mão), o próprio Ara a leva à posição 0, por convenção o L, a não ser que alguém peça outro filtro antes '
         'ou que "${w.wheelPanelHomeOnConnect}" esteja desligado; numa reconexão posterior, a roda fica onde '
         'está. Alguns drivers também movem a roda ao conectar.\n'
         '* Painel de flat (CoverCalibrator) — a tampa não muda de posição\n'
-        '* Monitor de segurança — deixe ligado em observatórios sem supervisão\n\n'
-        '*Conexão manual por padrão* (o driver pode mover o equipamento ao conectar):\n'
-        '* Guia — inicia o cliente do OpenAstro Guider\n'
-        '* Cúpula — alguns drivers movem a abertura ou giram até a posição inicial ao conectar\n'
-        '* Estação meteorológica — não faz leituras contínuas até você querer\n\n'
-        'Mude em cada dispositivo conforme o comportamento do seu equipamento.',
+        '* Guia — o Ara se conecta ao programa do guia\n'
+        '* Cúpula — nenhum comando para a janela; se "${w.domePanelFollowMount}" estiver ligado, o Ara pode girar a '
+        'cúpula em seguida\n'
+        '* Estação meteorológica e monitor de segurança — o Ara começa a ler os dados deles. Se indicarem inseguro, '
+        'o Ara age na hora conforme "${w.safetyPanelOnUnsafe}", mesmo sem um plano: por padrão, estaciona a montagem '
+        'e depois fecha uma cúpula conectada. Uma estação meteorológica só faz isto com '
+        '"${w.weatherPanelTriggers}" ligado\n\n'
+        'Desligue em um dispositivo que você quer conectar à mão.',
   ),
   'profile.rig.settle': HelpWords(
     title: _name(w.rigSettleLabel),
@@ -570,14 +573,9 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   'img.autofocus.method': const HelpWords(
     title: 'Método do foco automático',
     body:
-        '* **HFR (V-curve)** (curva em V, recomendado): mede N posições do focalizador, calcula em cada uma o raio '
-        'de meio fluxo (HFR), ajusta uma parábola em forma de V e escolhe a posição no mínimo do V. Funciona bem '
-        'com CMOS e refratores pequenos.\n'
-        '* **Brightest-star HFR** (HFR da estrela mais brilhante): o mesmo cálculo, mas só com a estrela mais '
-        'brilhante do quadro, em vez da mediana de todas. É mais rápido em campos com poucas estrelas, porém mais '
-        'sensível ao ruído.\n'
-        '* **FWHM (Gaussian fit)** (ajuste gaussiano): ajusta uma gaussiana 2D ao perfil das estrelas. É mais '
-        'preciso perto do foco, porém mais lento; exposições mais longas ajudam.',
+        'O Ara ainda não faz nada com esta escolha. Ele mede o tamanho das estrelas (HFR) em várias posições do '
+        'focalizador, ajusta uma parábola e, quando ela não serve bem, uma hipérbole. Ele usa a melhor curva e vai '
+        'até o ponto mais baixo dela.',
   ),
   'img.autofocus.telescope_type': const HelpWords(
     title: 'Tipo de telescópio',
@@ -599,9 +597,9 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   'img.autofocus.filter': const HelpWords(
     title: 'Filtro do foco automático',
     body:
-        'Com qual filtro fazer o foco automático. Focar com um filtro claro de banda larga (em geral o L) é mais '
-        'rápido e confiável do que em banda estreita, e os offsets de foco de cada filtro corrigem os outros. '
-        'Deixe vazio para focar com o filtro que estiver colocado.',
+        'O filtro de referência quando o Ara mede os offsets de foco dos seus filtros: os outros são medidos em '
+        'relação a ele. Um filtro claro de banda larga (em geral o L) é uma boa escolha. Quando está vazio, o Ara usa '
+        'o filtro chamado L ou Lum. O foco automático não troca para ele: ele foca com o filtro que está colocado.',
   ),
   'img.autofocus.exposure': const HelpWords(
     title: 'Exposição do foco automático',
@@ -1020,8 +1018,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
     body:
         'Quanto esperar pela estabilização. Se o guia não estabilizou até lá, o Ara espera mais uma vez enquanto '
         'guia; se continuar instável, a próxima exposição começa e o quadro fica marcado como iniciado antes de a '
-        'guiagem se estabilizar. Daí em diante, se a guiagem continuar ruim, entram a notificação de falha do plate '
-        'solve e as tentativas de recuperar o guia.\n\n'
+        'guiagem se estabilizar.\n\n'
         '60 s é o padrão. Suba para 120-180 s em montagens lentas; baixe para 30 s se você prefere perder quadros a '
         'gastar tempo com um guia travado.',
   ),
@@ -1035,6 +1032,78 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   ),
 
   // ── Planejamento ────────────────────────────────────────────────────────
+  'safety.policies.on_guider_lost': const HelpWords(
+    title: 'Quando o guia se perde',
+    body:
+        'O que fazer quando o guia perde a estrela. A causa costuma ser uma nuvem, uma estrela que saiu da câmera de '
+        'guiagem ou uma calibração ruim.\n\n'
+        '* **Pause + retry**: pausa o plano. Depois de uma estrela perdida, o plano continua quando o guia tem a '
+        'estrela de novo. Depois de uma conexão perdida, o Ara tenta se conectar de novo até acabar o tempo de '
+        '**Retry timeout (s)**. Bom para noites claras com uma nuvem de vez em quando.\n'
+        '* **Skip target**: pula este alvo na hora e segue em frente.\n'
+        '* **Abort sequence**: para a sessão inteira.',
+  ),
+  'safety.policies.guider_retry_timeout': const HelpWords(
+    title: 'Tempo para reconectar o guia',
+    body:
+        'Por quanto tempo o Ara tenta se conectar de novo ao guia depois que a conexão com ele cai. Quando o tempo '
+        'acaba, o Ara para de tentar e avisa você: conecte o guia você mesmo e depois retome um plano que esteja '
+        'esperando.\n\n'
+        '60 s é um bom padrão. Uma estrela-guia perdida não usa este tempo.',
+  ),
+  'diagnostics.mode': HelpWords(
+    title: 'Modo de diagnóstico',
+    body:
+        'O que o Ara faz em uma falha crítica, por exemplo quando o disco está cheio ou o guia não volta.\n\n'
+        '* **${_name(w.criticalNotifyOnly)}** (padrão): o Ara diz a você o que deu errado. Ele não pausa nem para um '
+        'plano por causa desta escolha.\n'
+        '* O Ara ainda não faz nada com **${w.criticalPause}** e **${w.criticalAbort}**, então não dá para '
+        'escolhê-las. Um perfil que tem uma delas fica com ela até você escolher '
+        '${_name(w.criticalNotifyOnly)}.\n\n'
+        'O que o Ara faz quando o guia se perde ou o disco está quase cheio é definido em '
+        'Unattended running → When to stop.',
+  ),
+  'session.notifications.pushover_token': const HelpWords(
+    title: 'Token de aplicativo do Pushover',
+    body:
+        'O Pushover é um serviço pago (US\$ 5, uma vez só) que entrega mensagens no seu celular ou computador. Ele '
+        'precisa de dois valores. Para este, entre em pushover.net, crie um aplicativo lá (com qualquer nome, por '
+        'exemplo Ara) e cole aqui o token de API dele. A sua chave de usuário, da primeira página depois que você '
+        'entra, vai no campo abaixo.\n\n'
+        'Deixe vazio para desligar o Pushover. O alerta sonoro funciona à parte.',
+  ),
+  'session.notifications.on_critical_diagnostic': const HelpWords(
+    title: 'Falhas de dispositivos e do Ara',
+    body:
+        'Envia uma mensagem quando algo está errado com um dispositivo ou com o próprio Ara, mesmo que seja só um '
+        'aviso. Exemplos: o guia se perde, a câmera ou a montagem perde a conexão, a câmera não esfria, a montagem '
+        'para de acompanhar o céu. Uma falha crítica em um plano também é enviada.\n\n'
+        'Tempo inseguro e uma montagem que chega a um de seus limites são enviados em "Safety event".',
+  ),
+  'session.notifications.on_safety_event': const HelpWords(
+    title: 'Evento de segurança',
+    body:
+        'Envia uma mensagem quando o Ara age para manter o setup seguro, ou não consegue:\n\n'
+        '* **Tempo inseguro**: o monitor de segurança ou um limite de tempo diz que o céu não está seguro, ou a '
+        'cúpula não fecha\n'
+        '* **A montagem**: ela chega ao limite de folga ou ao meridiano, ou uma virada de meridiano precisa de você\n'
+        '* **Uma parada**: uma parada de emergência, um fim de noite com problemas ou que para antes da hora, ou um '
+        'desligamento enquanto ninguém está presente\n\n'
+        'Esta opção controla só a mensagem. O que o Ara faz é definido pelas políticas de segurança e não muda.',
+  ),
+  'session.notifications.on_plate_solve_failed': const HelpWords(
+    title: 'Falha do plate solve (×N)',
+    body:
+        'O Ara ainda não faz nada com isto: esta opção não envia nenhuma mensagem. Um plate solve que falha '
+        'aparece no app mesmo assim, e pode chegar ao seu celular por "Critical diagnostic", "Safety event" ou '
+        '"Sequence paused".',
+  ),
+  'session.filenames.date_separator': const HelpWords(
+    title: 'Separador de data',
+    body:
+        'O Ara ainda não faz nada com isto. O modelo do nome do arquivo decide onde a data fica. Uma data sempre '
+        'tem a forma `2026-05-29`, e cada `/` no modelo começa uma pasta.',
+  ),
   'safety.policies.park_if_no_more_targets': HelpWords(
     title: w.runStartPark,
     body:

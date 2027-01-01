@@ -9,6 +9,7 @@ import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
@@ -23,6 +24,7 @@ import 'package:openastroara/state/equipment/switch_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType;
@@ -275,6 +277,15 @@ class _Link extends Notifier<int> {
 
 final _linkProvider = NotifierProvider<_Link, int>(_Link.new);
 
+/// The rig that the app is on.
+class _Server extends Notifier<AraServer?> {
+  @override
+  AraServer? build() => const AraServer(hostname: 'pier.local', port: 5555, uuid: 'a');
+  void set(AraServer? server) => state = server;
+}
+
+final _serverProvider = NotifierProvider(_Server.new);
+
 void main() {
   late _Diagnostics diagnostics;
   late _Camera camera;
@@ -324,6 +335,7 @@ void main() {
           guiderIsRead = true;
           ref.onDispose(() => guiderIsRead = false);
         }),
+        activeServerProvider.overrideWith((ref) => ref.watch(_serverProvider)),
         wsEventsProvider.overrideWith((ref) {
           ref.watch(_linkProvider);
           return events.stream;
@@ -356,6 +368,34 @@ void main() {
   List<RigPrompt> prompts() => c.read(rigPromptsProvider);
   List<RigPromptKind> kinds() => [for (final p in prompts()) p.kind];
   void close(RigPrompt p) => c.read(rigPromptsProvider.notifier).close(p);
+
+  test('a missed Emergency Stop waits for the person at any address of its rig', () async {
+    await start(open: {'dew_formation'});
+    final (first, second) = (DateTime.utc(2026, 10, 7, 1), DateTime.utc(2026, 10, 7, 2));
+    c.read(rigPromptsProvider.notifier)
+      ..emergencyStopMissed(first)
+      ..emergencyStopMissed(second);
+    List<DateTime?> stops() => [
+      for (final p in prompts())
+        if (p.kind == RigPromptKind.emergencyStopMissed) p.at,
+    ];
+
+    Future<void> moveTo(AraServer server) async {
+      c.read(_serverProvider.notifier).set(null);
+      await pumpEventQueue();
+      c.read(_serverProvider.notifier).set(server);
+      await pumpEventQueue();
+    }
+
+    await moveTo(const AraServer(hostname: '10.0.0.7', port: 5555, uuid: 'a'));
+    expect(stops(), [first, second]);
+    expect(kinds(), hasLength(3), reason: 'the dew is told anew, once');
+    close(prompts().firstWhere((p) => p.at == first));
+    expect(stops(), [second]);
+
+    await moveTo(const AraServer(hostname: '10.0.0.8', port: 5555, uuid: 'b'));
+    expect(kinds(), [RigPromptKind.dew], reason: 'the stop was of the other rig');
+  });
 
   test('dew that is open when the app starts is told, and goes when it clears', () async {
     await start(open: {'dew_formation'});

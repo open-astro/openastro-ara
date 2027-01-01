@@ -124,7 +124,15 @@ the connection to AlpacaBridge, your equipment, guiding, and a review that saves
 The top bar shows a button per device (Camera, Mount, Guider, Focuser, Filter Wheel, Rotator, …),
 with a status dot that blinks green while the device is working. Tap one to open its Settings page,
 where you connect/disconnect it and use its controls. Everything speaks **ASCOM Alpaca**;
-devices are discovered on the LAN, and the daemon remembers your choices for auto-connect on boot.
+devices are discovered on the LAN. **Auto-connect on boot** is on by default for every device: when Ara
+starts on the rig it connects each device that was connected before, and the guider at the address in
+your profile. Some devices can move after that. The filter wheel goes to slot 0 on its first connect, unless **Park on
+slot 0 on first connect** is off. A dome gets no shutter command, but if **Follow the mount** is on, Ara
+can then turn the dome. The mount gets your site and the time; the connect does not move it or turn tracking on.
+If the safety monitor reads unsafe when it connects, Ara acts at once as set under **On unsafe**, also
+with no plan: by default it parks the mount, then closes a connected dome. A weather station does this
+only while **Weather triggers safety** is on.
+Turn auto-connect off on the page of a device that you want to connect by hand.
 
 A device that does not answer yet when the rig's computer starts has a blue ring and reads **Waiting
 for the mount** (or whatever it is): a mount often joins the rig's Wi-Fi a minute or two late. Ara
@@ -709,10 +717,17 @@ Ara assumes you're asleep while it works:
   looks, until you close it or a later stop works. **Send again** sends the stop once more.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
-  rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
-  **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing cannot silence it.
-  The alarm ends a move of the mount by hand. An Emergency Stop you press on this device raises no
-  alarm on it; other devices still get one. When you open the app, come back to it, or its link to
+  rings), loops an alarm tone at full volume until you silence it or, for the weather, conditions
+  clear. Press **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing
+  cannot silence it. The alarm ends a move of the mount by hand. An Emergency Stop you press on this
+  device raises no alarm on it; other devices still get one, and there it rings until somebody
+  presses **Silence**, also when the weather turns safe meanwhile. An Emergency Stop from the time
+  the app had no link to the rig does not ring. When the link comes back by itself and the rig still
+  has what the app missed, the app shows a message with its time, which stays until you close it. This
+  message does not come when the app missed more than 1000 events of the rig (each guide frame is one,
+  so a phone that sleeps for long is enough), when the app or the rig started again, or when you press
+  Connect on the rig card. The rig's own notice of the stop is under the bell in each case, and Simple
+  Mode also shows it as a message. When you open the app, come back to it, or its link to
   the rig returns, the app asks the rig whether conditions are unsafe. If they are, the alarm shows
   with the reason and the time since when. It rings if a plan is on the rig or if the link was lost;
   if you open the app with no plan on the rig, it shows without the tone until a plan starts. If it is
@@ -1014,7 +1029,8 @@ Ara assumes you're asleep while it works:
   Emergency Stop. It goes by itself when the trouble is over. Close puts it away until the trouble
   comes back.
 - **Notifications** escalate in severity during astronomical darkness so the alarm-worthy ones
-  reach you; the §35 alarm loops on Critical until acknowledged.
+  reach you; the §35 alarm loops on Critical until acknowledged. For Pushover, Ara needs two values: the API
+  token of an application that you create on pushover.net, and the user key from your account page there.
 
 ### Shutting down at the end of the night
 
@@ -1128,7 +1144,28 @@ in Standard it is a line under the top bar. On the start screens it is a line at
 
 The **health pill** at the top of the **Live** tab aggregates open diagnostics (green/amber/red) and
 survives reconnects — tap it for the panel with each issue, what the daemon did about it, and the
-recommended action. In Simple Mode the same panel is in the bell's list. Diagnostics mode (notify-only vs auto-correct) is a profile setting.
+recommended action. In Simple Mode the same panel is in the bell's list. Ara tells you about a critical fault. What it does when the
+guider is lost or the drive is nearly full is set in **Settings → Unattended running → When to stop**.
+
+**Settings that Ara does not act on yet.** They stay in their place, cannot be changed and say so. Your profile
+keeps what it holds.
+
+- **Pause on critical** and **Abort on critical** (Unattended running → When something breaks). If your profile
+  has one of them, you can go back to **Notify only**.
+- **Skip target if recovery fails** (Unattended running → When to stop). To skip a target when the guider is
+  lost, choose **Skip target** under **On guider lost**.
+- **Sequence complete**, **Autofocus failed** and **Plate solve failed** (Your night → Notifications): these
+  switches send no message.
+- **Method** (Imaging → Autofocus): Ara picks the curve itself.
+- **After filter change** (Imaging → Autofocus): in a plan, the triggers for temperature, HFR drift and hours
+  refocus, and **Keep focus sharp** sets those three. In the plan editor, the **Autofocus After Filter Change**
+  trigger does work: add it to a plan of your own. The review page of the setup wizard does not show this setting.
+- **Abort sequence if AF fails** (Imaging → Autofocus): when autofocus fails again and again, Ara pauses the
+  plan and waits for you.
+- **Date separator** (Your night → Files & headers): the file name template decides where the date goes.
+
+**Filter for AF** (**AF filter** in Simple Mode) is the filter that Ara measures focus offsets against. Autofocus
+does not switch to it: it focuses through the filter that is in place.
 
 To report a bug, open Settings → **Logs & bug report** (Settings → Rig → **Logs & bug report** in Simple Mode).
 **Prepare & download** makes a ZIP file with the logs and your profile. Your private details stay out unless you choose

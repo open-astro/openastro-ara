@@ -60,7 +60,7 @@ const _screens = <(String, Way?)>[
     Way([
       'tip:Settings',
       '#simple-all-settings',
-      'Extra logging',
+      'When something breaks',
     ], shows: 'Notify only (default)'),
   ),
   ('the Monitor', Way(['section:monitor'], shows: '#simple-monitor')),

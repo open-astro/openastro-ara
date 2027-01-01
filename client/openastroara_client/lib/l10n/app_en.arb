@@ -683,7 +683,11 @@
   "@domePanelSlewing": {
     "description": "Full UI Dome panel: the moving line while the dome turns on its own (not following the mount)"
   },
-  "domePanelAutoConnectHint": "Off by default — dome connect actuates shutter",
+  "guiderPanelAutoConnectHint": "On by default. Ara connects to the guider when it starts.",
+  "@guiderPanelAutoConnectHint": {
+    "description": "Standard, the guider page: under equipmentAutoConnect"
+  },
+  "domePanelAutoConnectHint": "On by default, for a dome that was connected before. Connecting sends no shutter command. If \"Follow the mount\" is on, Ara can then turn the dome.",
   "@domePanelAutoConnectHint": {
     "description": "Standard, the dome page: under equipmentAutoConnect"
   },
@@ -1134,7 +1138,7 @@
   "@deviceKeepSharpCustom": {
     "description": "Focuser window, Keep focus sharp: the refocus triggers were changed in Advanced Mode and match no preset (shown picked, cannot be tapped)"
   },
-  "deviceKeepSharpHint": "Refocus after a filter change, when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.",
+  "deviceKeepSharpHint": "Refocus when the temperature changes by {temp}, when stars grow {hfr} %, or every {hours} h.",
   "@deviceKeepSharpHint": {
     "description": "Focuser window: what the picked Keep focus sharp preset does",
     "placeholders": {
@@ -1169,14 +1173,14 @@
   "@autofocusStepSourceDefault": {"description": "Where the derived autofocus step size comes from: no sweep yet and no focuser step size"},
   "autofocusTriggerSetBy": "Keep focus sharp: {preset}",
   "@autofocusTriggerSetBy": {
-    "description": "Autofocus settings, under a trigger: the Keep focus sharp preset these four triggers currently match",
+    "description": "Autofocus settings, under a trigger: the Keep focus sharp preset these three triggers currently match",
     "placeholders": {"preset": {"type": "String", "example": "Normal"}}
   },
   "deviceAfFilter": "AF filter",
   "@deviceAfFilter": {
-    "description": "Focuser window row: the filter autofocus runs through, one chip per filter in the wheel"
+    "description": "Focuser window row: the reference filter for focus offsets, one chip per filter in the wheel"
   },
-  "deviceAfFilterHint": "Luminance is brightest, so autofocus finishes fastest.",
+  "deviceAfFilterHint": "Ara measures focus offsets against this filter. Autofocus does not switch to it.",
   "@deviceAfFilterHint": {
     "description": "Focuser window: under the AF filter chips"
   },
@@ -3731,6 +3735,13 @@
   "estopDomeShutterCloses": "dome shutter still closing",
   "@estopDomeShutterCloses": {
     "description": "Emergency Stop result list item: a dome shutter, or a roof over a parked mount, that was closing is not stopped and finishes"
+  },
+  "estopMissed": "Emergency Stop, {time}: pressed while this app had no link to the rig.",
+  "@estopMissed": {
+    "description": "Message after a reconnect: an Emergency Stop that this app missed. It is over, so no alarm rings. time is 24 h, with the day when it is not today",
+    "placeholders": {
+      "time": {"type": "String", "example": "02:14"}
+    }
   },
   "estopSummary": "Emergency stop executed: {parts}.",
   "@estopSummary": {
@@ -8661,7 +8672,7 @@
   "@focusOffsetsDiscard": {
     "description": "Simple Focus panel, Offsets results: throws the results away, the saved offsets stay"
   },
-  "focusOffsetsSaved": "Offsets saved. Autofocus after a filter change can now be turned off.",
+  "focusOffsetsSaved": "Offsets saved. Ara uses them while \"Move the focuser by each filter's offset\" is on.",
   "@focusOffsetsSaved": {
     "description": "Simple Focus panel, Offsets: the hint after Save"
   },
@@ -10589,10 +10600,6 @@
       }
     }
   },
-  "wizardReviewRowAfterFilterChange": "After a filter change",
-  "@wizardReviewRowAfterFilterChange": {
-    "description": "Wizard step 5 (review): row label: whether autofocus runs after a filter change"
-  },
   "wizardReviewRowFolder": "Folder",
   "@wizardReviewRowFolder": {
     "description": "Wizard step 5 (review): row label"
@@ -12484,6 +12491,32 @@
   "@safetyClearanceLimitHint": {"description": "Settings: the hint under the clearance limit switch (#1589)"},
   "safetyClearanceMaxAltitudeLabel": "Highest safe altitude (°)",
   "@safetyClearanceMaxAltitudeLabel": {"description": "Settings: the clearance limit's altitude in degrees, above 0 and under 90 (#1589)"},
+  "settingNotActedOn": "Ara does not act on this yet. {instead}",
+  "@settingNotActedOn": {"description": "Settings, under a row or a choice that cannot be changed because the rig only stores it (#2466). {instead} is one of the settingInstead sentences", "placeholders": {"instead": {"type": "String"}}},
+  "settingInsteadSkipTarget": "To skip a target when the guider is lost, choose \"Skip target\" under \"On guider lost\".",
+  "@settingInsteadSkipTarget": {"description": "Settings > Unattended running > When to stop, Skip target if recovery fails: after settingNotActedOn. The quoted names are English on the page"},
+  "settingInsteadNoMessage": "This switch sends no message.",
+  "@settingInsteadNoMessage": {"description": "Settings > Your night > Notifications, Sequence complete, Autofocus failed and Plate solve failed: after settingNotActedOn"},
+  "settingInsteadFocusMethod": "Ara picks the curve itself.",
+  "@settingInsteadFocusMethod": {"description": "Settings > Imaging > Autofocus, Method: after settingNotActedOn"},
+  "settingInsteadFilterChange": "In a plan, the three triggers below refocus.",
+  "@settingInsteadFilterChange": {"description": "Settings > Imaging > Autofocus, Triggers, After filter change: after settingNotActedOn. The three triggers are temperature, HFR drift and hours"},
+  "settingInsteadFocusFailure": "When autofocus fails again and again, Ara pauses the plan and waits for you.",
+  "@settingInsteadFocusFailure": {"description": "Settings > Imaging > Autofocus, Abort sequence if AF fails: after settingNotActedOn"},
+  "settingInsteadDateSeparator": "The file name template decides where the date goes.",
+  "@settingInsteadDateSeparator": {"description": "Settings > Your night > Files & headers, Date separator: after settingNotActedOn"},
+  "settingInsteadCritical": "What Ara does when the guider is lost or the drive is nearly full is set in \"When to stop\".",
+  "@settingInsteadCritical": {"description": "Settings > Unattended running > When something breaks, criticalPause and criticalAbort: after settingNotActedOn. When to stop is English in the list of pages"},
+  "settingsWhenSomethingBreaks": "When something breaks",
+  "@settingsWhenSomethingBreaks": {"description": "Settings > Unattended running: the page with the choice of what Ara does on a critical fault"},
+  "criticalNotifyOnly": "Notify only (default)",
+  "@criticalNotifyOnly": {"description": "Settings > Unattended running > When something breaks: first choice"},
+  "criticalNotifyOnlyHint": "Ara tells you what went wrong. It does not pause or stop a plan because of this choice.",
+  "@criticalNotifyOnlyHint": {"description": "Under criticalNotifyOnly"},
+  "criticalPause": "Pause on critical",
+  "@criticalPause": {"description": "Settings > Unattended running > When something breaks: second choice"},
+  "criticalAbort": "Abort on critical",
+  "@criticalAbort": {"description": "Settings > Unattended running > When something breaks: third choice"},
   "safetyPlanEndHeader": "At the end of a plan",
   "@safetyPlanEndHeader": {"description": "Settings > Unattended running > When to stop: the heading over the switch Park the mount at the end (runStartPark), #2456"},
   "safetyUseSideOfPierLabel": "Use telescope side of pier",
@@ -15012,7 +15045,7 @@
   },
   "deviceAutofocusFilter": "Autofocus filter",
   "@deviceAutofocusFilter": {
-    "description": "Focuser panel on a sideways phone: the filter that autofocus runs with"
+    "description": "Focuser panel on a sideways phone: the reference filter for focus offsets"
   },
   "previewShots": "Shots",
   "@previewShots": {

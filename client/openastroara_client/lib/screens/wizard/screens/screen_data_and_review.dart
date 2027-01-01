@@ -314,7 +314,6 @@ class ScreenReview extends ConsumerWidget {
             (false, final n?) => l.wizardReviewSteps(n),
             _ => unknown,
           }),
-          _Row(l.wizardReviewRowAfterFilterChange, yesNo(v.focusAfterFilterChange)),
         ]),
         _ReviewSection(title: l.wizardReviewSecFileSaving, step: null, onEdit: edit, rows: [
           _Row(l.wizardReviewRowFolder, named(v.saveDirectory)),

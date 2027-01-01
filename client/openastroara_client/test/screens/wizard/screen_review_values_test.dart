@@ -237,7 +237,6 @@ void main() {
       'Exposure': '5 s',
       'Steps': '7 on each side of focus',
       'Step size': 'Automatic',
-      'After a filter change': 'Yes',
     });
     expect(page['File saving'], {
       'Folder': '/media/openastroara',
@@ -375,7 +374,6 @@ void main() {
       'Exposure': '8 s',
       'Steps': '4 on each side of focus',
       'Step size': 'Automatic',
-      'After a filter change': 'No',
     });
   });
 
@@ -816,6 +814,23 @@ void main() {
     expect(readReview(tester)['Profile basics']!['Latitude'], '0°');
     expect(notSet, findsNothing);
   });
+
+  for (final (locale, title, rows) in const [
+    (Locale('en'), 'Autofocus', ['Exposure', 'Steps', 'Step size']),
+    (Locale('pt', 'BR'), 'Autofoco', ['Exposição', 'Passos', 'Tamanho do passo']),
+  ]) {
+    testWidgets('in $locale the autofocus lines are only what a plan acts on (#2466)', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Rig(),
+        locale: locale,
+        seed: (d) => d.autofocus.runAfterFilterChange = true,
+      );
+      expect(readReview(tester)[title]!.keys, rows);
+    });
+  }
 
   testWidgets('the summary is in Portuguese', (tester) async {
     const pt = Locale('pt', 'BR');

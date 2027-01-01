@@ -143,7 +143,6 @@ class ReviewValues {
       focusSteps = v.autofocus.steps,
       focusStepSize = v.autofocus.stepSize,
       focusStepSizeAuto = v.autofocus.stepSizeAuto,
-      focusAfterFilterChange = v.autofocus.runAfterFilterChange,
       backlashIn = v.autofocus.backlashInSteps,
       backlashOut = v.autofocus.backlashOutSteps,
       saveDirectory = v.storage.saveDirectory,
@@ -192,7 +191,6 @@ class ReviewValues {
       focusStepSize = d.autofocus.stepSize,
       // The rig's own switch; a step size counts only while it is off.
       focusStepSizeAuto = null,
-      focusAfterFilterChange = d.autofocus.runAfterFilterChange,
       backlashIn = d.focuser.backlashInSteps,
       backlashOut = d.focuser.backlashOutSteps,
       saveDirectory = d.chosenSaveDirectory,
@@ -258,7 +256,6 @@ class ReviewValues {
   final int? focusSteps;
   final int? focusStepSize;
   final bool? focusStepSizeAuto;
-  final bool? focusAfterFilterChange;
   final int? backlashIn;
   final int? backlashOut;
   final String? saveDirectory;

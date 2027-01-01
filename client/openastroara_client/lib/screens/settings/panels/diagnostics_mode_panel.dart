@@ -50,39 +50,30 @@ class _DiagnosticsModePanelState extends ConsumerState<DiagnosticsModePanel>
     final gate = sectionGate();
     if (gate != null) return gate;
     final selected = ref.watch(diagnosticsModeProvider).value!;
+    final l10n = context.l10n;
+    final notActedOn = l10n.settingNotActedOn(l10n.settingInsteadCritical);
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
         ?sectionConflict(),
         _ModeOption(
-          mode: DiagnosticsMode.notifyOnly,
-          label: 'Notify only (default)',
-          description:
-              'Diagnostic events surface in the Diagnostic Panel + as WS '
-              'notifications. Sequence execution is never auto-paused by '
-              'diagnostics alone.',
+          label: l10n.criticalNotifyOnly,
+          description: l10n.criticalNotifyOnlyHint,
           selected: selected == DiagnosticsMode.notifyOnly,
           onTap: () => _selectAndSave(DiagnosticsMode.notifyOnly),
         ),
+        // Nothing on the rig acts on these two (#2466).
         _ModeOption(
-          mode: DiagnosticsMode.pauseOnCritical,
-          label: 'Pause on critical',
-          description:
-              'Critical-severity diagnostic events (sensor temp out of '
-              'range, mount drift, etc) auto-pause the current sequence '
-              'and ring the alarm.',
+          label: l10n.criticalPause,
+          description: notActedOn,
           selected: selected == DiagnosticsMode.pauseOnCritical,
-          onTap: () => _selectAndSave(DiagnosticsMode.pauseOnCritical),
+          onTap: null,
         ),
         _ModeOption(
-          mode: DiagnosticsMode.abortOnCritical,
-          label: 'Abort on critical',
-          description:
-              'Critical-severity events trigger Abort + Park instead '
-              'of pause. Use for unattended observatory automation where '
-              'you trust the safety policies to recover.',
+          label: l10n.criticalAbort,
+          description: notActedOn,
           selected: selected == DiagnosticsMode.abortOnCritical,
-          onTap: () => _selectAndSave(DiagnosticsMode.abortOnCritical),
+          onTap: null,
         ),
       ],
     );
@@ -90,14 +81,14 @@ class _DiagnosticsModePanelState extends ConsumerState<DiagnosticsModePanel>
 }
 
 class _ModeOption extends StatelessWidget {
-  final DiagnosticsMode mode;
   final String label;
   final String description;
   final bool selected;
-  final VoidCallback onTap;
+
+  /// Null: the choice cannot be made.
+  final VoidCallback? onTap;
 
   const _ModeOption({
-    required this.mode,
     required this.label,
     required this.description,
     required this.selected,
@@ -110,6 +101,7 @@ class _ModeOption extends StatelessWidget {
       checked: selected,
       inMutuallyExclusiveGroup: true,
       button: true,
+      enabled: onTap != null,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
@@ -140,7 +132,12 @@ class _ModeOption extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label, style: Theme.of(context).textTheme.titleSmall),
+                    Text(
+                      label,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: onTap == null ? AraColors.textSecondary : null,
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       description,
