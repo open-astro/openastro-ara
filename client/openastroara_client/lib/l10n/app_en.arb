@@ -7359,6 +7359,10 @@
   "@monitorDeviceSilentReason": {
     "description": "Monitor top line reason: the reads of a device fail"
   },
+  "monitorDeviceNeverReadReason": "Check the device.",
+  "@monitorDeviceNeverReadReason": {
+    "description": "Monitor's top line, under '{device} does not answer' when the app never got a reading of it, so there is no tile."
+  },
   "monitorUnsafeReason": "The rig reacts as your safety settings say.",
   "@monitorUnsafeReason": {
     "description": "Monitor top line reason while Unsafe"

@@ -1136,7 +1136,11 @@ List<Widget> _messageActions(
         l10n.monitorUnsafeReason,
       ),
     MonitorVerdictKind.question => (v.question!.title, v.question!.detail),
-    MonitorVerdictKind.deviceSilent => (l10n.monitorDeviceSilent(device(v.device!)), l10n.monitorDeviceSilentReason),
+    MonitorVerdictKind.deviceSilent => (
+        l10n.monitorDeviceSilent(device(v.device!)),
+        v.hasTile ? l10n.monitorDeviceSilentReason : l10n.monitorDeviceNeverReadReason,
+      ),
+    MonitorVerdictKind.deviceReading => ('${device(v.device!)} · ${l10n.deviceReading}', null),
     MonitorVerdictKind.message => (v.message!.title, v.message!.detail),
     MonitorVerdictKind.starLost => (l10n.monitorStarLost, l10n.monitorStarLostReason),
     MonitorVerdictKind.lowDisk => (

@@ -177,7 +177,14 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     final api = watchClient();
     if (api == null) return null;
     final issue = ++_readIssue;
-    final status = await api.getStatus();
+    final T? status;
+    try {
+      status = await api.getStatus();
+    } catch (_) {
+      // Riverpod tries again for half a minute: then this poll does.
+      if (ref.mounted) _armLive();
+      rethrow;
+    }
     // The notifier may have been disposed during the await — don't arm a (briefly)
     // stale timer.
     if (!ref.mounted) return status;
@@ -352,8 +359,10 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
               state = AsyncError<T?>(error, stackTrace);
             }
           } else {
-            // Not connected as far as we know: nothing to keep up.
+            // Not connected as far as we know: nothing to keep up, but for a
+            // device that never answered.
             _missed.clear();
+            if (state.hasError) _armLive();
           }
           // Leave the poll armed — a transient error must keep retrying; the
           // counter only trips after the threshold above.

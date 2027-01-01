@@ -6299,6 +6299,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Its tile shows the last known reading. Check the device.';
 
   @override
+  String get monitorDeviceNeverReadReason => 'Check the device.';
+
+  @override
   String get monitorUnsafeReason =>
       'The rig reacts as your safety settings say.';
 

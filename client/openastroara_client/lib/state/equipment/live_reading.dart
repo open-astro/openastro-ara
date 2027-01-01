@@ -42,7 +42,8 @@ class LiveReading<T extends Object> {
           // disconnect) loads over a value: a refresh keeps it as data.
           : read is AsyncLoading && (read.value != null || read.hasError)
           ? OldReading.unread
-          : null;
+          : null,
+      reading = linkUp && read is AsyncLoading && read.failure == null;
 
   /// What the device said last, however long ago: to keep a Stop on the screen
   /// and for a name. Never a state, a colour or a blink.
@@ -51,14 +52,18 @@ class LiveReading<T extends Object> {
   /// Null while [last] is what the device says now.
   final OldReading? old;
 
+  /// The first read of this rig is not in. A rig without the device answers
+  /// that read too, with null.
+  final bool reading;
+
   /// What the device says now; null when that is not known.
   T? get current => old == null ? last : null;
 
   /// [last] is there and old: Monitor shows it as "Last known".
   bool get lastKnown => last != null && old != null;
 
-  /// The device was there and does not answer now.
-  bool get silent => last != null && old == OldReading.readFailed;
+  /// The device does not answer, be it from the first read on.
+  bool get silent => old == OldReading.readFailed;
 }
 
 extension WatchReading on WidgetRef {

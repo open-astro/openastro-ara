@@ -89,7 +89,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     _missed.clear();
     _live.follow(ref);
     ref.onDispose(() => _followBootConnect(null));
-    // Ends at the next write of the state.
+    // Ends at the next write of the state. A rebuild leaves it, and the wait
+    // below with it: nobody uses that build's answer.
     var written = Completer<void>();
     listenSelf((_, next) {
       _followBootConnect(next.value);
@@ -105,6 +106,10 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
         // The client itself, so that a read under way does not swallow this one.
         unawaited(refresh(ref.read(guiderApiProvider)));
       }
+    });
+    // What changed while the link was lost was pushed to nobody.
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) unawaited(refresh(ref.read(guiderApiProvider)));
     });
     final api = ref.watch(guiderApiProvider);
     if (api == null) return null;

@@ -191,7 +191,8 @@ Ara shows a device's state only while the device answers. When it misses four re
 app loses its link to the rig, its page says so in place of an old "Safe" or "Moving…". Fewer missed
 reads change nothing, so after a lost link comes back the last state can show again for some 40 s. A device that moved keeps its **Stop** there.
 Monitor keeps the last figures and marks them "Last known"; its top line names the device that does not
-answer. The guiding lines go too, and **Stop guiding** stays.
+answer, also one that has not answered since the app started. Until the safety monitor and the weather
+station have answered for the first time, that line says "Reading…" and not that all is well. The guiding lines go too, and **Stop guiding** stays.
 
 If a device drops mid-session, the daemon attempts hot-reconnects and raises a diagnostic; the
 health pill (see §9) turns amber/red until it clears. A plan that Ara paused for the lost device

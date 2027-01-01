@@ -6299,6 +6299,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'Its tile shows the last known reading. Check the device.';
 
   @override
+  String get monitorDeviceNeverReadReason => 'Check the device.';
+
+  @override
   String get monitorUnsafeReason =>
       'The rig reacts as your safety settings say.';
 
@@ -21590,6 +21593,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get monitorDeviceSilentReason =>
       'O bloco mostra a última leitura conhecida. Verifique o equipamento.';
+
+  @override
+  String get monitorDeviceNeverReadReason => 'Verifique o equipamento.';
 
   @override
   String get monitorUnsafeReason =>

@@ -79,6 +79,8 @@ enum MonitorVerdictKind {
   // A device does not answer, so its tile holds the last known reading and
   // nothing here can say that all is well (#2502).
   deviceSilent,
+  // The first read of the safety monitor or the weather station is not in.
+  deviceReading,
   starLost,
   lowDisk,
   cooler,
@@ -106,6 +108,7 @@ class MonitorVerdict {
     this.kind,
     this.status, {
     this.device,
+    this.hasTile = true,
     this.breach,
     this.question,
     this.message,
@@ -121,6 +124,9 @@ class MonitorVerdict {
   final MonitorVerdictKind kind;
   final MonitorStatus status;
   final MonitorDevice? device;
+
+  /// Whether a tile shows the [device]'s last known reading.
+  final bool hasTile;
 
   /// The weather reading past its limit, when weather made it Unsafe.
   final ({WeatherBreach kind, double value, double limit})? breach;
@@ -298,10 +304,14 @@ class MonitorRigTemps {
     this.autofocusAt,
     this.tempSinceAutofocus,
     this.lastKnown = false,
+    this.cameraLastKnown = false,
   });
 
   /// The camera or the focuser does not answer.
   final bool lastKnown;
+
+  /// The camera does not: for a figure that is the camera's alone.
+  final bool cameraLastKnown;
 
   final double? sensorC;
   final double? sensorTargetC;
@@ -847,19 +857,17 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : null;
     // What says whether the rig is safe leads; the rest waits behind the
     // warnings that are known to be true.
-    final silentSafety = [
-      if (safetyRead.silent) MonitorDevice.safetyMonitor,
-      if (weatherRead.silent) MonitorDevice.weather,
-    ].firstOrNull;
+    final safetyReads = [(MonitorDevice.safetyMonitor, safetyRead), (MonitorDevice.weather, weatherRead)];
+    final silentSafety = safetyReads.where((r) => r.$2.silent).firstOrNull;
+    final unreadSafety = safetyReads.where((r) => r.$2.reading).firstOrNull;
     final silentDevice = [
-      for (final (device, read) in [
-        (MonitorDevice.mount, mountRead),
-        (MonitorDevice.camera, camRead),
-        (MonitorDevice.guider, guiderRead),
-        (MonitorDevice.focuser, focuserRead),
-      ])
-        if (read.silent) device,
-    ].firstOrNull;
+      (MonitorDevice.mount, mountRead),
+      (MonitorDevice.camera, camRead),
+      (MonitorDevice.guider, guiderRead),
+      (MonitorDevice.focuser, focuserRead),
+    ].where((r) => r.$2.silent).firstOrNull;
+    MonitorVerdict silent((MonitorDevice, LiveReading<Object>) r) =>
+        MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: r.$1, hasTile: r.$2.last != null);
     final waitingDevice = [
       if (mount?.isWaiting ?? false) MonitorDevice.mount,
       if (cam?.isWaiting ?? false) MonitorDevice.camera,
@@ -918,7 +926,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : question != null
         ? MonitorVerdict(MonitorVerdictKind.question, MonitorStatus.warning, question: question)
         : silentSafety != null
-        ? MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: silentSafety)
+        ? silent(silentSafety)
         : starLost
         ? const MonitorVerdict(MonitorVerdictKind.starLost, MonitorStatus.warning)
         : lowDisk
@@ -927,7 +935,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.cooler, MonitorStatus.warning,
             coolerTargetC: cam?.coolerSetpointC, coolerSensorC: cam?.ccdTemperature)
         : silentDevice != null
-        ? MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: silentDevice)
+        ? silent(silentDevice)
         : flipping
         ? MonitorVerdict(MonitorVerdictKind.flipping, MonitorStatus.normal, text: info?.currentInstructionDescription)
         : waitLeft != null
@@ -951,6 +959,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.waitingForDevice, MonitorStatus.changing, device: waitingDevice)
         : startAt != null
         ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
+        : unreadSafety != null
+        ? MonitorVerdict(MonitorVerdictKind.deviceReading, MonitorStatus.changing, device: unreadSafety.$1)
         : !active
         ? const MonitorVerdict(MonitorVerdictKind.noPlan, MonitorStatus.normal)
         : MonitorVerdict(MonitorVerdictKind.allGood, MonitorStatus.normal,
@@ -1183,6 +1193,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           ? null
           : liveTemp - afTemp,
       lastKnown: camRead.lastKnown || focuserRead.lastKnown,
+      cameraLastKnown: camRead.lastKnown,
     );
     final hasRig =
         rig.sensorC != null ||

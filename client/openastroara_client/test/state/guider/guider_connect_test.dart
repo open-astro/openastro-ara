@@ -62,6 +62,14 @@ class _Rig extends Notifier<_Guider> {
 
 final _rig = NotifierProvider<_Rig, _Guider>(_Rig.new);
 
+class _Link extends Notifier<bool> {
+  @override
+  bool build() => true;
+  void set(bool up) => state = up;
+}
+
+final _link = NotifierProvider<_Link, bool>(_Link.new);
+
 void main() {
   void run(void Function(FakeAsync time, ProviderContainer c, List<AsyncValue<GuiderStatus?>> seen) body) =>
       fakeAsync((time) {
@@ -72,6 +80,7 @@ void main() {
             return guider;
           }),
           wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+          serverLinkUpProvider.overrideWith((ref) => ref.watch(_link)),
         ]);
         final seen = <AsyncValue<GuiderStatus?>>[];
         c.listen(guiderStatusProvider, (_, next) => seen.add(next));
@@ -218,6 +227,33 @@ void main() {
       }
     }));
   }
+
+  test('the error of a refused Connect goes at the next poll', () => run((time, c, seen) {
+    final guider = c.read(_rig);
+    final answer = guider.command = Completer();
+    unawaited(c.read(guiderStatusProvider.notifier).connect());
+    answer.completeError(_noAnswer);
+    time.elapse(const Duration(seconds: 1));
+    expect(c.read(guiderStatusProvider).hasError, isTrue);
+    time.elapse(const Duration(seconds: 15));
+    expect(c.read(guiderStatusProvider).hasError, isFalse);
+  }));
+
+  test('the guider is read at once when the link is back, also with a read still out', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.disconnected);
+    c.read(_rig.notifier).go(guider);
+    time.elapse(const Duration(seconds: 1));
+    guider.readTakes = const Duration(seconds: 30);
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    c.read(_link.notifier).set(false);
+    time.elapse(const Duration(seconds: 2));
+    guider
+      ..state = GuiderConnectionState.connected
+      ..readTakes = Duration.zero;
+    c.read(_link.notifier).set(true);
+    time.elapse(const Duration(seconds: 1));
+    expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+  }));
 
   test('the first read of a guider leaves no timer when a newer one has written', () => run((time, c, seen) {
     final guider = _Guider(GuiderConnectionState.disconnected, readTakes: const Duration(seconds: 1));

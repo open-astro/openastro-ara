@@ -1729,6 +1729,7 @@
   "monitorDeviceDroppedReason": "Reconecte pela janela dele. Toque no bloco para abrir.",
   "monitorDeviceSilent": "{device} não responde",
   "monitorDeviceSilentReason": "O bloco mostra a última leitura conhecida. Verifique o equipamento.",
+  "monitorDeviceNeverReadReason": "Verifique o equipamento.",
   "monitorUnsafeReason": "O setup reage conforme suas configurações de segurança.",
   "monitorStarLost": "Estrela-guia perdida",
   "monitorStarLostReason": "Muitas vezes são nuvens passando. O Ara segura o próximo quadro até a guiagem voltar.",

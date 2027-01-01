@@ -131,6 +131,29 @@ void main() {
     });
   });
 
+  test('a device that never answered is read again, also after its page closed and came back', () {
+    fakeAsync((async) {
+      final api = _FlakyMountApi()..failing = true;
+      final c = ProviderContainer(
+        overrides: [
+          mountApiProvider.overrideWithValue(api),
+          wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+        ],
+      );
+      final page = c.listen(mountProvider, (_, _) {});
+      // Past Riverpod's own retries.
+      async.elapse(const Duration(minutes: 2));
+      page.close();
+      async.elapse(const Duration(minutes: 1));
+      c.listen(mountProvider, (_, _) {});
+      async.elapse(const Duration(seconds: 1));
+      api.failing = false;
+      async.elapse(EquipmentDeviceNotifier.livePollInterval);
+      expect(c.read(mountProvider).value?.isConnected, isTrue);
+      c.dispose();
+    });
+  });
+
   test('a busy reading outlasting the settle-poll falls back to the liveness poll',
       () {
     // An exposure longer than the ~60 s settle cap (or a rig restarted

@@ -7630,12 +7630,16 @@ class _DeviceAbout extends ConsumerWidget {
       ),
       'eq.guider' => (
         switch (ref.watchReading(guiderStatusProvider)) {
+          // DESIGN.md: connecting is a ring.
+          final g when g.current?.connectionState == GuiderConnectionState.connecting => StatusLevel.changing,
           final g => readingLevel(g.old, guiderStatusLevel(g.current)),
         },
         ref.watch(deviceDriverProvider('guidecamera')).value?.name ?? '',
       ),
       _ => (
-        readingLevel(device?.old, equipmentStatusLevel(status)),
+        status?.isConnecting ?? false
+            ? StatusLevel.changing
+            : readingLevel(device?.old, equipmentStatusLevel(status)),
         device?.last?.name ?? '',
       ),
     };

@@ -468,7 +468,7 @@ class MonitorSideways extends ConsumerWidget {
               'camera',
               'cond',
               n(rig!.sensorC, 1, ' °C'),
-              rig.lastKnown ? l10n.monitorLastKnown : l10n.monitorFactCamera,
+              rig.cameraLastKnown ? l10n.monitorLastKnown : l10n.monitorFactCamera,
               MonitorDestination.camera,
             ),
           stat('flip', 'flip', flips, flipWord, MonitorDestination.mount),

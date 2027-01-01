@@ -10470,6 +10470,12 @@ abstract class AppLocalizations {
   /// **'Its tile shows the last known reading. Check the device.'**
   String get monitorDeviceSilentReason;
 
+  /// Monitor's top line, under '{device} does not answer' when the app never got a reading of it, so there is no tile.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the device.'**
+  String get monitorDeviceNeverReadReason;
+
   /// Monitor top line reason while Unsafe
   ///
   /// In en, this message translates to:
