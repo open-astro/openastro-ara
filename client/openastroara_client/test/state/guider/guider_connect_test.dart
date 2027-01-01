@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,10 @@ import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
 /// #2502 — a Connect or Disconnect of the guider ends with its rig, and in time.
+
+/// As the client throws it. Riverpod reads again after an Exception, and not
+/// after an Error.
+final _noAnswer = DioException(requestOptions: RequestOptions());
 
 class _Guider extends Fake implements GuiderClient {
   _Guider(this.state, {this.readTakes = Duration.zero});
@@ -28,7 +33,7 @@ class _Guider extends Fake implements GuiderClient {
     reads++;
     final now = state;
     await Future<void>.delayed(readTakes);
-    if (readFails) throw StateError('no answer');
+    if (readFails) throw _noAnswer;
     if (now == null) return null;
     return GuiderStatus(
       deviceId: 'g',
@@ -103,7 +108,7 @@ void main() {
     ('Disconnect', (n) => n.disconnect()),
   ]) {
     for (final (ends, end) in <(String, void Function(Completer<void>))>[
-      ('fails', (answer) => answer.completeError(StateError('closed'))),
+      ('fails', (answer) => answer.completeError(_noAnswer)),
       ('is accepted', (answer) => answer.complete()),
     ]) {
       test('a $how that $ends after a change of rig is no error of the new rig', () => run((time, c, seen) {
@@ -185,6 +190,64 @@ void main() {
     guider.state = GuiderConnectionState.connected;
     time.elapse(const Duration(seconds: 1));
     expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+  }));
+
+  for (final (ends, end) in <(String, void Function(Completer<void>))>[
+    ('is refused', (answer) => answer.completeError(_noAnswer)),
+    ('is accepted', (answer) => answer.complete()),
+  ]) {
+    test('a Connect that $ends outlives the retries of a first read that failed', () => run((time, c, seen) {
+      final guider = _Guider(GuiderConnectionState.disconnected)..readFails = true;
+      c.read(_rig.notifier).go(guider);
+      // Read at 0, 200 and 600 ms; the next retry comes at 1400 ms.
+      time.elapse(const Duration(milliseconds: 900));
+      guider.readFails = false;
+      final answer = guider.command = Completer();
+      unawaited(c.read(guiderStatusProvider.notifier).refresh());
+      time.elapse(const Duration(milliseconds: 1));
+      unawaited(c.read(guiderStatusProvider.notifier).connect());
+      time.elapse(const Duration(seconds: 1));
+      seen.clear();
+      if (ends == 'is accepted') guider.state = GuiderConnectionState.connected;
+      end(answer);
+      time.elapse(const Duration(seconds: 10));
+      if (ends == 'is accepted') {
+        expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+      } else {
+        expect(seen.last, isA<AsyncError<GuiderStatus?>>());
+      }
+    }));
+  }
+
+  test('a retry of the first read ends when a newer read fails once', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.connected)..readFails = true;
+    c.read(_rig.notifier).go(guider);
+    // Read at 0, 200 and 600 ms; the next retry comes at 1400 ms.
+    time.elapse(const Duration(milliseconds: 900));
+    guider.readFails = false;
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    time.elapse(const Duration(milliseconds: 400));
+    guider.readTakes = const Duration(milliseconds: 200);
+    time.elapse(const Duration(milliseconds: 150));
+    guider.readTakes = Duration.zero;
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    guider.readFails = true;
+    time.elapse(const Duration(milliseconds: 10));
+    guider.readFails = false;
+    time.elapse(const Duration(seconds: 5));
+    expect(c.read(guiderStatusProvider).isLoading, isFalse);
+  }));
+
+  test('a first read that fails late does not replace a newer one', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.connected, readTakes: const Duration(seconds: 4));
+    c.read(_rig.notifier).go(guider);
+    time.elapse(const Duration(seconds: 1));
+    guider.readTakes = Duration.zero;
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    time.elapse(const Duration(seconds: 1));
+    guider.readFails = true;
+    time.elapse(const Duration(seconds: 3));
+    expect(seen.where((s) => s.hasError), isEmpty);
   }));
 
   test('the first read of a guider does not take back a newer one', () => run((time, c, seen) {

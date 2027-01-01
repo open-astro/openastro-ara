@@ -104,18 +104,16 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     });
     final api = ref.watch(guiderApiProvider);
     if (api == null) return null;
-    final gen = _generation;
     final issue = ++_readIssue;
-    final status = await api.getStatus();
+    final read = await AsyncValue.guard(api.getStatus);
     // A newer read or a connect counts, not this one, which would end its
     // loading: wait for what it writes.
-    while (_onRig(gen) && issue != _readIssue && state.isLoading) {
+    while (_onRig(api) && issue != _readIssue && state is AsyncLoading) {
       await Future<void>.delayed(settleInterval);
     }
-    if (!_onRig(gen) || issue == _readIssue) return status;
-    return switch (state) {
+    return switch (_onRig(api) && issue != _readIssue ? state : read) {
       AsyncError(:final error, :final stackTrace) => Error.throwWithStackTrace(error, stackTrace),
-      final newer => newer.value,
+      final answer => answer.value,
     };
   }
 
@@ -130,8 +128,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   @visibleForTesting
   static Duration settleInterval = const Duration(milliseconds: 250);
 
-  /// Whether the app is still on the rig that it was on at [gen].
-  bool _onRig(int gen) => ref.mounted && gen == _generation;
+  /// Whether the app is still on the rig of [api]. Not by [_generation]: a retry
+  /// of a failed first read raises that on the same rig.
+  bool _onRig(GuiderClient api) => ref.mounted && identical(api, ref.read(guiderApiProvider));
 
   Future<void> connect({String? host, int? port}) async {
     // Re-entrancy guard: ignore a second call while one is in flight (loading),
@@ -140,7 +139,6 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     final api = ref.read(guiderApiProvider);
     if (api == null) return;
     state = const AsyncValue<GuiderStatus?>.loading();
-    final gen = _generation;
     // No explicit target → the PROFILE's phd2 host/port, fetched fresh from
     // the daemon (the authoritative copy). Hardcoding kDefaultGuiderHost here
     // sent every chip-dialog connect to localhost:4400 and bypassed a remote
@@ -163,12 +161,12 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     } catch (e, st) {
       // Surface a failed connect as an error state so the UI can show it; a
       // bare throw here would leave the notifier on its stale prior value.
-      if (_onRig(gen)) state = AsyncValue<GuiderStatus?>.error(e, st);
+      if (_onRig(api)) state = AsyncValue<GuiderStatus?>.error(e, st);
       return;
     }
     // The active server may have changed during the await: another rig's status
     // is not for this connect to write.
-    if (!_onRig(gen)) return;
+    if (!_onRig(api)) return;
     final waited = clock.stopwatch()..start();
     // Again: a read from before the accept can have ended it.
     state = const AsyncValue<GuiderStatus?>.loading();
@@ -179,14 +177,14 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     // until it settles (the rig takes ~50 ms; no new round after 15 s) rather than stay on Connecting….
     while (waited.elapsed < settleInterval * 60) {
       // A read that failed says nothing of the connect: read on.
-      if (!_onRig(gen) ||
+      if (!_onRig(api) ||
           !state.isLoading &&
               !state.hasError &&
               state.value?.connectionState != GuiderConnectionState.connecting) {
         return;
       }
       await Future<void>.delayed(settleInterval);
-      if (!_onRig(gen)) return;
+      if (!_onRig(api)) return;
       await refresh(api);
     }
   }
@@ -196,14 +194,13 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     final api = ref.read(guiderApiProvider);
     if (api == null) return;
     state = const AsyncValue<GuiderStatus?>.loading();
-    final gen = _generation;
     try {
       await api.disconnect();
     } catch (e, st) {
-      if (_onRig(gen)) state = AsyncValue<GuiderStatus?>.error(e, st);
+      if (_onRig(api)) state = AsyncValue<GuiderStatus?>.error(e, st);
       return;
     }
-    if (!_onRig(gen)) return;
+    if (!_onRig(api)) return;
     await refresh(api);
   }
 

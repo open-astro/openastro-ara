@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,8 +14,14 @@ import 'package:openastroara/state/ws/ws_providers.dart';
 /// #2502 — reads and commands of the guider in a random order. When all is
 /// quiet again, the client must say what the guider is.
 
+/// As the client throws it. Riverpod reads again after an Exception, and not
+/// after an Error.
+final _noAnswer = DioException(requestOptions: RequestOptions());
+
 class _Guider extends Fake implements GuiderClient {
-  _Guider(this._random) : _known = _random.nextBool();
+  _Guider(this._random) : _known = _random.nextBool() {
+    Timer(Duration(milliseconds: [0, 900, 3000][_random.nextInt(3)]), () => _up = true);
+  }
 
   final Random _random;
 
@@ -27,6 +34,9 @@ class _Guider extends Fake implements GuiderClient {
   var healthy = false;
   var _closed = false;
 
+  /// False for the first seconds, as when the app starts: no read is answered.
+  var _up = false;
+
   Future<void> _wait(List<int> milliseconds) =>
       Future<void>.delayed(Duration(milliseconds: healthy ? 0 : milliseconds[_random.nextInt(milliseconds.length)]));
 
@@ -38,18 +48,18 @@ class _Guider extends Fake implements GuiderClient {
 
   @override
   Future<GuiderStatus?> getStatus() async {
-    final fails = _oneIn(3);
+    final fails = !_up || _oneIn(3);
     await _wait([0, 20, 300]);
     final answer = truth;
     await _wait([0, 20, 300, 3000]);
-    if (fails || _closed) throw StateError('no answer');
+    if (fails || _closed) throw _noAnswer;
     return answer;
   }
 
   Future<void> _command(void Function() act) async {
     final refused = _oneIn(4);
     await _wait([0, 50, 1000]);
-    if (refused || _closed) throw StateError('409');
+    if (refused || _closed) throw _noAnswer;
     act();
     await _wait([0, 50, 1000]);
   }
@@ -71,7 +81,7 @@ class _Guider extends Fake implements GuiderClient {
 
   @override
   Future<String?> startGuiding() async {
-    if (_closed || state != GuiderConnectionState.connected) throw StateError('409');
+    if (_closed || state != GuiderConnectionState.connected) throw _noAnswer;
     runtime = GuiderRuntimeState.guiding;
     return 'op';
   }
@@ -125,7 +135,7 @@ class _Rig extends Notifier<_Guider> {
       time.elapse(const Duration(seconds: 19));
       String words(GuiderStatus? s) => '${s?.connectionState.name} ${s?.runtimeState.name}';
       final said = c.read(guiderStatusProvider);
-      final end = (said is AsyncData ? words(said.value) : '$said', words(c.read(rig).truth));
+      final end = (said is AsyncData && !said.isLoading ? words(said.value) : '$said', words(c.read(rig).truth));
       c.dispose();
       time.elapse(const Duration(minutes: 1));
       return end;
