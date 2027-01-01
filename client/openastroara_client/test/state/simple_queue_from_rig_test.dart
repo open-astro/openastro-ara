@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/state/time_sync_state.dart';
+import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/models/server.dart';
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
@@ -114,6 +117,9 @@ class _Rig implements SequenceClient {
   /// Runs while the rig answers a read of a sequence.
   void Function()? whileReading;
 
+  /// Runs while the rig makes a sequence.
+  void Function()? whileMaking;
+
   @override
   Future<String> create(
     String name,
@@ -121,6 +127,7 @@ class _Rig implements SequenceClient {
     String? description,
     String? idempotencyKey,
   }) async {
+    whileMaking?.call();
     final id = 'seq-${bodies.length + 1}';
     bodies[id] = body;
     descriptions[id] = description;
@@ -313,6 +320,15 @@ class _Guider extends GuiderStatusNotifier {
   });
 }
 
+const _serverA = AraServer(hostname: 'a.invalid', port: 5555);
+
+/// The rig the app is on.
+class _Server extends Notifier<AraServer?> {
+  @override
+  AraServer? build() => _serverA;
+  void go(AraServer? to) => state = to;
+}
+
 class _SiteAt extends SiteSettingsNotifier {
   _SiteAt(this.site);
   final SiteSettings site;
@@ -320,6 +336,23 @@ class _SiteAt extends SiteSettingsNotifier {
   @override
   LoadedSection<SiteSettings> build() =>
       LoadedSection(value: site, source: SectionSource.rig);
+}
+
+/// A site that is in once [answer] comes, when it is asked for.
+class _SlowSite extends SiteSettingsNotifier {
+  _SlowSite(this.site, this.answer);
+  final SiteSettings site;
+  final Future<void> answer;
+
+  @override
+  LoadedSection<SiteSettings> build() => const LoadedSection();
+
+  @override
+  Future<SiteSettings?> rigCopy() async {
+    await answer;
+    if (ref.mounted) state = LoadedSection(value: site, source: SectionSource.rig);
+    return site;
+  }
 }
 
 class _Recent extends CustomTargetsNotifier {
@@ -354,11 +387,27 @@ ProviderContainer _device(
   Future<void>? catalogReady,
   SiteSettings? site,
   ProfileApi? profile,
+  Future<TimeSyncClockError?> Function()? clock,
+  _SlowSite? slowSite,
+  NotifierProvider<_Server, AraServer?>? server,
+  _Rig? otherRig,
 }) {
   final c = ProviderContainer(
     overrides: [
       ...imagingSectionsFromRig(),
-      sequenceApiProvider.overrideWith((ref) => rig),
+      if (clock != null)
+        timeSyncClockErrorProvider.overrideWith((ref) => clock()),
+      if (server != null) ...[
+        activeServerProvider.overrideWith((ref) => ref.watch(server)),
+        timeSyncApiProvider.overrideWithValue(null),
+      ],
+      sequenceApiProvider.overrideWith(
+        (ref) => switch (server == null ? _serverA : ref.watch(server)) {
+          _serverA => rig,
+          null => null,
+          _ => otherRig,
+        },
+      ),
       planetariumSelectionProvider.overrideWith(_Sel.new),
       filterWheelProvider.overrideWith(_Wheel.new),
       if (guider) ...[
@@ -371,7 +420,7 @@ ProviderContainer _device(
       // A [profile] says itself whether the site can be read.
       if (profile == null)
         siteSettingsProvider.overrideWith(
-          () => _SiteAt(site ?? const TestSiteSettings()),
+          () => slowSite ?? _SiteAt(site ?? const TestSiteSettings()),
         )
       else
         profileApiProvider.overrideWithValue(profile),
@@ -1077,6 +1126,137 @@ void main() {
           expect(await list(phone).start(), isTrue, reason: 'a new press starts it');
         });
       }
+
+      /// Each way to start the list, by its name.
+      Future<Object?> press(ProviderContainer c, String way) async {
+        final run = list(c);
+        switch (way) {
+          case 'Start':
+            return run.start();
+          case 'Preflight':
+            return run.startQueue();
+          case 'Create and start':
+            c.read(planetariumSelectionProvider.notifier).set(_m42);
+            c.read(simpleRunPlanProvider.notifier).load(_oiii);
+            return run.createAndStart();
+          default:
+            await run.runCalibration(calibrationBlock());
+            c.read(simpleMessagesProvider).last.actions.last.onPressed();
+            return pumpEventQueue();
+        }
+      }
+
+      for (final way in ['Start', 'Preflight', 'Create and start', 'Start the queue now']) {
+        test('an Emergency Stop while $way reads the clock of the rig: nothing starts', () async {
+          var clock = Future<TimeSyncClockError?>.value();
+          final c = _device(rig, site: site, clock: () => clock);
+          await _queue(c, _m31, _oiii);
+          final held = Completer<TimeSyncClockError?>();
+          clock = held.future;
+          final going = press(c, way);
+          await pumpEventQueue();
+          c.read(localEmergencyStopProvider.notifier).pressed();
+          held.complete(null);
+          await going;
+          await pumpEventQueue();
+          expect(rig.starts, isEmpty);
+          expect(c.read(simpleRunProvider).busy, isFalse);
+          expect(c.read(simpleMessagesProvider).map((m) => m.title), contains(startsWith('Not started: Emergency Stop')));
+          clock = Future.value();
+          expect(await list(c).start(), isTrue, reason: 'a new press starts it');
+        });
+
+        test('an Emergency Stop while $way asks about the clock: Start anyway starts nothing', () async {
+          final c = _device(rig, site: site, clock: () async => const TimeSyncClockError(seconds: 120, slow: true));
+          await _queue(c, _m31, _oiii);
+          final going = press(c, way);
+          await pumpEventQueue();
+          expect(c.read(simpleRunProvider).busy, isFalse, reason: 'the question holds nothing');
+          c.read(localEmergencyStopProvider.notifier).pressed();
+          c.read(simpleMessagesProvider).last.actions.last.onPressed();
+          await going;
+          await pumpEventQueue();
+          expect(rig.starts, isEmpty);
+          expect(c.read(simpleRunProvider).busy, isFalse);
+        });
+      }
+
+      for (final (name, to) in [
+        ('another rig', const AraServer(hostname: 'b.invalid', port: 5555)),
+        ('no rig', null),
+      ]) {
+        for (final read in ['clock', 'site', 'plan']) {
+          test('a change to $name while Start reads the $read: nothing starts', () async {
+            at(16, 15);
+            final other = _Rig()..now = rig.now;
+            await _queue(_device(other, site: site), _m42, _oiii);
+            final theirs = other.bodies['seq-1'];
+            final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+            final held = Completer<void>();
+            final slow = _SlowSite(site, held.future);
+            final c = _device(rig, site: site, server: server, otherRig: other,
+                slowSite: read == 'site' ? slow : null,
+                clock: () async {
+                  if (read == 'clock') await held.future;
+                  return null;
+                });
+            await _queue(phone, _m31, _oiii);
+            await _open(c);
+            void move() => c.read(server.notifier).go(to);
+            if (read == 'plan') rig.whileReading = move;
+            final going = list(c).start();
+            if (read != 'plan') {
+              await pumpEventQueue();
+              move();
+            }
+            if (to != null && read != 'plan') await _open(c);
+            held.complete();
+            expect(await going, isFalse);
+            expect([...rig.starts, ...other.starts], isEmpty);
+            expect(other.bodies['seq-1'], theirs);
+            final now = c.read(simpleRunProvider);
+            expect((now.busy, now.started), (false, false));
+            if (to != null && read != 'plan') expect(now.targets.single.name, 'M42');
+          });
+        }
+      }
+
+      test('a change to another rig while the list of calibration frames is made: it starts nothing there', () async {
+        final other = _Rig()..now = rig.now;
+        final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+        final c = _device(rig, site: site, server: server, otherRig: other);
+        rig.whileMaking = () {
+          c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+          c.read(simpleRunProvider); // the screen shows the other rig
+        };
+        expect(await list(c).runCalibration(calibrationBlock()), isNull);
+        expect([...rig.starts, ...other.starts], isEmpty);
+        final now = c.read(simpleRunProvider);
+        expect((now.sequenceId, now.busy), (null, false));
+      });
+
+      test('an app that closes while Start reads the clock: nothing starts', () async {
+        final held = Completer<TimeSyncClockError?>();
+        final c = _device(rig, site: site, clock: () => held.future);
+        await _queue(c, _m31, _oiii);
+        final going = list(c).start();
+        await pumpEventQueue();
+        c.dispose();
+        held.complete(null);
+        expect(await going, isFalse);
+        expect(rig.starts, isEmpty);
+      });
+
+      test('a double tap with Now picked: the plan that runs gets no pick', () async {
+        at(16, 15);
+        await _queue(phone, _m31, _oiii);
+        list(phone).pickStart(null);
+        final both = await Future.wait([list(phone).start(), list(phone).start()]);
+        expect(both, [true, false]);
+        expect(rig.starts, hasLength(1));
+        final run = phone.read(simpleRunProvider);
+        expect((run.started, run.busy, run.start.pick), (true, false, null));
+      });
 
       test('a refused "Start the queue now?" leaves the hour as it was', () async {
         list(phone).pickStart(nine);
