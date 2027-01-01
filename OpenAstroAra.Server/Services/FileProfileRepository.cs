@@ -134,6 +134,13 @@ public sealed partial class FileProfileRepository : IProfileRepository, IDisposa
             if (snap.SafetyPolicies is not null) {
                 snap = snap with { SafetyPolicies = ProfileSections.WithoutFirstFlip(snap.SafetyPolicies) };
             }
+            // #2518 — who set a value is the daemon's to say, so a body cannot.
+            if (settings is not null) {
+                snap = snap with {
+                    Phd2 = snap.Phd2 is { } phd2 ? phd2 with { DecGuideModeSetBy = null } : snap.Phd2!,
+                    GuiderAdvanced = snap.GuiderAdvanced is { } advanced ? advanced with { DitherRaOnlySetBy = null } : null,
+                };
+            }
             if (!WriteFile(new StoredProfileDto(meta, snap))) {
                 // Don't register a profile we couldn't persist — it would vanish on restart.
                 throw new IOException($"Failed to write profile file for '{meta.Name}'.");

@@ -284,6 +284,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_guider_that_does_not_answer_holds_a_mount_change_only_for_a_short_time() {
+            using var rig = Rig.Start();
+            rig.Svc.GuiderPushTimeout = TimeSpan.FromMilliseconds(50);
+            var answer = new TaskCompletionSource<string?>();
+            rig.GuiderAnswer = () => answer.Task;
+            await ChangeTheMountAsync(rig, "north", SettingSetBy.Ara).WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+            Assert.That(rig.Posted.Single().Message, Does.EndWith(GuiderService.DecTuningNotTaken));
+        }
+
+        [Test]
         public async Task Another_mount_turns_off_a_backlash_compensation_that_only_the_guider_holds() {
             using var rig = Rig.Start();
             await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);

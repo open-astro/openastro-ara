@@ -2187,12 +2187,12 @@ namespace OpenAstroAra.Test {
 
         [TestCase("north", "North")]
         [TestCase("south", "South")]
-        public async Task After_a_flip_a_one_way_Dec_mode_that_Ara_set_goes_to_Auto_before_guiding_starts_and_the_person_is_told(string mode, string named) {
+        public async Task After_a_flip_a_one_way_Dec_mode_that_Ara_set_goes_to_Auto_before_the_mount_turns_and_the_person_is_told(string mode, string named) {
             var (kept, told) = await FlipWithDecMode(mode, SettingSetBy.Ara);
 
             Assert.That(kept.DecGuideMode, Is.EqualTo("auto"));
             Assert.That(callLog, Does.Contain("SetDecGuideMode(auto)"));
-            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.GreaterThan(callLog.IndexOf("Flip")).And.LessThan(callLog.IndexOf("StartGuiding")));
+            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.GreaterThan(callLog.IndexOf("StopGuiding")).And.LessThan(callLog.IndexOf("Flip")), string.Join(",", callLog));
             Assert.That((told!.Title, told.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeBackToAutoTitle, NotificationSeverity.Info)));
             Assert.That(told.Message, Does.Contain($"to {named}").And.Contain("Auto"));
         }
@@ -2241,18 +2241,42 @@ namespace OpenAstroAra.Test {
             Assert.That(store.GetPhd2Settings().DecGuideMode, Is.EqualTo("auto"));
             guider.SetupStatus(() => new GuiderStatus(true, false));
             Assert.That(await sut.RestoreGuiding(false, Progress, CancellationToken.None), Is.True, string.Join(",", callLog));
-            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.GreaterThan(callLog.IndexOf("Flip")).And.LessThan(callLog.IndexOf("StartGuiding")), string.Join(",", callLog));
+            Assert.That(callLog.IndexOf("SetDecGuideMode(auto)"), Is.LessThan(callLog.IndexOf("StartGuiding")), string.Join(",", callLog));
             Assert.That(callLog.Count(c => c == "SetDecGuideMode(auto)"), Is.EqualTo(1));
             Assert.That(published.Count(n => n.Title == MeridianFlipExecutor.DecModeBackToAutoTitle), Is.EqualTo(1), "told once");
         }
 
-        [Test]
-        public async Task A_flip_slew_that_failed_leaves_the_Dec_mode() {
+        /// <summary>The mount can have turned before the slew ended: no second flip is due then, and the run guides on.</summary>
+        [TestCase("refused")]
+        [TestCase("fault")]
+        [TestCase("stopped")]
+        [TestCase("run cancelled")]
+        public async Task A_flip_slew_that_does_not_end_well_leaves_the_guider_on_Auto_and_the_person_knows(string end) {
             var (sut, store) = DecModeSUT();
-            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-            Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.False);
-            Assert.That(store.GetPhd2Settings().DecGuideMode, Is.EqualTo("north"));
-            Assert.That(callLog, Has.None.StartsWith("SetDecGuideMode"));
+            using var run = new CancellationTokenSource();
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>())).Returns(async () => {
+                callLog.Add("Flip");
+                if (end == "run cancelled") {
+                    await run.CancelAsync();
+                    run.Token.ThrowIfCancellationRequested();
+                }
+                return end switch {
+                    "fault" => throw new InvalidOperationException("the driver went away"),
+                    "stopped" => throw new MountStoppedException("Stop Mount"),
+                    _ => false,
+                };
+            });
+
+            if (end == "run cancelled") {
+                Assert.That(() => sut.MeridianFlip(Target, TimeSpan.Zero, Progress, run.Token), Throws.InstanceOf<OperationCanceledException>());
+            } else {
+                Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, run.Token), Is.False);
+            }
+
+            Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("auto", "ara")));
+            Assert.That(callLog.Count(c => c == "SetDecGuideMode(auto)"), Is.EqualTo(1), string.Join(",", callLog));
+            var told = published.Single(n => n.Title == MeridianFlipExecutor.DecModeBackToAutoTitle);
+            Assert.That(told.Message, Does.Contain("also when the flip does not finish"));
         }
 
         private (MeridianFlipExecutor Sut, InMemoryProfileStore Store) DecModeSUT() {

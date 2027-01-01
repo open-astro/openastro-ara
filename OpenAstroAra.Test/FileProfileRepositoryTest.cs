@@ -158,6 +158,19 @@ public class FileProfileRepositoryTest {
     }
 
     [Test]
+    public void A_body_does_not_say_who_set_the_Dec_mode_or_the_dither() {
+        _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+        _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { DitherRaOnly = true, DitherRaOnlySetBy = SettingSetBy.Ara });
+        var copy = _repo.GetProfile(_repo.Create("Copy", settings: null, makeActive: false).Id)!.Settings;
+        copy.Phd2.DecGuideModeSetBy.Should().Be("ara", "the daemon's own copy keeps it");
+
+        var sent = _repo.GetProfile(_repo.Create("Sent", copy, makeActive: false).Id)!.Settings;
+
+        (sent.Phd2.DecGuideMode, sent.Phd2.DecGuideModeSetBy).Should().Be(("north", null));
+        (sent.GuiderAdvanced!.DitherRaOnly, sent.GuiderAdvanced.DitherRaOnlySetBy).Should().Be((true, null));
+    }
+
+    [Test]
     public void Create_active_switches_and_loads_into_live_store() {
         SetLatitude(10);                       // active profile A now at lat 10
         var b = _repo.Create("B", settings: null, makeActive: true); // clones A (lat 10)

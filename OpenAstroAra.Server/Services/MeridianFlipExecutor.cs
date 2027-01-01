@@ -300,6 +300,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 wasGuiding |= await StopAutoguider(stop.Token);
                 guidingTouched = guidingStopped = wasGuiding;
             }
+            // #2518 — before the mount can turn: a stop, a park or a fault can end the flip on the new side, no second flip is due
+            // then, and Resume starts the guider.
+            await LookAtOneWayDecMode();
             // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
             // Also when it does not guide: a guider that was stopped for a move before the flip guides again after it (RestoreGuiding).
             var measuredBeforeFlip = guiderAtStart.Connected ? await ReadMeasuredBeforeFlip(stop.Token) : null;
@@ -722,8 +725,6 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // possibly-still-on-the-wrong-side mount risks an OTA collision (§58.9 Layer 2 intent).
             throw new InvalidOperationException("Meridian flip aborted: the mount reported the flip slew did not succeed.");
         }
-        // #2518 — before anything that a stop can cut short: no second flip is due then, and Resume starts the guider.
-        await LookAtOneWayDecMode();
 
         // §58.5 (#1589) — check the pier side as soon as the slew returns (the mediator refreshes its
         // cache before it returns), before anything re-centres, re-focuses or guides the mount.
@@ -751,15 +752,15 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         }
     }
 
-    internal const string DecModeBackToAutoTitle = "Dec guiding is back on Auto after the flip";
+    internal const string DecModeBackToAutoTitle = "Dec guiding is back on Auto for the meridian flip";
     internal const string DecModeOneWayTitle = "Dec is guided one way only";
 
-    /// <summary>#2518 — the mount has turned round, so the same drift can need the other Dec pulse, which a one-way mode never
-    /// sends. A mode Ara set goes to Auto; one that a person set, or that nobody knows who set, stays and gives a warning. Before
-    /// guiding starts again, also when it does not start in this flip. Not under the run's token: a Stop here must not
-    /// leave the guider on another mode than the profile.</summary>
+    /// <summary>#2518 — once the mount has turned round, the same drift can need the other Dec pulse, which a one-way mode never
+    /// sends. A mode Ara set goes to Auto, which is right on both sides, so it stays when the flip then fails; one that a person
+    /// set, or that nobody knows who set, stays and gives a warning. Not under the run's token: a Stop here must not leave the
+    /// guider on another mode than the profile.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "The flip worked: a profile-store or guider fault here must not fail it. It is logged, and the person is told when the guider did not take the mode.")]
+        Justification = "A profile-store or guider fault here must not fail the flip. It is logged, and the person is told when the guider did not take the mode.")]
     private async Task LookAtOneWayDecMode() {
         try {
             if (profileStore is null) {
@@ -768,10 +769,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             static string Way(string mode) => GuiderService.DecGuideModeFromGuider(mode) == "north" ? "North" : "South";
             if (OneWayDecMode.TakeBack(profileStore) is not { } was) {
                 if (profileStore.GetPhd2Settings()?.DecGuideMode is { } kept && OneWayDecMode.Is(kept)) {
-                    Logger.Warning($"Meridian Flip - Dec guide mode {Way(kept)} stays after the flip: Ara did not set it.");
+                    Logger.Warning($"Meridian Flip - Dec guide mode {Way(kept)} stays for the flip: Ara did not set it.");
                     await Notify(NotificationSeverity.Warning, DecModeOneWayTitle,
                         $"The guider's Dec guide mode is {Way(kept)}, and Ara left it so. After a meridian flip the same drift can need the other direction. "
-                        + "If Dec drifts away now, set Dec guide mode to Auto in Guider settings.");
+                        + "If Dec drifts away after the flip, set Dec guide mode to Auto in Guider settings.");
                 }
                 return;
             }
@@ -787,10 +788,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             }
             Logger.Info($"Meridian Flip - Dec guide mode {way}, which Ara had set, is back on Auto.");
             await Notify(taken ? NotificationSeverity.Info : NotificationSeverity.Warning, DecModeBackToAutoTitle,
-                $"Ara had set the guider's Dec guide mode to {way} because of the mount's backlash. After a meridian flip the same drift can need the other direction, so Ara set it to Auto."
+                $"Ara had set the guider's Dec guide mode to {way} because of the mount's backlash. After a meridian flip the same drift can need the other direction, so Ara set it to Auto before the mount turns. It stays on Auto, also when the flip does not finish."
                 + (taken ? string.Empty : " The Guider did not take it: open Guider settings and press Apply."));
         } catch (Exception ex) {
-            Logger.Warning($"Meridian Flip - Could not look at the Dec guide mode after the flip: {ex.Message}");
+            Logger.Warning($"Meridian Flip - Could not look at the Dec guide mode: {ex.Message}");
         }
     }
 

@@ -57,6 +57,7 @@ namespace OpenAstroAra.Test {
             public CalibrationStepCount? Steps;
             public GuiderAdvancedSettingsDto? GuiderAdvanced;
             public IReadOnlyList<string>? AppliedWhich;
+            public Action? OnApply;
 
             private void Note(string call) { lock (Calls) { Calls.Add(call); } }
 
@@ -114,6 +115,7 @@ namespace OpenAstroAra.Test {
             public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
                 Note("apply");
                 AppliedWhich = which;
+                OnApply?.Invoke();
                 if (Store is { } store) {
                     var p = store.GetPhd2Settings();
                     store.PutPhd2Settings(GuiderService.WithGuidingAssistantApplied(p, new GuidingAssistantAppliedValues {
@@ -135,11 +137,13 @@ namespace OpenAstroAra.Test {
                 return Task.FromResult(which);
             }
 
-            public Task PushTuningAsync(CancellationToken ct) { Note("push"); return Task.CompletedTask; }
+            /// <summary>As the guider's: a cancelled push sends nothing more.</summary>
+            public Task PushTuningAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); Note("push"); return Task.CompletedTask; }
 
             public GuidedCheckSample Check = new([], [], [], [], null);
 
             public Task<GuidedCheckSample> GuidedCheckAsync(TimeSpan duration, CancellationToken ct) {
+                ct.ThrowIfCancellationRequested();
                 Note($"check {duration.TotalSeconds}");
                 return Task.FromResult(Check);
             }
@@ -506,8 +510,57 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private static void SetMount(InMemoryProfileStore store, string id) =>
-            store.PutEquipmentIdentity(new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["telescope"] = new(id, id, Now) }));
+        [Test]
+        public async Task A_Stop_while_the_results_are_saved_does_not_leave_the_guider_on_the_one_way_mode_that_went() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Ara, true, SettingSetBy.Ara);
+                rig.Recommendations = Advice(870, null);
+                rig.OnApply = () => _ = svc.StopAsync();
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((GuidingTuneService.Stopped, "auto")));
+                Assert.That(rig.Calls, Does.Contain("push"), "the guider gets what the profile says");
+            }
+        }
+
+        [TestCase(true)] // no answer: the guider may have taken it
+        [TestCase(false)] // taken, and then the guider did not say which mode it holds
+        public async Task The_guider_gets_the_profiles_Dec_mode_back_when_the_profile_did_not_learn_the_one_that_was_applied(bool noAnswer) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.Recommendations = Advice(null, "North");
+                rig.Store = null; // nothing is written back
+                rig.OnApply = () => {
+                    if (noAnswer) {
+                        throw new TimeoutException("no answer");
+                    }
+                };
+
+                var dto = await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((noAnswer ? GuidingTuneService.Failed : GuidingTuneService.Done, "auto")));
+                Assert.That(rig.Calls, Does.Contain("push"));
+            }
+        }
+
+        private static void SetMount(InMemoryProfileStore store, string id, string? name = null) =>
+            store.PutEquipmentIdentity(new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> { ["telescope"] = new(id, name ?? id, Now) }));
+
+        // A bridge numbers its devices by slot, so the next mount can answer with the same id.
+        [TestCase("CGX", "AM5", false)]
+        [TestCase("iOptron Telescope", "iOptron HAE29C EQ", true)] // the same mount, once the bridge has read its model
+        public async Task Undo_goes_with_another_mount_under_the_same_id_and_stays_for_the_same_mount(string then, string now, bool canUndo) {
+            var (svc, _, store) = Make();
+            using (svc) {
+                SetMount(store, "bridge-telescope-0", then);
+                await RunAsync(svc).ConfigureAwait(false);
+                SetMount(store, "bridge-telescope-0", now);
+
+                Assert.That((await svc.GetAsync(CancellationToken.None).ConfigureAwait(false)).Applied!.CanUndo, Is.EqualTo(canUndo));
+            }
+        }
 
         // The CGX's North, dither and backlash must not come back on the AM5, nor in another profile.
         [TestCase(true)]

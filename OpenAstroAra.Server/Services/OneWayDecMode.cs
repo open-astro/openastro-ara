@@ -19,13 +19,16 @@ internal static class OneWayDecMode {
 
     internal static bool Is(string? decGuideMode) => GuiderService.DecGuideModeFromGuider(decGuideMode) is "north" or "south";
 
+    /// <summary>A one-way mode that Ara set.</summary>
+    internal static bool SetByAra(Phd2SettingsDto phd2) => Is(phd2.DecGuideMode) && phd2.DecGuideModeSetBy == SettingSetBy.Ara;
+
     /// <summary>Sets a one-way mode that Ara set back to auto, in one step with the look at who set it, so a save by the
     /// person in between stays. Returns the mode that went, or null when nothing changed.</summary>
     /// <param name="alsoUnknown">Also one that nobody knows who set (a profile from before it was kept).</param>
     internal static string? TakeBack(IProfileStore store, bool alsoUnknown = false) {
         string? was = null;
         store.UpdatePhd2Settings(now => {
-            if (!Is(now.DecGuideMode) || !(now.DecGuideModeSetBy == SettingSetBy.Ara || (alsoUnknown && now.DecGuideModeSetBy is null))) {
+            if (!SetByAra(now) && !(alsoUnknown && Is(now.DecGuideMode) && now.DecGuideModeSetBy is null)) {
                 return null;
             }
             was = now.DecGuideMode;

@@ -262,7 +262,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// (2026-10-04 07:09 BST: stop_capture + set_connected(false) right after Tune Guiding → Apply).
         /// Returns the RPC method names attempted. Requires a connected guider.
         /// </summary>
-        public async Task<IReadOnlyList<string>> RepushGuiderTuningAsync(CancellationToken ct) {
+        /// <param name="keepNotApplied">#2518 — this push only follows one that nobody has read yet: what that one did not
+        /// land stays in <see cref="LastPushNotApplied"/>.</param>
+        public async Task<IReadOnlyList<string>> RepushGuiderTuningAsync(CancellationToken ct, bool keepNotApplied = false) {
             if (!Connected) {
                 throw new InvalidOperationException("guider is not connected");
             }
@@ -270,7 +272,12 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             await PushCameraGainAsync(ct);
             // Never empty: the Dec mode is always among the runtime-safe messages (#1448).
             var messages = BuildGuiderTuningMessages(profileService.ActiveProfile.GuiderSettings, AdvancedSettingsQuietly());
+            var before = _lastPushNotApplied;
             await SendEngineConfigMessagesAsync(messages, " (tuning only, equipment left connected)", ct);
+            if (keepNotApplied) {
+                var now = _lastPushNotApplied;
+                _lastPushNotApplied = [.. now, .. before.Where(b => now.All(n => n.Setting != b.Setting))];
+            }
             return messages.Select(m => m.Method).Append(CameraGainSetter).Distinct().ToList();
         }
 

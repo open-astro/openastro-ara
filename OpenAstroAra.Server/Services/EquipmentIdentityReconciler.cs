@@ -50,6 +50,9 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     // sequence start that found a swap must still answer in bounded time.
     private static readonly TimeSpan GuiderClearTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a mount change waits for the guider to take the reset settings. Internal so tests can shorten it.</summary>
+    internal TimeSpan GuiderPushTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
     private readonly IProfileStore _store;
     private readonly IAlpacaManagementClient _alpaca;
     private readonly Func<DeviceType, DiscoveredDeviceDto?> _retained;
@@ -293,8 +296,8 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
             return null;
         }
         try {
-            using var cts = new CancellationTokenSource(GuiderClearTimeout);
-            return await _pushGuiderTuning(cts.Token).ConfigureAwait(false);
+            // The guider's messages do not end at a cancel, and the start of a plan waits for this: only the wait ends.
+            return await _pushGuiderTuning(CancellationToken.None).WaitAsync(GuiderPushTimeout).ConfigureAwait(false);
         } catch (Exception ex) {
             LogGuiderPushFailed(ex);
             return GuiderService.DecTuningNotTaken;

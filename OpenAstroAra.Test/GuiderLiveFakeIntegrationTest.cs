@@ -36,7 +36,6 @@ namespace OpenAstroAra.Test {
     [Category("bench")]
     public class GuiderLiveFakeIntegrationTest {
 
-        private static readonly string[] JustNorth = ["North"];
         private static readonly string[] NorthThenAuto = ["North", "Auto"];
 
         private sealed class NoFrames : IPolarAlignFrameFetcher {
@@ -506,8 +505,32 @@ namespace OpenAstroAra.Test {
             Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("north", "ara")));
         }
 
+        [Test]
+        public async Task A_Stop_while_the_guider_takes_the_results_still_writes_them_into_the_profile() {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            using var stop = new CancellationTokenSource();
+            var (fake, svc) = await ConnectedAsync(f => {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = f.Port });
+                f.OnRpc("guiding_assistant_apply", _ => {
+                    stop.Cancel();
+                    return new JsonObject { ["applied"] = new JsonArray("dec_guide_mode") };
+                });
+                f.OnRpc("get_dec_guide_mode", _ => JsonValue.Create("North"));
+                f.OnRpc("set_dither_settings", _ => JsonValue.Create(0));
+            }, store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            var step = new GuidingTuneRig(svc, new GuiderLiveService(svc, new NoFrames()), Mock.Of<ITelescopeService>(), store);
+
+            await step.ApplyAssistantAsync(DecModeAndRaOnlyDither, stop.Token).ConfigureAwait(false);
+
+            Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("north", "ara")));
+            Assert.That((store.GetGuiderAdvancedSettings().DitherRaOnly, store.GetGuiderAdvancedSettings().DitherRaOnlySetBy), Is.EqualTo(((bool?)true, "ara")));
+        }
+
         /// <summary>#2518 — Ara takes North back between the connect's own push and "Connected".</summary>
-        private static async Task<(List<string> Modes, string? Told)> ResetWhileConnectingAsync(bool switchProfile) {
+        private static async Task<(List<string> Modes, string? Told, int ProfileLooks)> ResetWhileConnectingAsync(bool switchProfile) {
             var store = new InMemoryProfileStore();
             using var profiles = new StoreBackedProfileService(store);
             var modes = new List<string>();
@@ -537,20 +560,22 @@ namespace OpenAstroAra.Test {
             var told = await svc.PushResetDecTuningAsync(CancellationToken.None).ConfigureAwait(false);
             await svc.DisconnectAsync(null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await svc.PushResetDecTuningAsync(CancellationToken.None).ConfigureAwait(false), Is.EqualTo(GuiderService.DecTuningOnConnect));
-            lock (modes) { return (modes.ToList(), told); }
+            lock (modes) { return (modes.ToList(), told, fake.ReceivedMethods.Count(m => m == "get_profiles")); }
         }
 
         [Test]
         public async Task A_Dec_mode_reset_while_the_guider_connects_reaches_it_once_it_is_connected() {
-            var (modes, told) = await ResetWhileConnectingAsync(switchProfile: false).ConfigureAwait(false);
+            var (modes, told, _) = await ResetWhileConnectingAsync(switchProfile: false).ConfigureAwait(false);
             Assert.That(modes, Is.EqualTo(NorthThenAuto));
             Assert.That(told, Is.EqualTo(GuiderService.DecTuningNotTaken), "a guider that refuses it later is told to the person");
         }
 
         [Test]
-        public async Task Another_profiles_tuning_is_not_sent_into_the_guider_profile_that_connected() {
-            var (modes, _) = await ResetWhileConnectingAsync(switchProfile: true).ConfigureAwait(false);
-            Assert.That(modes, Is.EqualTo(JustNorth));
+        public async Task A_profile_picked_while_the_guider_connects_is_sent_whole_after_its_own_guider_profile_is_selected() {
+            var (_, _, looksAlone) = await ResetWhileConnectingAsync(switchProfile: false).ConfigureAwait(false);
+            var (modes, _, looks) = await ResetWhileConnectingAsync(switchProfile: true).ConfigureAwait(false);
+            Assert.That(modes, Is.EqualTo(NorthThenAuto), "the switch's own push found the guider not connected");
+            Assert.That(looks, Is.GreaterThan(looksAlone), "the guider's profiles are looked through again for this profile's own");
         }
 
         [Test]
