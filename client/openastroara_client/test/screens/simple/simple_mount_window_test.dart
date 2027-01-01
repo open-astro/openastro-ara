@@ -13,6 +13,7 @@ import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/state/profile_management_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/safety_section.dart';
@@ -89,6 +90,7 @@ Future<(ProviderContainer, _Mount)> _pump(WidgetTester tester, Map<String, dynam
   await tester.pump();
   final mount = _Mount(wire);
   final c = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     mountProvider.overrideWith(() => mount),
     deviceDriverProvider.overrideWith((ref, type) async => type == 'telescope' ? driver : null),
     if (planRunning) sequenceRunStateProvider.overrideWith(_Running.new),

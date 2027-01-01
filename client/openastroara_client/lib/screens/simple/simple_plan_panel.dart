@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sequence/imaging_run_body.dart';
 import '../../models/sequence/sequence_summary.dart';
 import '../../state/equipment/camera_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/rotator_state.dart';
 import '../../state/planning/suggested_sub.dart';
 import '../../state/sequencer/create_imaging_run.dart';
@@ -4220,7 +4221,7 @@ class SimplePlanAbout extends ConsumerWidget {
       _ => null,
     };
     if (state != null) {
-      final guider = ref.watch(guiderStatusProvider).value;
+      final guider = ref.watchReading(guiderStatusProvider).current;
       final rms = guider?.isCorrecting ?? false ? guider!.rmsTotalArcsec : null;
       return Text(
         rms == null || state.isEmpty

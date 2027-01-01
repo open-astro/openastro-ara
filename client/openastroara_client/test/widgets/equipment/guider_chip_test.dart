@@ -9,6 +9,7 @@ import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/equipment/guider_chip.dart';
 import 'package:openastroara/widgets/equipment/equipment_state_chip.dart';
 import 'package:openastroara/widgets/equipment/guider_dialog.dart';
@@ -57,6 +58,7 @@ class _FakeGuiderClient implements GuiderClient {
 
 Widget _app(GuiderClient fake) => ProviderScope(
       overrides: [
+        serverLinkUpProvider.overrideWithValue(true),
         savedServerServiceProvider.overrideWithValue(_FakeSavedServerService()),
         guiderApiFactoryProvider.overrideWithValue((_) => fake),
       ],
@@ -197,8 +199,9 @@ void main() {
   });
 
   testWidgets('the connection section shows "not configured" with no server', (tester) async {
-    await tester.pumpWidget(const ProviderScope(
-      child: MaterialApp(home: Scaffold(body: GuiderConnectionSection())),
+    await tester.pumpWidget(ProviderScope(
+      overrides: [serverLinkUpProvider.overrideWithValue(true)],
+      child: const MaterialApp(home: Scaffold(body: GuiderConnectionSection())),
     ));
     await tester.pumpAndSettle();
     expect(find.text('No guider configured on this server.'), findsOneWidget);

@@ -51,6 +51,7 @@ class EquipmentDomePanel extends ConsumerWidget {
           onForget: notifier.forget,
           onRetry: notifier.refresh,
           connectedBody: (context, s) => _DomeBody(status: s),
+          stop: (_) => const _DomeStop(),
         ),
         AutoConnectRow(
           EquipmentDeviceType.dome,
@@ -239,6 +240,47 @@ class _DomeFollowSection extends ConsumerWidget {
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 }
 
+/// Runs [action] and says when the rig did not take it.
+Future<void> _run(
+  BuildContext context,
+  String verb,
+  Future<bool> Function() action,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final l10n = context.l10n;
+  try {
+    final performed = await action();
+    if (!performed) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.filterDropdownBusy)),
+      );
+    }
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('${l10n.errorCouldnt(verb)}: ${failureReason(l10n, e)}'),
+        backgroundColor: AraColors.accentError,
+      ),
+    );
+  }
+}
+
+/// Stops the dome, whatever its reading says.
+class _DomeStop extends ConsumerWidget {
+  const _DomeStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
+    onPressed: () => _run(context, context.l10n.actionStopIt, () async {
+      final command = ref.read(domeCommandProvider.notifier);
+      final stopped = await ref.read(domeProvider.notifier).abortSlew();
+      if (stopped) command.stopped();
+      return stopped;
+    }),
+    child: Text(context.l10n.deviceStop),
+  );
+}
+
 /// The connected dome's live body: shutter/azimuth/home/park state + shutter,
 /// slew, and park controls gated on capabilities.
 class _DomeBody extends ConsumerStatefulWidget {
@@ -361,6 +403,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                   onPressed: busy
                       ? null
                       : () => _run(
+                          context,
                           l10n.actionSetParkPosition,
                           ref.read(domeProvider.notifier).setPark,
                         ),
@@ -373,10 +416,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                 ),
               // Deliberately NOT disabled while busy — stopping a moving dome is
               // exactly when you need it (§57 panic-stop shape).
-              OutlinedButton(
-                onPressed: () => _run(l10n.actionStopIt, _stop),
-                child: Text(l10n.deviceStop),
-              ),
+              const _DomeStop(),
             ],
           ),
         ),
@@ -454,6 +494,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
       return;
     }
     await _run(
+      context,
       context.l10n.actionSyncIt,
       () => ref.read(domeProvider.notifier).syncToAzimuth(v),
     );
@@ -483,32 +524,5 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                   ),
           ),
         );
-  }
-
-  Future<bool> _stop() async {
-    final command = ref.read(domeCommandProvider.notifier);
-    final stopped = await ref.read(domeProvider.notifier).abortSlew();
-    if (stopped) command.stopped();
-    return stopped;
-  }
-
-  Future<void> _run(String verb, Future<bool> Function() action) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final l10n = context.l10n;
-    try {
-      final performed = await action();
-      if (!performed) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.filterDropdownBusy)),
-        );
-      }
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${l10n.errorCouldnt(verb)}: ${failureReason(l10n, e)}'),
-          backgroundColor: AraColors.accentError,
-        ),
-      );
-    }
   }
 }

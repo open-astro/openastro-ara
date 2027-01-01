@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/mount_status.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/settings/site_settings_state.dart';
 import '../../theme/ara_colors.dart';
@@ -20,7 +21,7 @@ class MountPointingReadout extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final m = ref.watch(mountProvider).value;
+    final m = ref.watchReading(mountProvider).current;
     final latitude = ref.watch(siteSettingsProvider).value?.latitudeDeg;
     final side = switch (m?.sideOfPier) {
       'east' => l.homeAskEast,

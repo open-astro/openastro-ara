@@ -239,6 +239,7 @@ Future<ProviderContainer> _pump(WidgetTester tester,
   final api = (guider ?? _FakeGuiderApi())..status = status;
   final equipmentClient = equipment ?? _RecordingEquipmentClient();
   final container = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     savedServerServiceProvider.overrideWithValue(
         _FakeSavedServerService(withServer ? const [_server] : const [])),
     rigCameraTakingFramesProvider.overrideWithValue(false),
@@ -968,6 +969,7 @@ void main() {
         rmsTotal: 0.5,
       );
     final container = ProviderContainer(overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       savedServerServiceProvider
           .overrideWithValue(_FakeSavedServerService(const [_server])),
       rigCameraTakingFramesProvider.overrideWithValue(false),

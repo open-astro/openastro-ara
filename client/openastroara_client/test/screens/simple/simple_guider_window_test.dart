@@ -10,6 +10,7 @@ import 'package:openastroara/services/profile_api.dart' show ProfileApi;
 import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 import '../../support/phd2_section.dart';
 
@@ -52,6 +53,7 @@ class _GuiderEquipment implements GuiderEquipmentClient {
 Future<ProviderContainer> _pump(WidgetTester tester, Map<String, dynamic> wire,
     {DeviceDriver? camera, bool inSettings = false, _GuiderEquipment? equipment}) async {
   final c = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     guiderStatusProvider.overrideWith(() => _Guider(wire)),
     // The guider settings as the rig's copy (ADR 0015: the gain saves over it).
     phd2FromRig(),

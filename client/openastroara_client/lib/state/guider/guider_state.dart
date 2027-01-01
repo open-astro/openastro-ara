@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,8 @@ import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/guider_api.dart';
+import '../equipment/live_poll.dart';
+import '../equipment/missed_reads.dart';
 import '../equipment/mount_state.dart';
 import '../profile_management_state.dart';
 import '../saved_server_state.dart';
@@ -51,6 +54,16 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   // refresh in flight when the server switches can't land stale data over the
   // new server's result.
   int _generation = 0;
+  // Only the read asked last may write: an older one can land after it, with the
+  // state from before a connect.
+  int _readIssue = 0;
+
+  final _missed = MissedReads();
+  // An error too: the next good read takes it away, also that of a refused connect.
+  late final _live = LivePoll(
+    refresh,
+    connected: () => state.hasError || (state.value?.isConnected ?? false),
+  );
 
   /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
   /// the full UI reads the guider only when asked.
@@ -73,8 +86,18 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   Future<GuiderStatus?> build() async {
     _refreshing = false;
     _generation++;
+    _missed.clear();
+    _live.follow(ref);
     ref.onDispose(() => _followBootConnect(null));
-    listenSelf((_, next) => _followBootConnect(next.value));
+    // Ends at the next write of the state. A rebuild leaves it, and the wait
+    // below with it: nobody uses that build's answer.
+    var written = Completer<void>();
+    listenSelf((_, next) {
+      _followBootConnect(next.value);
+      _live.again();
+      written.complete();
+      written = Completer();
+    });
     // #1871 — the guide camera went, came back or did not reconnect: read it now,
     // also where nothing polls the guider.
     ref.listen(wsEventsProvider, (_, next) {
@@ -84,9 +107,23 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
         unawaited(refresh(ref.read(guiderApiProvider)));
       }
     });
+    // What changed while the link was lost was pushed to nobody.
+    ref.listen(serverLinkUpProvider, (was, up) {
+      if (was == false && up) unawaited(refresh(ref.read(guiderApiProvider)));
+    });
     final api = ref.watch(guiderApiProvider);
     if (api == null) return null;
-    return api.getStatus();
+    final issue = ++_readIssue;
+    final read = await AsyncValue.guard(api.getStatus);
+    // A newer read or a connect counts, not this one, which would end its
+    // loading: wait for what it writes. With no data yet, a failed read writes too.
+    while (_onRig(api) && issue != _readIssue && state is AsyncLoading) {
+      await written.future;
+    }
+    return switch (_onRig(api) && issue != _readIssue ? state : read) {
+      AsyncError(:final error, :final stackTrace) => Error.throwWithStackTrace(error, stackTrace),
+      final answer => answer.value,
+    };
   }
 
   static bool _tellsOfTheCamera(WsEvent event) => switch (event.type) {
@@ -99,6 +136,10 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// How often [connect] re-reads while the guider is connecting.
   @visibleForTesting
   static Duration settleInterval = const Duration(milliseconds: 250);
+
+  /// Whether the app is still on the rig of [api]. Not by [_generation]: a retry
+  /// of a failed first read raises that on the same rig.
+  bool _onRig(GuiderClient api) => ref.mounted && identical(api, ref.read(guiderApiProvider));
 
   Future<void> connect({String? host, int? port}) async {
     // Re-entrancy guard: ignore a second call while one is in flight (loading),
@@ -129,24 +170,30 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     } catch (e, st) {
       // Surface a failed connect as an error state so the UI can show it; a
       // bare throw here would leave the notifier on its stale prior value.
-      if (ref.mounted) state = AsyncValue<GuiderStatus?>.error(e, st);
+      if (_onRig(api)) state = AsyncValue<GuiderStatus?>.error(e, st);
       return;
     }
-    // The active server may have changed during the await, disposing this
-    // notifier; don't write to a disposed notifier.
-    if (!ref.mounted) return;
+    // The active server may have changed during the await: another rig's status
+    // is not for this connect to write.
+    if (!_onRig(api)) return;
+    final waited = clock.stopwatch()..start();
+    // Again: a read from before the accept can have ended it.
+    state = const AsyncValue<GuiderStatus?>.loading();
     // Refresh against the SAME client we just acted on — re-reading the provider
     // could pick up a different server if the active one changed in between.
     await refresh(api);
     // The connect is 202-Accepted and nothing else polls the guider, so read
-    // until it settles (the rig takes ~50 ms; 15 s at most) rather than stay on Connecting….
-    for (var i = 0; i < 60; i++) {
-      if (!ref.mounted ||
-          state.value?.connectionState != GuiderConnectionState.connecting) {
+    // until it settles (the rig takes ~50 ms; no new round after 15 s) rather than stay on Connecting….
+    while (waited.elapsed < settleInterval * 60) {
+      // A read that failed says nothing of the connect: read on.
+      if (!_onRig(api) ||
+          !state.isLoading &&
+              !state.hasError &&
+              state.value?.connectionState != GuiderConnectionState.connecting) {
         return;
       }
       await Future<void>.delayed(settleInterval);
-      if (!ref.mounted) return;
+      if (!_onRig(api)) return;
       await refresh(api);
     }
   }
@@ -159,10 +206,12 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     try {
       await api.disconnect();
     } catch (e, st) {
-      if (ref.mounted) state = AsyncValue<GuiderStatus?>.error(e, st);
+      if (_onRig(api)) state = AsyncValue<GuiderStatus?>.error(e, st);
       return;
     }
-    if (!ref.mounted) return;
+    if (!_onRig(api)) return;
+    // As in connect: a read from before the accept can have ended it.
+    state = const AsyncValue<GuiderStatus?>.loading();
     await refresh(api);
   }
 
@@ -290,6 +339,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// Re-read status. [client] pins the read to a specific [GuiderClient] (used
   /// by connect/disconnect so a mid-action server switch can't redirect the
   /// follow-up read); when omitted it reads the current active client.
+  ///
+  /// The guider keeps its status through a blip ([MissedReads]).
   Future<void> refresh([GuiderClient? client]) async {
     if (!ref.mounted) return;
     // A manual refresh (no pinned client) serializes so rapid taps don't stack
@@ -304,6 +355,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       _refreshing = true;
     }
     final gen = _generation;
+    final issue = ++_readIssue;
     try {
       final api = client ?? ref.read(guiderApiProvider);
       // Don't emit a bare loading state here — keep the prior data visible while
@@ -316,7 +368,17 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       // Skip the write if the notifier was disposed or rebuilt for a new server
       // mid-flight (gen changed) — otherwise this stale read could clobber the
       // new server's status.
-      if (ref.mounted && gen == _generation) state = next;
+      if (ref.mounted && gen == _generation) {
+        if (issue == _readIssue) {
+          if (!next.hasError) {
+            _missed.clear();
+            state = next;
+          } else if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
+            state = next;
+          }
+        }
+        _live.again();
+      }
     } finally {
       // Only clear the flag if this was the manual path and no rebuild happened —
       // build() already reset it for the new generation, and a fresh manual

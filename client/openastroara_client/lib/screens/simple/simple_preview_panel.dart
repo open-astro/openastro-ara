@@ -55,7 +55,9 @@ import '../../widgets/focus/guide_focus_card.dart'
 import '../../widgets/status_indicator.dart'
     show StatusBlink, StatusDot, StatusLevel;
 import '../../state/equipment/camera_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/mount_home_state.dart';
+import '../../state/equipment/mount_state.dart' show mountProvider;
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/equipment/dome_command_state.dart';
@@ -2101,7 +2103,8 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     // A cooler turned on by hand: the pill shows it cooling until it is
     // within half a degree of its target (a plan's own cooling step shows
     // as the plan's step instead).
-    final cam = ref.watch(cameraStatusProvider).value;
+    final camera = ref.watchReading(cameraStatusProvider);
+    final cam = camera.current;
     final ccd = cam?.ccdTemperature;
     final target = cam?.coolerSetpointC;
     final cooling =
@@ -2111,11 +2114,13 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         ccd != null &&
         target != null &&
         ccd - target > 0.5;
-    _coolStart = cooling ? (_coolStart ?? ccd) : null;
+    // An old reading ends neither: both go on where they were.
+    if (camera.old == null) _coolStart = cooling ? (_coolStart ?? ccd) : null;
     // A cooler turned off by hand goes off at once, with no ramp: the pill
     // shows the sensor warming until it stops rising (#1870).
     final known = cam != null && cam.isConnected;
-    final warming = _syncWarming(known, known && cam.coolerOn, ccd);
+    final warming =
+        camera.old == null && _syncWarming(known, known && cam.coolerOn, ccd);
     // The main camera's own exposure (#1755): its progress fills a plan
     // frame's bar, and an exposure nothing here explains gets its own pill.
     final camExposing = cam != null && cam.isConnected && cam.runtimeState == 'exposing';
@@ -2124,28 +2129,30 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         cam.isConnected &&
         cam.isExposing &&
         !ref.watch(mainCameraExplainedProvider);
+    // Whether the mount still says how far its move is.
+    final mountKnown = ref.watchReading(mountProvider).old == null;
     // A park or unpark asked for in Simple Mode, until the mount gets there.
-    final parking = ref.watch(simpleMountMotionProvider);
+    final parking = mountKnown ? ref.watch(simpleMountMotionProvider) : null;
     // Home asked in the Mount window, from the tap (#1649).
-    final homing = ref.watch(mountHomeProvider);
+    final homing = mountKnown && ref.watch(mountHomeProvider);
     // The Mount window's Check or Center under way: the main camera takes a
     // frame for it, so it has a pill as any frame does (#1650).
     final pointing = ref.watch(simplePointingProvider.select((p) => p.phase));
     // The filter wheel turning, or a manual wheel waiting for its hand swap.
-    final wheel = ref.watch(filterWheelProvider).value;
+    final wheel = ref.watchReading(filterWheelProvider).current;
     final swap = wheel != null && wheel.isAwaitingUser ? wheel.pending : null;
     // The rotator turning, whoever turned it (#1668).
-    final rotator = ref.watch(rotatorProvider).value;
+    final rotator = ref.watchReading(rotatorProvider).current;
     // The flat panel's cover moving or its light warming up (#1668).
-    final flat = ref.watch(flatPanelProvider).value;
+    final flat = ref.watchReading(flatPanelProvider).current;
     // The dome turning (a slew, park or home) or its shutter moving (#1668).
-    final dome = ref.watch(domeProvider).value;
+    final dome = ref.watchReading(domeProvider).current;
     final shutter = ref.watch(domeShutterProvider);
     // A dome move asked in its window, from the tap (as a park is).
     final domeTo = ref.watch(domeCommandProvider.select((c) => c.inFlight));
     // The safety monitor reading Unsafe, still there after the alarm is
     // silenced (#1668).
-    final safety = ref.watch(safetyMonitorProvider).value;
+    final safety = ref.watchReading(safetyMonitorProvider).current;
     final unsafe = safety != null && safety.isConnected && !safety.safe;
     // Weather past its limits holds a plan too (the daemon's same checks),
     // even while the monitor reads Safe: the pill says which (#1690 audit).
@@ -2167,25 +2174,26 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         if (mounted) _hydratePolicies(profileApi);
       });
     }
-    final weather = ref.watch(weatherProvider).value;
+    final weather = ref.watchReading(weatherProvider).current;
     final limits = _policiesLoaded ? policies : null;
     final breach =
         limits != null && limits.weatherTriggersEnabled && weather != null
         ? simpleWeatherBreaches(l10n, weather, limits).firstOrNull
         : null;
     // The focuser moving, whoever moved it; autofocus has its own pill.
-    final focuser = ref.watch(focuserProvider).value;
+    final focuser = ref.watchReading(focuserProvider).current;
     final settingPort = ref.watch(switchActingProvider)
         ? ref.watch(simpleSwitchSettingProvider)
         : null;
     // The guider's routine, or Guiding with its RMS, when nothing else is on.
-    final guider = ref.watch(guiderStatusProvider).value;
+    final guiderReading = ref.watchReading(guiderStatusProvider);
+    final guider = guiderReading.current;
     final guiding = guider?.isCorrecting ?? false;
     final guiderOn = guider?.isBusy ?? false;
     final guiderAsk = ref.watch(simpleGuiderPendingProvider);
-    final assistant = _syncAssistant(
-      guider?.runtimeState == GuiderRuntimeState.assistant,
-    );
+    final assistant = guiderReading.old == null
+        ? _syncAssistant(guider?.runtimeState == GuiderRuntimeState.assistant)
+        : null;
     final assistantRunning = assistant != null &&
         (assistant.isRunning ||
             guider?.runtimeState == GuiderRuntimeState.assistant);

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -77,13 +75,6 @@ class GuiderChip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // What changed while the link was lost, such as a restart of the rig's
-    // computer, is read once it is back: the rig pushes no guider link.
-    ref.listen(serverLinkUpProvider, (was, up) {
-      if (was == false && up) {
-        unawaited(ref.read(guiderStatusProvider.notifier).refresh());
-      }
-    });
     // Stale-guard: grey the dot when the server link is down (last status stale).
     final level = ref.watch(serverLinkUpProvider)
         ? guiderChipLevel(ref.watch(guiderStatusProvider))

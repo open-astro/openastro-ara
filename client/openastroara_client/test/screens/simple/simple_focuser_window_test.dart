@@ -11,6 +11,7 @@ import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/focuser_status.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/models/autofocus_run.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
@@ -132,6 +133,7 @@ Future<_Focuser> _pump(
   );
   final c = _c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
       autofocusSettingsProvider.overrideWith(() => _af),
       autofocusLiveProvider.overrideWith(() => _live),

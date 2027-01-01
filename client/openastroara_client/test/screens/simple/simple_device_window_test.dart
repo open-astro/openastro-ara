@@ -14,6 +14,7 @@ import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import 'package:openastroara/state/imaging/exposure_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
@@ -81,6 +82,7 @@ Future<(ProviderContainer, _Camera)> _pump(
   );
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
       imagingDefaultsProvider.overrideWith(() => defaults),
       cameraStatusProvider.overrideWith(() => camera),

@@ -70,6 +70,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceConnecting => 'Connecting…';
 
   @override
+  String get deviceReading => 'Reading…';
+
+  @override
   String get deviceNotConnected => 'Not connected';
 
   @override
@@ -5302,11 +5305,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Server disconnected — switch status is unavailable until the connection is restored.';
 
   @override
-  String switchesStale(String reason) {
-    return 'Switch status may be stale: $reason';
-  }
-
-  @override
   String switchesUnread(String reason) {
     return 'Couldn\'t read the switch list: $reason';
   }
@@ -6290,6 +6288,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get monitorDeviceDroppedReason =>
       'Reconnect it from its window. Tap its tile to open it.';
+
+  @override
+  String monitorDeviceSilent(String device) {
+    return '$device does not answer';
+  }
+
+  @override
+  String get monitorDeviceSilentReason =>
+      'Its tile shows the last known reading. Check the device.';
+
+  @override
+  String get monitorDeviceNeverReadReason => 'Check the device.';
 
   @override
   String get monitorUnsafeReason =>
