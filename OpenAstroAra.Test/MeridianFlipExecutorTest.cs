@@ -2182,7 +2182,7 @@ namespace OpenAstroAra.Test {
                 guider.SetupStatus(() => new GuiderStatus(false, false));
             }
             Assert.That(await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None), Is.True);
-            return (kept, published.SingleOrDefault(n => n.Title is MeridianFlipExecutor.DecModeBackToAutoTitle or MeridianFlipExecutor.DecModeOneWayTitle));
+            return (kept, published.SingleOrDefault(n => n.Title is MeridianFlipExecutor.DecModeBackToAutoTitle or MeridianFlipExecutor.DecModeAutoNotTakenTitle or MeridianFlipExecutor.DecModeOneWayTitle));
         }
 
         [TestCase("north", "North")]
@@ -2300,7 +2300,7 @@ namespace OpenAstroAra.Test {
             guider.SetupStatus(() => new GuiderStatus(true, true));
             var (refused, toldRefused) = await FlipWithDecMode("north", SettingSetBy.Ara, guiderTakesIt: false);
             Assert.That(refused.DecGuideMode, Is.EqualTo("auto"));
-            Assert.That(toldRefused!.Severity, Is.EqualTo(NotificationSeverity.Warning));
+            Assert.That((toldRefused!.Title, toldRefused.Severity), Is.EqualTo((MeridianFlipExecutor.DecModeAutoNotTakenTitle, NotificationSeverity.Warning)));
             Assert.That(toldRefused.Message, Does.Contain("press Apply"));
         }
 

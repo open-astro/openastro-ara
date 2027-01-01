@@ -24,11 +24,10 @@ internal static class OneWayDecMode {
 
     /// <summary>Sets a one-way mode that Ara set back to auto, in one step with the look at who set it, so a save by the
     /// person in between stays. Returns the mode that went, or null when nothing changed.</summary>
-    /// <param name="alsoUnknown">Also one that nobody knows who set (a profile from before it was kept).</param>
-    internal static string? TakeBack(IProfileStore store, bool alsoUnknown = false) {
+    internal static string? TakeBack(IProfileStore store) {
         string? was = null;
         store.UpdatePhd2Settings(now => {
-            if (!SetByAra(now) && !(alsoUnknown && Is(now.DecGuideMode) && now.DecGuideModeSetBy is null)) {
+            if (!SetByAra(now)) {
                 return null;
             }
             was = now.DecGuideMode;

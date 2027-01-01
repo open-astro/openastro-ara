@@ -47,21 +47,16 @@ namespace OpenAstroAra.Test {
                 "what Ara stores passes its own write boundary");
         }
 
-        [Test]
-        public void A_Dec_mode_ticked_in_the_assistants_dialog_is_the_persons_choice() {
-            var applied = GuiderService.WithGuidingAssistantApplied(Phd2(), new GuidingAssistantAppliedValues { DecGuideMode = "North" });
-            Assert.That(applied.DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Person));
-            var other = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideModeSetBy = SettingSetBy.Ara }, new GuidingAssistantAppliedValues { ExposureMs = 2000 });
-            Assert.That(other.DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Ara), "the mode was not ticked");
-        }
-
-        [TestCase("auto", null, SettingSetBy.Ara, SettingSetBy.Ara)]
-        [TestCase("north", SettingSetBy.Person, SettingSetBy.Ara, SettingSetBy.Person)] // Ara agrees with the person
-        [TestCase("north", SettingSetBy.Ara, SettingSetBy.Person, SettingSetBy.Person)] // the person ticks what Ara had set
-        public void An_applied_Dec_mode_belongs_to_who_applied_it_unless_Ara_changed_nothing(string before, string? setBy, string who, string expected) {
+        [TestCase("auto", null, SettingSetBy.Ara)]
+        [TestCase("south", SettingSetBy.Person, SettingSetBy.Ara)] // also when a person pressed Apply: it comes from a measurement
+        [TestCase("north", SettingSetBy.Person, SettingSetBy.Person)] // picked in the settings, and the assistant only agrees
+        [TestCase("north", null, null)]
+        public void A_Dec_mode_from_the_assistant_is_Aras_unless_it_was_so_before(string before, string? setBy, string? expected) {
             var applied = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideMode = before, DecGuideModeSetBy = setBy },
-                new GuidingAssistantAppliedValues { DecGuideMode = "North" }, who);
+                new GuidingAssistantAppliedValues { DecGuideMode = "North" });
             Assert.That(applied.DecGuideModeSetBy, Is.EqualTo(expected));
+            var other = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideModeSetBy = setBy }, new GuidingAssistantAppliedValues { ExposureMs = 2000 });
+            Assert.That(other.DecGuideModeSetBy, Is.EqualTo(setBy), "the mode was not applied");
         }
 
         [Test]

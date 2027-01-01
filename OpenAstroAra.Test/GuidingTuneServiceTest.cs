@@ -123,7 +123,7 @@ namespace OpenAstroAra.Test {
                         MinMoveRaPx = which.Contains("min_move_ra") ? 0.2 : null,
                         MinMoveDecPx = which.Contains("min_move_dec") ? 0.3 : null,
                         DecGuideMode = which.Contains("dec_guide_mode") ? "North" : null,
-                    }, SettingSetBy.Ara));
+                    }));
                     var a = store.GetGuiderAdvancedSettings();
                     store.PutGuiderAdvancedSettings(a with {
                         BacklashEnabled = which.Contains("dec_backlash") ? true : a.BacklashEnabled,
@@ -131,11 +131,13 @@ namespace OpenAstroAra.Test {
                         DecAlgorithm = which.Contains("dec_algorithm") ? "Lowpass2" : a.DecAlgorithm,
                         DitherRaOnly = which.Contains("dither_ra_only") ? true : a.DitherRaOnly,
                         DitherRaOnlySetBy = which.Contains("dither_ra_only")
-                            ? SettingSetBy.AfterApply(a.DitherRaOnly, true, a.DitherRaOnlySetBy, SettingSetBy.Ara) : a.DitherRaOnlySetBy,
+                            ? SettingSetBy.AfterApply(a.DitherRaOnly, true, a.DitherRaOnlySetBy) : a.DitherRaOnlySetBy,
                     });
                 }
                 return Task.FromResult(which);
             }
+
+            public Task SendDecModeAsync(string mode) { Note($"dec {mode}"); return Task.CompletedTask; }
 
             /// <summary>As the guider's: a cancelled push sends nothing more.</summary>
             public Task PushTuningAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); Note("push"); return Task.CompletedTask; }
@@ -525,11 +527,13 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        [TestCase(true)] // no answer: the guider may have taken it
-        [TestCase(false)] // taken, and then the guider did not say which mode it holds
-        public async Task The_guider_gets_the_profiles_Dec_mode_back_when_the_profile_did_not_learn_the_one_that_was_applied(bool noAnswer) {
+        [TestCase(true, "auto")] // no answer: the guider may have taken it
+        [TestCase(false, "auto")] // taken, and then the guider did not say which mode it holds
+        [TestCase(false, "south")]
+        public async Task The_guider_gets_the_profiles_Dec_mode_back_when_the_profile_did_not_learn_the_one_that_was_applied(bool noAnswer, string mode) {
             var (svc, rig, store) = Make();
             using (svc) {
+                Guide(store, mode, SettingSetBy.Person, null, null);
                 rig.Recommendations = Advice(null, "North");
                 rig.Store = null; // nothing is written back
                 rig.OnApply = () => {
@@ -540,8 +544,9 @@ namespace OpenAstroAra.Test {
 
                 var dto = await RunAsync(svc).ConfigureAwait(false);
 
-                Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((noAnswer ? GuidingTuneService.Failed : GuidingTuneService.Done, "auto")));
-                Assert.That(rig.Calls, Does.Contain("push"));
+                Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((noAnswer ? GuidingTuneService.Failed : GuidingTuneService.Done, mode)));
+                // Only the mode when the guider is silent: a whole push to it held a Stop for more than a minute.
+                Assert.That(rig.Calls, noAnswer ? Does.Contain($"dec {mode}").And.Not.Contain("push") : Does.Contain("push"));
             }
         }
 

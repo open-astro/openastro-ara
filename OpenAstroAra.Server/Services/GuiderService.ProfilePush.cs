@@ -72,10 +72,11 @@ public sealed partial class GuiderService {
 
     /// <summary>#2518 — a tuning value that Ara or the person changed while the guider connected found it "not connected", and
     /// the connect's own push had gone out: send it now. After a switch of the profile, whose own push found it "not connected"
-    /// too, all of it goes, into that profile's own guider profile.</summary>
+    /// too, all of it goes, into that profile's own guider profile. False when that
+    /// push failed: the guider is out of step then, and stays so.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Runs after a good connect and must not turn it into a failure; logged.")]
-    private async Task SendTuningChangedWhileConnectingAsync(PHD2Guider guider,
+    private async Task<bool> SendTuningChangedWhileConnectingAsync(PHD2Guider guider,
             (Guid? Profile, Phd2SettingsDto? Phd2, GuiderAdvancedSettingsDto? Advanced) atStart, CancellationToken ct) {
         try {
             var now = TuningInProfile();
@@ -86,7 +87,9 @@ public sealed partial class GuiderService {
             }
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             LogTuningChangedWhileConnectingNotSent(ex);
+            return ActiveProfileId == atStart.Profile;
         }
+        return true;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The guider settings changed while the guider connected could not be sent (#2518)")]

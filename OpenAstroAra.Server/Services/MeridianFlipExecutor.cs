@@ -753,6 +753,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     }
 
     internal const string DecModeBackToAutoTitle = "Dec guiding is back on Auto for the meridian flip";
+    internal const string DecModeAutoNotTakenTitle = "The Guider did not take Dec guide mode Auto";
     internal const string DecModeOneWayTitle = "Dec is guided one way only";
 
     /// <summary>#2518 — once the mount has turned round, the same drift can need the other Dec pulse, which a one-way mode never
@@ -787,9 +788,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 }
             }
             Logger.Info($"Meridian Flip - Dec guide mode {way}, which Ara had set, is back on Auto.");
-            await Notify(taken ? NotificationSeverity.Info : NotificationSeverity.Warning, DecModeBackToAutoTitle,
-                $"Ara had set the guider's Dec guide mode to {way} because of the mount's backlash. After a meridian flip the same drift can need the other direction, so Ara set it to Auto before the mount turns. It stays on Auto, also when the flip does not finish."
-                + (taken ? string.Empty : " The Guider did not take it: open Guider settings and press Apply."));
+            await Notify(taken ? NotificationSeverity.Info : NotificationSeverity.Warning, taken ? DecModeBackToAutoTitle : DecModeAutoNotTakenTitle,
+                $"Ara had set the guider's Dec guide mode to {way} because of the mount's backlash. After a meridian flip the same drift can need the other direction, so Ara set it to Auto"
+                + (taken ? " before the mount turns. It stays on Auto, also when the flip does not finish."
+                    : " in the profile. The Guider did not take it: open Guider settings and press Apply."));
         } catch (Exception ex) {
             Logger.Warning($"Meridian Flip - Could not look at the Dec guide mode: {ex.Message}");
         }

@@ -83,6 +83,8 @@ public interface IGuidingTuneRig {
     /// <summary>Apply the named Guiding Assistant results (and Ara's <c>dither_ra_only</c>); the guider takes them and
     /// they are written back into the profile (#1448). Returns what was applied.</summary>
     Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct);
+    /// <summary>Send just this Dec guide mode to the guider.</summary>
+    Task SendDecModeAsync(string mode);
     /// <summary>Send the profile's tuning values to the guider (exposure, min move, Dec mode, algorithms, backlash, dither).</summary>
     Task PushTuningAsync(CancellationToken ct);
     /// <summary>The guided check: guide on tonight's calibration for <paramref name="duration"/> once settled, and return
@@ -745,9 +747,10 @@ public sealed partial class GuidingTuneService : IDisposable {
             _undo = undo;
         }
         LogApplied(applied);
-        // The assistant's own apply does not know these. Also when the guider took its one-way mode and did not say so: the
+        // The assistant's own apply does not know these. Also when the guider took the recommended mode and did not say so: the
         // profile does not have it then, and no flip would take it back. A Stop here must not leave the two apart.
-        if (decBackToAuto || ditherBack || (Did("dec_guide_mode") && !OneWayDecMode.Is(phd2.DecGuideMode))) {
+        var recommended = decBackToAuto ? phd2.DecGuideMode : GuiderService.DecGuideModeFromGuider(status.Recommendations?.DecGuideMode);
+        if (decBackToAuto || ditherBack || (Did("dec_guide_mode") && phd2.DecGuideMode != recommended)) {
             await _rig.PushTuningAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
@@ -826,8 +829,8 @@ public sealed partial class GuidingTuneService : IDisposable {
     private async Task UndoQuietlyAsync(string part) {
         try {
             switch (part) {
-                case Applying: // the guider may have taken them without an answer: it gets the profile's again
-                    await _rig.PushTuningAsync(CancellationToken.None).ConfigureAwait(false);
+                case Applying: // the guider may have taken it without an answer. Not a whole push: a silent guider would hold a Stop
+                    await _rig.SendDecModeAsync(_store!.GetPhd2Settings().DecGuideMode).ConfigureAwait(false);
                     break;
                 // the move ends its own slew (IGuidingTuneRig.SlewAsync)
                 case Calibrating:
@@ -1256,7 +1259,9 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         await _live.GetAdvancedAsync(ct).ConfigureAwait(false) is { Connected: true } view ? view.Current : null;
 
     public Task<IReadOnlyList<string>> ApplyAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) =>
-        _live.ApplyGuidingAssistantAsync(which, ct, SettingSetBy.Ara);
+        _live.ApplyGuidingAssistantAsync(which, ct);
+
+    public Task SendDecModeAsync(string mode) => _guider.SetDecGuideModeAsync(mode, CancellationToken.None);
 
     public Task PushTuningAsync(CancellationToken ct) => _guider.PushGuiderTuningAsync(null, ct);
 }

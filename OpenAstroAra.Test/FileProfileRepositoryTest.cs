@@ -138,7 +138,8 @@ public class FileProfileRepositoryTest {
             ["camera"] = new("ZWO_SN_1", "ZWO ASI533MC Pro", DateTimeOffset.UtcNow),
             ["telescope"] = new("CGX_1", "Mount", DateTimeOffset.UtcNow),
         }));
-        _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+        _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Person });
+        _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { BacklashEnabled = true, BacklashPulseMs = 420, DitherRaOnly = true });
         _repo.Create("AM5", settings: null, makeActive: true);
         _store.GetEquipmentIdentity().Devices.Keys.Should().Equal("telescope");
         using var reconciler = new EquipmentIdentityReconciler(_store, Moq.Mock.Of<IAlpacaManagementClient>(), _ => null);
@@ -146,6 +147,8 @@ public class FileProfileRepositoryTest {
         await reconciler.ObserveAsync(GearSlot.Telescope, new AlpacaConfiguredDevice("Mount", connected), CancellationToken.None);
 
         _store.GetPhd2Settings().DecGuideMode.Should().Be(expected);
+        var advanced = _store.GetGuiderAdvancedSettings();
+        (advanced.BacklashEnabled, advanced.DitherRaOnly).Should().Be((expected == "north", expected == "north"));
     }
 
     [Test]

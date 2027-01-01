@@ -216,25 +216,25 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
         return outcome;
     }
 
-    /// <summary>#2518 — the Dec mode, the backlash compensation and RA-only dither answer the old mount's backlash. The
-    /// compensation goes, whoever set it: it is a measurement. A one-way mode and RA-only dither go unless the person is known to
-    /// have set them. Off stays: Ara never sets it. Returns what to tell the user, or nothing. Under the write gate.</summary>
+    /// <summary>#2518 — the Dec mode, the backlash compensation and RA-only dither answer the old mount's backlash, so
+    /// they go, whoever set them. Written out: an empty value would leave the guider's own, which is the old mount's too. Returns what to tell the user, or nothing. Under the write gate.</summary>
     private string ResetDecGuiding() {
         var told = string.Empty;
-        if (OneWayDecMode.TakeBack(_store, alsoUnknown: true) is { } was) {
-            told += $" The guider's Dec guide mode went from {was} to auto.";
-        } else if (_store.GetPhd2Settings().DecGuideMode is var kept && OneWayDecMode.Is(kept)) {
-            told += $" You chose the Dec guide mode {kept}, so it stays: check that it suits this mount.";
-        }
+        _store.UpdatePhd2Settings(now => {
+            if (now.DecGuideMode == "auto") {
+                return null;
+            }
+            told = $" The guider's Dec guide mode went from {now.DecGuideMode} to auto.";
+            return now with { DecGuideMode = "auto", DecGuideModeSetBy = SettingSetBy.Ara };
+        });
         var advanced = _store.GetGuiderAdvancedSettings();
-        // Off, not null: null would leave the guider's own, which is the old mount's too.
         var next = advanced with { BacklashEnabled = false, BacklashPulseMs = null, BacklashFloorMs = null, BacklashCeilingMs = null };
         if (advanced.BacklashEnabled != false) {
             told += " The Dec backlash compensation is off" + (advanced.BacklashPulseMs is { } pulse ? $" (its pulse was {pulse} ms)." : ".");
         }
-        if (advanced.DitherRaOnly == true && advanced.DitherRaOnlySetBy != SettingSetBy.Person) {
+        if (advanced.DitherRaOnly != false) {
             next = next with { DitherRaOnly = false, DitherRaOnlySetBy = SettingSetBy.Ara };
-            told += " Dither uses both axes again.";
+            told += " Dither uses both axes.";
         }
         if (next != advanced) {
             _store.PutGuiderAdvancedSettings(next);

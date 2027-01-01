@@ -161,6 +161,8 @@ namespace OpenAstroAra.Test {
             Assert.That(saved["dec_guide_mode_set_by"]!.GetValue<string>(), Is.EqualTo("person"));
             Assert.That(_store.GetPhd2Settings().DecGuideModeSetBy, Is.EqualTo(SettingSetBy.Person));
             Assert.That(_store.GetGuiderAdvancedSettings().DitherRaOnlySetBy, Is.EqualTo(SettingSetBy.Person));
+            await SaveAsync("phd2", "dec_guide_mode", "auto");
+            Assert.That((_store.GetPhd2Settings().DecGuideMode, _store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("auto", "person")));
         }
 
         [Test]

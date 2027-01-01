@@ -54,7 +54,7 @@ public interface IGuiderLiveService {
     Task<GuidingAssistantStatusDto> StartGuidingAssistantAsync(double? durationSec, bool measureBacklash, CancellationToken ct);
     Task<GuidingAssistantStatusDto> StopGuidingAssistantAsync(CancellationToken ct);
     /// <summary>Write the named recommendations to the guider's profile; returns what it applied.</summary>
-    Task<IReadOnlyList<string>> ApplyGuidingAssistantAsync(IReadOnlyList<string> which, CancellationToken ct, string who = SettingSetBy.Person);
+    Task<IReadOnlyList<string>> ApplyGuidingAssistantAsync(IReadOnlyList<string> which, CancellationToken ct);
 }
 
 /// <summary>
@@ -383,7 +383,7 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
     /// best-effort: the Apply itself already happened, so a failure there is logged, not thrown.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort profile write-back after a guider Apply that already succeeded.")]
-    public async Task<IReadOnlyList<string>> ApplyGuidingAssistantAsync(IReadOnlyList<string> which, CancellationToken ct, string who = SettingSetBy.Person) {
+    public async Task<IReadOnlyList<string>> ApplyGuidingAssistantAsync(IReadOnlyList<string> which, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(which);
         var guider = _guider.RequireConnectedGuider();
         // Ara's own suggestion beside the guider's (2026-12-18): with a one-way Dec guide mode, dither in RA only.
@@ -400,14 +400,14 @@ public sealed partial class GuiderLiveService : IGuiderLiveService {
         if (applied.Count > 0) {
             try {
                 var values = await guider.ReadGuidingAssistantAppliedAsync(applied, ct).ConfigureAwait(false);
-                _guider.RecordGuidingAssistantApplied(values, who);
+                _guider.RecordGuidingAssistantApplied(values);
             } catch (Exception ex) {
                 LogAssistantWriteBackFailed(ex);
             }
         }
         if (raOnlyDither) {
             await guider.SetDitherRaOnlyAsync(true, ct).ConfigureAwait(false);
-            _guider.RecordDitherRaOnly(who);
+            _guider.RecordDitherRaOnly();
             applied.Add(DitherRaOnlySuggestion);
         }
         return applied;

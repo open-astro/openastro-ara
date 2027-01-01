@@ -143,7 +143,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         }
                         msg = AlgoParam(p.Axis, wire.Name, wire.Value);
                     }
-                    var resp = await SendMessage<GenericPhdMethodResponse>(msg, notifyOnError: false);
+                    var resp = msg is Phd2SetDecGuideMode
+                        ? await SendProfileDecModeAsync(ct)
+                        : await SendMessage<GenericPhdMethodResponse>(msg, notifyOnError: false);
                     if (nearestExposure && msg is Phd2SetExposure { Parameters: int[] and [var asked] } && resp?.error is { code: not NoAnswerCode }
                             && await SetNearestExposureAsync(asked, ct) is int used) {
                         applied++;
@@ -537,7 +539,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             // dec-guide-mode is always pushed, Auto included: Ara owns it (§63.5). Auto used to be skipped as
             // an "unset" sentinel, so a North the guider's profile picked up (Guiding Assistant Apply) outlived
             // the user's Auto in Ara and Dec drift that needed a South pulse was never corrected (#1448).
-            messages.Add(new Phd2SetDecGuideMode { Parameters = new() { Mode = MapDecGuideMode(guider.DecGuideMode) } });
+            messages.Add(DecModeMessage(guider));
             // #1364 — the rest of the advanced settings Ara keeps; all runtime-safe.
             messages.AddRange(advancedMessages.Where(m => m.Method != AlgorithmSetter));
             return messages;

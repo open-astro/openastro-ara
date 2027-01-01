@@ -603,7 +603,7 @@ public sealed record Phd2SettingsDto(
     // Profiles list). Null = Automatic: the guider profile named after the Ara profile (§63.4).
     int? Phd2ProfileId = null,
     // #2518 — who set dec_guide_mode (SettingSetBy). Kept by the daemon: what a client sends here is ignored.
-    // Null = not known: a profile from before it was kept, or one from a share.
+    // Null = not known: a profile from before it was kept, or one from a share. It counts as a person's.
     string? DecGuideModeSetBy = null);
 
 /// <summary>#2518 — who set a guider setting that Ara may also set itself, so that Ara takes back only its own choice.</summary>
@@ -615,10 +615,10 @@ public static class SettingSetBy {
     public static string? AfterSave<T>(T before, T saved, string? setBy) =>
         EqualityComparer<T>.Default.Equals(before, saved) ? setBy : Person;
 
-    /// <summary>Who set the value after the Guiding Assistant's results were applied: the person who ticked it, also when it was
-    /// so already; Ara only when it changed the value. Pure.</summary>
-    public static string? AfterApply<T>(T before, T applied, string? setBy, string who) =>
-        who == Person || !EqualityComparer<T>.Default.Equals(before, applied) ? who : setBy;
+    /// <summary>Who set the value after the Guiding Assistant's results were applied: Ara, also when a person pressed Apply, for
+    /// they come from a measurement. One that was so already stays whose it was. Pure.</summary>
+    public static string? AfterApply<T>(T before, T applied, string? setBy) =>
+        EqualityComparer<T>.Default.Equals(before, applied) ? setBy : Ara;
 }
 
 /// <summary>

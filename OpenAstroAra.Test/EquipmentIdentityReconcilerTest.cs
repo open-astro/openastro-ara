@@ -260,18 +260,20 @@ namespace OpenAstroAra.Test {
             await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
         }
 
-        [TestCase(SettingSetBy.Ara)]
-        [TestCase(null)] // from before Ara kept who set it
-        public async Task Another_mount_resets_the_one_way_Dec_mode_the_backlash_values_and_RA_only_dither(string? setBy) {
+        [TestCase("north", SettingSetBy.Ara)]
+        [TestCase("north", null)] // from before Ara kept who set it
+        [TestCase("north", SettingSetBy.Person)]
+        [TestCase("off", SettingSetBy.Person)]
+        public async Task Another_mount_resets_the_Dec_mode_the_backlash_values_and_RA_only_dither_whoever_set_them(string mode, string? setBy) {
             using var rig = Rig.Start();
-            await ChangeTheMountAsync(rig, "north", setBy).ConfigureAwait(false);
+            await ChangeTheMountAsync(rig, mode, setBy).ConfigureAwait(false);
 
             Assert.That(rig.Store.GetPhd2Settings().DecGuideMode, Is.EqualTo("auto"));
             var a = rig.Store.GetGuiderAdvancedSettings();
             Assert.That((a.BacklashEnabled, a.BacklashPulseMs, a.BacklashFloorMs, a.BacklashCeilingMs), Is.EqualTo(((bool?)false, (int?)null, (int?)null, (int?)null)));
             Assert.That(a.DitherRaOnly, Is.False);
             Assert.That(rig.GuiderPushes, Is.EqualTo(1), "a connected guider gets them too");
-            Assert.That(rig.Posted.Single().Message, Does.Contain("Dec guide mode went from north to auto").And.Contain("backlash compensation is off (its pulse was 420 ms)").And.Contain("both axes"));
+            Assert.That(rig.Posted.Single().Message, Does.Contain($"Dec guide mode went from {mode} to auto").And.Contain("backlash compensation is off (its pulse was 420 ms)").And.Contain("both axes"));
         }
 
         [TestCase(true)]
@@ -303,16 +305,16 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.GuiderPushes, Is.EqualTo(1));
         }
 
-        [TestCase("north")]
-        [TestCase("off")]
-        public async Task Another_mount_keeps_a_Dec_mode_and_dither_a_person_set(string mode) {
+        [TestCase("auto", false)]
+        [TestCase("auto", null)] // the guider's own, which was the old mount's
+        public async Task Another_mount_writes_the_dither_out_and_sends_it_also_when_the_rest_was_right(string mode, bool? raOnly) {
             using var rig = Rig.Start();
-            await ChangeTheMountAsync(rig, mode, SettingSetBy.Person).ConfigureAwait(false);
-
-            Assert.That(rig.Store.GetPhd2Settings().DecGuideMode, Is.EqualTo(mode));
-            Assert.That(rig.Store.GetGuiderAdvancedSettings().DitherRaOnly, Is.True);
-            Assert.That(rig.Store.GetGuiderAdvancedSettings().BacklashEnabled, Is.False, "measured on the other mount");
-            Assert.That(rig.Posted.Single().Message, mode == "off" ? Does.Not.Contain("You chose") : Does.Contain("You chose the Dec guide mode north"));
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            rig.Store.PutPhd2Settings(rig.Store.GetPhd2Settings() with { DecGuideMode = mode });
+            rig.Store.PutGuiderAdvancedSettings(rig.Store.GetGuiderAdvancedSettings() with { BacklashEnabled = false, DitherRaOnly = raOnly });
+            await rig.Svc.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+            Assert.That(rig.Store.GetGuiderAdvancedSettings().DitherRaOnly, Is.False);
+            Assert.That(rig.GuiderPushes, Is.EqualTo(raOnly is null ? 1 : 0));
         }
 
         [Test]

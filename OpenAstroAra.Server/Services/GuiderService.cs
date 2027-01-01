@@ -638,7 +638,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 }
             }
             if (ok) {
-                await SendTuningChangedWhileConnectingAsync(guider, tuningAtStart, ct).ConfigureAwait(false);
+                var inStep = await SendTuningChangedWhileConnectingAsync(guider, tuningAtStart, ct).ConfigureAwait(false);
                 await TakeLinkFailureBackAsync().ConfigureAwait(false);
                 await EndLiveViewOfRestartedGuiderAsync(guider).ConfigureAwait(false);
                 // #1362 — after the state is Connected and outside this try's failure path: the reconcile
@@ -646,7 +646,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 ReconcileTask = ReconcileGuideCameraAsync(guider, ct);
                 Interlocked.Increment(ref _reconcileStarts);
                 await ReconcileTask.ConfigureAwait(false);
-                await RecheckSelectionAsync(ct).ConfigureAwait(false);
+                if (inStep) {
+                    await RecheckSelectionAsync(ct).ConfigureAwait(false);
+                }
             }
         } catch (OperationCanceledException) {
             // Superseded by a newer connect/disconnect — that operation already owns the state;
