@@ -49,6 +49,11 @@ class EquipmentFocuserPanel extends ConsumerWidget {
           onForget: notifier.forget,
           onRetry: notifier.refresh,
           connectedBody: (context, s) => _FocuserBody(status: s),
+          stop: (last) => last.calibration == 'calibrating'
+              ? const _CalibrationStop()
+              : last.canHalt
+              ? const _FocuserStop()
+              : null,
         ),
         AutoConnectRow(EquipmentDeviceType.focuser),
         SettingsSectionHeader(context.l10n.deviceAutofocus),
@@ -90,6 +95,57 @@ class EquipmentFocuserPanel extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// Runs [action] and says [failed] when the rig did not take it.
+Future<void> _run(
+  BuildContext context,
+  Future<bool> Function() action,
+  String failed,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final l10n = context.l10n;
+  try {
+    if (!await action()) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.deviceBusyDetail)));
+    }
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('$failed: ${failureReason(l10n, e)}'),
+        backgroundColor: AraColors.accentError,
+      ),
+    );
+  }
+}
+
+/// Stops the focuser, whatever its reading says: never disabled and never asks,
+/// as the rotator's.
+class _FocuserStop extends ConsumerWidget {
+  const _FocuserStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton(
+    key: const Key('focuser-stop'),
+    onPressed: ref.read(stopProvider.notifier).focuser,
+    child: Text(context.l10n.deviceStop),
+  );
+}
+
+/// Ends the calibration, which drives the focuser from end to end.
+class _CalibrationStop extends ConsumerWidget {
+  const _CalibrationStop();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => FilledButton(
+    key: const Key('focuser-calibrate-stop'),
+    style: FilledButton.styleFrom(
+      backgroundColor: AraColors.emergencyStop,
+      foregroundColor: AraColors.selectionFg,
+    ),
+    onPressed: ref.read(stopProvider.notifier).focuser,
+    child: Text(context.l10n.deviceStop),
+  );
 }
 
 /// The connected focuser's live body: position + temperature + temp-comp state,
@@ -196,13 +252,7 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
               onPressed: s.isMoving ? null : () => _move(caps, absolute),
               child: Text(l10n.equipmentMove),
             ),
-            // Never disabled and never asks, as the rotator's.
-            if (s.canHalt)
-              OutlinedButton(
-                key: const Key('focuser-stop'),
-                onPressed: ref.read(stopProvider.notifier).focuser,
-                child: Text(l10n.deviceStop),
-              ),
+            if (s.canHalt) const _FocuserStop(),
             HelpIcon(helpKey: 'eq.focuser.move', device: s.name),
           ],
         ),
@@ -289,15 +339,7 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
               ),
             ),
             calibrating
-                ? FilledButton(
-                    key: const Key('focuser-calibrate-stop'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AraColors.emergencyStop,
-                      foregroundColor: AraColors.selectionFg,
-                    ),
-                    onPressed: ref.read(stopProvider.notifier).focuser,
-                    child: Text(l10n.deviceStop),
-                  )
+                ? const _CalibrationStop()
                 : OutlinedButton(
                     key: const Key('focuser-calibrate'),
                     onPressed: still
@@ -314,22 +356,9 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
     ];
   }
 
-  Future<void> _runAction(Future<bool> Function() action, String failed) async {
+  Future<void> _runAction(Future<bool> Function() action, String failed) {
     setState(() => _askZero = false);
-    final messenger = ScaffoldMessenger.of(context);
-    final l10n = context.l10n;
-    try {
-      if (!await action()) {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.deviceBusyDetail)));
-      }
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('$failed: ${failureReason(l10n, e)}'),
-          backgroundColor: AraColors.accentError,
-        ),
-      );
-    }
+    return _run(context, action, failed);
   }
 
   Widget _row(String label, String value) => Padding(

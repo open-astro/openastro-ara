@@ -95,6 +95,7 @@ import '../../state/equipment/equipment_device_state.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
 import '../../state/equipment/focuser_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/equipment/mount_state.dart';
 import '../../state/equipment/rotator_state.dart';
 import '../../state/equipment/weather_state.dart';
@@ -2636,6 +2637,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           _popover == _Popover.search,
                                   child: _StatusStrip(
                                   side: side,
+                                  rigCard: rigCardShown,
                                   open: _popover,
                                   device: _device,
                                   onAra: () => _toggle(_Popover.ara),
@@ -3811,6 +3813,7 @@ double _noteWidth(BuildContext context, WidgetRef ref) =>
 class _StatusStrip extends ConsumerWidget {
   const _StatusStrip({
     required this.side,
+    required this.rigCard,
     required this.open,
     required this.device,
     required this.onAra,
@@ -3827,6 +3830,9 @@ class _StatusStrip extends ConsumerWidget {
   /// Sideways: one row, with what is open lit. Upright (#1777) the "no
   /// devices" note takes a second row of its own ([_stripSecondRow]).
   final bool side;
+
+  /// The card that offers the rig is up: it says that the link is down.
+  final bool rigCard;
   final _Popover open;
   final String? device;
 
@@ -3870,8 +3876,12 @@ class _StatusStrip extends ConsumerWidget {
         (!_iconsFitStrip(context, ref) || !anyDevice);
     // Only gear that's connected; a fault still shows. With none of it
     // showing, a note says so and opens Devices.
-    // Sideways a dropped link keeps the icons, hollow: the card says the rest.
-    final devices = side && _bannerDevices(ref).isNotEmpty && !leaving
+    // Sideways a dropped link keeps the icons, hollow, while its card says the
+    // rest; with a window in the card's place, the note says it.
+    final devices = side &&
+            (up || rigCard) &&
+            _bannerDevices(ref).isNotEmpty &&
+            !leaving
         ? _BannerDevices(
             device: device,
             moreOpen: gearOpen,
@@ -4522,9 +4532,8 @@ class _TracePainter extends CustomPainter {
 
 // The guiding graph shows while the guider runs, never once it is stopped,
 // whatever steps are left from before (user, 2026-11-04).
-bool _guidingShown(WidgetRef ref) => ref.watch(
-  guiderStatusProvider.select((s) => s.asData?.value?.isBusy ?? false),
-);
+bool _guidingShown(WidgetRef ref) =>
+    ref.watchReading(guiderStatusProvider).current?.isBusy ?? false;
 
 // The histogram is for saved frames (the daemon analyses those).
 String? _histogramFrame(WidgetRef ref) =>
@@ -5564,6 +5573,14 @@ class _AddGearRow extends ConsumerWidget {
   }
 }
 
+/// A device row's word: its state's own, or what became of the reading.
+String _gearWord(AppLocalizations l10n, OldReading? old, String word) =>
+    switch (old) {
+      null => word,
+      OldReading.unread => l10n.deviceReading,
+      OldReading.linkDown || OldReading.readFailed => l10n.shellFailed,
+    };
+
 class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
   const _GearRow({
     required this.id,
@@ -5583,7 +5600,8 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(provider).value;
+    final reading = ref.watchReading(provider);
+    final status = reading.last;
     final notifier = ref.read(provider.notifier);
     final l10n = context.l10n;
     // Connect only reconnects what the rig remembers (#1710): Choose picks a
@@ -5625,8 +5643,8 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
       title: status.name.isEmpty
           ? type
           : l10n.shellGearTitle(type, status.name),
-      dot: dot,
-      word: word,
+      dot: readingLevel(reading.old, dot),
+      word: _gearWord(l10n, reading.old, word),
       verb: verb,
       label: label,
       action: action,
@@ -5659,11 +5677,14 @@ class _SwitchGearRows extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final devices = ref.watch(switchListProvider).value ?? const [];
+    final reading = ref.watchReading(switchListProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
-      children: [for (final d in devices) _row(context, ref, d)],
+      children: [
+        for (final d in reading.last ?? const <SwitchDevice>[])
+          _row(context, ref, d, reading.old),
+      ],
     );
   }
 
@@ -5673,7 +5694,12 @@ class _SwitchGearRows extends ConsumerWidget {
     ref.read(switchListProvider.notifier).connect,
   );
 
-  Widget _row(BuildContext context, WidgetRef ref, SwitchDevice d) {
+  Widget _row(
+    BuildContext context,
+    WidgetRef ref,
+    SwitchDevice d,
+    OldReading? old,
+  ) {
     final notifier = ref.read(switchListProvider.notifier);
     final l10n = context.l10n;
     Future<void> connect() => notifier.reconnectDevice(d.deviceId);
@@ -5720,8 +5746,8 @@ class _SwitchGearRows extends ConsumerWidget {
       title: d.name.isEmpty
           ? l10n.shellSwitches
           : l10n.shellGearTitle(l10n.shellSwitches, d.name),
-      dot: dot,
-      word: word,
+      dot: readingLevel(old, dot),
+      word: _gearWord(l10n, old, word),
       verb: verb,
       label: label,
       action: action,
@@ -5763,6 +5789,7 @@ class _GuiderGearRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(guiderStatusProvider);
+    final old = ref.watchReading(guiderStatusProvider).old;
     if (async.isLoading && !async.hasValue) return const SizedBox.shrink();
     // The rig forgets a disconnected guider (no status at all), so it stays
     // here as Not connected: Connect is the way back.
@@ -5810,8 +5837,8 @@ class _GuiderGearRow extends ConsumerWidget {
       title: camera == null
           ? l10n.shellSectionGuider
           : l10n.shellGearTitle(l10n.shellSectionGuider, camera),
-      dot: dot,
-      word: word,
+      dot: readingLevel(old, dot),
+      word: _gearWord(l10n, old, word),
       verb: verb,
       label: label,
       action: action,
@@ -7579,21 +7606,23 @@ class _DeviceAbout extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final EquipmentDeviceStatus? status = switch (id) {
-      'eq.camera' => ref.watch(cameraStatusProvider).value,
-      'eq.mount' => ref.watch(mountProvider).value,
-      'eq.focuser' => ref.watch(focuserProvider).value,
-      'eq.filterwheel' => ref.watch(filterWheelProvider).value,
-      'eq.rotator' => ref.watch(rotatorProvider).value,
-      'eq.flat' => ref.watch(flatPanelProvider).value,
-      'eq.weather' => ref.watch(weatherProvider).value,
-      'eq.safety' => ref.watch(safetyMonitorProvider).value,
-      'eq.dome' => ref.watch(domeProvider).value,
+    final LiveReading<EquipmentDeviceStatus>? device = switch (id) {
+      'eq.camera' => ref.watchReading(cameraStatusProvider),
+      'eq.mount' => ref.watchReading(mountProvider),
+      'eq.focuser' => ref.watchReading(focuserProvider),
+      'eq.filterwheel' => ref.watchReading(filterWheelProvider),
+      'eq.rotator' => ref.watchReading(rotatorProvider),
+      'eq.flat' => ref.watchReading(flatPanelProvider),
+      'eq.weather' => ref.watchReading(weatherProvider),
+      'eq.safety' => ref.watchReading(safetyMonitorProvider),
+      'eq.dome' => ref.watchReading(domeProvider),
       _ => null,
     };
-    final (dot, name) = switch (id) {
+    final status = device?.current;
+    final (level, name) = switch (id) {
       'eq.switch' => (
-        StatusDot.of(
+        readingLevel(
+          ref.watchReading(switchListProvider).old,
           switchChipLevel(
             ref.watch(switchListProvider),
             acting: ref.watch(switchActingProvider),
@@ -7602,10 +7631,19 @@ class _DeviceAbout extends ConsumerWidget {
         '',
       ),
       'eq.guider' => (
-        simpleGuiderDot(ref.watch(guiderStatusProvider).value?.connectionState),
+        switch (ref.watchReading(guiderStatusProvider)) {
+          // DESIGN.md: connecting is a ring.
+          final g when g.current?.connectionState == GuiderConnectionState.connecting => StatusLevel.changing,
+          final g => readingLevel(g.old, guiderStatusLevel(g.current)),
+        },
         ref.watch(deviceDriverProvider('guidecamera')).value?.name ?? '',
       ),
-      _ => (simpleDeviceDot(status), status?.name ?? ''),
+      _ => (
+        status?.isConnecting ?? false
+            ? StatusLevel.changing
+            : readingLevel(device?.old, equipmentStatusLevel(status)),
+        device?.last?.name ?? '',
+      ),
     };
     // Sideways the banner has the dot, and the header has the room for what
     // the device does now.
@@ -7619,7 +7657,7 @@ class _DeviceAbout extends ConsumerWidget {
         Flexible(
           child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
-        dot,
+        StatusDot.of(level),
       ],
     );
   }

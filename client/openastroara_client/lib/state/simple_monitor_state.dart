@@ -19,6 +19,7 @@ import 'equipment/mount_state.dart';
 import 'equipment/safety_monitor_state.dart';
 import 'equipment/weather_state.dart';
 import 'focus/autofocus_live_state.dart';
+import 'equipment/live_reading.dart';
 import 'guider/guide_step_state.dart';
 import 'guider/guider_state.dart';
 import 'imaging/exposure_activity_state.dart';
@@ -76,6 +77,11 @@ enum MonitorVerdictKind {
   guideCameraGone,
   unsafe,
   question,
+  // A device does not answer, so its tile holds the last known reading and
+  // nothing here can say that all is well (#2502).
+  deviceSilent,
+  // The first read of the safety monitor or the weather station is not in.
+  deviceReading,
   starLost,
   lowDisk,
   cooler,
@@ -103,6 +109,7 @@ class MonitorVerdict {
     this.kind,
     this.status, {
     this.device,
+    this.hasTile = true,
     this.breach,
     this.question,
     this.message,
@@ -118,6 +125,9 @@ class MonitorVerdict {
   final MonitorVerdictKind kind;
   final MonitorStatus status;
   final MonitorDevice? device;
+
+  /// Whether a tile shows the [device]'s last known reading.
+  final bool hasTile;
 
   /// The weather reading past its limit, when weather made it Unsafe.
   final ({WeatherBreach kind, double value, double limit})? breach;
@@ -235,7 +245,7 @@ class MonitorTarget {
   final DateTime? spanEnd;
 }
 
-enum MonitorTargetWord { tracking, queued, parked }
+enum MonitorTargetWord { tracking, queued, parked, lastKnown }
 
 /// The meridian flip tile, from the run's flip field (#1597).
 class MonitorFlip {
@@ -252,8 +262,11 @@ class MonitorFlip {
 }
 
 class MonitorSafety {
-  const MonitorSafety({required this.status, required this.safe, this.since});
+  const MonitorSafety({required this.status, required this.safe, this.since, this.lastKnown = false});
   final MonitorStatus status;
+
+  /// The monitor does not answer: [safe] is no state of now.
+  final bool lastKnown;
 
   /// Null when the monitor isn't connected.
   final bool? safe;
@@ -263,8 +276,17 @@ class MonitorSafety {
 enum MonitorWeatherCell { cloud, skyQuality, air, dewMargin, humidity, rain, wind }
 
 class MonitorWeather {
-  const MonitorWeather({required this.status, required this.cells, this.windDeg, this.gustKmh});
+  const MonitorWeather({
+    required this.status,
+    required this.cells,
+    this.windDeg,
+    this.gustKmh,
+    this.lastKnown = false,
+  });
   final MonitorStatus status;
+
+  /// The station does not answer: [cells] are no figures of now.
+  final bool lastKnown;
 
   /// Only what the station reports, each with its limit when past it.
   final List<({MonitorWeatherCell cell, double value, double? overLimit})> cells;
@@ -282,7 +304,15 @@ class MonitorRigTemps {
     this.focuserC,
     this.autofocusAt,
     this.tempSinceAutofocus,
+    this.lastKnown = false,
+    this.cameraLastKnown = false,
   });
+
+  /// The camera or the focuser does not answer.
+  final bool lastKnown;
+
+  /// The camera does not: for a figure that is the camera's alone.
+  final bool cameraLastKnown;
 
   final double? sensorC;
   final double? sensorTargetC;
@@ -330,7 +360,7 @@ class MonitorGuider {
   final DateTime? lastDither;
 }
 
-enum MonitorGuiderWord { guiding, starLost, disconnected, cameraGone, idle, working }
+enum MonitorGuiderWord { guiding, starLost, disconnected, cameraGone, idle, working, lastKnown }
 
 /// One saved frame's quality, for the Last frame trends.
 class MonitorFrame {
@@ -731,12 +761,20 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     ref.watch(guiderPollProvider);
     final info = ref.watch(monitorRunProvider);
     final run = ref.watch(simpleRunProvider);
-    final cam = ref.watch(cameraStatusProvider).value;
-    final mount = ref.watch(mountProvider).value;
-    final focuser = ref.watch(focuserProvider).value;
-    final guider = ref.watch(guiderStatusProvider).value;
-    final safetyMon = ref.watch(safetyMonitorProvider).value;
-    final weatherSt = ref.watch(weatherProvider).value;
+    // The tiles keep an old reading's figures; what is so now comes from
+    // [LiveReading.current] alone.
+    final camRead = ref.watchReading(cameraStatusProvider);
+    final mountRead = ref.watchReading(mountProvider);
+    final focuserRead = ref.watchReading(focuserProvider);
+    final guiderRead = ref.watchReading(guiderStatusProvider);
+    final safetyRead = ref.watchReading(safetyMonitorProvider);
+    final weatherRead = ref.watchReading(weatherProvider);
+    final cam = camRead.last;
+    final mount = mountRead.last;
+    final focuser = focuserRead.last;
+    final guider = guiderRead.last;
+    final safetyMon = safetyRead.last;
+    final weatherSt = weatherRead.last;
     // Null until the rig's copy is in: no limits, no breaches (ADR 0015).
     final policies = ref.watch(safetyPoliciesProvider).value;
     final messages = ref.watch(simpleMessagesProvider);
@@ -790,7 +828,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final sub = inHand?.seconds;
     final end = imaging && sub != null && simpleTakesFrame(text, shot, light: true) ? ref.watch(lightFrameEndProvider(sub)) : null;
     final frameEndsAt = end != null && end.isAfter(now) ? end : null;
-    final exposing = imaging && (frameEndsAt != null || cam?.runtimeState == 'exposing');
+    final exposing = imaging && (frameEndsAt != null || camRead.current?.runtimeState == 'exposing');
 
     // Gear: a tile for what the profile has (the daemon reports a device
     // only when its slot is filled), red when it has dropped.
@@ -801,22 +839,36 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         d != null &&
         (d.connectionState == EquipmentConnectionState.error ||
             (d.connectionState == EquipmentConnectionState.disconnected && seen.contains(which)));
-    final guiderDropped = guider != null &&
-        (guider.connectionState == GuiderConnectionState.error ||
-            (guider.connectionState == GuiderConnectionState.disconnected && seen.contains(MonitorDevice.guider)));
-    final droppedDevice = dropped(MonitorDevice.mount, mount)
+    final guiderNow = guiderRead.current;
+    final guiderDropped = guiderNow != null &&
+        (guiderNow.connectionState == GuiderConnectionState.error ||
+            (guiderNow.connectionState == GuiderConnectionState.disconnected && seen.contains(MonitorDevice.guider)));
+    final droppedDevice = dropped(MonitorDevice.mount, mountRead.current)
         ? MonitorDevice.mount
-        : dropped(MonitorDevice.camera, cam)
+        : dropped(MonitorDevice.camera, camRead.current)
         ? MonitorDevice.camera
         : guiderDropped
         ? MonitorDevice.guider
-        : dropped(MonitorDevice.focuser, focuser)
+        : dropped(MonitorDevice.focuser, focuserRead.current)
         ? MonitorDevice.focuser
-        : dropped(MonitorDevice.safetyMonitor, safetyMon)
+        : dropped(MonitorDevice.safetyMonitor, safetyRead.current)
         ? MonitorDevice.safetyMonitor
-        : dropped(MonitorDevice.weather, weatherSt)
+        : dropped(MonitorDevice.weather, weatherRead.current)
         ? MonitorDevice.weather
         : null;
+    // What says whether the rig is safe leads; the rest waits behind the
+    // warnings that are known to be true.
+    final safetyReads = [(MonitorDevice.safetyMonitor, safetyRead), (MonitorDevice.weather, weatherRead)];
+    final silentSafety = safetyReads.where((r) => r.$2.silent).firstOrNull;
+    final unreadSafety = safetyReads.where((r) => r.$2.reading).firstOrNull;
+    final silentDevice = [
+      (MonitorDevice.mount, mountRead),
+      (MonitorDevice.camera, camRead),
+      (MonitorDevice.guider, guiderRead),
+      (MonitorDevice.focuser, focuserRead),
+    ].where((r) => r.$2.silent).firstOrNull;
+    MonitorVerdict silent((MonitorDevice, LiveReading<Object>) r) =>
+        MonitorVerdict(MonitorVerdictKind.deviceSilent, MonitorStatus.warning, device: r.$1, hasTile: r.$2.last != null);
     final waitingDevice = [
       if (mount?.isWaiting ?? false) MonitorDevice.mount,
       if (cam?.isWaiting ?? false) MonitorDevice.camera,
@@ -826,10 +878,12 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       if (weatherSt?.isWaiting ?? false) MonitorDevice.weather,
     ].firstOrNull;
 
-    final breaches = weatherSt != null && weatherSt.isConnected && policies != null && policies.weatherTriggersEnabled
-        ? weatherBreaches(weatherSt, policies)
+    final weatherNow = weatherRead.current;
+    final breaches = weatherNow != null && weatherNow.isConnected && policies != null && policies.weatherTriggersEnabled
+        ? weatherBreaches(weatherNow, policies)
         : const <({WeatherBreach kind, double value, double limit})>[];
-    final unsafeMonitor = safetyMon != null && safetyMon.isConnected && !safetyMon.safe;
+    final safetyNow = safetyRead.current;
+    final unsafeMonitor = safetyNow != null && safetyNow.isConnected && !safetyNow.safe;
     final question = messages.where((m) => m.kind == SimpleMessageKind.question).firstOrNull;
     // Newest first: the list is kept that way.
     // A failure that waits to be read (a stop that failed or never reached
@@ -843,7 +897,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     // The rig's notices stay until they are read, so anything wrong now, and a
     // plan that waits for the person, goes first.
     final notice = messages.where((m) => m.fromRig).firstOrNull;
-    final starLost = guider != null && guider.isConnected && guider.runtimeState == GuiderRuntimeState.starLost;
+    final starLost = guiderNow != null && guiderNow.isConnected && guiderNow.runtimeState == GuiderRuntimeState.starLost;
 
     // Low disk: the Queue's frames left need more than the drive has free,
     // at two bytes a pixel of the last frame's size.
@@ -856,7 +910,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final lowDisk = free != null &&
         lastDims.width != null &&
         free < framesLeft * lastDims.width! * lastDims.height! * 2;
-    final cooler = coolerOff != null && now.difference(coolerOff) >= kMonitorCoolerHold;
+    final cooler = camRead.old == null && coolerOff != null && now.difference(coolerOff) >= kMonitorCoolerHold;
 
     final verdict = ref.watch(emergencyStopInFlightProvider)
         ? _stopping
@@ -864,14 +918,16 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? monitorMessageVerdict(failed)
         : droppedDevice != null
         ? MonitorVerdict(MonitorVerdictKind.deviceDropped, MonitorStatus.fault, device: droppedDevice)
-        : guider?.cameraGone ?? false
-        ? MonitorVerdict(MonitorVerdictKind.guideCameraGone, MonitorStatus.fault, text: guider!.guideCameraLost)
+        : guiderNow?.cameraGone ?? false
+        ? MonitorVerdict(MonitorVerdictKind.guideCameraGone, MonitorStatus.fault, text: guiderNow!.guideCameraLost)
         : unsafeMonitor || breaches.isNotEmpty
         ? MonitorVerdict(MonitorVerdictKind.unsafe, MonitorStatus.warning, breach: breaches.firstOrNull)
         : error != null
         ? monitorMessageVerdict(error)
         : question != null
         ? MonitorVerdict(MonitorVerdictKind.question, MonitorStatus.warning, question: question)
+        : silentSafety != null
+        ? silent(silentSafety)
         : starLost
         ? const MonitorVerdict(MonitorVerdictKind.starLost, MonitorStatus.warning)
         : lowDisk
@@ -879,6 +935,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : cooler
         ? MonitorVerdict(MonitorVerdictKind.cooler, MonitorStatus.warning,
             coolerTargetC: cam?.coolerSetpointC, coolerSensorC: cam?.ccdTemperature)
+        : silentDevice != null
+        ? silent(silentDevice)
         : flipping
         ? MonitorVerdict(MonitorVerdictKind.flipping, MonitorStatus.normal, text: info?.currentInstructionDescription)
         : waitLeft != null
@@ -902,6 +960,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ? MonitorVerdict(MonitorVerdictKind.waitingForDevice, MonitorStatus.changing, device: waitingDevice)
         : startAt != null
         ? MonitorVerdict(MonitorVerdictKind.waitingForDark, MonitorStatus.changing, at: startAt)
+        : unreadSafety != null
+        ? MonitorVerdict(MonitorVerdictKind.deviceReading, MonitorStatus.changing, device: unreadSafety.$1)
         : !active
         ? const MonitorVerdict(MonitorVerdictKind.noPlan, MonitorStatus.normal)
         : MonitorVerdict(MonitorVerdictKind.allGood, MonitorStatus.normal,
@@ -1015,12 +1075,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       targetTile = MonitorTarget(
         name: target.tag ?? target.name,
         longName: target.tag == null || _sameName(target.tag!, target.name) ? null : target.name,
-        status: mount?.parked ?? false
+        status: mountRead.lastKnown || (mount?.parked ?? false)
             ? MonitorStatus.off
             : active && (mount?.tracking ?? false)
             ? MonitorStatus.working
             : MonitorStatus.normal,
-        word: mount?.parked ?? false
+        word: mountRead.lastKnown
+            ? MonitorTargetWord.lastKnown
+            : mount?.parked ?? false
             ? MonitorTargetWord.parked
             : active && (mount?.tracking ?? false)
             ? MonitorTargetWord.tracking
@@ -1039,7 +1101,10 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final safety = safetyMon == null
         ? null
         : MonitorSafety(
-            status: !safetyMon.isConnected
+            lastKnown: safetyRead.lastKnown,
+            status: safetyRead.lastKnown
+                ? MonitorStatus.off
+                : !safetyMon.isConnected
                 ? (dropped(MonitorDevice.safetyMonitor, safetyMon) ? MonitorStatus.fault : MonitorStatus.off)
                 : safetyMon.safe
                 ? MonitorStatus.normal
@@ -1055,7 +1120,9 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       final windKmh = w.windSpeedMs == null ? null : w.windSpeedMs! * 3.6;
       bool ok(double? v) => v != null && v.isFinite;
       weather = MonitorWeather(
-        status: !w.isConnected
+        status: weatherRead.lastKnown
+            ? MonitorStatus.off
+            : !w.isConnected
             ? (dropped(MonitorDevice.weather, w) ? MonitorStatus.fault : MonitorStatus.off)
             : breaches.isNotEmpty
             ? MonitorStatus.warning
@@ -1072,6 +1139,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           if (ok(w.rainRate)) (cell: MonitorWeatherCell.rain, value: w.rainRate!, overLimit: null),
           if (ok(windKmh)) (cell: MonitorWeatherCell.wind, value: windKmh!, overLimit: over(WeatherBreach.wind)),
         ],
+        lastKnown: weatherRead.lastKnown,
         windDeg: w.windDirectionDeg,
         gustKmh: w.windGustMs == null ? null : w.windGustMs! * 3.6,
       );
@@ -1080,7 +1148,9 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     if (guider != null) {
       final steps = ref.watch(guideStepsProvider);
       final markers = ref.watch(guideMarkersProvider);
-      final (gWord, gStatus) = guiderDropped
+      final (gWord, gStatus) = guiderRead.lastKnown
+          ? (MonitorGuiderWord.lastKnown, MonitorStatus.off)
+          : guiderDropped
           ? (MonitorGuiderWord.disconnected, MonitorStatus.fault)
           : !guider.isConnected
           ? (MonitorGuiderWord.disconnected, MonitorStatus.off)
@@ -1123,6 +1193,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       tempSinceAutofocus: focuser == null || afTemp == null || liveTemp == null
           ? null
           : liveTemp - afTemp,
+      lastKnown: camRead.lastKnown || focuserRead.lastKnown,
+      cameraLastKnown: camRead.lastKnown,
     );
     final hasRig =
         rig.sensorC != null ||

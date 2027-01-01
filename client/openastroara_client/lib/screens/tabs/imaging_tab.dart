@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/imaging/capture_progress_state.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/imaging/exposure_activity_state.dart';
 import '../../state/imaging/last_frame_state.dart';
@@ -237,7 +238,7 @@ class _CleanStatus extends ConsumerWidget {
     final run = ref.watch(sequenceRunStateProvider).value;
     final active = run?.state?.isActive ?? false;
     final exposure = ref.watch(exposureActivityProvider);
-    final guider = ref.watch(guiderStatusProvider).value;
+    final guider = ref.watchReading(guiderStatusProvider).current;
     final seconds = exposure?.exposure.inMilliseconds;
     final parts = [
       if (active && run?.currentTargetName != null) run!.currentTargetName!,

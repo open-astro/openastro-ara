@@ -9,6 +9,7 @@ import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/state/equipment/equipment_device_state.dart';
+import 'package:openastroara/state/equipment/missed_reads.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
@@ -87,7 +88,7 @@ void main() {
 
     test('a blip short of the threshold keeps the live status', () async {
       await prime();
-      await failReads(EquipmentDeviceNotifier.staleAfterFailures - 1);
+      await failReads(MissedReads.limit - 1);
 
       final state = container.read(mountProvider);
       expect(state.hasError, isFalse,
@@ -97,14 +98,14 @@ void main() {
 
     test('the threshold flips it to an error instead of stale green', () async {
       await prime();
-      await failReads(EquipmentDeviceNotifier.staleAfterFailures);
+      await failReads(MissedReads.limit);
 
       expect(container.read(mountProvider).hasError, isTrue);
     });
 
     test('one good read restores the live status', () async {
       await prime();
-      await failReads(EquipmentDeviceNotifier.staleAfterFailures);
+      await failReads(MissedReads.limit);
       expect(container.read(mountProvider).hasError, isTrue);
 
       api.failing = false;
@@ -120,13 +121,36 @@ void main() {
         () async {
       await prime();
       for (var round = 0; round < 3; round++) {
-        await failReads(EquipmentDeviceNotifier.staleAfterFailures - 1);
+        await failReads(MissedReads.limit - 1);
         api.failing = false;
         await container.read(mountProvider.notifier).refresh();
         await pumpEventQueue();
         expect(container.read(mountProvider).hasError, isFalse,
             reason: 'round $round: a recovered blip must clear the count');
       }
+    });
+  });
+
+  test('a device that never answered is read again, also after its page closed and came back', () {
+    fakeAsync((async) {
+      final api = _FlakyMountApi()..failing = true;
+      final c = ProviderContainer(
+        overrides: [
+          mountApiProvider.overrideWithValue(api),
+          wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+        ],
+      );
+      final page = c.listen(mountProvider, (_, _) {});
+      // Past Riverpod's own retries.
+      async.elapse(const Duration(minutes: 2));
+      page.close();
+      async.elapse(const Duration(minutes: 1));
+      c.listen(mountProvider, (_, _) {});
+      async.elapse(const Duration(seconds: 1));
+      api.failing = false;
+      async.elapse(EquipmentDeviceNotifier.livePollInterval);
+      expect(c.read(mountProvider).value?.isConnected, isTrue);
+      c.dispose();
     });
   });
 

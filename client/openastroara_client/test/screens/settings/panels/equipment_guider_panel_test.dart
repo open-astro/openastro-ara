@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/equipment/guider_calibration_dialog.dart';
 import 'package:openastroara/state/settings/panel_save_registry.dart';
 import 'package:openastroara/widgets/settings/editable_field.dart';
@@ -187,6 +188,7 @@ Future<_Harness> _pump(WidgetTester tester, Phd2Settings stored, {ValueListenabl
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        serverLinkUpProvider.overrideWithValue(true),
         savedServerServiceProvider.overrideWithValue(_FakeSavedServerService()),
         profileApiProvider.overrideWithValue(profile),
         guiderEquipmentApiFactoryProvider.overrideWithValue((_) => equipment),

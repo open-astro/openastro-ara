@@ -1136,6 +1136,11 @@ List<Widget> _messageActions(
         l10n.monitorUnsafeReason,
       ),
     MonitorVerdictKind.question => (v.question!.title, v.question!.detail),
+    MonitorVerdictKind.deviceSilent => (
+        l10n.monitorDeviceSilent(device(v.device!)),
+        v.hasTile ? l10n.monitorDeviceSilentReason : l10n.monitorDeviceNeverReadReason,
+      ),
+    MonitorVerdictKind.deviceReading => ('${device(v.device!)} · ${l10n.deviceReading}', null),
     MonitorVerdictKind.message => (v.message!.title, v.message!.detail),
     MonitorVerdictKind.starLost => (l10n.monitorStarLost, l10n.monitorStarLostReason),
     MonitorVerdictKind.lowDisk => (
@@ -1641,6 +1646,7 @@ class _TargetTile extends StatelessWidget {
         MonitorTargetWord.tracking => l10n.monitorTracking,
         MonitorTargetWord.queued => l10n.monitorQueued,
         MonitorTargetWord.parked => l10n.monitorParked,
+        MonitorTargetWord.lastKnown => l10n.monitorLastKnown,
       },
       value: [t.name, lines].join(', '),
       frozen: s.frozen,
@@ -1730,17 +1736,18 @@ class _SafetyTile extends StatelessWidget {
     final l10n = context.l10n;
     final safety = s.safety!;
     // The same status colours and stale handling as every other tile.
-    final word = s.frozen
+    final old = s.frozen || safety.lastKnown;
+    final word = old
         ? l10n.monitorLastKnown
         : switch (safety.safe) {
             true => l10n.deviceSafe,
             false => l10n.deviceUnsafe,
             null => l10n.monitorDisconnected,
           };
-    final since = safety.since == null || s.frozen
+    final since = safety.since == null || old
         ? null
         : l10n.monitorSince(simpleClockTime(safety.since!), _age(s.asOf.difference(safety.since!)));
-    final colour = s.frozen
+    final colour = old
         ? AraColors.textSecondary
         : switch (safety.status) {
             MonitorStatus.normal => AraColors.accentConnected,
@@ -1928,6 +1935,10 @@ class _ConditionsTile extends StatelessWidget {
         ),
       ],
     );
+    final rigOld = rig?.lastKnown ?? false;
+    final group = rigOld
+        ? '${l10n.monitorCameraAndFocuser} · ${l10n.monitorLastKnown}'
+        : l10n.monitorCameraAndFocuser;
     return _Tile(
       tileKey: 'conditions',
       icon: Icons.cloud_outlined,
@@ -1936,9 +1947,11 @@ class _ConditionsTile extends StatelessWidget {
       word: w?.status == MonitorStatus.warning ? l10n.monitorPastLimit : null,
       value: [
         for (final c in cells) '${cell(c).$3} ${cell(c).$1} ${cell(c).$2}',
+        if (w != null && rigOld) group,
         for (final g in gear) '${g.$3} ${g.$1} ${g.$2}',
       ].join(', '),
-      frozen: s.frozen,
+      // The weather decides the tile's word; the group under it has its own.
+      frozen: s.frozen || (w?.lastKnown ?? rig!.lastKnown),
       ctl: ctl,
       children: [
         const SizedBox(height: AraSpace.s4),
@@ -1985,7 +1998,7 @@ class _ConditionsTile extends StatelessWidget {
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: AraColors.border)),
             ),
-            child: Text(l10n.monitorCameraAndFocuser, style: kSimpleCaption),
+            child: Text(group, style: kSimpleCaption),
           ),
           // At their own height, under the weather.
           for (final row in _pairs(gear))
@@ -2051,6 +2064,7 @@ class _GuiderTile extends StatelessWidget {
         MonitorGuiderWord.cameraGone => l10n.guiderStateCameraGone,
         MonitorGuiderWord.working => l10n.monitorRunning,
         MonitorGuiderWord.idle => l10n.monitorIdle,
+        MonitorGuiderWord.lastKnown => l10n.monitorLastKnown,
       },
       value: 'RMS ${_n(l10n, g.rms, 2)}″, RA ${_n(l10n, g.ra, 2)}″, Dec ${_n(l10n, g.dec, 2)}″',
       frozen: s.frozen,

@@ -102,6 +102,7 @@ Future<(ProviderContainer, _Rig)> _pump(
 }) async {
   final rig = _Rig(devices);
   final c = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     savedServerServiceProvider.overrideWithValue(_Servers()),
     switchApiFactoryProvider.overrideWithValue((_) => rig),
     // A server would otherwise dial a real event stream.

@@ -70,6 +70,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceConnecting => 'Connecting…';
 
   @override
+  String get deviceReading => 'Reading…';
+
+  @override
   String get deviceNotConnected => 'Not connected';
 
   @override
@@ -5330,11 +5333,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Server disconnected — switch status is unavailable until the connection is restored.';
 
   @override
-  String switchesStale(String reason) {
-    return 'Switch status may be stale: $reason';
-  }
-
-  @override
   String switchesUnread(String reason) {
     return 'Couldn\'t read the switch list: $reason';
   }
@@ -6318,6 +6316,18 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get monitorDeviceDroppedReason =>
       'Reconnect it from its window. Tap its tile to open it.';
+
+  @override
+  String monitorDeviceSilent(String device) {
+    return '$device does not answer';
+  }
+
+  @override
+  String get monitorDeviceSilentReason =>
+      'Its tile shows the last known reading. Check the device.';
+
+  @override
+  String get monitorDeviceNeverReadReason => 'Check the device.';
 
   @override
   String get monitorUnsafeReason =>
@@ -15329,6 +15339,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceConnecting => 'Conectando…';
 
   @override
+  String get deviceReading => 'Lendo…';
+
+  @override
   String get deviceNotConnected => 'Não conectado';
 
   @override
@@ -20646,11 +20659,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Servidor desconectado — o estado dos switches fica indisponível até a conexão voltar.';
 
   @override
-  String switchesStale(String reason) {
-    return 'O estado dos switches pode estar desatualizado: $reason';
-  }
-
-  @override
   String switchesUnread(String reason) {
     return 'Não foi possível ler a lista de switches: $reason';
   }
@@ -21651,6 +21659,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get monitorDeviceDroppedReason =>
       'Reconecte pela janela dele. Toque no bloco para abrir.';
+
+  @override
+  String monitorDeviceSilent(String device) {
+    return '$device não responde';
+  }
+
+  @override
+  String get monitorDeviceSilentReason =>
+      'O bloco mostra a última leitura conhecida. Verifique o equipamento.';
+
+  @override
+  String get monitorDeviceNeverReadReason => 'Verifique o equipamento.';
 
   @override
   String get monitorUnsafeReason =>

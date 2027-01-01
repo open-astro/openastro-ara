@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/equipment_device_status.dart';
 import '../../models/guider_status.dart';
+import '../../state/equipment/live_reading.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/settings/equipment_connection_state.dart'
     show EquipmentDeviceType;
 import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
+import 'equipment_connection_card.dart' show EquipmentOfflineRow;
 import 'equipment_state_chip.dart';
 import '../adaptive_controls.dart';
 import '../focus/focus_section.dart' show InlineNotice;
@@ -66,7 +68,9 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
       margin: const EdgeInsets.only(top: 4, bottom: 8),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: busy && status == null
+        child: ref.watchReading(guiderStatusProvider).old == OldReading.linkDown
+            ? const EquipmentOfflineRow()
+            : busy && status == null
             ? const Padding(
                 padding: EdgeInsets.all(12),
                 child: Center(child: AdaptiveProgressIndicator()),

@@ -38,6 +38,12 @@ class FakeRig extends HttpOverrides {
   /// one body a write, then it takes them again.
   final refuseNext = <String, List<Map<String, Object?>>>{};
 
+  /// What it does not answer when the app reads it, by its path.
+  final silent = <String>{};
+
+  /// What it answers only when this is done when the app reads it, by its path.
+  final slowReads = <String, Future<void>>{};
+
   /// Its computer is off: nobody answers.
   var off = false;
 
@@ -468,7 +474,11 @@ class _Request implements HttpClientRequest {
   @override
   Future<HttpClientResponse> close() async {
     final path = uri.path;
-    if (method == 'GET') _rig.asked.add(path);
+    if (method == 'GET') {
+      _rig.asked.add(path);
+      if (_rig.silent.contains(path)) throw const SocketException('no answer');
+      if (_rig.slowReads[path] case final answered?) await answered;
+    }
     final answer = _rig.answers[path];
     if (answer is Uint8List) return _Response(200, answer);
     if (method != 'GET') {

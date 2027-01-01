@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/equipment_device_status.dart';
 import '../../../models/safety_monitor_status.dart';
+import '../../../state/equipment/live_reading.dart';
 import '../../../state/equipment/safety_monitor_state.dart';
 import '../../../state/equipment/weather_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
@@ -41,7 +42,7 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
             weather != null
         ? simpleWeatherBreaches(l10n, weather, policies)
         : const <String>[];
-    final monitor = status.value;
+    final monitor = ref.watchReading(safetyMonitorProvider).current;
     final monitorUnsafe =
         monitor != null && monitor.isConnected && !monitor.safe;
 

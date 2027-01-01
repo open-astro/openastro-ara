@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/switch_device.dart';
 import '../../../services/equipment_device_api.dart'
     show isNotFoundEquipmentError;
+import '../../../state/equipment/live_reading.dart';
 import '../../../state/equipment/switch_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/ws/ws_providers.dart';
@@ -54,7 +55,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
 
   /// Re-read every other tick (~3 s) while a connected switch exposes read-only
   /// telemetry. A power box's voltage/current/temperature/humidity are live
-  /// values the user watches change; the list is otherwise pull-on-demand and
+  /// values the user watches change; the list is otherwise read every 15 s and
   /// the daemon's `equipment.state_changed` events are not a dependable clock
   /// for them (they stop while the device sits idle), so the strip would freeze
   /// on whatever it read when the panel opened.
@@ -71,9 +72,8 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
       );
       // The daemon reports `connected` as soon as the Alpaca link opens, which
       // is BEFORE it has enumerated the device's ports — so a card can settle
-      // to connected-with-zero-ports. The list is pull-on-demand (no periodic
-      // refresh), so without this it would sit on "No ports reported by this
-      // switch" until the user left the panel and came back.
+      // to connected-with-zero-ports. Without this it would sit on "No ports reported
+      // by this switch" until the slow poll.
       final awaitingPorts = list.any((d) => d.isConnected && d.ports.isEmpty);
       // Reset the budget whenever nothing is waiting, so a LATER gap (a
       // transient empty read on an already-settled device) gets its own full
@@ -170,32 +170,22 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
           )
         else
           ...switch (switches) {
-            // Match on "has a value" BEFORE the error arm: the panel re-reads
-            // every ~3 s to keep telemetry live, and a failed poll leaves an
-            // AsyncError that still carries the last good list. Matching the
-            // error first would blank every card on a single hiccup — mid
-            // interaction — and restore them a tick later. Keep the cards and
-            // say so inline instead.
-            AsyncValue(:final value?, hasValue: true) => [
-              if (switches case AsyncError(:final error))
-                _MessageRow(
-                  icon: Icons.sync_problem,
-                  color: AraColors.accentWarning,
-                  text: l10n.switchesStale(_msg(l10n, error)),
-                  onRetry: () => ref.read(switchListProvider.notifier).refresh(),
-                ),
-              if (value.isEmpty)
-                const _EmptyState()
-              else
-                for (final d in value) _SwitchCard(device: d),
-            ],
-            AsyncError(:final error) => [
+            // The list keeps up through a missed poll; an error means that it
+            // is old, and an old card would show a state (#2502).
+            AsyncValue(failure: final error?) => [
               _MessageRow(
                 icon: Icons.error_outline,
                 color: AraColors.accentError,
                 text: l10n.switchesUnread(_msg(l10n, error)),
                 onRetry: () => ref.read(switchListProvider.notifier).refresh(),
               ),
+            ],
+            // Not the cards of the rig before, while a new one is read.
+            AsyncData(:final value) => [
+              if (value.isEmpty)
+                const _EmptyState()
+              else
+                for (final d in value) _SwitchCard(device: d),
             ],
             _ => const [
               Padding(

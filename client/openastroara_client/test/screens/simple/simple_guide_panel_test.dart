@@ -45,6 +45,7 @@ import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink, StatusDot, StatusLevel;
 import '../../support/settings_values.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 /// The Queue's run state, as the rig last said it.
 class _Run extends SequenceRunStateNotifier {
@@ -192,6 +193,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, Map<String, dynamic> wire,
   _g = _Guider(wire, lag: lag);
   _order.clear();
   final c = ProviderContainer(overrides: [
+    serverLinkUpProvider.overrideWithValue(true),
     guiderStatusProvider.overrideWith(() => _g),
     mountProvider.overrideWith(_Mount.new),
     // The guider settings as the rig's copy (ADR 0015: rows save over it).

@@ -7,6 +7,8 @@ import '../../models/switch_device.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/switch_api.dart';
 import '../saved_server_state.dart';
+import 'live_poll.dart';
+import 'missed_reads.dart';
 import 'equipment_discovery_provider.dart';
 import '../settings/equipment_connection_state.dart';
 import '../ws/ws_providers.dart';
@@ -44,11 +46,9 @@ final switchApiProvider = Provider<SwitchClient?>((ref) {
 /// that re-read the list after the daemon accepts the request (all are
 /// 202-Accepted, so the follow-up read may still show `connecting`).
 ///
-/// Read is **pull-on-demand**: the list refreshes on build (active-server change),
-/// after an action, and on an explicit `refresh()` — there is no periodic timer, so
-/// a daemon-side change NOT triggered here (another client connects a switch, a
-/// switch drops) is invisible until the next read. Periodic/live (WS) refresh is a
-/// later slice; the UI can call `refresh()` on a cadence if needed.
+/// The list refreshes on build (active-server change), after an action, on a push
+/// of the rig, on an explicit `refresh()`, and slowly while a screen shows it and
+/// a switch is connected ([LivePoll]).
 /// §25.3 — true while a switch action (connect / disconnect / port write) is in
 /// flight. The daemon reports no per-port actuation state, so `SwitchDevice`
 /// can't carry busy; this is the "derive it from an in-flight set-value op"
@@ -96,8 +96,17 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
   // EquipmentDeviceNotifier._readIssue for the §60.9 race this closes.
   int _readIssue = 0;
 
+  final _missed = MissedReads();
+  late final _live = LivePoll(
+    refresh,
+    connected: () => state.value?.any((d) => d.isConnected) ?? false,
+  );
+
   @override
   Future<List<SwitchDevice>> build() async {
+    _missed.clear();
+    _live.follow(ref);
+    listenSelf((_, _) => _live.again());
     // Reset BOTH in-flight guards on a server change: a stale _acting from an
     // action against the old server would otherwise lock out actions on the new
     // one until the abandoned (force-closed) Dio call unwinds.
@@ -109,10 +118,9 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
     // the same physical device, but the map must not grow across servers for
     // the app's lifetime) — the next Connect re-discovers once, then reuses.
     _knownDevices.clear();
-    // §60.9 push — the Switch list has NO poll fallback (pull-on-demand only),
-    // so this is the only way a daemon-side switch transition (another client
-    // connecting one, a slot replacement, a drop) reaches an open panel without
-    // a manual refresh. Only state_changed is watched — the aliases duplicate
+    // §60.9 push — a daemon-side switch transition (another client connecting
+    // one, a slot replacement, a drop) reaches an open panel at once. The live
+    // poll reads only while a switch is connected, and slowly. Only state_changed is watched — the aliases duplicate
     // the same transition.
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
@@ -289,7 +297,15 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
         return api.getAll();
       });
       if (ref.mounted && gen == _generation && issue == _readIssue) {
-        state = next;
+        if (!next.hasError) {
+          _missed.clear();
+          state = next;
+        } else if (_missed.missed(
+          known: state is AsyncData<List<SwitchDevice>>,
+        )) {
+          state = next;
+        }
+        _live.again();
       }
     } finally {
       // Clear the manual-refresh flag ONLY when no rebuild happened mid-flight.

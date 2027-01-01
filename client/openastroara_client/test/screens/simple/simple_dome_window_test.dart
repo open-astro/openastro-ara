@@ -22,6 +22,7 @@ import 'package:openastroara/state/equipment/dome_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/status_indicator.dart' show StatusBlink;
 
@@ -149,6 +150,7 @@ Future<(ProviderContainer, _Dome)> _pump(
   final dome = _Dome(wire);
   final c = ProviderContainer(
     overrides: [
+      serverLinkUpProvider.overrideWithValue(true),
       domeProvider.overrideWith(() => dome),
       domeShutterTimesServiceProvider.overrideWithValue(times ?? _Times()),
       simpleModeActiveProvider.overrideWithValue(true), // errors go to a pill

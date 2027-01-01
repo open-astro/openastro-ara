@@ -434,6 +434,7 @@ class MonitorSideways extends ConsumerWidget {
                 // Short here: the top line names the camera.
                 MonitorGuiderWord.disconnected ||
                 MonitorGuiderWord.cameraGone => l10n.monitorDisconnected,
+                MonitorGuiderWord.lastKnown => l10n.monitorLastKnown,
                 _ => l10n.monitorFactGuiding,
               },
               MonitorDestination.guider,
@@ -467,7 +468,7 @@ class MonitorSideways extends ConsumerWidget {
               'camera',
               'cond',
               n(rig!.sensorC, 1, ' °C'),
-              l10n.monitorFactCamera,
+              rig.cameraLastKnown ? l10n.monitorLastKnown : l10n.monitorFactCamera,
               MonitorDestination.camera,
             ),
           stat('flip', 'flip', flips, flipWord, MonitorDestination.mount),
@@ -486,6 +487,7 @@ class MonitorSideways extends ConsumerWidget {
       MonitorGuiderWord.cameraGone => l10n.guiderStateCameraGone,
       MonitorGuiderWord.working => l10n.monitorRunning,
       MonitorGuiderWord.idle => l10n.monitorIdle,
+      MonitorGuiderWord.lastKnown => l10n.monitorLastKnown,
     };
     final drawn = g.trace.length > 1;
     return _card(
@@ -565,18 +567,20 @@ class MonitorSideways extends ConsumerWidget {
     final air = cell(MonitorWeatherCell.air);
     final damp = cell(MonitorWeatherCell.humidity);
     final conditions = [
+      if (weather?.lastKnown ?? false) l10n.monitorLastKnown,
       if (over != null) l10n.monitorPastLimit,
       if (air != null) '${air.toStringAsFixed(0)} °C',
       if (damp != null) '${damp.toStringAsFixed(0)} %',
     ].join(' · ');
-    final word = s.frozen
+    final old = s.frozen || (safety?.lastKnown ?? false);
+    final word = old
         ? l10n.monitorLastKnown
         : switch (safety?.safe) {
             true => l10n.deviceSafe,
             false => l10n.deviceUnsafe,
             null => l10n.monitorDisconnected,
           };
-    final colour = s.frozen
+    final colour = old
         ? AraColors.textSecondary
         : switch (safety?.status) {
             MonitorStatus.normal || null => AraColors.accentConnected,
