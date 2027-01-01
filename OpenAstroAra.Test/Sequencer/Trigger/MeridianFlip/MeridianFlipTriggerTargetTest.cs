@@ -29,6 +29,8 @@ using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -104,8 +106,19 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             return root;
         }
 
-        private static Task Flip(MeridianFlipTrigger flip, SequentialContainer runningIn) =>
-            flip.Execute(runningIn, new Progress<ApplicationStatus>(), CancellationToken.None);
+        /// <summary>The flip while <paramref name="runningIn"/> runs. The go-tos that the plan has before it ran.</summary>
+        private static async Task Flip(MeridianFlipTrigger flip, SequentialContainer runningIn) {
+            for (ISequenceContainer at = runningIn; at.Parent is { } around; at = around) {
+                await NestedBlocks.RanAsync([.. around.Items.TakeWhile(item => item != at).SelectMany(Moves)]);
+            }
+            await flip.Execute(runningIn, new Progress<ApplicationStatus>(), CancellationToken.None);
+        }
+
+        private static IEnumerable<ISequenceItem> Moves(ISequenceItem item) => item switch {
+            { Status: not SequenceEntityStatus.CREATED } or WaitForTimeSpan => [],
+            ISequenceContainer block => block.Items.SelectMany(Moves),
+            _ => [item],
+        };
 
         private void FlippedTo(Coordinates target) {
             Assert.That(flippedTo, Is.Not.Null, "precondition: the flip was asked for");
@@ -293,8 +306,6 @@ namespace OpenAstroAra.Test.Sequencer.Trigger.MeridianFlip {
             Run(block);
             if (beforeTheGoTo) {
                 flip.FlipDueBefore(goTo);
-            } else {
-                goTo.Status = SequenceEntityStatus.FAILED;
             }
 
             await Flip(flip, imaging);

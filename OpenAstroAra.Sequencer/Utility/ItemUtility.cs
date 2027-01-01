@@ -65,9 +65,8 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// that moved the mount (<see cref="LastMove"/>), else its own target. A go-to that is still to come says nothing: the
         /// mount is where the plan left it before. Null = the plan names no target for where the mount is.</summary>
         public static Coordinates? RetrieveTargetCoordinates(ISequenceContainer? block) {
-            ISequenceContainer? inner = null;
-            for (var c = block; c != null; inner = c, c = c.Parent) {
-                if (LastMove(c, inner) is { } move) {
+            for (var c = block; c != null; c = c.Parent) {
+                if (LastMove(c, block) is { } move) {
                     return move.Target is null ? null : OwnTarget(c, move.Target);
                 }
                 if (NextGoTo(c) is null && OwnTarget(c, null) is { } target) {
@@ -93,7 +92,7 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// from its target since (<see cref="SlewScopeToAltAz"/> for flats, a park). A deep-sky container then gives its own target
         /// (#2501): after bad weather the mount is parked, and no place would leave it there for the lights that follow.</summary>
         public static Coordinates? BlockTargetCoordinates(ISequenceContainer block) =>
-            LastMove(block, null) is { } move
+            LastMove(block) is { } move
                 ? (move.Target is null ? DeepSkyTarget(block) : OwnTarget(block, move.Target))
                 : OwnTarget(block, NextGoTo(block));
 
@@ -105,7 +104,7 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// <summary>#2406 — the go-to of a target's running block has run or runs, or the block has none: the mount is not left where
         /// something before the block took it. A go-to that a pause cut short counts, although it stands as one still to come.</summary>
         public static bool HasGoneToItsTarget(ISequenceContainer block) =>
-            LastMove(block, null) is not null || NextGoToStep(block) is null or SequenceItem.SequenceItem { LastRunFinished: false };
+            LastMove(block) is not null || NextGoToStep(block) is null or SequenceItem.SequenceItem { LastRunFinished: false };
 
         /// <summary>#2406 — a go-to of the running block runs, or a pause cut it short: it runs again when the run goes on.</summary>
         public static bool GoesToItsTargetNext(ISequenceContainer block) =>
@@ -148,45 +147,42 @@ namespace OpenAstroAra.Sequencer.Utility {
         /// block's.</summary>
         private readonly record struct MountMove(Coordinates? Target);
 
-        /// <summary>The last step in <paramref name="block"/> that moved the mount, also inside the containers in it. Only what ran
-        /// counts: what stands before <paramref name="runningPart"/>, or without one what has run in this round; with
-        /// nothing there, the round before. Null = this block has not moved the mount.</summary>
-        private static MountMove? LastMove(ISequenceContainer block, ISequenceItem? runningPart, bool finished = false, bool onlyIfSeenToRun = false) {
-            var items = block.GetItemsSnapshot().ToList();
-            var end = runningPart is null ? items.Count : items.IndexOf(runningPart);
-            for (var i = end - 1; i >= 0; i--) {
-                if ((finished || runningPart != null || items[i].Status != SequenceEntityStatus.CREATED) && MoveOf(items[i], onlyIfSeenToRun) is { } move) {
-                    return move;
-                }
+        /// <summary>The step in <paramref name="block"/>, also in the containers in it, that moved the mount last since the block started, in any of
+        /// its rounds (<see cref="SequenceItem.SequenceItem.StartedAs"/>). <paramref name="asking"/> is the container in it that asks, if one
+        /// does. Null = this block has not moved the mount, or it is still to start, also again in a next round.</summary>
+        private static MountMove? LastMove(ISequenceContainer block, ISequenceContainer? asking = null) {
+            if (asking is null && block.Status == SequenceEntityStatus.CREATED) {
+                return null;
             }
-            for (var i = items.Count - 1; !finished && block.Iterations > 0 && i >= 0; i--) {
-                if (MoveOf(items[i], onlyIfSeenToRun: true) is { } move) {
-                    return move;
-                }
-            }
-            return null;
+            var (step, anotherTarget) = MovesIn(block, asking).OrderByDescending(move => move.Step.StartedAs).FirstOrDefault();
+            return step is null || step.StartedAs < (block as SequenceItem.SequenceItem)?.StartedAs ? null
+                : new MountMove(anotherTarget || step is not ISkyTargetStep goTo ? null : BlockTarget.Find(goTo));
         }
 
-        private static MountMove? MoveOf(ISequenceItem item, bool onlyIfSeenToRun) {
-            if (item.Status == SequenceEntityStatus.DISABLED) {
-                return null;
+        /// <summary>The steps that moved the mount. Another target's own block: its coordinates are not the asking block's, nor are those on a
+        /// step in any deep-sky container that <paramref name="asking"/> is not in.</summary>
+        private static IEnumerable<(SequenceItem.SequenceItem Step, bool AnotherTarget)> MovesIn(ISequenceContainer block, ISequenceContainer? asking) {
+            foreach (var item in block.GetItemsSnapshot()) {
+                if (item is ISequenceContainer inner) {
+                    var anotherTarget = (inner is IDeepSkyObjectContainer || HorizonTarget(inner) is not null) && !IsAround(inner, asking);
+                    foreach (var (step, another) in MovesIn(inner, asking)) {
+                        yield return (step, another || anotherTarget);
+                    }
+                } else if (item is SequenceItem.SequenceItem { StartedAs: > 0 } step
+                        && (step is SlewScopeToAltAz or ParkScope or FindHome
+                            || (step is ISkyTargetStep goTo && BlockTarget.Find(goTo) is not null))) { // without a place it fails before it moves
+                    yield return (step, false);
+                }
             }
-            onlyIfSeenToRun |= item.Status == SequenceEntityStatus.SKIPPED;
-            if (item is ISequenceContainer container) {
-                // The round before, and the container runs again now: its steps were reset, but they did run. What asks is inside it.
-                var again = onlyIfSeenToRun && container.Status == SequenceEntityStatus.RUNNING;
-                var move = LastMove(container, null, finished: again || container.Status != SequenceEntityStatus.RUNNING, onlyIfSeenToRun);
-                // Another target's own block: its coordinates are not the asking block's, nor are those on a step in any deep-sky container.
-                return move is not null && !again && (container is IDeepSkyObjectContainer || HorizonTarget(container) is not null) ? new MountMove(null) : move;
+        }
+
+        private static bool IsAround(ISequenceContainer block, ISequenceContainer? inner) {
+            for (var c = inner; c is not null; c = c.Parent) {
+                if (ReferenceEquals(c, block)) {
+                    return true;
+                }
             }
-            if (onlyIfSeenToRun && (item as SequenceItem.SequenceItem)?.LastRunFinished is null) {
-                return null;
-            }
-            return item switch {
-                ISkyTargetStep step => BlockTarget.Find(step) is { } place ? new MountMove(place) : null, // without a place it fails before it moves
-                SlewScopeToAltAz or ParkScope or FindHome => new MountMove(null),
-                _ => null,
-            };
+            return false;
         }
 
         /// <summary>The first go-to of the container that has not run yet, also inside the containers in it, but not in a deep-sky

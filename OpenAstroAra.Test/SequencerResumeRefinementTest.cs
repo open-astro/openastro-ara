@@ -100,7 +100,7 @@ namespace OpenAstroAra.Test {
         /// the target, a SlewScopeToRaDec holding its coordinates, two slow waits.</summary>
         private static SequentialContainer SimpleBlock(string name, double raHours, double decDeg) {
             var block = new SequentialContainer { Name = name };
-            block.Items.Add(new SlewScopeToRaDec(Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()) {
+            block.Items.Add(new SlewScopeToRaDec(NestedBlocks.Mount(_ => { }), Mock.Of<IGuiderRole>()) {
                 Coordinates = new InputCoordinates(new Coordinates(Angle.ByHours(raHours), Angle.ByDegree(decDeg), Epoch.J2000)),
             });
             block.Items.Add(new WaitForTimeSpan { Time = 1 });
@@ -443,17 +443,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void An_edited_go_to_wins_over_the_horizon_condition_that_kept_the_old_target() {
+        public async Task An_edited_go_to_wins_over_the_horizon_condition_that_kept_the_old_target() {
             var block = SimpleBlock("edited", 2, 61);
             block.Conditions.Add(HorizonOf(1.3, 58));
 
             Assert.That(ItemUtility.BlockTargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6), "before it ran");
-            block.Items[0].Status = SequenceEntityStatus.FINISHED;
+            block.Status = SequenceEntityStatus.RUNNING;
+            await NestedBlocks.RanAsync(block.Items[0]);
             Assert.That(ItemUtility.BlockTargetCoordinates(block)!.RA, Is.EqualTo(2).Within(1e-6));
         }
 
         [Test]
-        public void A_panel_is_the_active_target_not_the_block_around_it() {
+        public async Task A_panel_is_the_active_target_not_the_block_around_it() {
             var outer = new SequentialContainer { Name = "mosaic" };
             var first = SimpleBlock("panel 1", 1.9, 61);
             var second = SimpleBlock("panel 2", 2, 61);
@@ -465,23 +466,21 @@ namespace OpenAstroAra.Test {
             outer.Status = SequenceEntityStatus.RUNNING;
             first.Status = SequenceEntityStatus.FINISHED;
             second.Status = SequenceEntityStatus.RUNNING;
-            second.Items[0].Status = SequenceEntityStatus.FINISHED;
+            await NestedBlocks.RanAsync(second.Items[0]);
 
             Assert.That(SequencerService.FindActiveTarget(root), Is.SameAs(second));
             Assert.That(ItemUtility.BlockTargetCoordinates(second)!.RA, Is.EqualTo(2).Within(1e-6));
         }
 
         [Test]
-        public void A_block_that_moved_on_to_its_flats_has_no_place_to_go_back_to() {
+        public async Task A_block_that_moved_on_to_its_flats_has_no_place_to_go_back_to() {
             var profile = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
             profile.SetupGet(p => p.ActiveProfile.AstrometrySettings).Returns(Mock.Of<OpenAstroAra.Profile.Interfaces.IAstrometrySettings>());
             var block = SimpleBlock("target and flats", 2, 61);
             block.Conditions.Add(HorizonOf(2, 61));
-            block.Items.Add(new SlewScopeToAltAz(profile.Object, Mock.Of<ITelescopeMediator>(), Mock.Of<IGuiderRole>()));
+            block.Items.Add(new SlewScopeToAltAz(profile.Object, NestedBlocks.Mount(_ => { }), Mock.Of<IGuiderRole>()));
             block.Items.Add(new WaitForTimeSpan { Time = 1 });
-            foreach (var step in block.Items.Take(4)) {
-                step.Status = SequenceEntityStatus.FINISHED;
-            }
+            await NestedBlocks.RanAsync(block.Items[0], block.Items[3]);
             block.Status = SequenceEntityStatus.RUNNING;
             var root = new SequentialContainer { Name = "root" };
             root.Items.Add(block);

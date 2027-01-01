@@ -198,23 +198,25 @@ namespace OpenAstroAra.Test {
 
         // A move to no target: the plan goes back to the target of the block, as when it has no go-to.
         [Test]
-        public void After_a_move_to_no_target_a_resume_goes_to_the_target_of_the_block() {
+        public async Task After_a_move_to_no_target_a_resume_goes_to_the_target_of_the_block() {
             var panel = ToThePanel();
             var block = Block("M31", At(M31Ra, M31Dec), GoTo("slew", null, inherited: true), panel);
-            block.Items[0].Status = panel.Status = SequenceEntityStatus.FINISHED;
+            block.Status = SequenceEntityStatus.RUNNING;
+            await NestedBlocks.RanAsync(block.Items[0], panel);
 
             Assert.That(ItemUtility.BlockTargetCoordinates(block)?.RA, Is.EqualTo(M31Ra).Within(1e-3));
         }
 
         // The mount did not move, so a flip in the block around it does not have to take the place where the mount points.
         [Test]
-        public void A_go_to_that_failed_without_a_target_leaves_the_mount_on_the_target_of_the_block_around_it() {
+        public async Task A_go_to_that_failed_without_a_target_leaves_the_mount_on_the_target_of_the_block_around_it() {
             var goTo = GoTo("slew", null, inherited: true);
             var inner = Block("New block", null);
             inner.Add(goTo);
             var outer = Block("M31", At(M31Ra, M31Dec));
             outer.Add(inner);
-            goTo.Status = inner.Status = SequenceEntityStatus.FAILED;
+            await NestedBlocks.RanAsync(inner);
+            Assert.That(goTo.Status, Is.EqualTo(SequenceEntityStatus.FAILED));
 
             Assert.That(ItemUtility.RetrieveTargetCoordinates(outer)?.RA, Is.EqualTo(M31Ra).Within(1e-3));
         }
@@ -316,14 +318,17 @@ namespace OpenAstroAra.Test {
 
         // The copies are what the step and the condition held in the block they were in before.
         [Test]
-        public void Old_copies_in_a_block_without_a_target_name_no_place([Values("slew", "center")] string kind, [Values] bool ran) {
+        public async Task Old_copies_in_a_block_without_a_target_name_no_place([Values("slew", "center")] string kind, [Values] bool ran) {
             var goTo = GoTo(kind, At(HelixRa, HelixDec), inherited: true);
             var block = Block("New block", null, goTo);
             var horizon = new AboveHorizonCondition(new HeadlessProfileService());
             horizon.Data.Coordinates = At(HelixRa, HelixDec);
             block.Add(horizon);
             goTo.AttachNewParent(block);
-            goTo.Status = ran ? SequenceEntityStatus.FAILED : SequenceEntityStatus.CREATED;
+            if (ran) {
+                block.Status = SequenceEntityStatus.RUNNING;
+                await NestedBlocks.RanAsync(goTo);
+            }
 
             Assert.That(ItemUtility.BlockTargetCoordinates(block), Is.Null, "Resume");
             Assert.That(ItemUtility.RetrieveTargetCoordinates(block), Is.Null, "a flip, a drift and a dither");
@@ -352,7 +357,7 @@ namespace OpenAstroAra.Test {
             }
             var light = new TakeExposure(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "LIGHT" };
             lights.Add(light);
-            goTo.Status = SequenceEntityStatus.FINISHED;
+            await NestedBlocks.RanAsync(goTo);
             var frames = 0L;
             var solvedAt = At(HelixRa, HelixDec).Coordinates;
             var feed = new Mock<IFrameSolveFeed>();
@@ -413,7 +418,7 @@ namespace OpenAstroAra.Test {
             plan.Add(block);
             foreach (var step in block.Items) {
                 step.AttachNewParent(block);
-                step.Status = SequenceEntityStatus.FINISHED;
+                await NestedBlocks.RanAsync(step);
             }
             var light = new TakeExposure(new Mock<ICameraRole>().Object, new Mock<IImagingRole>().Object) { ImageType = "LIGHT" };
             block.Add(light);
@@ -440,7 +445,7 @@ namespace OpenAstroAra.Test {
             }
             if (then is not null) {
                 block.Add(then);
-                then.Status = SequenceEntityStatus.FINISHED;
+                await NestedBlocks.RanAsync(then);
             }
             var due = drift.ShouldTrigger(null, light);
             if (due) {

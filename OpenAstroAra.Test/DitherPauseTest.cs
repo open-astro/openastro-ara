@@ -426,7 +426,9 @@ namespace OpenAstroAra.Test {
             guider.Setup(g => g.GetReading()).Returns(new GuiderReading(true, DateTimeOffset.UtcNow.AddMinutes(-20)));
             var block = TargetRig(guider).Item.Parent!;
             var own = new Coordinates(ra: 337.4, dec: -20.8, Epoch.J2000, Coordinates.RAType.Degrees);
-            block.Items.Add(new CenterAndRotate { Coordinates = new InputCoordinates(own), Status = SequenceEntityStatus.FINISHED });
+            var goTo = new CenterAndRotate { Coordinates = new InputCoordinates(own) };
+            block.Items.Add(goTo);
+            await NestedBlocks.RanAsync(goTo);
             Coordinates? centeredOn = null;
             var recenter = new Mock<IGuidingRestartRecenter>();
             recenter.Setup(r => r.RecenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))

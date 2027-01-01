@@ -77,6 +77,13 @@ namespace OpenAstroAra.Test {
             return block;
         }
 
+        /// <summary>The steps ran, one after the other: only a step that started can have moved the mount.</summary>
+        public static async Task RanAsync(params ISequenceItem[] steps) {
+            foreach (var step in steps) {
+                await step.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
+            }
+        }
+
         /// <summary>The plan, with <paramref name="wait"/> where it waits, and the number of its first step.</summary>
         public static (DeepSkyObjectContainer Plan, int WaitsAt) Plan(Waits at, Inner inner, ITelescopeMediator mount, params ISequenceItem[] wait) {
             SlewScopeToRaDec GoTo() => new(mount, Mock.Of<IGuiderRole>()) { Inherited = true };
@@ -355,6 +362,22 @@ namespace OpenAstroAra.Test {
 
             await sky.RunAsync(block, Night(block));
 
+            Assert.That(sky.Recentered, Is.Empty);
+        }
+
+        // In the second and third round the set does not run: its condition was true in the first round only, as with a time that has passed.
+        [Test]
+        public async Task Center_After_Drift_leaves_the_mount_when_the_go_to_of_a_set_is_skipped_in_this_round() {
+            var sky = new Sky();
+            var typed = sky.GoTo();
+            (typed.Inherited, typed.Coordinates) = (false, At(InnerRa));
+            var set = Set([.. sky.LightsIn("set", 1), typed, .. sky.LightsIn("set", 1)]);
+            set.Add(new PlaceOfTheMountTest.BlockStart(null, 1));
+            var block = Repeat(3, Block(OuterRa, [sky.GoTo(), .. sky.LightsIn("before", 2), set, .. sky.LightsIn("after", 2)]));
+
+            await sky.RunAsync(block, Night(block));
+
+            Assert.That(sky.LightsOf("after"), Is.EqualTo(new[] { InnerRa, InnerRa, OuterRa, OuterRa, OuterRa, OuterRa }));
             Assert.That(sky.Recentered, Is.Empty);
         }
 
