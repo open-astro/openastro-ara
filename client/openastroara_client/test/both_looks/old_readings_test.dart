@@ -4,10 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_mount_controls.dart';
-import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/equipment/mount_moving_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
-import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/status_indicator.dart'
     show StatusBlink, StatusDot;
@@ -23,46 +21,7 @@ import 'way_in.dart';
 
 const _sideways = Size(844, 390);
 
-/// What each window says while its reading is fresh, on [_busy].
-const _states = {
-  'camera': 'Cooler',
-  'mount': 'Tracking',
-  'focuser': 'Moving…',
-  'filterwheel': 'Moving…',
-  'rotator': 'Moving…',
-  'flat': 'Moving…',
-  'weather': 'Humidity',
-  'safety': 'Safe',
-  'dome': 'Moving…',
-  'switch': 'Dew A',
-};
-
-/// Everything that can move does.
-final _busy = answersWith({
-  'focuser': {'state': 'moving'},
-  'filterwheel': {'state': 'moving'},
-  'rotator': {'state': 'moving'},
-  'flat': {'state': 'cover_moving'},
-  'dome': {'state': 'slewing'},
-  'camera': {'ccd_temperature': 5.0},
-});
-
 Finder _key(String key) => find.byKey(Key(key));
-
-Finder _window(String device) => _key(
-  'simple-device-${const {'switch': 'switches'}[device] ?? device}',
-);
-
-/// [device]'s window in Simple, its page in Standard.
-Future<void> _open(
-  WidgetTester tester,
-  ProviderContainer shell,
-  String device,
-) async {
-  shell.read(selectedSettingsPanelProvider.notifier).select('eq.$device');
-  shell.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
-  await settle(tester);
-}
 
 Iterable<StatusBlink> _blinking(WidgetTester tester, Finder within) => tester
     .widgetList<StatusBlink>(
@@ -85,9 +44,9 @@ void main() {
           },
         });
         final shell = await showLook(tester, look, rig, socket: link.call);
-        await _open(tester, shell, 'safety');
+        await openDevice(tester, shell, 'safety');
         final word = find.text(state);
-        final monitor = look == Look.full ? word : find.descendant(of: _window('safety'), matching: word);
+        final monitor = look == Look.full ? word : find.descendant(of: deviceWindow('safety'), matching: word);
         expect(monitor, findsWidgets);
 
         rig.silent.add(devicePath('safety'));
@@ -114,17 +73,17 @@ void main() {
 
   for (final (name, size) in [('upright', Look.phone.size), ('sideways', _sideways)]) {
     testWidgets('$name: with the link down no device window shows a state', (tester) async {
-      for (final MapEntry(key: device, value: state) in _states.entries) {
+      for (final MapEntry(key: device, value: state) in deviceStates.entries) {
         final link = RigLink();
-        final shell = await showLook(tester, Look.phone, FakeRig(_busy), size: size, socket: link.call);
-        await _open(tester, shell, device);
-        final said = find.descendant(of: _window(device), matching: find.text(state));
+        final shell = await showLook(tester, Look.phone, FakeRig(busyRig), size: size, socket: link.call);
+        await openDevice(tester, shell, device);
+        final said = find.descendant(of: deviceWindow(device), matching: find.text(state));
         expect(said, findsWidgets, reason: device);
         await dropLink(tester, link);
         expect(said, findsNothing, reason: device);
-        expect(_blinking(tester, _window(device)), isEmpty, reason: device);
+        expect(_blinking(tester, deviceWindow(device)), isEmpty, reason: device);
         expect(
-          find.descendant(of: _window(device), matching: find.text('Rig not connected')),
+          find.descendant(of: deviceWindow(device), matching: find.text('Rig not connected')),
           findsOneWidget,
           reason: device,
         );
@@ -139,14 +98,14 @@ void main() {
   }
 
   testWidgets('after four failed reads each device window says that its device did not answer', (tester) async {
-    for (final MapEntry(key: device, value: state) in _states.entries) {
+    for (final MapEntry(key: device, value: state) in deviceStates.entries) {
       final link = RigLink();
-      final rig = FakeRig(_busy);
+      final rig = FakeRig(busyRig);
       final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-      await _open(tester, shell, device);
+      await openDevice(tester, shell, device);
       rig.silent.add(devicePath(device));
       await passTime(tester, link, const Duration(seconds: 70));
-      final window = _window(device);
+      final window = deviceWindow(device);
       expect(find.descendant(of: window, matching: find.text(state)), findsNothing, reason: device);
       expect(find.descendant(of: window, matching: find.textContaining('read failed')), findsOneWidget, reason: device);
       await closeLook(tester, shell);
@@ -156,7 +115,7 @@ void main() {
   for (final (name, size) in [('upright', Look.phone.size), ('sideways', _sideways)]) {
     testWidgets('$name: with the link down no status line says Guiding, Moving or Cooling', (tester) async {
       final link = RigLink();
-      final shell = await showLook(tester, Look.phone, FakeRig(_busy), size: size, socket: link.call);
+      final shell = await showLook(tester, Look.phone, FakeRig(busyRig), size: size, socket: link.call);
       final lines = [
         find.textContaining('Guiding'),
         find.textContaining('Moving'),
@@ -226,7 +185,7 @@ void main() {
   testWidgets('sideways with a window open the top strip says that the rig is not connected', (tester) async {
     final link = RigLink();
     final shell = await showLook(tester, Look.phone, FakeRig(), size: _sideways, socket: link.call);
-    await _open(tester, shell, 'mount');
+    await openDevice(tester, shell, 'mount');
     expect(_key('simple-no-devices'), findsNothing);
     await dropLink(tester, link);
     final note = _key('simple-no-devices');
@@ -242,8 +201,8 @@ void main() {
 
   final stops = <String, (Map<String, Object?>, String)>{
     'mount': (answersWith({'mount': {'state': 'slewing'}}), 'abort'),
-    'rotator': (_busy, 'halt'),
-    'dome': (_busy, 'abort'),
+    'rotator': (busyRig, 'halt'),
+    'dome': (busyRig, 'abort'),
     'focuser': (answersWith({'focuser': {'state': 'moving'}}), 'halt'),
     'flat': (answersWith({'flat': {'state': 'cover_moving'}}), 'halt'),
   };
@@ -253,7 +212,7 @@ void main() {
         final link = RigLink();
         final rig = FakeRig(answers);
         final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-        await _open(tester, shell, device);
+        await openDevice(tester, shell, device);
         if (down) {
           await dropLink(tester, link);
         } else {
@@ -276,7 +235,7 @@ void main() {
     final link = RigLink();
     final rig = FakeRig(answersWith({'mount': {'state': 'slewing'}}));
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-    await _open(tester, shell, 'mount');
+    await openDevice(tester, shell, 'mount');
     rig.silent.add(devicePath('mount'));
     link.send('telescope.slew_started');
     await passTime(tester, link, const Duration(seconds: 70));
@@ -290,7 +249,7 @@ void main() {
     for (final device in ['rotator', 'focuser', 'flat']) {
       final link = RigLink();
       final shell = await showLook(tester, Look.phone, FakeRig(), socket: link.call);
-      await _open(tester, shell, device);
+      await openDevice(tester, shell, device);
       await dropLink(tester, link);
       expect(_key('simple-old-reading-stop'), findsNothing, reason: device);
       await closeLook(tester, shell);
@@ -305,7 +264,7 @@ void main() {
       for (final (device, answers) in [('focuser', focuser), ('flat', flat)]) {
         final link = RigLink();
         final shell = await showLook(tester, look, FakeRig(answers), socket: link.call);
-        await _open(tester, shell, device);
+        await openDevice(tester, shell, device);
         await dropLink(tester, link);
         for (final key in ['simple-old-reading-stop', 'focuser-stop', 'flat-cover-stop']) {
           expect(_key(key), findsNothing, reason: '${look.title}, $device, $key');
@@ -320,7 +279,7 @@ void main() {
       final link = RigLink();
       final rig = FakeRig(answers);
       final shell = await showLook(tester, Look.full, rig, socket: link.call);
-      await _open(tester, shell, device);
+      await openDevice(tester, shell, device);
       rig.silent.add(devicePath(device));
       await passTime(tester, link, const Duration(seconds: 70));
       expect(find.textContaining("Couldn't read"), findsOneWidget, reason: device);
@@ -337,7 +296,7 @@ void main() {
       final link = RigLink();
       final rig = FakeRig(answersWith({'focuser': {'calibration': 'calibrating'}}));
       final shell = await showLook(tester, look, rig, socket: link.call);
-      await _open(tester, shell, 'focuser');
+      await openDevice(tester, shell, 'focuser');
       rig.silent.add(devicePath('focuser'));
       await passTime(tester, link, const Duration(seconds: 70));
       final stop = _key(look == Look.full ? 'focuser-calibrate-stop' : 'simple-old-reading-stop');
@@ -362,7 +321,7 @@ void main() {
         final link = RigLink();
         final rig = FakeRig();
         final shell = await showLook(tester, look, rig, size: size, socket: link.call);
-        await _open(tester, shell, 'mount');
+        await openDevice(tester, shell, 'mount');
         // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
         shell.read(simplePointingProvider.notifier).state = const SimplePointing(phase: SimplePointingPhase.centring);
         await settle(tester);
@@ -384,7 +343,7 @@ void main() {
       final link = RigLink();
       final rig = FakeRig(answersWith({'filterwheel': {'state': 'awaiting_user', 'pending_slot': 4}}));
       final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-      await _open(tester, shell, 'filterwheel');
+      await openDevice(tester, shell, 'filterwheel');
       if (down) {
         await dropLink(tester, link);
       } else {
@@ -403,7 +362,7 @@ void main() {
       '/api/v1/autofocus/state': {'job_id': 'j', 'state': 'running', 'phase': 'sweep'},
     });
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-    await _open(tester, shell, 'focuser');
+    await openDevice(tester, shell, 'focuser');
     expect(find.text('Cancel autofocus'), findsOneWidget);
     await dropLink(tester, link);
     expect(find.text('Cancel autofocus'), findsOneWidget);
@@ -413,7 +372,7 @@ void main() {
   testWidgets('Full: the Guider page shows no state with the link down', (tester) async {
     final link = RigLink();
     final shell = await showLook(tester, Look.full, FakeRig(), socket: link.call);
-    await _open(tester, shell, 'guider');
+    await openDevice(tester, shell, 'guider');
     final page = find.byType(Card).first;
     expect(find.descendant(of: page, matching: find.text('Guiding')), findsOneWidget);
     await dropLink(tester, link);
@@ -425,7 +384,7 @@ void main() {
   testWidgets('a held arrow keeps its pad and its move while the mount reads fail', (tester) async {
     final rig = FakeRig(answersWith({'guider': {'state': 'stopped'}}));
     final shell = await showLook(tester, Look.phone, rig);
-    await _open(tester, shell, 'mount');
+    await openDevice(tester, shell, 'mount');
     final north = _key('simple-mount-pad-n');
     await tester.ensureVisible(north);
     await tester.pump();
@@ -459,7 +418,7 @@ void main() {
       final link = RigLink();
       final rig = FakeRig();
       final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-      await _open(tester, shell, 'safety');
+      await openDevice(tester, shell, 'safety');
       final header = find.byType(PhoneSheetHeader);
       expect(dot(tester, header), AraColors.accentConnected);
       if (down) {
@@ -526,7 +485,7 @@ void main() {
     final answers = {...rigAnswers()};
     final rig = FakeRig(answers);
     final shell = await showLook(tester, Look.phone, rig, socket: link.call);
-    await _open(tester, shell, 'focuser');
+    await openDevice(tester, shell, 'focuser');
     Future<void> reads(String state, int position) async {
       rig.answers.addAll(answersWith({'focuser': {'state': state, 'position': position}}));
       link.send('equipment.state_changed', {'device_type': 'focuser', 'state': 'connected'});

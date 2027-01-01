@@ -1311,6 +1311,24 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
           ),
         ),
       );
+      if (reading.last case final last?
+          when reading.old == OldReading.unread &&
+              // Not the mount of the rig before.
+              ref.watch(mountProvider) is AsyncData &&
+              last.isConnected &&
+              last.runtimeState != 'unparking' &&
+              (last.capabilities?.canPark ?? false) &&
+              ref.watch(simpleMountMotionProvider) == null &&
+              !ref.watch(mountHomeProvider)) {
+        children.add(
+          simpleWindowRow(
+            context.l10n.deviceMountPosition,
+            id: 'Position',
+            _parkSegments(context, last),
+          ),
+        );
+        if (_asking ?? false) children.add(_ask(context, true));
+      }
       // Its button is Cancel then.
       if (ref.watch(simplePointingProvider).phase == SimplePointingPhase.centring) {
         children.add(const SimpleMountPointingResult(idle: false, busy: null));
@@ -1388,7 +1406,6 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       }
       final homing = ref.watch(mountHomeProvider);
       final canHome = caps?.canFindHome ?? false;
-      final position = m.parked ? 'parked' : 'unparked';
       children.add(
         simpleWindowRow(
           // Home is the pad's centre now; the row still says where it is. An
@@ -1418,62 +1435,10 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
                     ),
                   ),
                 )
-              : DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AraColors.tileFill,
-                    borderRadius: BorderRadius.circular(AraRadius.container),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (id, word, enabled, onTap) in [
-                        (
-                          'parked',
-                          context.l10n.deviceParked,
-                          // #2070 — a park from an unverified position is refused.
-                          (caps?.canPark ?? false) && !m.positionUnverified,
-                          () => _mustAsk
-                              ? setState(() => _asking = true)
-                              : _park(context, true),
-                        ),
-                        (
-                          'unparked',
-                          context.l10n.deviceUnparked,
-                          !m.parked || (caps?.canUnpark ?? false),
-                          () => _park(context, false),
-                        ),
-                      ])
-                        Flexible(
-                          child: SimpleSegment(
-                            key: Key('simple-mount-park-$id'),
-                            label: word,
-                            group: context.l10n.deviceMountPosition,
-                            shrinkToFit: true,
-                            selected: position == id,
-                            radius: AraRadius.container,
-                            onTap: position == id || !enabled ? null : onTap,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+              : _parkSegments(context, m, selected: m.parked ? 'parked' : 'unparked'),
         ),
       );
-      if (_asking case final park?) {
-        final (question, anyway) =
-            (park ? GearMove.parkMount : GearMove.homeMount).words(context.l10n);
-        children.add(
-          simpleWindowConfirm(
-            question: question,
-            confirm: anyway,
-            onCancel: () => setState(() => _asking = null),
-            onConfirm: () {
-              setState(() => _asking = null);
-              park ? _park(context, true) : _home(context);
-            },
-          ),
-        );
-      }
+      if (_asking case final park?) children.add(_ask(context, park));
       // Null until the profile's copy is in from the rig (ADR 0015): the row
       // says so, with Retry, and nothing can be sent.
       final policies = ref.watch(safetyPoliciesProvider);
@@ -1906,6 +1871,68 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
       result,
       divider,
     ]);
+  }
+
+  /// Parked / Unparked. [selected]: null while the mount has not said where it
+  /// is since the app came back; it can be parked then, a safe end (#2502).
+  Widget _parkSegments(
+    BuildContext context,
+    MountStatus m, {
+    String? selected,
+  }) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: AraColors.tileFill,
+      borderRadius: BorderRadius.circular(AraRadius.container),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (id, word, enabled, onTap) in [
+          (
+            'parked',
+            context.l10n.deviceParked,
+            // #2070 — a park from an unverified position is refused.
+            (m.capabilities?.canPark ?? false) && !m.positionUnverified,
+            () => _mustAsk
+                ? setState(() => _asking = true)
+                : _park(context, true),
+          ),
+          (
+            'unparked',
+            context.l10n.deviceUnparked,
+            selected != null &&
+                (!m.parked || (m.capabilities?.canUnpark ?? false)),
+            () => _park(context, false),
+          ),
+        ])
+          Flexible(
+            child: SimpleSegment(
+              key: Key('simple-mount-park-$id'),
+              label: word,
+              group: context.l10n.deviceMountPosition,
+              shrinkToFit: true,
+              selected: selected == id,
+              radius: AraRadius.container,
+              onTap: selected == id || !enabled ? null : onTap,
+            ),
+          ),
+      ],
+    ),
+  );
+
+  /// A plan runs: park, or Home, anyway?
+  Widget _ask(BuildContext context, bool park) {
+    final (question, anyway) =
+        (park ? GearMove.parkMount : GearMove.homeMount).words(context.l10n);
+    return simpleWindowConfirm(
+      question: question,
+      confirm: anyway,
+      onCancel: () => setState(() => _asking = null),
+      onConfirm: () {
+        setState(() => _asking = null);
+        park ? _park(context, true) : _home(context);
+      },
+    );
   }
 
   // Item L — a park or Home refused for an unverified mount asks "Is the

@@ -10,6 +10,7 @@ import '../../state/ws/ws_providers.dart';
 import '../../l10n/l10n.dart';
 import '../equipment_chip.dart';
 import '../status_indicator.dart';
+import 'equipment_status_chip.dart' show watchChipLevel;
 
 /// Maps the guider's async status to the chip's status dot. Pure so the
 /// mapping is unit-testable. `loading` reads as *info* (a connect/poll is in
@@ -77,7 +78,7 @@ class GuiderChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Stale-guard: grey the dot when the server link is down (last status stale).
     final level = ref.watch(serverLinkUpProvider)
-        ? guiderChipLevel(ref.watch(guiderStatusProvider))
+        ? watchChipLevel(ref, guiderStatusProvider, guiderChipLevel)
         : StatusLevel.disconnected;
     // Simple Mode's strip names the guide camera (its Guide mode has the target).
     final simple = EquipmentChipHideDisconnected.of(context);

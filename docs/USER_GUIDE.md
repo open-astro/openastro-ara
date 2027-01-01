@@ -189,7 +189,11 @@ monitor reads Safe.
 
 Ara shows a device's state only while the device answers. When it misses four reads in a row, or the
 app loses its link to the rig, its page says so in place of an old "Safe" or "Moving…". Fewer missed
-reads change nothing, so after a lost link comes back the last state can show again for some 40 s. A device that moved keeps its **Stop** there.
+reads change nothing. When the link comes back, or when you come back to an app that was out of sight, each
+device is old until it has answered again: its window says "Reading…", its dot is blue, and Standard's page
+shows a turning wheel. A device that moved keeps its **Stop** there, and the mount keeps its **Park** until it has answered.
+The page stays where you scrolled to, and what you typed in a field is still there when you come back to the
+app. A window that only lost the focus keeps its states; one that was fully covered can count as out of sight.
 Monitor keeps the last figures and marks them "Last known"; its top line names the device that does not
 answer, also one that has not answered since the app started. Until the safety monitor and the weather
 station have answered for the first time, that line says "Reading…" and not that all is well. The guiding lines go too, and **Stop guiding** stays.

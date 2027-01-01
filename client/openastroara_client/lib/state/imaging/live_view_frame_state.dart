@@ -11,8 +11,8 @@ import '../alarm/local_emergency_stop_state.dart';
 import '../app_locale_state.dart';
 import '../equipment/live_reading.dart';
 import '../saved_server_state.dart';
+import '../ws/ws_providers.dart' show serverLinkUpProvider;
 import 'live_view_state.dart';
-import 'old_picture.dart';
 
 /// The live frame the §64 viewer renders, plus the loop's run state. [jpeg] is
 /// null until the first frame of the current session arrives; gate "live" on
@@ -342,7 +342,9 @@ final liveViewFrameProvider =
 
 /// Why the live picture is not live now; null while it is.
 final liveViewOldProvider = Provider.autoDispose<OldReading?>(
-  (ref) => ref
-      .watchReading(liveViewFrameProvider.select((s) => pictureReads(silent: s.silent)))
-      .old,
+  (ref) => oldReading(
+    linkUp: ref.watch(serverLinkUpProvider),
+    readFailed: ref.watch(liveViewFrameProvider.select((s) => s.silent)),
+    waiting: false,
+  ),
 );

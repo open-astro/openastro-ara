@@ -7,6 +7,7 @@ import '../../models/switch_device.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/switch_api.dart';
 import '../saved_server_state.dart';
+import 'awaited_answers.dart';
 import 'live_poll.dart';
 import 'missed_reads.dart';
 import 'equipment_discovery_provider.dart';
@@ -97,9 +98,12 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
   int _readIssue = 0;
 
   final _missed = MissedReads();
+  AwaitedAnswers get _awaited => ref.read(awaitedAnswersProvider.notifier);
   late final _live = LivePoll(
     refresh,
-    connected: () => state.value?.any((d) => d.isConnected) ?? false,
+    connected: () =>
+        _awaited.awaits(EquipmentDeviceType.switchDevice) ||
+        (state.value?.any((d) => d.isConnected) ?? false),
   );
 
   @override
@@ -137,7 +141,8 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
     });
     // What changed while the link was lost was pushed to nobody.
     ref.listen(serverLinkUpProvider, (was, up) {
-      if (was == false && up) refresh();
+      // The client itself, so that a read under way does not swallow this one.
+      if (was == false && up) refresh(ref.read(switchApiProvider));
     });
     final api = ref.watch(switchApiProvider);
     if (api == null) return const <SwitchDevice>[];
@@ -151,6 +156,8 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
       if (state case AsyncData<List<SwitchDevice>>(:final value)) {
         return value;
       }
+    } else {
+      _awaited.answered(EquipmentDeviceType.switchDevice);
     }
     return devices;
   }
@@ -300,6 +307,7 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
         if (!next.hasError) {
           _missed.clear();
           state = next;
+          _awaited.answered(EquipmentDeviceType.switchDevice);
         } else if (_missed.missed(
           known: state is AsyncData<List<SwitchDevice>>,
         )) {

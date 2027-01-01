@@ -11,6 +11,7 @@ import '../../services/equipment_device_api.dart';
 import '../settings/equipment_connection_state.dart';
 import '../sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../ws/ws_providers.dart';
+import 'awaited_answers.dart';
 import 'missed_reads.dart';
 
 /// Shared connect / disconnect / refresh / settle engine for the single-instance
@@ -77,6 +78,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   // forever. After [MissedReads.limit] it surfaces an error to the panels;
   // the next successful read restores the live status.
   final _missed = MissedReads();
+
+  AwaitedAnswers get _awaited => ref.read(awaitedAnswersProvider.notifier);
 
   // Monotonic per-read issue number, shared by build() and refresh(). A read's
   // result applies only if it is still the LATEST issued read when it resolves:
@@ -171,8 +174,9 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     });
     // What changed while the link was lost was pushed to nobody (#1901: a restart
     // of the rig's computer, after which it connects its devices by itself).
+    // A read that starts now: one under way is from before, or waits on a dead link.
     ref.listen(serverLinkUpProvider, (was, up) {
-      if (was == false && up) _onPush();
+      if (was == false && up) unawaited(refresh(readClient()));
     });
     final api = watchClient();
     if (api == null) return null;
@@ -198,6 +202,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
       }
     }
     _readAt = ref.read(clockProvider)();
+    if (issue == _readIssue) _awaited.answered(deviceType);
     _syncPolls(status);
     return status;
   }
@@ -340,6 +345,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
           _missed.clear();
           _readAt = ref.read(clockProvider)();
           state = next;
+          _awaited.answered(deviceType);
           onRead();
           _syncPolls(value);
         } else if (next case AsyncError<T?>(:final error, :final stackTrace)) {
@@ -350,7 +356,10 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
           final last = state.value;
           final wasConnected = last != null &&
               last.connectionState == EquipmentConnectionState.connected;
-          if (wasConnected) {
+          final awaited = _awaited.awaits(deviceType);
+          if (wasConnected || awaited) {
+            // Nothing else polls a device that was not connected.
+            if (!wasConnected) _armLive();
             if (_missed.missed(known: true)) {
               // The last status stays in the error's `value`, and is a minute
               // old: a screen takes a state from [LiveReading], which knows

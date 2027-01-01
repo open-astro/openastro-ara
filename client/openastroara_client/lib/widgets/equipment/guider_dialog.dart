@@ -52,6 +52,7 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(guiderStatusProvider);
+    final reading = ref.watchReading(guiderStatusProvider);
     final notifier = ref.read(guiderStatusProvider.notifier);
     final busy = async.isLoading;
     final status = async.asData?.value;
@@ -68,9 +69,9 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
       margin: const EdgeInsets.only(top: 4, bottom: 8),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: ref.watchReading(guiderStatusProvider).old == OldReading.linkDown
+        child: reading.old == OldReading.linkDown
             ? const EquipmentOfflineRow()
-            : busy && status == null
+            : busy || reading.reading
             ? const Padding(
                 padding: EdgeInsets.all(12),
                 child: Center(child: AdaptiveProgressIndicator()),

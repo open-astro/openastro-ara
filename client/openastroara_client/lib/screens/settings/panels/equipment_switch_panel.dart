@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../models/switch_device.dart';
 import '../../../services/equipment_device_api.dart'
     show isNotFoundEquipmentError;
+import '../../../state/equipment/awaited_answers.dart';
 import '../../../state/equipment/live_reading.dart';
 import '../../../state/equipment/switch_state.dart';
 import '../../../state/settings/equipment_connection_state.dart';
@@ -103,7 +104,16 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final switches = ref.watch(switchListProvider);
+    final read = ref.watch(switchListProvider);
+    // The app came back and the rig has not answered since (#2502).
+    final awaited = ref.watch(
+      awaitedAnswersProvider.select((a) => a.containsKey(switchListProvider)),
+    );
+    final old = oldReading(linkUp: true, readFailed: read.hasError, waiting: awaited);
+    // The page says itself that there is no link.
+    final switches = old == OldReading.unread
+        ? const AsyncLoading<List<SwitchDevice>>()
+        : read;
     final serverUp = ref.watch(serverLinkUpProvider);
     // Only offer Reconnect while no switch is currently connected/connecting —
     // reconnectAll re-dispatches every remembered switch, and re-connecting one
