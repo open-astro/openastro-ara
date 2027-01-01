@@ -373,6 +373,7 @@ namespace OpenAstroAra.Test {
             (typed.Inherited, typed.Coordinates) = (false, At(InnerRa));
             var set = Set([.. sky.LightsIn("set", 1), typed, .. sky.LightsIn("set", 1)]);
             set.Add(new PlaceOfTheMountTest.BlockStart(null, 1));
+            set.Add(new LoopCondition { Iterations = 1 });
             var block = Repeat(3, Block(OuterRa, [sky.GoTo(), .. sky.LightsIn("before", 2), set, .. sky.LightsIn("after", 2)]));
 
             await sky.RunAsync(block, Night(block));

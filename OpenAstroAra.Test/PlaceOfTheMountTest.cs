@@ -54,19 +54,16 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>Tells when its block starts. With <paramref name="rounds"/> the block runs only the times that are in it, as with a time or
-        /// an altitude that has passed.</summary>
+        /// an altitude that has passed. It never ends a block: a block with it also needs a <see cref="LoopCondition"/>.</summary>
         internal sealed class BlockStart(Action<ISequenceContainer>? starts, params int[]? rounds) : SequenceCondition {
             private int _round;
-            private bool _done;
             public override void SequenceBlockInitialize() {
                 _round++;
                 starts?.Invoke(Parent!);
             }
-            public override void SequenceBlockFinished() => _done = true;
-            public override void SequenceBlockTeardown() => _done = false;
             public override void ResetProgress() { }
             public override void AfterParentChanged() { }
-            public override bool Check(ISequenceItem? previousItem, ISequenceItem? nextItem) => !_done && (rounds is null || rounds.Contains(_round));
+            public override bool Check(ISequenceItem? previousItem, ISequenceItem? nextItem) => rounds is null || rounds.Contains(_round);
             public override object Clone() => new BlockStart(starts, rounds);
         }
 
@@ -95,9 +92,7 @@ namespace OpenAstroAra.Test {
                     block.Add((SequenceCondition)part);
                 }
             }
-            if (times > 1) {
-                block.Add(new LoopCondition { Iterations = times });
-            }
+            block.Add(new LoopCondition { Iterations = times });
             return block;
         }
 
