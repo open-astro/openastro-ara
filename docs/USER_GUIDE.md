@@ -51,7 +51,8 @@ the sheet's Start button and Preflight all start the plan for that hour, and the
 **Add to queue** saves the hour with the list. An hour that you pick after that is saved when you add
 another target or start the plan. An hour that has passed starts the plan now, until that night is over:
 the next day the plan starts at dark again. **Now** is not saved: after you restart the app, the plan
-starts at dark, or now if it is dark already. If the rig has not given its site, the app does not know
+has the hour of the last Add to queue again. If you picked Now before that Add to queue, the plan starts
+at dark, or now if it is dark already. If the rig has not given its site, the app does not know
 when it gets dark: the plan sheet says so, and you pick Now or a time. A list with only calibration
 frames does not wait for dark. The list and its hour are for this night. For an hour of the next evening,
 pick it and press Start on the same evening, not only Add to queue: the rig then waits for that hour.
