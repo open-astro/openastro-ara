@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -66,6 +67,13 @@ namespace OpenAstroAra.Sequencer.Utility {
         public OwedGuiding? GuidingOwed {
             get { lock (_lock) { return _guidingOwed; } }
             set { lock (_lock) { _guidingOwed = value; } }
+        }
+
+        private readonly HashSet<string> _notices = [];
+
+        /// <summary>#2450 — true the first time that the run gives this notice: a loop does not give it again in each round.</summary>
+        public bool IsNew(string notice) {
+            lock (_lock) { return _notices.Add(notice); }
         }
 
         /// <summary>Cancelled by a user's pause (a person, or the daemon's safety pause), and new

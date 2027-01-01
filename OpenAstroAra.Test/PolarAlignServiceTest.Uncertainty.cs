@@ -296,5 +296,26 @@ namespace OpenAstroAra.Test {
             Assert.That(GuiderService.AboveAlign(5.0, 0.5, Align(0.2, 2.5)), Is.False);
             Assert.That(GuiderService.AboveAlign(5.0, 0.5, Align(0.2, null)), Is.True);
         }
+
+        [TestCase(19.43, 13.04, true)]  // the 2026-12-31 result: twice its 1σ covers every figure up to 45′
+        [TestCase(0.2, 2.5, true)]
+        [TestCase(0.2, 1.1, false)]     // small, but sure enough to contradict a figure of a few arcminutes
+        [TestCase(4.54, 0.12, false)]
+        [TestCase(0.2, 2.004, false)]   // goes out as 2.00, where the app finds it good enough too
+        [TestCase(60.0, 20.0, false)]   // a large error known to a third of itself
+        [TestCase(5.0, null, false)]    // an older row: the fixed margin stands in
+        public void A_polar_align_result_is_too_rough_to_compare_past_2_arcmin_and_half_of_itself(double error, double? sigma, bool tooRough) {
+            Assert.That(GuiderService.AlignTooRough(new PolarAlignmentRecord(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, error, null, null, 1, "checked",
+                FinalSigmaArcmin: sigma)), Is.EqualTo(tooRough));
+        }
+
+        [TestCase(3.87, true, 0, 300, "dec_pulses")]
+        [TestCase(3.87, true, 110, 300, "dec_pulses")]
+        [TestCase(3.87, true, 112, 130, "no_fit")]   // stopped early, one pulse in it
+        [TestCase(3.87, false, 90, 130, "no_fit")]
+        [TestCase(0, true, 0, 300, "no_pixel_scale")]
+        public void A_run_without_a_figure_blames_the_Dec_pulses_only_when_they_took_most_of_it(double scale, bool decPulses, double quiet, double clean, string reason) {
+            Assert.That(GuiderService.NoFigureReason(scale, decPulses, quiet, clean), Is.EqualTo(reason));
+        }
     }
 }

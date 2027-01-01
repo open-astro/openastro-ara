@@ -319,8 +319,9 @@ namespace OpenAstroAra.Test {
         }
         /// <summary>The list of filters cannot be read.</summary>
         public volatile bool NamesFail;
-        public string[] Names => NamesFail ? throw new InvalidOperationException("no names") : ["L", "R"];
-        public int[] FocusOffsets => [0, 0];
+        public string[] Names { get => NamesFail ? throw new InvalidOperationException("no names") : _names; init => _names = value; }
+        private readonly string[] _names = ["L", "R"];
+        public int[] FocusOffsets { get; init; } = [0, 0];
     }
 
     internal sealed class FakeFocuserDevice : FakeDeviceAdapter, IFocuserDevice {

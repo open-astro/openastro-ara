@@ -18121,6 +18121,12 @@ abstract class AppLocalizations {
   /// **'Polar Align\'s figure: {value}, from plate solves at the time of the run.'**
   String paResidualDetailAlign(String value);
 
+  /// Guiding residual tooltip: tonight's last Polar Align result has an uncertainty above half of itself (#2525)
+  ///
+  /// In en, this message translates to:
+  /// **'Polar Align\'s last figure, {value} ± {sigma}, is too rough to compare with. Run Polar Align again.'**
+  String paResidualDetailAlignRough(String value, String sigma);
+
   /// Guiding residual tooltip: tonight's last Polar Align result and when it was measured
   ///
   /// In en, this message translates to:
