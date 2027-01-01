@@ -653,7 +653,9 @@ framing/focus loop when you need to point or focus by eye.
   **Get guiding ready** measures the drift with guiding off, and that figure shows in Polar Align. Other reasons
   are lock-position shift and an adaptive-optics unit. "disagrees with Polar Align" means the figure came out well
   above tonight's Polar Align result, which a lower bound can't be: the mount shifted since the alignment, the
-  guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.
+  guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again. "too rough to
+  compare with" means the uncertainty of tonight's Polar Align result is above 2′ and above half of the result (for
+  example *19′ ± 13′*), so Ara says neither that the two agree nor that they disagree. Run Polar Align again.
   Guiding that stops after 2 minutes still reports what it has.
 
 ## 7. Unattended safety (the 3 a.m. story)

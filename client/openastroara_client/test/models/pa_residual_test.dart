@@ -227,6 +227,19 @@ void main() {
     expect(pt, contains('a luneta guia flexiona'));
   });
 
+  test('a rough Polar Align result is said to be rough, and is never agreed or disagreed with, in English and pt-BR (#2525)', () {
+    final r = PaResidual.fromJson({...done, 'pa_error_min_arcmin': 60.0, 'uncertainty_arcmin': 1.0, 'align_error_arcmin': 19.43, 'align_sigma_arcmin': 13.04})!;
+    expect(r.aboveAlign, isFalse, reason: 'the daemon gave no verdict, and the app makes none up');
+    expect(paResidualDetail(_en, r), contains('19′ ± 13′, is too rough to compare with'));
+    expect(paResidualDetail(_en, r), isNot(contains("Polar Align's figure:")));
+    expect(paResidualDetail(_pt, r), contains('19′ ± 13′, é impreciso demais'));
+    final older = PaResidual.fromJson({...done, 'pa_error_min_arcmin': 60.0, 'uncertainty_arcmin': 1.0, 'align_error_arcmin': 19.43, 'align_sigma_arcmin': 13.04, 'above_align': true})!;
+    expect(paResidualDetail(_en, older), contains('disagree'), reason: 'a verdict from an older daemon stands');
+    expect(paResidualDetail(_en, older), isNot(contains('too rough')), reason: 'and is not contradicted a line later');
+    final sure = PaResidual.fromJson({...done, 'align_error_arcmin': 0.2, 'align_sigma_arcmin': 1.1})!;
+    expect(paResidualDetail(_en, sure), contains("Polar Align's figure: 12″"));
+  });
+
   test('a run with too many Dec corrections says why it has no figure, in English and pt-BR (#2524)', () {
     final r = PaResidual.fromJson({'id': 'r5', 'status': 'unavailable', 'sample_seconds': 180.0, 'target_seconds': 300.0, 'frames': 73, 'reason': 'dec_pulses'})!;
     expect(paResidualReasonText(_en, r.reason), contains('Dec corrections too often'));
