@@ -841,7 +841,7 @@ const Map<String, Help> helpRegistry = {
     body:
         'Sends a message when something is wrong with a device or with Ara itself, also when it is only a warning. '
         'Examples: the guider is lost, the camera or the mount loses its connection, the camera does not cool, the mount stops tracking. A critical fault in a plan is sent too.\n\n'
-        'Unsafe weather and the limits of the mount are sent under "Safety event".',
+        'Unsafe weather and a mount that reaches one of its limits are sent under "Safety event".',
     relatedSettings: [
       'session.notifications.on_safety_event',
       'diagnostics.mode',

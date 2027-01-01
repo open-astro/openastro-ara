@@ -1071,7 +1071,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'Envia uma mensagem quando algo está errado com um dispositivo ou com o próprio Ara, mesmo que seja só um '
         'aviso. Exemplos: o guia se perde, a câmera ou a montagem perde a conexão, a câmera não esfria, a montagem '
         'para de acompanhar o céu. Uma falha crítica em um plano também é enviada.\n\n'
-        'Tempo inseguro e os limites da montagem são enviados em "Safety event".',
+        'Tempo inseguro e uma montagem que chega a um de seus limites são enviados em "Safety event".',
   ),
   'session.notifications.on_safety_event': const HelpWords(
     title: 'Evento de segurança',
