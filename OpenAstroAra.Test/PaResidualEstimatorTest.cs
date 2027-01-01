@@ -417,8 +417,8 @@ namespace OpenAstroAra.Test {
             return tracker;
         }
 
-        [TestCase(FirstRun, TestName = "The_2026_12_31_first_run_replayed_gives_no_figure")]
-        [TestCase(SecondRun, TestName = "The_2026_12_31_second_run_replayed_gives_no_figure")]
+        [TestCase(FirstRun)]
+        [TestCase(SecondRun)]
         public void The_2026_12_31_runs_replayed_give_no_figure(string log) {
             // #2524 — Ara said 48.6′ and 27.8′ and called both reliable.
             var tracker = Replay(log);

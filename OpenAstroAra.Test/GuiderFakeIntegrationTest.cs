@@ -4138,10 +4138,10 @@ namespace OpenAstroAra.Test {
         }
 
         // #1731 — the newest Polar Align result in the comparison window, at a fixed total error.
-        private sealed class FixedAlignLog(double errorArcmin) : IPolarAlignmentLog {
+        private sealed class FixedAlignLog(double errorArcmin, double? sigmaArcmin = null) : IPolarAlignmentLog {
             public Task InsertAsync(PolarAlignmentRecord record, CancellationToken ct) => Task.CompletedTask;
             public Task<PolarAlignmentRecord?> GetLatestMeasuredAsync(DateTimeOffset since, CancellationToken ct) =>
-                Task.FromResult<PolarAlignmentRecord?>(new PolarAlignmentRecord(since, since, errorArcmin, null, null, 3, "checked"));
+                Task.FromResult<PolarAlignmentRecord?>(new PolarAlignmentRecord(since, since, errorArcmin, null, null, 3, "checked", FinalSigmaArcmin: sigmaArcmin));
         }
 
         private static async Task<System.Text.Json.JsonElement> DoneAsync(PaRig rig) {
@@ -4187,6 +4187,48 @@ namespace OpenAstroAra.Test {
             }
             Assert.That(rig.Statuses, Does.Not.Contain("done"));
             Assert.That(rig.Log.Rows, Is.Empty, "nothing for the Library to show");
+        }
+
+        [Test]
+        public async Task A_rough_polar_align_result_gives_no_verdict_and_leaves_the_rating_to_the_residual() {
+            // #2525 — 19.43′ ± 13.04′ covers every figure up to 45′, so "not above it" said nothing.
+            await using var rig = await StartPaRigAsync().ConfigureAwait(false);
+            rig.Svc.PolarAlignmentLog = new FixedAlignLog(19.43, 13.04);
+            await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+            await rig.GuideAsync(firstFrame: 1, frames: 20).ConfigureAwait(false);
+
+            var done = await DoneAsync(rig).ConfigureAwait(false);
+            Assert.That(done.TryGetProperty("above_align", out var above) ? above.ValueKind : System.Text.Json.JsonValueKind.Null,
+                Is.EqualTo(System.Text.Json.JsonValueKind.Null));
+            Assert.That(done.GetProperty("align_sigma_arcmin").GetDouble(), Is.EqualTo(13.04), "the app can say how rough it was");
+            Assert.That(done.GetProperty("reliable").GetBoolean(), Is.True);
+        }
+
+        [Test]
+        public async Task The_newest_polar_align_result_is_compared_also_when_it_is_the_repeat_test() {
+            // #2525 — the night of 2026-12-31: a check of 19.43′ ± 13.04′, then a repeat test of 4.54′ ± 0.12′. The drift here reads 17.1′.
+            var dir = System.IO.Directory.CreateTempSubdirectory("oara-2525-").FullName;
+            try {
+                var db = new SqliteAraDatabase(dir, logger: null);
+                await db.InitializeAsync(CancellationToken.None).ConfigureAwait(false);
+                var log = new SqlitePolarAlignmentLog(db);
+                var now = DateTimeOffset.UtcNow;
+                await log.InsertAsync(new PolarAlignmentRecord(now.AddMinutes(-30), now.AddMinutes(-25), 19.43, null, null, 1, "checked", FinalSigmaArcmin: 13.04), CancellationToken.None).ConfigureAwait(false);
+                await log.InsertAsync(new PolarAlignmentRecord(now.AddMinutes(-24), now.AddMinutes(-20), 4.54, null, null, 3, PolarAlignService.PrecisionOutcome,
+                    FinalSigmaArcmin: 0.12), CancellationToken.None).ConfigureAwait(false);
+                await using var rig = await StartPaRigAsync().ConfigureAwait(false);
+                rig.Svc.PolarAlignmentLog = log;
+                await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
+                await rig.GuideAsync(firstFrame: 1, frames: 20).ConfigureAwait(false);
+
+                var done = await DoneAsync(rig).ConfigureAwait(false);
+                Assert.That(done.GetProperty("align_error_arcmin").GetDouble(), Is.EqualTo(4.54));
+                Assert.That(done.GetProperty("above_align").GetBoolean(), Is.True, "the two disagree");
+                Assert.That(done.GetProperty("reliable").GetBoolean(), Is.False);
+            } finally {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                System.IO.Directory.Delete(dir, recursive: true);
+            }
         }
 
         [Test]

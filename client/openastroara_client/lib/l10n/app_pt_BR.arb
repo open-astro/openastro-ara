@@ -2996,6 +2996,7 @@
   "paResidualDetailBacklash": "A folga em Dec engoliu os pulsos de guiagem, então esta janela não consegue medir o alinhamento polar.",
   "paResidualDetailNoisy": "A guiagem estava ruidosa demais para um número firme.",
   "paResidualDetailAlign": "Número do Polar Align: {value}, por plate solve na hora da execução.",
+  "paResidualDetailAlignRough": "O último número do Polar Align, {value} ± {sigma}, é impreciso demais para comparar. Rode o Polar Align de novo.",
   "paResidualDetailAlignAt": "Número do Polar Align: {value}, por plate solve às {time}.",
   "polarReadoutMeasures": "Número do Polar Align: o eixo de AR contra o polo refratado, por plate solve, ao vivo enquanto você gira os parafusos. O azimute é o arco real no céu (cos alt aplicado).",
   "polarReadoutCautionAltitudeWeak": "A câmera aponta quase a leste ou a oeste do polo, onde esta leitura mede mal o parafuso de altitude. Confie no resultado depois de Concluir, ou comece de novo com o telescópio mais perto do polo.",

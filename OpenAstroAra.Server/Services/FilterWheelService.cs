@@ -45,7 +45,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private Func<DiscoveredDeviceDto, IFilterWheelDevice> _createDevice = AlpacaFilterWheelDevice.Create;
     // The Sequencer-facing profile (null in REST-only unit tests): the §14e mediator partial imports
     // the connected wheel's slot list into ActiveProfile.FilterWheelSettings.FilterWheelFilters
-    // (NINA's import-on-connect semantics) so SwitchFilter can resolve its filter by name/position.
+    // (NINA's import-on-connect semantics), which keeps each filter's autofocus settings.
     private readonly OpenAstroAra.Profile.Interfaces.IProfileService? _profileService;
     // #1075 — the Ara profile store (null in REST-only unit tests): the first-connect home is a
     // profile policy (FilterWheelPolicyDto.HomeOnFirstConnect) the user can turn off.
@@ -54,9 +54,14 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     // #1675 — the saved offsets as the store's Changed last reported them: the store's getter takes the lock
     // its writes hold across the disk write, so the status poll must not read it.
     private volatile IReadOnlyList<FilterFocusOffsetDto>? _savedOffsets;
+    private volatile IReadOnlyList<string>? _savedLabels; // #2450 — the names that the person gave the slots, kept the same way
     // Session state below is guarded by the lifecycle's gate, like the connection state.
     // #1667 — the slot the focuser is compensated for; kept across an unconfirmed change so its retry still moves.
     private int? _focusBaseline;
+    // #2450 — a plan's change was sent and not confirmed. Only then the baseline outlives a loss of the same wheel: after a
+    // confirmed one the wheel can come back on another filter, and an autofocus there makes the old baseline wrong.
+    private bool _focusOwed;
+    private string? _focusBaselineWheel;
     private IReadOnlyList<FilterSlotDto>? _slots; // configured names/offsets, read once on connect
     private FilterWheelStateDto _runtime = IdleRuntime;
     // Goes up when a change was sent and when one that waits for the wheel read its position. A runtime read that began
@@ -103,7 +108,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         }
         _lifecycle = new DeviceLifecycle<IFilterWheelDevice>(this, DeviceType.FilterWheel, "filter wheel",
             d => _createDevice(d), ReadRuntime, ResetSessionLocked,
-            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession, clock: clock);
+            DeviceHealthTracker.DefaultThreshold, _logger, events, faults, PrepareSession, clock: clock, letGoLocked: () => _focusOwed = false);
     }
 
     private object _gate => _lifecycle.Gate;
@@ -129,7 +134,10 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
 
     IBootConnect? IBootConnectSource.BootConnectFor(DiscoveredDeviceDto device) => _lifecycle;
 
-    private void OnProfileChanged(object? sender, EventArgs e) => _savedOffsets = _profileStore?.GetFilterFocusOffsets()?.Offsets;
+    private void OnProfileChanged(object? sender, EventArgs e) {
+        _savedOffsets = _profileStore?.GetFilterFocusOffsets()?.Offsets;
+        _savedLabels = _profileStore?.GetFilterWheelLabels()?.Labels;
+    }
 
     public Task<FilterWheelDto?> GetAsync(CancellationToken ct) {
         FilterWheelDto dto;
@@ -172,7 +180,9 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
         _homeGeneration++;
         _slots = null;          // re-read for the new device
         _runtime = IdleRuntime; // don't serve a prior device's runtime
-        _focusBaseline = null;
+        if (!_focusOwed) {
+            _focusBaseline = null;
+        }
         if (neverDecided is not null) {
             _ = Task.Run(() => LogHomeNeverDecided(neverDecided), CancellationToken.None);
         }
@@ -189,6 +199,9 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
             var device = _lifecycle.Device;
             if (device is null) {
                 return;
+            }
+            if (_focusBaselineWheel != device.UniqueId) {
+                (_focusBaselineWheel, _focusBaseline, _focusOwed) = (device.UniqueId, null, false);
             }
             var claimed = ClaimFirstConnectHome(device.UniqueId);
             _pendingHome = claimed && homeEnabled;
@@ -482,6 +495,15 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private List<FilterSlotDto> WithSavedOffsets(IReadOnlyList<FilterSlotDto> slots) {
         var saved = _savedOffsets;
         return slots.Select(s => saved?.LastOrDefault(o => o.Position == s.Position) is { } o ? s with { FocusOffset = o.Offset } : s).ToList();
+    }
+
+    /// <summary>#2450 — the wheel's own name for each slot, else the one from Settings, for a plan to find its slot by. A name that the
+    /// wheel gives to another slot does not count: a plan that asks for L means the L of the wheel. A new profile has such names.</summary>
+    internal static List<FilterSlotDto> WithNames(IReadOnlyList<FilterSlotDto> slots, IReadOnlyList<string>? labels) {
+        var given = slots.Select(s => s.Name.Trim()).ToHashSet();
+        return slots.Select(s => s with { Name = s.Name.Trim() is { Length: > 0 } own ? own : LabelFor(s.Position) }).ToList();
+
+        string LabelFor(int position) => labels?.ElementAtOrDefault(position)?.Trim() is { } label && !given.Contains(label) ? label : string.Empty;
     }
 
     private static OperationAcceptedDto Accepted(string operationType, string? idempotencyKey) =>
