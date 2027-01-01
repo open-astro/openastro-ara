@@ -103,9 +103,9 @@ String _localTime(DateTime utc) {
 }
 
 /// #1311 / #2072 — a finished polar-alignment residual in words: what the
-/// figure measures (a lower bound from the guider's Dec corrections, taken
-/// after Align) with its uncertainty, the drift and hour angle it came from,
-/// and tonight's Polar Align result to compare. When the two disagree, both
+/// figure measures (a lower bound from the guide star's Dec drift without Dec
+/// corrections, taken after Align) with its uncertainty, the drift and hour angle it came from,
+/// and tonight's Polar Align result to compare. When the two disagree, the
 /// causes are named. For tooltips.
 String paResidualDetail(AppLocalizations l, PaResidual r) {
   final error = formatPoleOffset(r.paErrorMinArcmin ?? 0, l).$1;
@@ -153,6 +153,7 @@ String paResidualReasonText(AppLocalizations l, String? reason) => switch (reaso
   'guiding_not_holding' => l.paResidualReasonGuidingNotHolding,
   'settle_failed' => l.paResidualReasonSettleFailed,
   'mount_not_tracking' => l.paResidualReasonMountNotTracking,
+  'dec_pulses' => l.paResidualReasonDecPulses,
   'no_calibration' => l.paResidualReasonNoCalibration,
   'no_pixel_scale' => l.paResidualReasonNoPixelScale,
   _ => l.paResidualReasonNoFit,

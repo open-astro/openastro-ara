@@ -15753,7 +15753,7 @@ abstract class AppLocalizations {
   /// Guiding residual tooltip (#2072): the residual is above Polar Align's figure by more than their combined 1σ; both figures with their uncertainty, both causes and how to tell them apart
   ///
   /// In en, this message translates to:
-  /// **'Polar Align and guiding disagree ({align} ± {alignSigma} vs at least {guiding} ± {guidingSigma}), by more than their combined uncertainty. Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.'**
+  /// **'Polar Align and guiding disagree ({align} ± {alignSigma} vs at least {guiding} ± {guidingSigma}), by more than their combined uncertainty. The mount shifted since the alignment, the guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.'**
   String paResidualDetailDisagreeSigma(
     String align,
     String alignSigma,
@@ -17994,7 +17994,7 @@ abstract class AppLocalizations {
   /// Guiding strip chip tooltip while the polar-alignment residual is measured
   ///
   /// In en, this message translates to:
-  /// **'Guiding\'s figure for polar alignment: measuring the error left after Align from the Dec corrections over the first {target} of clean guiding (dithers and settling are left out).'**
+  /// **'Guiding\'s figure for polar alignment: measuring the error left after Align from the guide star\'s Dec drift while no Dec correction is sent, in the first {target} of clean guiding (dithers and settling are left out).'**
   String paResidualTipMeasuring(String target);
 
   /// Guiding strip chip: no polar-alignment residual for this guiding run
@@ -18063,6 +18063,12 @@ abstract class AppLocalizations {
   /// **'The mount was not tracking when guiding started, so the star drift is not a polar alignment signal.'**
   String get paResidualReasonMountNotTracking;
 
+  /// Guiding strip tooltip: why this guiding run gives no polar alignment figure (reason dec_pulses, #2524). Get guiding ready is the title of the Checklist step (gsCardTitle)
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding sent Dec corrections too often to see the star drift by itself, and the mount\'s gears can swallow part of each one. This is normal when the mount is some way off the pole. “Get guiding ready” measures the drift with guiding off.'**
+  String get paResidualReasonDecPulses;
+
   /// Why a guiding run has no polar-alignment residual
   ///
   /// In en, this message translates to:
@@ -18084,13 +18090,13 @@ abstract class AppLocalizations {
   /// Guiding residual tooltip, first line: what the figure measures and its value (a lower bound)
   ///
   /// In en, this message translates to:
-  /// **'Guiding\'s figure: the polar alignment left after Align, read from the guider\'s Dec corrections over {duration} of guiding: at least {value}.'**
+  /// **'Guiding\'s figure: the polar alignment left after Align, read from the guide star\'s Dec drift over {duration} without a Dec correction: at least {value}.'**
   String paResidualDetailFigure(String duration, String value);
 
   /// Guiding residual tooltip, first line with the 1-sigma uncertainty
   ///
   /// In en, this message translates to:
-  /// **'Guiding\'s figure: the polar alignment left after Align, read from the guider\'s Dec corrections over {duration} of guiding: at least {value} (± {sigma}).'**
+  /// **'Guiding\'s figure: the polar alignment left after Align, read from the guide star\'s Dec drift over {duration} without a Dec correction: at least {value} (± {sigma}).'**
   String paResidualDetailFigureSigma(
     String duration,
     String value,
@@ -18124,7 +18130,7 @@ abstract class AppLocalizations {
   /// Guiding residual tooltip: the residual is well above Polar Align's figure; names both causes and how to tell them apart (#2072)
   ///
   /// In en, this message translates to:
-  /// **'Polar Align and guiding disagree ({align} vs at least {guiding}). Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about {align} again points at backlash, much more points at the mount or the alignment.'**
+  /// **'Polar Align and guiding disagree ({align} vs at least {guiding}). The mount shifted since the alignment, the guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.'**
   String paResidualDetailDisagree(String align, String guiding);
 
   /// Guiding residual tooltip: the star did not answer the Dec guide pulses (#2072)

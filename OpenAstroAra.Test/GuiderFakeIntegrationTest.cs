@@ -418,8 +418,7 @@ namespace OpenAstroAra.Test {
                 Task.FromResult<IReadOnlyList<PaResidualDto>>(Rows);
         }
 
-        // #1311 — the fake guider set up for a polar-alignment-residual run: connected with a pixel
-        // scale, the calibration's Dec rate on get_calibration_data unless withCalibration is false.
+        // #1311 — the fake guider set up for a polar-alignment-residual run: connected with a pixel scale.
         private const double PaRatePxPerSec = 4.0, PaScale = 1.5;
 
         private sealed class PaRig : IAsyncDisposable {
@@ -431,12 +430,12 @@ namespace OpenAstroAra.Test {
             public List<System.Text.Json.JsonElement> Events => Ws.Of("guider.pa_residual");
             public List<string?> Statuses => Events.Select(e => e.GetProperty("status").GetString()).ToList();
 
-            // Guided frames from `firstFrame` on: the guider corrects 70 % of a steady Dec drift, PHD2's
-            // way (a positive offset gets a South pulse). Frames are 2 s apart on the guider's clock.
+            // Guided frames from `firstFrame` on: a steady Dec drift that the guider corrects, PHD2's way (a positive
+            // offset gets a South pulse), once the star is past minMovePx. Frames are 2 s apart on the guider's clock.
             // raGrowthPx > 0: RA walks off by that much a frame with every RA pulse at the 2500 ms maximum
             // (a mount that is not tracking), for the first raRunawayFrames frames; then RA is back on the star.
             public async Task GuideAsync(int firstFrame, int frames, double driftPxPerSec = 0.05, double raGrowthPx = 0,
-                    int raRunawayFrames = int.MaxValue, double decGrowthPx = 0) {
+                    int raRunawayFrames = int.MaxValue, double decGrowthPx = 0, double minMovePx = 0.95) {
                 var star = 0.0;
                 for (var frame = firstFrame; frame < firstFrame + frames; frame++) {
                     var runaway = (raGrowthPx > 0 || decGrowthPx > 0) && frame - firstFrame < raRunawayFrames;
@@ -446,7 +445,7 @@ namespace OpenAstroAra.Test {
                             decDurationMs: 2500, decDirection: "South")).ConfigureAwait(false);
                         continue;
                     }
-                    var pulseMs = 0.7 * Math.Abs(star) / (PaRatePxPerSec / 1000.0);
+                    var pulseMs = Math.Abs(star) > minMovePx ? Math.Abs(star) / (PaRatePxPerSec / 1000.0) : 0;
                     var direction = star > 0 ? "South" : "North";
                     await Fake.BroadcastAsync(PhdEvents.GuideStep(ra, star, frame: frame, decDurationMs: pulseMs, decDirection: direction,
                         raDurationMs: runaway ? 2500 : 0, raDirection: runaway ? "West" : null)).ConfigureAwait(false);
@@ -460,7 +459,7 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private static async Task<PaRig> StartPaRigAsync(bool withCalibration = true, bool lockShift = false, bool aoConnected = false, bool? mountTracking = null) {
+        private static async Task<PaRig> StartPaRigAsync(bool lockShift = false, bool aoConnected = false, bool? mountTracking = null) {
             var fake = FakeGuider.Start();
             fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
             fake.OnRpc("get_pixel_scale", JsonValue.Create(PaScale));
@@ -468,12 +467,6 @@ namespace OpenAstroAra.Test {
             fake.OnRpc("get_profiles", _ => new JsonArray(new JsonObject { ["id"] = 1, ["name"] = "My Equipment" }));
             fake.OnRpc("create_profile", _ => new JsonObject { ["id"] = 5, ["name"] = "Ara", ["selected"] = true });
             fake.OnRpc("get_connected", JsonValue.Create(true));
-            if (withCalibration) {
-                fake.OnRpc("get_calibration_data", _ => new JsonObject {
-                    ["xAngle"] = -114.5, ["xRate"] = 3.2, ["xParity"] = "+",
-                    ["yAngle"] = -24.5, ["yRate"] = PaRatePxPerSec, ["yParity"] = "+",
-                });
-            }
             if (lockShift) {
                 fake.OnRpc("get_lock_shift_params", _ => new JsonObject {
                     ["enabled"] = true, ["rate"] = new JsonArray(12.0, -3.0), ["units"] = "arcsec/hr", ["axes"] = "RA/Dec",
@@ -494,7 +487,8 @@ namespace OpenAstroAra.Test {
             };
             var rig = new PaRig { Fake = fake, Svc = svc, Ws = ws };
             svc.PaResidualLog = rig.Log;
-            svc.UsePaResidualTracker(new PaResidualTracker(targetSeconds: 30, minSeconds: 10, progressEverySeconds: 10));
+            svc.UsePaResidualTracker(new PaResidualTracker(targetSeconds: 30, minSeconds: 10, progressEverySeconds: 10,
+                new PaResidualEstimator(minStretchSeconds: 8, minQuietSeconds: 10)));
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None)
                 .ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.ConnectedGuiderOrNull()?.PixelScale > 0).ConfigureAwait(false), Is.True,
@@ -533,9 +527,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_guided_run_reports_the_polar_alignment_residual_from_its_dec_drift() {
-            // #1311 — end to end through the real PHD2Guider: guiding starts, the guider corrects a steady
-            // Dec drift, and the daemon rebuilds that drift from the offsets plus the pulses (the
-            // calibration's Dec rate from get_calibration_data), publishes it and logs it.
+            // #1311 — end to end through the real PHD2Guider: guiding starts, the star drifts steadily in Dec, and the
+            // daemon reads that drift before the guider's first Dec pulse (#2524), publishes it and logs it.
             // 0.05 px/s × 60 × 1.5″/px = 4.5″/min → 17.1′.
             await using var rig = await StartPaRigAsync().ConfigureAwait(false);
             var session = Guid.NewGuid();
@@ -558,7 +551,8 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.Log.Rows.Count == 1).ConfigureAwait(false), Is.True, "logged once");
             var status = await rig.Svc.GetAsync(CancellationToken.None).ConfigureAwait(false);
             Assert.That(status!.Runtime.PaResidual?.Status, Is.EqualTo("done"), "a reconnecting client reads it from GET");
-            Assert.That(rig.Fake.ReceivedMethods, Does.Contain("get_calibration_data"));
+            Assert.That(done.GetProperty("frames").GetInt32(), Is.EqualTo(10), "the frames before the pulse at the eleventh");
+            Assert.That(done.GetProperty("sample_seconds").GetDouble(), Is.EqualTo(18).Within(1e-9));
         }
 
         // #2072 — a settle's recovery: the star pulled onto the lock position, every Dec pulse South.
@@ -739,7 +733,6 @@ namespace OpenAstroAra.Test {
             await Task.Delay(300).ConfigureAwait(false);
             Assert.That(rig.Statuses, Has.Count.EqualTo(1).And.All.EqualTo("unavailable"), "no measuring, no idle after the early stop");
             Assert.That(rig.Events[0].GetProperty("reason").GetString(), Is.EqualTo("lock_shift"));
-            Assert.That(rig.Fake.ReceivedMethods, Does.Not.Contain("get_calibration_data"));
             Assert.That(rig.Log.Rows, Is.Empty);
         }
 
@@ -754,18 +747,6 @@ namespace OpenAstroAra.Test {
 
             Assert.That(rig.Statuses, Does.Not.Contain("done"), "AO steps are not mount pulses");
             Assert.That(rig.Events.Last().GetProperty("reason").GetString(), Is.EqualTo("ao"));
-            Assert.That(rig.Log.Rows, Is.Empty);
-        }
-
-        [Test]
-        public async Task Without_calibration_data_the_run_ends_unavailable() {
-            await using var rig = await StartPaRigAsync(withCalibration: false).ConfigureAwait(false);
-
-            await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
-            await rig.GuideAsync(firstFrame: 1, frames: 20).ConfigureAwait(false);
-
-            Assert.That(await WaitUntilAsync(() => rig.Statuses.Contains("unavailable")).ConfigureAwait(false), Is.True);
-            Assert.That(rig.Events.Last().GetProperty("reason").GetString(), Is.EqualTo("no_calibration"));
             Assert.That(rig.Log.Rows, Is.Empty);
         }
 
@@ -4186,43 +4167,26 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Dec_pulses_the_star_does_not_answer_publish_an_unreliable_residual_with_no_verdict_against_polar_align() {
-            // #2072 — every Dec pulse South while the star creeps North of the lock position: the figure is the pulses
-            // (backlash), so it is not reliable and says nothing about the alignment.
+        public async Task Dec_pulses_in_every_frame_give_no_figure_no_verdict_against_polar_align_and_no_row() {
+            // #2524 — the gears swallow every pulse and the star stays where it is. Counted as drift, the pulses read
+            // more than 45′ against a 0.9′ Polar Align (#1731).
             await using var rig = await StartPaRigAsync().ConfigureAwait(false);
             rig.Svc.PolarAlignmentLog = new FixedAlignLog(0.9);
             await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
             for (var frame = 1; frame <= 20; frame++) {
-                await rig.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 0.02 * frame, frame: frame, decDurationMs: 30, decDirection: "South"))
-                    .ConfigureAwait(false);
+                await rig.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 0, frame: frame, decDurationMs: 75, decDirection: "South")).ConfigureAwait(false);
             }
 
-            var done = await DoneAsync(rig).ConfigureAwait(false);
-            Assert.That(done.GetProperty("reliable").GetBoolean(), Is.False);
-            Assert.That(done.TryGetProperty("above_align", out var above) ? above.ValueKind : System.Text.Json.JsonValueKind.Null,
-                Is.EqualTo(System.Text.Json.JsonValueKind.Null), "no disagrees verdict");
-        }
-
-        [Test]
-        public async Task The_published_residual_carries_dec_pulses_unanswered_exactly_when_the_fit_says_so() {
-            // #2072 — the client words the backlash case from this field, so it must follow the fit both ways.
-            await using (var honest = await StartPaRigAsync().ConfigureAwait(false)) {
-                await honest.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
-                await honest.GuideAsync(firstFrame: 1, frames: 20).ConfigureAwait(false);
-                var done = await DoneAsync(honest).ConfigureAwait(false);
-                Assert.That(done.GetProperty("dec_pulses_unanswered").GetBoolean(), Is.False, "real drift held by the guider");
-                Assert.That(honest.Events[0].GetProperty("dec_pulses_unanswered").GetBoolean(), Is.False, "always sent, measuring too");
+            Assert.That(await WaitUntilAsync(() => rig.Statuses.Contains("unavailable")).ConfigureAwait(false), Is.True, string.Join(",", rig.Statuses));
+            await Task.Delay(300).ConfigureAwait(false);
+            var last = rig.Events.Last();
+            Assert.That(last.GetProperty("reason").GetString(), Is.EqualTo("dec_pulses"));
+            foreach (var field in new[] { "pa_error_min_arcmin", "reliable", "above_align" }) {
+                Assert.That(last.TryGetProperty(field, out var value) ? value.ValueKind : System.Text.Json.JsonValueKind.Null,
+                    Is.EqualTo(System.Text.Json.JsonValueKind.Null), field);
             }
-            await using var backlash = await StartPaRigAsync().ConfigureAwait(false);
-            await backlash.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
-            for (var frame = 1; frame <= 20; frame++) {
-                await backlash.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 0.02 * frame, frame: frame, decDurationMs: 30, decDirection: "South"))
-                    .ConfigureAwait(false);
-            }
-            var unanswered = await DoneAsync(backlash).ConfigureAwait(false);
-            Assert.That(unanswered.GetProperty("dec_pulses_unanswered").GetBoolean(), Is.True);
-            Assert.That(await WaitUntilAsync(() => backlash.Log.Rows.Count == 1).ConfigureAwait(false), Is.True);
-            Assert.That(backlash.Log.Rows[0].DecPulsesUnanswered, Is.True, "the logged row says so too");
+            Assert.That(rig.Statuses, Does.Not.Contain("done"));
+            Assert.That(rig.Log.Rows, Is.Empty, "nothing for the Library to show");
         }
 
         [Test]
@@ -4236,22 +4200,6 @@ namespace OpenAstroAra.Test {
             Assert.That(done.GetProperty("reliable").GetBoolean(), Is.True);
             Assert.That(done.GetProperty("above_align").GetBoolean(), Is.False);
             Assert.That(done.GetProperty("align_error_arcmin").GetDouble(), Is.EqualTo(15.5));
-        }
-
-        [Test]
-        public async Task Pulses_the_mount_did_not_execute_read_as_an_unreliable_residual_beside_a_small_polar_align() {
-            // #1731: ≥45′ reported against a 0.9′ three-point check, from small Dec pulses eaten by lost motion.
-            // Under closed-loop guiding the lost share cannot be measured, so the check against Polar Align decides.
-            await using var rig = await StartPaRigAsync().ConfigureAwait(false);
-            rig.Svc.PolarAlignmentLog = new FixedAlignLog(0.9);
-            await rig.Fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
-            for (var frame = 1; frame <= 40; frame++) {
-                var pulseMs = 75 + Math.Sin(frame * 1.7) * 40; // ~0.3 px South, none of it reaching the star
-                await rig.Fake.BroadcastAsync(PhdEvents.GuideStep(0, 0, frame: frame, decDurationMs: pulseMs, decDirection: "South")).ConfigureAwait(false);
-            }
-
-            var done = await DoneAsync(rig).ConfigureAwait(false);
-            Assert.That(done.GetProperty("reliable").GetBoolean(), Is.False);
         }
 
         private static async Task<GuiderDto?> PollAsync(GuiderService svc, Func<GuiderDto, bool> predicate) {

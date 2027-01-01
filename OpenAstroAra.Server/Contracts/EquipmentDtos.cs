@@ -823,27 +823,27 @@ public sealed record GuidingAssistantApplyRequestDto(IReadOnlyList<string> Which
 public sealed record GuidingAssistantApplyResultDto(IReadOnlyList<string> Applied);
 
 /// <summary>
-/// #1311 — the polar alignment error left after Align, measured from the Dec drift the guider
-/// corrects during the first minutes of each guided run (no extra setup step). Status is
-/// <c>measuring</c> (progress in <c>SampleSeconds</c> of <c>TargetSeconds</c>), <c>done</c> or
-/// <c>unavailable</c> (<c>Reason</c> says why: <c>lock_shift</c>, <c>ao</c>, <c>no_calibration</c>,
-/// <c>no_pixel_scale</c>, <c>no_fit</c>, <c>guiding_not_holding</c>: an axis ran away, 10 steps with the pulse pinned
+/// #1311 — the polar alignment error left after Align, measured from the star's Dec drift while the guider sends no Dec
+/// pulse, in the first minutes of each guided run (no extra setup step). Status is <c>measuring</c> (progress in
+/// <c>SampleSeconds</c> of <c>TargetSeconds</c>), <c>done</c> (<c>SampleSeconds</c> and <c>Frames</c> then count the
+/// stretches without a Dec pulse that the figure came from) or <c>unavailable</c> (<c>Reason</c> says why:
+/// <c>lock_shift</c>, <c>ao</c>, <c>dec_pulses</c>: Dec pulses came too often for 2 minutes without one, and the gears can
+/// swallow part of a pulse (#2524); <c>no_pixel_scale</c>, <c>no_fit</c>, <c>guiding_not_holding</c>: an axis ran away, 10 steps with the pulse pinned
 /// and the distance growing; <c>settle_failed</c>: a settle ended in an error; <c>mount_not_tracking</c>: the mount
 /// was not tracking when the run started; the first reason set is kept). <c>PaErrorMinArcmin</c> is a LOWER BOUND: Dec drift at one
 /// hour angle sees one component of the error. <c>Reliable</c> is false when the 1σ
 /// <c>UncertaintyArcmin</c> exceeds max(1′, half the value), or when the value less twice that
 /// uncertainty is more than 2′ above <c>AlignErrorArcmin</c> (#1731). <c>AlignErrorArcmin</c> is the last
 /// Polar Align result in the 12 h before, for comparison. <c>AboveAlign</c> (#2072) is that second rule on its own:
-/// the two numbers disagree (Dec lost motion inflated the guiding figure, or the mount shifted or the alignment was
-/// wrong); null with no Polar Align result to compare. Stored with the row (<c>pa_residuals.above_align</c>, #2103), so a
+/// the two numbers disagree (the mount shifted, the guide scope bends, or the alignment was wrong); null with no Polar
+/// Align result to compare. Stored with the row (<c>pa_residuals.above_align</c>, #2103), so a
 /// listed row carries the verdict given live; null on a row stored before it. Hour angle / Dec are the mount's at the end.
 /// <c>AlignSigmaArcmin</c> (#2072) is that Polar Align result's own 1σ; with it, the two disagree when the value is
 /// above the result by more than twice their combined 1σ, √(<c>UncertaintyArcmin</c>² + <c>AlignSigmaArcmin</c>²)
 /// (without it, an older row, the fixed 2′ margin stands in for the result's error). Stored with the row
 /// (<c>pa_residuals.align_sigma_arcmin</c>), so a listed row is judged as the live one was; null on a row stored before it.
-/// <c>DecPulsesUnanswered</c> (#2072) is true when the star did not answer the Dec pulses (Dec backlash: the pulses went one
-/// way and the star kept moving away from them), so the figure is the pulses, not drift: <c>Reliable</c> is false and
-/// <c>AboveAlign</c> null. Always sent; false while measuring, when unavailable, and on a row stored before it.
+/// <c>DecPulsesUnanswered</c> (#2072) is true only on a listed row from before #2524, whose figure counted Dec pulses as
+/// drift: <c>Reliable</c> is then false and <c>AboveAlign</c> null. Always sent.
 /// </summary>
 public sealed record PaResidualDto(
     Guid Id,

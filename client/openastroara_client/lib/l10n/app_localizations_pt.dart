@@ -9620,7 +9620,7 @@ class AppLocalizationsPt extends AppLocalizations {
     String guiding,
     String guidingSigma,
   ) {
-    return 'Polar Align and guiding disagree ($align ± $alignSigma vs at least $guiding ± $guidingSigma), by more than their combined uncertainty. Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about $align again points at backlash, much more points at the mount or the alignment.';
+    return 'Polar Align and guiding disagree ($align ± $alignSigma vs at least $guiding ± $guidingSigma), by more than their combined uncertainty. The mount shifted since the alignment, the guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.';
   }
 
   @override
@@ -11113,7 +11113,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String paResidualTipMeasuring(String target) {
-    return 'Guiding\'s figure for polar alignment: measuring the error left after Align from the Dec corrections over the first $target of clean guiding (dithers and settling are left out).';
+    return 'Guiding\'s figure for polar alignment: measuring the error left after Align from the guide star\'s Dec drift while no Dec correction is sent, in the first $target of clean guiding (dithers and settling are left out).';
   }
 
   @override
@@ -11165,6 +11165,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The mount was not tracking when guiding started, so the star drift is not a polar alignment signal.';
 
   @override
+  String get paResidualReasonDecPulses =>
+      'Guiding sent Dec corrections too often to see the star drift by itself, and the mount\'s gears can swallow part of each one. This is normal when the mount is some way off the pole. “Get guiding ready” measures the drift with guiding off.';
+
+  @override
   String get paResidualReasonNoCalibration =>
       'The guider\'s calibration data could not be read.';
 
@@ -11178,7 +11182,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String paResidualDetailFigure(String duration, String value) {
-    return 'Guiding\'s figure: the polar alignment left after Align, read from the guider\'s Dec corrections over $duration of guiding: at least $value.';
+    return 'Guiding\'s figure: the polar alignment left after Align, read from the guide star\'s Dec drift over $duration without a Dec correction: at least $value.';
   }
 
   @override
@@ -11187,7 +11191,7 @@ class AppLocalizationsPt extends AppLocalizations {
     String value,
     String sigma,
   ) {
-    return 'Guiding\'s figure: the polar alignment left after Align, read from the guider\'s Dec corrections over $duration of guiding: at least $value (± $sigma).';
+    return 'Guiding\'s figure: the polar alignment left after Align, read from the guide star\'s Dec drift over $duration without a Dec correction: at least $value (± $sigma).';
   }
 
   @override
@@ -11211,7 +11215,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String paResidualDetailDisagree(String align, String guiding) {
-    return 'Polar Align and guiding disagree ($align vs at least $guiding). Either Dec backlash ate guide pulses, so the guiding figure is too high, or the mount shifted since the alignment or its reference was wrong, so the Polar Align figure is too low. Run Polar Align again: about $align again points at backlash, much more points at the mount or the alignment.';
+    return 'Polar Align and guiding disagree ($align vs at least $guiding). The mount shifted since the alignment, the guide scope bends as the mount turns, or the Polar Align figure is too low. Run Polar Align again.';
   }
 
   @override
@@ -24977,7 +24981,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String guiding,
     String guidingSigma,
   ) {
-    return 'Polar Align e guiagem divergem ($align ± $alignSigma contra pelo menos $guiding ± $guidingSigma), mais do que a incerteza combinada dos dois. Ou a folga em Dec engoliu pulsos de guiagem, e o número da guiagem está alto demais, ou a montagem se moveu desde o alinhamento ou a referência dele estava errada, e o número do Polar Align está baixo demais. Rode o Polar Align de novo: cerca de $align outra vez aponta para a folga, muito mais aponta para a montagem ou o alinhamento.';
+    return 'Polar Align e guiagem divergem ($align ± $alignSigma contra pelo menos $guiding ± $guidingSigma), mais do que a incerteza combinada dos dois. A montagem se moveu desde o alinhamento, a luneta guia flexiona quando a montagem gira, ou o número do Polar Align está baixo demais. Rode o Polar Align de novo.';
   }
 
   @override
@@ -26487,7 +26491,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String paResidualTipMeasuring(String target) {
-    return 'Número da guiagem para o alinhamento polar: medindo o erro que restou após o Align pelas correções em Dec nos primeiros $target de guiagem limpa (dithers e assentamento ficam de fora).';
+    return 'Número da guiagem para o alinhamento polar: medindo o erro que restou após o Align pela deriva em Dec da estrela-guia enquanto nenhuma correção em Dec é enviada, nos primeiros $target de guiagem limpa (dithers e assentamento ficam de fora).';
   }
 
   @override
@@ -26539,6 +26543,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A montagem não estava rastreando quando a guiagem começou, então a deriva da estrela não é um sinal de alinhamento polar.';
 
   @override
+  String get paResidualReasonDecPulses =>
+      'A guiagem enviou correções em Dec vezes demais para se ver a deriva da própria estrela, e as engrenagens da montagem podem engolir parte de cada uma. Isso é normal quando a montagem está um pouco fora do polo. “Preparar a guiagem” mede a deriva com a guiagem desligada.';
+
+  @override
   String get paResidualReasonNoCalibration =>
       'Não foi possível ler os dados de calibração do guia.';
 
@@ -26552,7 +26560,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String paResidualDetailFigure(String duration, String value) {
-    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guia em $duration de guiagem: pelo menos $value.';
+    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido da deriva em Dec da estrela-guia em $duration sem correção em Dec: pelo menos $value.';
   }
 
   @override
@@ -26561,7 +26569,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String value,
     String sigma,
   ) {
-    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guia em $duration de guiagem: pelo menos $value (± $sigma).';
+    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido da deriva em Dec da estrela-guia em $duration sem correção em Dec: pelo menos $value (± $sigma).';
   }
 
   @override
@@ -26585,7 +26593,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String paResidualDetailDisagree(String align, String guiding) {
-    return 'Polar Align e guiagem divergem ($align contra pelo menos $guiding). Ou a folga em Dec engoliu pulsos de guiagem, e o número da guiagem está alto demais, ou a montagem se moveu desde o alinhamento ou a referência dele estava errada, e o número do Polar Align está baixo demais. Rode o Polar Align de novo: cerca de $align outra vez aponta para a folga, muito mais aponta para a montagem ou o alinhamento.';
+    return 'Polar Align e guiagem divergem ($align contra pelo menos $guiding). A montagem se moveu desde o alinhamento, a luneta guia flexiona quando a montagem gira, ou o número do Polar Align está baixo demais. Rode o Polar Align de novo.';
   }
 
   @override

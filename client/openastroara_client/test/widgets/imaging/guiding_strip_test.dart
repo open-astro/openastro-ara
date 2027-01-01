@@ -1468,6 +1468,21 @@ void main() {
       await _teardownPanel(tester, container);
     });
 
+    testWidgets('a run with too many Dec corrections shows no number, no band and no warning (#2524)', (tester) async {
+      final ws = StreamController<WsEvent>.broadcast();
+      addTearDown(() => unawaited(ws.close()));
+      final container = await _pump(tester, status: guiding, ws: ws.stream);
+      ws.add(WsEvent(type: 'guider.pa_residual', ts: DateTime.utc(2026, 12, 31), seq: 1, payload: const {
+        'id': 'r10', 'status': 'unavailable', 'sample_seconds': 180.0, 'target_seconds': 300.0, 'frames': 73, 'reason': 'dec_pulses',
+      }));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('PA ≥'), findsNothing);
+      final tip = tester.widget<Tooltip>(find.ancestor(of: find.text('PA residual n/a'), matching: find.byType(Tooltip)));
+      expect(tip.message, contains('Dec corrections too often'));
+      await _teardownPanel(tester, container);
+    });
+
     testWidgets('a fit far above Polar Align says so instead of noisy (#1731)', (tester) async {
       final container = await _pump(tester,
           status: const GuiderStatus(
