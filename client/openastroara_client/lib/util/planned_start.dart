@@ -1,4 +1,7 @@
+import 'package:material_ui/material_ui.dart' show DateUtils;
+
 import '../models/sequence/imaging_run_body.dart' show scheduledStartOf;
+import '../l10n/app_localizations.dart';
 import '../state/settings/site_settings_state.dart' show SiteSettings;
 import 'sky_tonight.dart' show restOfNightSpan;
 
@@ -10,6 +13,23 @@ DateTime dawnAfter(SiteSettings? site, DateTime t) {
   final at = t.toLocal();
   final six = DateTime(at.year, at.month, at.day, 6);
   return six.isAfter(at) ? six : DateTime(at.year, at.month, at.day + 1, 6);
+}
+
+/// Whether the next day is meant by [at]: this night is over by then.
+bool isTomorrow(SiteSettings? site, DateTime at, DateTime now) =>
+    !DateUtils.isSameDay(at, now) && at.isAfter(dawnAfter(site, now));
+
+/// The time of day of [at] in the words of a start: "20:00", or "20:00
+/// tomorrow" for a wait past this night.
+String startClock(
+  AppLocalizations l, {
+  required SiteSettings? site,
+  required DateTime at,
+  required DateTime now,
+}) {
+  final time =
+      '${'${at.hour}'.padLeft(2, '0')}:${'${at.minute}'.padLeft(2, '0')}';
+  return isTomorrow(site, at, now) ? l.planTimeTomorrow(time) : time;
 }
 
 /// The start hour in the [body] of a plan, which holds an hour and no date. Of

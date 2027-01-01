@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show TimeOfDay;
 import 'package:openastroara/services/tonight_sky_api.dart';
+import 'package:openastroara/state/sky_atlas/session_plan_maker.dart';
 import 'package:openastroara/state/sky_atlas/session_plan_state.dart';
 import 'package:openastroara/util/session_planner.dart';
 
@@ -95,4 +97,23 @@ void main() {
       contains('already complete'),
     );
   });
+
+  for (final (from, to, now, starts, ends) in [
+    ((22, 0), (1, 0), (16, 15, 0), (16, 22, 0), (17, 1, 0)),
+    ((22, 0), (1, 0), (16, 22, 30), (16, 22, 30), (17, 1, 0)),
+    ((22, 0), (1, 0), (17, 0, 30), (17, 0, 30), (17, 1, 0)),
+    ((22, 0), (1, 0), (17, 1, 0), (17, 22, 0), (18, 1, 0)),
+    ((20, 0), (21, 0), (16, 21, 30), (17, 20, 0), (17, 21, 0)),
+    ((0, 30), (3, 0), (16, 23, 0), (17, 0, 30), (17, 3, 0)),
+    ((22, 0), (22, 0), (16, 15, 0), (16, 15, 0), (16, 22, 0)),
+  ]) {
+    test('the window $from to $to at $now', () {
+      TimeOfDay time((int, int) t) => TimeOfDay(hour: t.$1, minute: t.$2);
+      DateTime on((int, int, int) t) => DateTime(2027, 1, t.$1, t.$2, t.$3);
+      expect(
+        sessionWindow(time(from), time(to), on(now)),
+        (from: on(starts), to: on(ends)),
+      );
+    });
+  }
 }

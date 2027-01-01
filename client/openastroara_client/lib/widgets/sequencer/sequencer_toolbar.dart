@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../models/sequence/draft_sequence.dart';
+import '../../models/sequence/imaging_run_body.dart' show scheduleRunBody;
 import '../../models/sequence/nina_dom.dart';
 import '../../models/sequence/node_display.dart' show nodeLabel;
 import '../../models/sequence/sequence_summary.dart';
@@ -687,6 +688,7 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
   // When it starts, and how it ends. A body that is no container has nowhere to
   // put the answers.
   var run = body;
+  DateTime? hour;
   if (isContainer(body)) {
     final start = await RunStartDialog.show(context,
         body: body, daemonUtcOffsetMinutes: utcOffset);
@@ -696,6 +698,7 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
       refuse(l.runStartClockFailed);
       return;
     }
+    hour = start.at;
     run = start.applyTo(body,
         now: read(clockProvider)(), daemonUtcOffsetMinutes: utcOffset);
   }
@@ -716,7 +719,20 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
         return await retryAfterHomeQuestion(
           context,
           MountHomeAction.plan,
-          () => api.start(id),
+          () async {
+            // The hour can come while a question is open: the rig would wait
+            // for it until tomorrow.
+            final now = read(clockProvider)();
+            if (hour != null && !hour!.isAfter(now)) {
+              hour = null;
+              if (!context.mounted ||
+                  !await _saveBeforeRun(context, read, id,
+                      from: run, to: scheduleRunBody(run, null, now: now))) {
+                return ''; // no operation: nothing started
+              }
+            }
+            return api.start(id);
+          },
         );
       } on DioException catch (e) {
         final other = read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);

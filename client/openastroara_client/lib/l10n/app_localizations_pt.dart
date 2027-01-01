@@ -2678,6 +2678,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planSquareParks => 'Parks';
 
   @override
+  String planTimeTomorrow(String time) {
+    return '$time tomorrow';
+  }
+
+  @override
+  String get nightPlanTomorrow => 'This window is tomorrow.';
+
+  @override
   String planStartsAt(String time) {
     return 'Starts at $time';
   }
@@ -17937,6 +17945,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planSquareParks => 'Estaciona';
+
+  @override
+  String planTimeTomorrow(String time) {
+    return '$time de amanhã';
+  }
+
+  @override
+  String get nightPlanTomorrow => 'Este horário é de amanhã.';
 
   @override
   String planStartsAt(String time) {

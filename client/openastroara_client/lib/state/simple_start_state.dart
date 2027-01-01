@@ -11,12 +11,12 @@ import 'sky_atlas/tonight_sky_state.dart';
 final simpleStartHourProvider = Provider.autoDispose
     .family<SimpleStartsWhen, bool>((ref, adds) {
       ref.watch(skyClockProvider);
-      final run = ref.watch(simpleRunProvider);
-      return run.start.when(
+      final (start, takesLights) = ref.watch(simpleRunProvider.select((r) => (r.start, r.takesLights)));
+      return start.when(
         site: ref.watch(siteSettingsProvider).value,
         dark: ref.watch(simpleDarkStartProvider),
         now: ref.watch(clockProvider)(),
-        lights: adds || run.takesLights,
+        lights: adds || takesLights,
       );
     });
 

@@ -56,8 +56,10 @@ at dark, or now if it is dark already. If the rig has not given its site, the ap
 when it gets dark: the plan sheet says so, and you pick Now or a time. A list with only calibration
 frames does not wait for dark. The list and its hour are for this night. For an hour of the next evening,
 pick it and press Start on the same evening, not only Add to queue: the rig then waits for that hour.
-With **Plan my night** the plan starts when its first target does. Before you start, the shutter's hint
-names the hour.
+With **Plan my night** the plan starts when its first target does. Inside the hours that you give, that is
+now. When those hours are over for tonight, the form says that the window is tomorrow. Before you start,
+the shutter's hint names the hour, and says **tomorrow** when the plan waits past this night. A plan that
+starts after sunset, in the dusk or in the dark, stops at dawn.
 
 With a Bahtinov mask (**Focus › Focus by hand** in Simple Mode), a tap on the picture picks the star to
 measure; **Whole frame** in the panel goes back to the whole picture. Pinch or turn the mouse wheel to zoom

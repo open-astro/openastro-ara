@@ -969,6 +969,11 @@ class _PressGone implements Exception {
   const _PressGone();
 }
 
+/// The hour of a plan came between its last write and its start.
+class _HourCame implements Exception {
+  const _HourCame();
+}
+
 class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// The rig the list below is of.
   AraServer? _rig;
@@ -1061,7 +1066,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// the rig cannot be read or this device changed the queue meanwhile.
   /// [openWaiting]: with nothing open, a list that does not run is opened too.
   Future<void> readFromRig({bool openWaiting = true}) async {
-    if (state.busy) return;
+    // Which night is over, and what its hour means, depends on the site.
+    if (ref.read(siteSettingsProvider).value == null) {
+      await ref.read(siteSettingsProvider.notifier).rigCopy();
+    }
+    if (!ref.mounted || state.busy) return;
     // Held open for the reads, as [createImagingRun] does.
     final held = ref.container.listen(sequenceApiProvider, (_, _) {});
     try {
@@ -2310,7 +2319,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// At the start hour, or [atOnce]. A start that fails changes nothing about
   /// the hour: what it took out of the list on the rig is a pick again.
-  Future<bool> _startQueue(_Press press, {bool atOnce = false}) async {
+  Future<bool> _startQueue(
+    _Press press, {
+    bool atOnce = false,
+    bool homeAsked = false,
+  }) async {
     // The dawn stop needs the site too, whatever the hour.
     if (ref.read(siteSettingsProvider).value == null) {
       await ref.read(siteSettingsProvider.notifier).rigCopy();
@@ -2323,7 +2336,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
     if (!await _settlePlan(atOnce ? null : when.at, press)) return false;
     if (when is! SimpleDarkNotKnown && _startsWhen() != when) pickStart(when.at);
-    return _send(press);
+    return _send(
+      press,
+      settledAt: atOnce ? null : when.at,
+      homeAsked: homeAsked,
+      again: (homeAsked) =>
+          _startQueue(press, atOnce: atOnce, homeAsked: homeAsked),
+    );
   }
 
   /// Item L — set by the Simple shell while it shows: asks "Is the mount at
@@ -2336,16 +2355,28 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// stop.
   Future<bool> start() => _askClock(_press, _startQueue);
 
-  Future<bool> _send(_Press press) => _op(
+  /// [again] settles the plan once more and sends it, when the hour it was
+  /// [settledAt] has come meanwhile: the rig would wait for it until tomorrow.
+  Future<bool> _send(
+    _Press press, {
+    DateTime? settledAt,
+    bool homeAsked = false,
+    Future<bool> Function(bool homeAsked)? again,
+  }) => _op(
     (api, id) async {
       // A rig from before #1185 starts the list beside the plan that runs.
       if (await _planInTheWay(api, id) case final refusal?) throw refusal;
       if (_press != press) throw const _PressGone();
+      if (settledAt != null && !settledAt.isAfter(ref.read(clockProvider)())) {
+        throw const _HourCame();
+      }
       return api.start(id);
     },
     (l) => l.planActionStart,
     before: state.copyWith(started: true, start: state.start.started()),
     press: press,
+    homeAsked: homeAsked,
+    again: again,
   );
 
   /// Writes what the start decides into the queue on the rig. True when it can
@@ -2374,15 +2405,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     if (api == null || id == null || active) return true;
     final now = ref.read(clockProvider)();
     final pick = state.start.pick;
-    final dawn = dawnStopFor(
-      ref.read(siteSettingsProvider).value,
-      (startAt ?? now).toUtc(),
-    );
+    final site = ref.read(siteSettingsProvider).value;
     try {
       final body = (await api.getSequenceDetail(id)).body;
       var settled = await _scheduled(body, startAt);
-      final newDawn = dawn != state.dawnStop;
-      if (newDawn) settled = withDawnStop(settled, dawn);
+      // Nobody knows the dawn without a site: the plan keeps its own. Else by
+      // the plan itself: a write whose answer was lost is not known here.
+      final dawn = site == null
+          ? dawnStopOf(body)
+          : dawnStopFor(site, (startAt ?? now).toUtc());
+      if (site != null && (dawn ?? dawnStopOf(body)) != null) {
+        settled = withDawnStop(settled, dawn);
+      }
       settled = await _withGuiding(settled);
       final park = await _parkSetting();
       if (park != null) {
@@ -2527,11 +2561,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// [press]: a Start is for its list, whatever runs, and has taken it. The rig
   /// answers the Start of a plan that runs as if it had just started (#1185).
+  /// [again]: how a start goes once more, and whether the person has answered
+  /// the Home question ([homeAsked]); without it [op] is sent a second time.
   Future<bool> _op(
     Future<String> Function(SequenceClient api, String id) op,
     String Function(AppLocalizations l) action, {
     SimpleRun? before,
     _Press? press,
+    bool homeAsked = false,
+    Future<bool> Function(bool homeAsked)? again,
   }) async {
     if (press != null && _gone(press)) return false;
     final api = ref.read(sequenceApiProvider);
@@ -2548,9 +2586,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       } catch (e) {
         // Item L — a plan that moves an unverified mount: the shell asks "Is
         // the mount at Home?", and after a yes the start goes once more.
-        final ask = askHome;
-        if (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e)) {
+        final ask = homeAsked ? null : askHome;
+        if (e is! _HourCame &&
+            (ask == null || Refusal.mountPoseOf(e) == null || !await ask(e))) {
           rethrow;
+        }
+        if (again != null) {
+          if (_gone(press!, undo: undo)) return false;
+          state = undo;
+          return await again(homeAsked || e is! _HourCame);
         }
         await op(api, id);
       }

@@ -13,18 +13,24 @@ import '../stats/stats_targets_state.dart';
 import 'session_plan_state.dart';
 import 'tonight_sky_state.dart';
 
-/// The next occurrence of [t] after [after] (now when null), local: an end
-/// time "earlier" than the start rolls to the next day (22:00 → 01:00 spans
-/// midnight).
-DateTime nextLocalTime(TimeOfDay t, {DateTime? after}) {
-  final now = DateTime.now();
-  var candidate = DateTime(now.year, now.month, now.day, t.hour, t.minute);
-  final floor = after ?? now;
-  while (!candidate.isAfter(floor)) {
-    candidate = candidate.add(const Duration(days: 1));
-  }
-  return candidate;
+/// The window from [start] to [end] that is on at [now], from now on, or the
+/// next one (local). An end "earlier" than the start is on the day after it.
+({DateTime from, DateTime to}) sessionWindow(
+  TimeOfDay start,
+  TimeOfDay end,
+  DateTime now,
+) {
+  DateTime on(int day, TimeOfDay t) =>
+      DateTime(now.year, now.month, now.day + day, t.hour, t.minute);
+  final day = on(0, end).isAfter(now) ? 0 : 1;
+  final to = on(day, end);
+  final from = on(on(day, start).isBefore(to) ? day : day - 1, start);
+  return (from: from.isAfter(now) ? from : now, to: to);
 }
+
+/// The first slot of [plan] is over, or it has none: it is not a plan for now.
+bool sessionPlanOver(SessionPlan plan, DateTime now) =>
+    plan.targets.isEmpty || !plan.targets.first.endUtc.isAfter(now);
 
 /// §36.8 — plans the window and target count in [sessionPlanProvider] and
 /// writes the plan there. Standard's "Plan tonight's session" and Simple's
@@ -36,8 +42,11 @@ Future<void> makeSessionPlan(
   required bool Function() alive,
 }) async {
   final s = ref.read(sessionPlanProvider);
-  final start = nextLocalTime(s.start);
-  final end = nextLocalTime(s.end, after: start);
+  final (from: start, to: end) = sessionWindow(
+    s.start,
+    s.end,
+    ref.read(clockProvider)(),
+  );
   // Rank around the WINDOW's midpoint, not "now": the base list centres its
   // ±12 h dark-window scan on the current instant, so a plan made in the
   // afternoon would intersect tonight's window with LAST night's windows

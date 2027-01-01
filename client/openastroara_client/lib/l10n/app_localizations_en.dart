@@ -2678,6 +2678,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planSquareParks => 'Parks';
 
   @override
+  String planTimeTomorrow(String time) {
+    return '$time tomorrow';
+  }
+
+  @override
+  String get nightPlanTomorrow => 'This window is tomorrow.';
+
+  @override
   String planStartsAt(String time) {
     return 'Starts at $time';
   }

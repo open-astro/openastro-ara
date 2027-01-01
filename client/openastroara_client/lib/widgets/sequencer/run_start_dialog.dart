@@ -189,7 +189,7 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     final lights = takesLights(widget.body);
     final lightsFrom = at ?? (waitsForTheNight(widget.body) ? dark : null) ?? now;
     final dawn = dawnStopFor(site, lightsFrom.toUtc());
-    final dawnAt = nightEnd(site, lightsFrom.toUtc())?.toLocal();
+    final dawnAt = dawnStopAt(site, lightsFrom.toUtc())?.toLocal();
     final stops = dawn == null ? null : withDawnStops(widget.body, dawn);
     final own = dawnStopsIn(widget.body);
     final stopAtDawn = dawn != null && _stopAtDawn;
@@ -261,7 +261,9 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
                       title: Text(
                         _picked == null
                             ? l.runStartAtTime
-                            : l.planStartsAt(_hhmm(_picked!)),
+                            : l.planStartsAt(
+                                startClock(l, site: site, at: _picked!, now: now),
+                              ),
                       ),
                       secondary: TextButton(
                         onPressed: () => _pick(dark),

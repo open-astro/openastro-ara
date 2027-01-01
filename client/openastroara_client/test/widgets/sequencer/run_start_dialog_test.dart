@@ -56,8 +56,24 @@ class _Rig implements SequenceClient {
     return SequenceDetail(id: id, name: 'M31', body: stored, modifiedUtc: 'v2');
   }
 
+  /// The next start is refused: the position of the mount is not verified.
+  bool poseUnknown = false;
+
   @override
   Future<String> start(String id) async {
+    if (poseUnknown) {
+      poseUnknown = false;
+      final request = RequestOptions();
+      throw DioException.badResponse(
+        statusCode: 409,
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 409,
+          data: {'reason': 'mount-position-unverified'},
+        ),
+      );
+    }
     calls.add('start');
     return 'op';
   }
@@ -115,6 +131,13 @@ class _SlowMount extends FakeMount {
   }
 }
 
+/// A mount whose Home the rig trusts once the person says so.
+class _HomeMount extends FakeMount {
+  _HomeMount() : super.atHome();
+  @override
+  Future<bool> confirmHome() async => true;
+}
+
 /// The setting "Park the mount at the end" is off.
 FakeSafetySection _parkOff() =>
     FakeSafetySection(initial: const TestSafetyPolicies(parkIfNoMoreTargets: false));
@@ -141,6 +164,8 @@ void main() {
   late _Rig rig;
   late _Clock clock;
   late ProviderContainer c;
+  DateTime? later; // the clock moved on from a test's own now
+  setUp(() => later = null);
 
   Future<void> pressRun(WidgetTester tester,
       {required DateTime now,
@@ -157,7 +182,7 @@ void main() {
       sequenceApiProvider.overrideWithValue(rig),
       timeSyncApiProvider.overrideWithValue(clock),
       setupPolarAlignStateProvider.overrideWithValue(SetupStepState.done),
-      clockProvider.overrideWithValue(() => now.toLocal()),
+      clockProvider.overrideWithValue(() => (later ?? now).toLocal()),
       siteSettingsProvider.overrideWith(() => _Site(site)),
       turnsByHandProvider.overrideWithValue(byHand),
       mountProvider.overrideWith(() => mount ?? FakeMount.atHome()),
@@ -415,6 +440,22 @@ void main() {
     expect((wait['Hours'], wait['Minutes']), (dark.hour, dark.minute), reason: "the rig's clock is UTC");
     expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
     expect(rig.calls, ['save', 'start']);
+  });
+
+  testWidgets('dark comes while "Is the mount at Home?" is open: the plan starts then, not tomorrow', (tester) async {
+    final dark = darkStart(_site, _day)!;
+    await pressRun(tester, now: dark.subtract(const Duration(minutes: 5)), mount: _HomeMount());
+    await tester.tap(find.textContaining('At dark'));
+    await tester.pump();
+    rig.poseUnknown = true;
+    await answer(tester, 'Start at ${_hhmm(dark.toLocal())}');
+    expect(_steps(rig.stored), contains('WaitForTime'));
+    later = dark.add(const Duration(minutes: 1));
+    await tester.tap(find.byKey(const Key('home-ask-yes')));
+    await tester.pumpAndSettle();
+    expect(rig.calls, ['save', 'save', 'start']);
+    expect(_steps(rig.stored), isNot(contains('WaitForTime')));
+    expect(dawnStopsIn(rig.stored), {'Astronomical Dawn'});
   });
 
   testWidgets('Pick a time takes the next time the clock shows that hour', (tester) async {

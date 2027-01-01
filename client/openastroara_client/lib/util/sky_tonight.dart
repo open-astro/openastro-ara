@@ -134,12 +134,26 @@ double hoursAboveInSpan(
   return slots * skySampleStepMinutes / 60.0;
 }
 
-/// #1560 — the dawn a Simple Mode Session starting at [startUtc] stops at, as
-/// a `TimeCondition` provider label ('Civil Dawn' …), or null for none: a
-/// start in daylight (an indoor test runs on), or a night with no dawn for the
-/// daemon's provider to find.
+/// The sun this far down has set for the daemon too, from any mountain.
+const double _sunHasSetDeg = -4;
+
+/// #1560 — when the dawn stop of a plan starting at [startUtc] comes, or null
+/// for none: a start in daylight (an indoor test runs on), or a night with no
+/// dawn. The daemon takes a dawn as the next one from sunset on, so a start in
+/// the dusk has one: the dark of yesterday is a minute before the one of today,
+/// and the plan would go on into daylight (#2501).
+DateTime? dawnStopAt(SiteSettings? site, DateTime startUtc) {
+  final darkness = _SolarDarkness(site);
+  if (!darkness.hasSite) return null;
+  final dusk = darkness.sunAltitudeAt(startUtc.toUtc()) < _sunHasSetDeg
+      ? darkStart(site, startUtc)
+      : null;
+  return nightEnd(site, dusk ?? startUtc);
+}
+
+/// [dawnStopAt] as a `TimeCondition` provider label ('Civil Dawn' …).
 String? dawnStopFor(SiteSettings? site, DateTime startUtc) {
-  if (site == null || nightEnd(site, startUtc) == null) return null;
+  if (site == null || dawnStopAt(site, startUtc) == null) return null;
   return switch (site.twilightDefinition) {
     TwilightDefinition.civil => 'Civil Dawn',
     TwilightDefinition.nautical => 'Nautical Dawn',

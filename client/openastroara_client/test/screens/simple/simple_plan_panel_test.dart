@@ -2167,6 +2167,17 @@ void main() {
         expect(go(tester), 'Start at ${hhmm(kept)}');
       });
 
+      testWidgets('a start past this night says tomorrow', (tester) async {
+        final c = await _pump(tester, _Seq(),
+            SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+            overrides: overrides);
+        final at = dark.add(const Duration(hours: 20));
+        c.read(simpleRunProvider.notifier).pickStart(at);
+        await tester.pump();
+        expect(find.text('Starts at ${hhmm(at)} tomorrow'), findsOneWidget);
+        expect(go(tester), 'Start at ${hhmm(at)} tomorrow');
+      });
+
       testWidgets('the start: Now reads Create and start, Dark brings its time back, Time shows the wheel', (tester) async {
         final seq = _Seq();
         await _pump(tester, seq,

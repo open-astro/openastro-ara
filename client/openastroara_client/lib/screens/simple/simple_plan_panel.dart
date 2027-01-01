@@ -77,9 +77,10 @@ import 'sideways_rows.dart' show SideRevealed, WholeWords;
 import 'simple_live_stack_row.dart';
 import 'simple_night_plan.dart';
 import 'simple_plan_sideways.dart';
+import '../../util/planned_start.dart' show startClock;
 import '../../util/sky_tonight.dart'
     show altitudeDegAt, hoursAboveInSpan, kRankMinAltDeg,
-        maxAltitudeDeg, restOfNightSpan;
+        dawnStopAt, maxAltitudeDeg, restOfNightSpan;
 import '../../widgets/settings/section_load_state.dart';
 import '../../widgets/platform_context_menu.dart';
 import '../../widgets/sequencer/sub_length_notes.dart';
@@ -160,6 +161,13 @@ String simpleRunShort(double seconds) =>
 
 String _hhmm(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+String _startClock(BuildContext context, WidgetRef ref, DateTime at) => startClock(
+  context.l10n,
+  site: ref.read(siteSettingsProvider).value,
+  at: at,
+  now: ref.read(clockProvider)(),
+);
 
 /// Where the selection stands, in words: "62° up · max 74°", "Below your
 /// horizon · rises 22:40", "Never rises here". Pure — unit-tested.
@@ -751,8 +759,7 @@ bool _pickStarts(PlanetariumSelection? pick, {required bool typing}) =>
 /// A timer stands still while the device sleeps, so none is longer than 10 s:
 /// each looks at the clock again.
 final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
-  final run = ref.watch(simpleRunProvider);
-  final first = run.targets.firstOrNull;
+  final first = ref.watch(simpleRunProvider.select((r) => r.targets.firstOrNull));
   final now = ref.watch(clockProvider)();
   final hour = ref.watch(simpleStartHourProvider(false)).at;
   if (first == null || !first.waiting(hour ?? now)) return false;
@@ -777,7 +784,7 @@ String? simplePlanHint(BuildContext context, WidgetRef ref) {
   final words = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan
       ? null
       : switch (ref.watch(simpleStartHourProvider(false))) {
-          SimpleStartsAt(:final at) => l10n.planTapShutterAt(_hhmm(at)),
+          SimpleStartsAt(:final at) => l10n.planTapShutterAt(_startClock(context, ref, at)),
           SimpleStartsNow() => l10n.planTapShutter,
           SimpleDarkNotKnown() => l10n.planDarkNotKnown,
         };
@@ -873,7 +880,7 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
         ),
         _ when idle => context.l10n.planPickTargetFirst,
         SimpleRunPhase.ready || SimpleRunPhase.none => switch (starts) {
-          SimpleStartsAt(:final at) => context.l10n.planStartAt(_hhmm(at)),
+          SimpleStartsAt(:final at) => context.l10n.planStartAt(_startClock(context, ref, at)),
           SimpleStartsNow() => context.l10n.planStartImaging,
           SimpleDarkNotKnown() => context.l10n.planDarkNotKnown,
         },
@@ -1020,11 +1027,11 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   /// Built sideways: null before the first build.
   bool? _wasSide;
 
-  // #1560 — the dawn of the night a start at [start] runs into (local), and
-  // whether it starts in the dark; a minute-by-minute sun scan, so worked out
-  // once per minute and site (Start now is a new instant on every rebuild).
-  (DateTime, SiteSettings?, DateTime?, bool)? _night;
-  (DateTime?, bool) _nightOf(DateTime start) {
+  // #1560 — when a plan that starts at [start] stops at dawn (local), or null
+  // when it won't; a minute-by-minute sun scan, so worked out once per minute
+  // and site (Start now is a new instant on every rebuild).
+  (DateTime, SiteSettings?, DateTime?)? _dawn;
+  DateTime? _stopsAtDawn(DateTime start) {
     final site = ref.read(siteSettingsProvider).value;
     final minute = DateTime(
       start.year,
@@ -1033,23 +1040,13 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       start.hour,
       start.minute,
     );
-    if (_night case (final m, final s, final dawn, final dark)
+    if (_dawn case (final m, final s, final dawn)
         when m == minute && identical(s, site)) {
-      return (dawn, dark);
+      return dawn;
     }
-    final span = restOfNightSpan(site, minute);
-    final dawn = span?.to.toLocal();
-    // Dark already: the span then starts at [minute] itself, a whole minute.
-    final dark = span?.from.isAtSameMomentAs(minute) ?? false;
-    _night = (minute, site, dawn, dark);
-    return (dawn, dark);
-  }
-
-  /// When the plan stops at dawn, or null when it won't: a queue stops at
-  /// dawn when it starts in the dark (settled at the start).
-  DateTime? _stopsAtDawn(DateTime start) {
-    final (dawn, dark) = _nightOf(start);
-    return dark ? dawn : null;
+    final dawn = dawnStopAt(site, minute)?.toLocal();
+    _dawn = (minute, site, dawn);
+    return dawn;
   }
 
   @override
@@ -1771,7 +1768,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 ? context.l10n.planStartsNow
                 : startAt == dark
                 ? context.l10n.planStartsAtDark(_hhmm(startAt))
-                : context.l10n.planStartsAt(_hhmm(startAt)),
+                : context.l10n.planStartsAt(_startClock(context, ref, startAt)),
             key: const Key('simple-run-starts'),
             style: _dim,
           ),
@@ -1871,7 +1868,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             : run.busy
             ? context.l10n.planStarting
             : startAt != null && !imaging
-            ? context.l10n.planStartAt(_hhmm(startAt))
+            ? context.l10n.planStartAt(_startClock(context, ref, startAt))
             : run.sequenceId != null
             ? darkNotKnown && !imaging
                   ? context.l10n.planStartAtDark

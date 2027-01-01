@@ -28,7 +28,8 @@ import 'way_in.dart';
 /// Dark at the rig's site, so a plan starts at once.
 final _night = DateTime.utc(2026, 1, 11, 3).toLocal();
 final _later = _night.add(const Duration(hours: 1));
-final _laterAt = '${'${_later.hour}'.padLeft(2, '0')}:${'${_later.minute}'.padLeft(2, '0')}';
+final _laterAt = _hm(_later);
+String _hm(DateTime t) => '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}';
 
 const _upright = Size(390, 844);
 const _side = Size(844, 390);
@@ -436,7 +437,7 @@ void main() {
   });
 
   testWidgets("the hint in the middle says when a plan's target that is down rises; at its rise it says to start", (tester) async {
-    var now = DateTime(2026, 1, 10, 21);
+    var now = _night;
     final shell = await _show(
       tester,
       clock: () => now,
@@ -447,7 +448,7 @@ void main() {
       ],
     );
     await _mode(tester, 'plan');
-    expect((_says(tester), _live(tester)), ('The target rises at 21:00. You can start the plan then.', false));
+    expect((_says(tester), _live(tester)), ('The target rises at ${_hm(_night)}. You can start the plan then.', false));
     now = now.add(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
@@ -455,8 +456,28 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  testWidgets('the hint in the middle says tomorrow for a start past this night', (tester) async {
+    final at = _night.add(const Duration(hours: 22));
+    final shell = await _show(
+      tester,
+      overrides: [
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(
+              sequenceId: 'q',
+              targets: const [SimpleTarget(name: 'M31')],
+              start: SimpleStartHour(onRig: at),
+            ),
+          ),
+        ),
+      ],
+    );
+    await _mode(tester, 'plan');
+    expect(_says(tester), 'Tap the shutter. The plan waits until ${_hm(at)} tomorrow, then starts');
+    await closeLook(tester, shell);
+  });
   testWidgets("a target that rose while the device slept can be started 10 s after it wakes", (tester) async {
-    var now = DateTime(2026, 1, 10, 21);
+    var now = _night;
     final shell = await _show(
       tester,
       clock: () => now,
@@ -465,7 +486,7 @@ void main() {
       ],
     );
     await _mode(tester, 'plan');
-    expect((_says(tester), _live(tester)), ('The target rises at 22:00. You can start the plan then.', false));
+    expect((_says(tester), _live(tester)), ('The target rises at $_laterAt. You can start the plan then.', false));
     // Asleep: the clock goes on, the app's timers stand still.
     now = now.add(const Duration(hours: 2));
     await tester.pump(const Duration(seconds: 10));

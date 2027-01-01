@@ -4602,6 +4602,18 @@ abstract class AppLocalizations {
   /// **'Parks'**
   String get planSquareParks;
 
+  /// A start hour of the next day, after this night. It takes the place of {time} in planStartsAt, planStartAt and planTapShutterAt: 'Starts at 20:00 tomorrow'
+  ///
+  /// In en, this message translates to:
+  /// **'{time} tomorrow'**
+  String planTimeTomorrow(String time);
+
+  /// Plan my night, above its suggestion: the hours From and To are over for tonight, so the plan is for the next day
+  ///
+  /// In en, this message translates to:
+  /// **'This window is tomorrow.'**
+  String get nightPlanTomorrow;
+
   /// Plan sheet: the run starts at a picked time (HH:MM)
   ///
   /// In en, this message translates to:

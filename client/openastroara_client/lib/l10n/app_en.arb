@@ -3261,6 +3261,19 @@
   "@planSquareParks": {
     "description": "Plan square caption on the queue's last target: the mount parks once the queue ends. One short word: the square has 60 px for it at 11.5 px"
   },
+  "planTimeTomorrow": "{time} tomorrow",
+  "@planTimeTomorrow": {
+    "description": "A start hour of the next day, after this night. It takes the place of {time} in planStartsAt, planStartAt and planTapShutterAt: 'Starts at 20:00 tomorrow'",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "nightPlanTomorrow": "This window is tomorrow.",
+  "@nightPlanTomorrow": {
+    "description": "Plan my night, above its suggestion: the hours From and To are over for tonight, so the plan is for the next day"
+  },
   "planStartsAt": "Starts at {time}",
   "@planStartsAt": {
     "description": "Plan sheet: the run starts at a picked time (HH:MM)",
