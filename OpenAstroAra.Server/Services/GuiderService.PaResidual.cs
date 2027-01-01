@@ -78,6 +78,11 @@ public sealed partial class GuiderService {
         return align.FinalSigmaArcmin > Math.Max(AlignDisagreementMarginArcmin, 0.5 * (align.FinalErrorArcmin ?? 0.0));
     }
 
+    /// <summary>#2524 — why a run gives no figure. The Dec pulses are to blame only when they left less than half of the
+    /// clean guiding to fit; a run that stopped early with a pulse or two in it was just too short.</summary>
+    internal static string NoFigureReason(double pixelScale, bool decPulses, double quietSeconds, double cleanSeconds) =>
+        !(pixelScale > 0) ? "no_pixel_scale" : decPulses && quietSeconds < 0.5 * cleanSeconds ? "dec_pulses" : "no_fit";
+
     private readonly object _paGate = new();
     private PaResidualTracker _paTracker = new();
     private PaResidualDto? _paCurrent;  // what GET shows; null = nothing measured yet
@@ -271,9 +276,7 @@ public sealed partial class GuiderService {
             var now = PaResidualClock();
             PaResidualDto result;
             if (fit is not PaResidualFit f) {
-                // #2524: with Dec pulses in it, the run was too short of quiet time. Counting them instead would read the
-                // gears' slack as polar error.
-                var reason = !(pixelScale > 0) ? "no_pixel_scale" : decPulses ? "dec_pulses" : "no_fit";
+                var reason = NoFigureReason(pixelScale, decPulses, quietSeconds, cleanSeconds);
                 result = started with { Status = "unavailable", CompletedUtc = now, Reason = reason };
                 LogPaResidualNoFigure(reason, quietSeconds, cleanSeconds);
             } else {

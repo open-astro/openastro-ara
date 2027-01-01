@@ -307,5 +307,14 @@ namespace OpenAstroAra.Test {
             Assert.That(GuiderService.AlignTooRough(new PolarAlignmentRecord(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, error, null, null, 1, "checked",
                 FinalSigmaArcmin: sigma)), Is.EqualTo(tooRough));
         }
+
+        [TestCase(3.87, true, 0, 300, "dec_pulses")]
+        [TestCase(3.87, true, 110, 300, "dec_pulses")]
+        [TestCase(3.87, true, 112, 130, "no_fit")]   // stopped early, one pulse in it
+        [TestCase(3.87, false, 90, 130, "no_fit")]
+        [TestCase(0, true, 0, 300, "no_pixel_scale")]
+        public void A_run_without_a_figure_blames_the_Dec_pulses_only_when_they_took_most_of_it(double scale, bool decPulses, double quiet, double clean, string reason) {
+            Assert.That(GuiderService.NoFigureReason(scale, decPulses, quiet, clean), Is.EqualTo(reason));
+        }
     }
 }
