@@ -14,7 +14,8 @@ import 'package:openastroara/state/ws/ws_providers.dart';
 class _Guider extends Fake implements GuiderClient {
   _Guider(this.state, {this.readTakes = Duration.zero});
 
-  GuiderConnectionState state;
+  /// As it is when a read asks; null: the rig has no guider.
+  GuiderConnectionState? state;
   Duration readTakes;
   var readFails = false;
   var reads = 0;
@@ -25,12 +26,14 @@ class _Guider extends Fake implements GuiderClient {
   @override
   Future<GuiderStatus?> getStatus() async {
     reads++;
+    final now = state;
     await Future<void>.delayed(readTakes);
     if (readFails) throw StateError('no answer');
+    if (now == null) return null;
     return GuiderStatus(
       deviceId: 'g',
       name: 'Guider',
-      connectionState: state,
+      connectionState: now,
       runtimeState: GuiderRuntimeState.stopped,
     );
   }
@@ -119,6 +122,22 @@ void main() {
         expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
       }));
     }
+  }
+
+  for (final before in [null, GuiderConnectionState.disconnected]) {
+    test('a read from before a Connect that lands after it changes nothing ($before)', () => run((time, c, seen) {
+      final guider = c.read(_rig)
+        ..state = before
+        ..readTakes = const Duration(seconds: 4);
+      unawaited(c.read(guiderStatusProvider.notifier).refresh());
+      time.elapse(const Duration(seconds: 1));
+      guider
+        ..state = GuiderConnectionState.connected
+        ..readTakes = Duration.zero;
+      unawaited(c.read(guiderStatusProvider.notifier).connect());
+      time.elapse(const Duration(seconds: 10));
+      expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+    }));
   }
 
   test('a Connect whose reads hang asks for no more after 15 s', () => run((time, c, seen) {

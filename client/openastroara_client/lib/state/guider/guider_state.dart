@@ -54,6 +54,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   // refresh in flight when the server switches can't land stale data over the
   // new server's result.
   int _generation = 0;
+  // Only the read asked last may write: an older one can land after it, with the
+  // state from before a connect.
+  int _readIssue = 0;
 
   final _missed = MissedReads();
   // An error too: the next good read takes it away, also that of a refused connect.
@@ -329,6 +332,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       _refreshing = true;
     }
     final gen = _generation;
+    final issue = ++_readIssue;
     try {
       final api = client ?? ref.read(guiderApiProvider);
       // Don't emit a bare loading state here — keep the prior data visible while
@@ -342,11 +346,13 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
       // mid-flight (gen changed) — otherwise this stale read could clobber the
       // new server's status.
       if (ref.mounted && gen == _generation) {
-        if (!next.hasError) {
-          _missed.clear();
-          state = next;
-        } else if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
-          state = next;
+        if (issue == _readIssue) {
+          if (!next.hasError) {
+            _missed.clear();
+            state = next;
+          } else if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
+            state = next;
+          }
         }
         _live.again();
       }
