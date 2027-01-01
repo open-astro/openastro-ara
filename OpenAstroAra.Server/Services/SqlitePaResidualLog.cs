@@ -49,9 +49,10 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
             INSERT INTO pa_residuals
                 (id, session_id, started_at, completed_at, sample_seconds, frames, drift_arcsec_per_min,
                  pa_error_min_arcmin, uncertainty_arcmin, reliable, hour_angle_hours, dec_deg,
-                 align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered, above_align)
+                 align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered, above_align,
+                 without_dec_pulses)
             VALUES ($id, $session, $started, $completed, $sample, $frames, $drift,
-                    $error, $uncertainty, $reliable, $ha, $dec, $align, $alignEnded, $alignSigma, $unanswered, $above);
+                    $error, $uncertainty, $reliable, $ha, $dec, $align, $alignEnded, $alignSigma, $unanswered, $above, 1);
             """;
         cmd.Parameters.AddWithValue("$id", result.Id.ToString());
         cmd.Parameters.AddWithValue("$session", result.SessionId is Guid session ? session.ToString() : DBNull.Value);
@@ -79,7 +80,8 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
         cmd.CommandText = """
             SELECT id, session_id, started_at, completed_at, sample_seconds, frames, drift_arcsec_per_min,
                    pa_error_min_arcmin, uncertainty_arcmin, reliable, hour_angle_hours, dec_deg,
-                   align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered, above_align
+                   align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered, above_align,
+                   without_dec_pulses
             FROM pa_residuals
             WHERE ($session IS NULL OR session_id = $session)
             ORDER BY completed_at DESC
@@ -91,6 +93,8 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
         await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false)) {
             async Task<bool> IsNull(int ordinal) => await reader.IsDBNullAsync(ordinal, ct).ConfigureAwait(false);
+            // #2524: an older row counted the Dec pulses as drift, and the gears can swallow those: no rating, no verdict.
+            var countedPulses = reader.GetInt32(17) == 0;
             rows.Add(new PaResidualDto(
                 Id: Guid.Parse(reader.GetString(0)),
                 Status: "done",
@@ -103,14 +107,14 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
                 DriftArcsecPerMin: reader.GetDouble(6),
                 PaErrorMinArcmin: reader.GetDouble(7),
                 UncertaintyArcmin: reader.GetDouble(8),
-                Reliable: reader.GetInt32(9) != 0,
+                Reliable: !countedPulses && reader.GetInt32(9) != 0,
                 HourAngleHours: await IsNull(10) ? null : reader.GetDouble(10),
                 DecDeg: await IsNull(11) ? null : reader.GetDouble(11),
                 AlignErrorArcmin: await IsNull(12) ? null : reader.GetDouble(12),
                 AlignEndedUtc: await IsNull(13) ? null : ParseIso(reader.GetString(13)),
                 AlignSigmaArcmin: await IsNull(14) ? null : reader.GetDouble(14),
-                DecPulsesUnanswered: reader.GetInt32(15) != 0,
-                AboveAlign: await IsNull(16) ? null : reader.GetInt32(16) != 0,
+                DecPulsesUnanswered: countedPulses || reader.GetInt32(15) != 0,
+                AboveAlign: countedPulses || await IsNull(16) ? null : reader.GetInt32(16) != 0,
                 SessionId: await IsNull(1) ? null : Guid.Parse(reader.GetString(1))));
         }
         return rows;

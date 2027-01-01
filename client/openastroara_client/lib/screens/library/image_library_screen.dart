@@ -1050,7 +1050,8 @@ class _SessionPaResidualBadge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rows = ref.watch(sessionPaResidualsProvider(sessionId)).asData?.value;
+    // A row whose figure is Dec pulses says nothing about the polar axis (#2524): no number for it.
+    final rows = ref.watch(sessionPaResidualsProvider(sessionId)).asData?.value.where((r) => !r.backlash).toList();
     if (rows == null || rows.isEmpty) return const SizedBox.shrink();
     final latest = rows.first;
     final error = latest.paErrorMinArcmin!;

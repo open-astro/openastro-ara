@@ -27,8 +27,8 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// #1311 — the polar alignment residual from guiding. Each guided run's first minutes of clean
-/// guiding are fitted for Dec drift (<see cref="PaResidualEstimator"/>; the sampling rules are
+/// #1311 — the polar alignment residual from guiding. In each guided run's first minutes of clean
+/// guiding, the stretches without a Dec pulse are fitted for Dec drift (<see cref="PaResidualEstimator"/>; the sampling rules are
 /// <see cref="PaResidualTracker"/>'s), published as <c>guider.pa_residual</c>, kept on
 /// <c>GET /equipment/guider</c> for a reconnecting client and logged with the imaging session.
 /// </summary>
@@ -76,7 +76,6 @@ public sealed partial class GuiderService {
     private PaResidualDto? _paCurrent;  // what GET shows; null = nothing measured yet
     private PaResidualDto? _paLastDone; // shown again when a later run drops its measurement
     private long _paGeneration;         // bumped per run, so a late async finish can't land on a newer run
-    private double? _paDecRatePxPerSec;
     private string? _paUnavailable;     // this run can't be measured (reason), decided at its start
 
     /// <summary>Swaps the tracker (tests shorten the sample window).</summary>
@@ -174,7 +173,6 @@ public sealed partial class GuiderService {
             if (generation != _paGeneration) {
                 return; // superseded (a disconnect) before it began
             }
-            _paDecRatePxPerSec = null;
             _paUnavailable = unavailable;
             current = new PaResidualDto(
                 Id: Guid.NewGuid(),
@@ -193,23 +191,14 @@ public sealed partial class GuiderService {
         }
     }
 
-    // Once per run, fire-and-forget (it runs on the listener thread only up to its first await, the
-    // RPC's connect): an adaptive-optics unit makes the run unmeasurable
-    // (its Dec corrections are AO steps, not mount pulses), and the calibration's Dec rate is read
-    // for the fit. The finish retries the rate once if this attempt came back empty.
+    // Once per run, fire-and-forget (it runs on the listener thread only up to its first await, the RPC's connect): an
+    // adaptive-optics unit makes the run unmeasurable. Its Dec corrections are AO steps, which hold the star still without a pulse.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Fire-and-forget off the guider's listener thread: a fault is logged and the finish retries.")]
+        Justification = "Fire-and-forget off the guider's listener thread: a fault is logged and the run is measured.")]
     private async Task PrepareRunAsync(PHD2Guider guider, long generation) {
         try {
             if (await guider.HasConnectedAoAsync().ConfigureAwait(false) == true) {
                 MarkPaRunUnavailable(generation, "ao");
-                return;
-            }
-            var rate = await guider.GetDecGuideRateAsync().ConfigureAwait(false);
-            lock (_paGate) {
-                if (generation == _paGeneration) {
-                    _paDecRatePxPerSec = rate;
-                }
             }
         } catch (Exception ex) {
             LogPaResidualFailed(ex);
@@ -248,69 +237,66 @@ public sealed partial class GuiderService {
     private async Task FinishPaResidualAsync(PHD2Guider guider) {
         try {
             long generation;
-            double? rate;
             string? unavailable;
             lock (_paGate) {
                 generation = _paGeneration;
-                rate = _paDecRatePxPerSec;
                 unavailable = _paUnavailable;
             }
             if (unavailable is not null) {
                 return; // already shown as unavailable when the run started
             }
-            rate ??= await guider.GetDecGuideRateAsync().ConfigureAwait(false);
             var pixelScale = guider.PixelScale;
 
             PaResidualFit? fit = null;
             PaResidualDto started;
+            double cleanSeconds, quietSeconds;
+            bool decPulses;
             lock (_paGate) {
                 if (generation != _paGeneration || _paCurrent is null) {
                     return; // a newer run (or a disconnect) superseded this one
                 }
                 started = _paCurrent;
-                if (rate is double r && pixelScale > 0) {
-                    fit = _paTracker.Estimator.Fit(r, pixelScale);
-                }
+                var estimator = _paTracker.Estimator;
+                (cleanSeconds, quietSeconds, decPulses) = (estimator.SampleSeconds, estimator.QuietSeconds, estimator.HasDecPulses);
+                fit = estimator.Fit(pixelScale);
             }
 
             var now = PaResidualClock();
-            var reason = rate is null ? "no_calibration" : !(pixelScale > 0) ? "no_pixel_scale" : fit is null ? "no_fit" : null;
             PaResidualDto result;
             if (fit is not PaResidualFit f) {
+                // #2524: with Dec pulses in it, the run was too short of quiet time. Counting them instead would read the
+                // gears' slack as polar error.
+                var reason = !(pixelScale > 0) ? "no_pixel_scale" : decPulses ? "dec_pulses" : "no_fit";
                 result = started with { Status = "unavailable", CompletedUtc = now, Reason = reason };
+                LogPaResidualNoFigure(reason, quietSeconds, cleanSeconds);
             } else {
                 var pointing = MountPointing?.Invoke();
                 var align = PolarAlignmentLog is null
                     ? null
                     : await PolarAlignmentLog.GetLatestMeasuredAsync(now - AlignComparisonWindow, CancellationToken.None).ConfigureAwait(false);
-                // #1731 / #2072: the lower bound cannot exceed the total error Polar Align measured; past it plus a 2′ margin
-                // for the Align's own error, the two disagree. Either Dec lost motion ate guide pulses (the guiding figure is
-                // too high), or the mount shifted since the alignment or its reference was wrong (the Align figure is too low).
-                // Nothing here tells the two apart; a fresh Polar Align, or a drift measured with Dec guiding off, does.
-                // #2072: when the star did not answer the Dec pulses the figure is the pulses, not drift: it is not reliable,
-                // and it says nothing about the alignment, so no verdict against Polar Align.
-                bool? aboveAlign = align is null || f.DecPulsesUnanswered ? null : AboveAlign(f.PaErrorMinArcmin, f.UncertaintyArcmin, align);
+                // #1731 / #2072: the lower bound cannot exceed the total error Polar Align measured; past their combined
+                // uncertainty the two disagree. The mount shifted since the alignment, the guide scope bends, or the alignment
+                // itself was wrong. Nothing here tells them apart.
+                bool? aboveAlign = align is null ? null : AboveAlign(f.PaErrorMinArcmin, f.UncertaintyArcmin, align);
                 result = started with {
                     Status = "done",
                     CompletedUtc = now,
-                    SampleSeconds = Math.Round(f.SampleSeconds, 1),
+                    SampleSeconds = Math.Round(f.QuietSeconds, 1),
                     Frames = f.Frames,
                     DriftArcsecPerMin = f.DriftArcsecPerMin,
                     PaErrorMinArcmin = f.PaErrorMinArcmin,
                     UncertaintyArcmin = f.UncertaintyArcmin,
-                    Reliable = f.UncertaintyArcmin <= Math.Max(1.0, 0.5 * f.PaErrorMinArcmin) && aboveAlign != true && !f.DecPulsesUnanswered,
+                    Reliable = f.UncertaintyArcmin <= Math.Max(1.0, 0.5 * f.PaErrorMinArcmin) && aboveAlign != true,
                     AboveAlign = aboveAlign,
                     HourAngleHours = pointing?.HourAngleHours,
                     DecDeg = pointing?.DecDeg,
                     AlignErrorArcmin = align?.FinalErrorArcmin,
                     AlignSigmaArcmin = align?.FinalSigmaArcmin is double alignSigma ? Math.Round(alignSigma, 2) : null,
                     AlignEndedUtc = align?.EndedAt,
-                    DecPulsesUnanswered = f.DecPulsesUnanswered,
                     SessionId = ActiveRunSession?.Invoke(),
                 };
-                LogPaResidualMeasured(f.PaErrorMinArcmin, f.UncertaintyArcmin, f.DriftArcsecPerMin, f.SampleSeconds, f.Frames,
-                    rate ?? 0, f.DecPulseNetMs, f.DecPulseTotalMs, pointing?.HourAngleHours, pointing?.DecDeg,
-                    align?.FinalErrorArcmin, align?.FinalSigmaArcmin, aboveAlign, f.DecPulsesUnanswered);
+                LogPaResidualMeasured(f.PaErrorMinArcmin, f.UncertaintyArcmin, f.DriftArcsecPerMin, f.QuietSeconds, cleanSeconds, f.Frames,
+                    pointing?.HourAngleHours, pointing?.DecDeg, align?.FinalErrorArcmin, align?.FinalSigmaArcmin, aboveAlign);
             }
 
             lock (_paGate) {
@@ -361,15 +347,17 @@ public sealed partial class GuiderService {
         }
     }
 
-    // #2072: the Dec rate and the pulses the fit added back, and where the mount pointed, so a figure that disagrees
-    // with Polar Align can be audited (a stale calibration rate scales it; Dec lost motion inflates it).
+    // #2072: what the figure came from and where the mount pointed, so one that disagrees with Polar Align can be audited.
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "PA residual from guiding: ≥ {ErrorArcmin:F2}′ ± {UncertaintyArcmin:F2}′ (Dec drift {DriftArcsecPerMin:F3}″/min over {Seconds:F0} s, {Frames} frames; " +
-            "Dec rate {DecRatePxPerSec:F3} px/s, Dec pulses net {DecPulseNetMs:F0} ms of {DecPulseTotalMs:F0} ms; HA {HourAngleHours:F2} h, Dec {DecDeg:F2}°; " +
-            "Polar Align {AlignArcmin:F2}′ ± {AlignSigmaArcmin:F2}′, above it {AboveAlign}; Dec pulses unanswered {DecPulsesUnanswered})")]
-    private partial void LogPaResidualMeasured(double errorArcmin, double uncertaintyArcmin, double driftArcsecPerMin, double seconds, int frames,
-        double decRatePxPerSec, double decPulseNetMs, double decPulseTotalMs, double? hourAngleHours, double? decDeg,
-        double? alignArcmin, double? alignSigmaArcmin, bool? aboveAlign, bool decPulsesUnanswered);
+        Message = "PA residual from guiding: ≥ {ErrorArcmin:F2}′ ± {UncertaintyArcmin:F2}′ (Dec drift {DriftArcsecPerMin:F3}″/min over {QuietSeconds:F0} s without a Dec pulse " +
+            "in {CleanSeconds:F0} s of guiding, {Frames} frames; HA {HourAngleHours:F2} h, Dec {DecDeg:F2}°; " +
+            "Polar Align {AlignArcmin:F2}′ ± {AlignSigmaArcmin:F2}′, above it {AboveAlign})")]
+    private partial void LogPaResidualMeasured(double errorArcmin, double uncertaintyArcmin, double driftArcsecPerMin, double quietSeconds,
+        double cleanSeconds, int frames, double? hourAngleHours, double? decDeg, double? alignArcmin, double? alignSigmaArcmin, bool? aboveAlign);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "PA residual from guiding: no figure ({Reason}): {QuietSeconds:F0} s without a Dec pulse in {CleanSeconds:F0} s of guiding")]
+    private partial void LogPaResidualNoFigure(string reason, double quietSeconds, double cleanSeconds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "PA residual measurement failed")]
     private partial void LogPaResidualFailed(Exception ex);

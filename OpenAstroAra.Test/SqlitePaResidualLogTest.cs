@@ -147,6 +147,28 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_row_from_before_the_pulses_were_left_out_is_never_rated_and_keeps_its_figure() {
+            // #2524 — its figure counted Dec pulses as drift (48.6′ for a true 18′), and it was stored as reliable.
+            var log = new SqlitePaResidualLog(db);
+            var t0 = new DateTimeOffset(2026, 12, 31, 2, 8, 0, TimeSpan.Zero);
+            var old = Done(t0, null, error: 48.6) with { Reliable = true, AboveAlign = true };
+            await log.InsertAsync(old, CancellationToken.None);
+            await using (var conn = db.OpenConnection()) {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = "ALTER TABLE pa_residuals DROP COLUMN without_dec_pulses;";
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            await db.InitializeAsync(CancellationToken.None);
+
+            var kept = (await log.ListAsync(sessionId: null, limit: 20, CancellationToken.None)).Single();
+            Assert.That(kept, Is.EqualTo(old with { Reliable = false, AboveAlign = null, DecPulsesUnanswered = true }));
+            var after = Done(t0.AddHours(1), null);
+            await log.InsertAsync(after, CancellationToken.None);
+            Assert.That((await log.ListAsync(sessionId: null, limit: 1, CancellationToken.None)).Single(), Is.EqualTo(after), "a new row keeps its rating");
+        }
+
+        [Test]
         public async Task Only_a_finished_measurement_is_logged() {
             var log = new SqlitePaResidualLog(db);
             var measuring = Done(DateTimeOffset.UtcNow, null) with { Status = "measuring" };
