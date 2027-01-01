@@ -222,15 +222,37 @@ namespace OpenAstroAra.Test {
             never.Release(10);
         }
 
-        /// <summary>#2450 — what ends the wait for a wheel that turns, before the change is sent: the limit, a Stop, a loss.</summary>
+        /// <summary>#2450 — a person turned the wheel right before the step: Ara still has the position from before that.</summary>
+        [Test]
+        public async Task A_wheel_that_refuses_a_position_while_it_turns_gets_it_once_more_when_it_rests() {
+            using var wheel = new FakeFilterWheelDevice();
+            using var svc = await ConnectedAsync(wheel, Policy(maxPolls: 2000));
+            var (sent, reads, slot) = (0, 0, (short)-1);
+            wheel.PositionScript = () => ++reads == 4 ? slot = 1 : slot; // it rests at the fourth look
+            wheel.OnSetPosition = to => {
+                sent++;
+                slot = slot < 0 ? throw new InvalidOperationException("the wheel is moving") : to;
+            };
+
+            await Run(svc, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.That((sent, (int)slot), Is.EqualTo((2, 0)));
+            Assert.That(_faults.Faults, Is.Empty);
+        }
+
+        /// <summary>#2450 — what ends the wait for a wheel that refuses a position while it turns: the limit, a Stop, a loss. It is
+        /// not asked again meanwhile.</summary>
         [TestCase("limit")]
         [TestCase("stop")]
         [TestCase("loss")]
-        public async Task A_wheel_that_turns_gets_no_position_until_it_rests(string end) {
+        public async Task A_wheel_that_refuses_a_position_while_it_turns_is_asked_again_only_when_it_rests(string end) {
             using var wheel = new FakeFilterWheelDevice();
             using var svc = await ConnectedAsync(wheel, Policy(maxPolls: end == "limit" ? 10 : 100_000));
             var (sent, reads) = (0, 0);
-            wheel.OnSetPosition = _ => Interlocked.Increment(ref sent);
+            wheel.OnSetPosition = _ => {
+                Interlocked.Increment(ref sent);
+                throw new InvalidOperationException("the wheel is moving");
+            };
             wheel.PositionScript = () => { Interlocked.Increment(ref reads); return -1; };
             var ex = await Assert.CatchAsync<Exception>(async () => {
                 using var stop = new CancellationTokenSource();
@@ -251,7 +273,7 @@ namespace OpenAstroAra.Test {
             if (end == "limit") {
                 Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.StallTimeout));
             }
-            Assert.That(sent, Is.Zero);
+            Assert.That(sent, Is.EqualTo(1));
         }
 
         [Test]

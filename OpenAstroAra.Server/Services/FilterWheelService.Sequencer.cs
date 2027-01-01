@@ -140,15 +140,13 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
             var what = other.Name.Length > 0 ? $"the {other.Name} filter: it is in" : $"position {target + 1}, which has no name: it is";
             progress?.Report(new ApplicationStatus { Status = $"Switching to {what} the position that the plan gives for {filter.Name}" });
         }
+        lock (_gate) {
+            _focusOwed = true;
+        }
         // §42.2: an unconfirmed change (jam / stalled write / dropped link) throws
         // SequenceEntityFailedException from the module, so Attempts retries + instruction_failed engage.
         // Safe to retry: re-issuing the same target against a wheel that DID land settles immediately.
         try {
-            await WaitUntilAtRestAsync(client, target, token).ConfigureAwait(false);
-            lock (_gate) {
-                _focusBaseline ??= _runtime.CurrentSlot; // it can have turned at the first look
-                _focusOwed = true;
-            }
             await RunFilterChangeAsync(client, target, token).ConfigureAwait(false);
         } catch (SequenceEntityFailedException) {
             // #2450 — a wheel that dropped off a moment ago still reads as connected. The step waits only for one that is lost.
@@ -226,38 +224,52 @@ public sealed partial class FilterWheelService : IFilterWheelPort {
         }
     }
 
-    // #2450 — a wheel can still turn for the first-connect home, after a connect or for a change by the person, and some refuse
-    // a position then. That is no jam, until the limit of a change is over. A failed read is no turn: the change finds out.
-    private async Task WaitUntilAtRestAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
-        var turns = false;
-        var look = new DeviceCommandRequest($"the turn of the filter wheel before the change to position {target}",
-            Call: () => turns = PollPosition(client) < 0,
-            IsLive: () => _lifecycle.IsLive(client),
-            CurrentDevice: () => _lifecycle.DeviceIfCurrent(client));
-        await Command.RunAsync(look, ct).ConfigureAwait(false);
-        if (turns) {
-            await Command.RunAsync(look with { Terminal = () => PollPosition(client) is short p ? p >= 0 : null }, ct).ConfigureAwait(false);
-        }
-    }
-
     // The module owns the race, the settle poll and the faults. The terminal condition is the wheel's own
     // position read (ASCOM: -1 while rotating) equal to the target. A failed read keeps the wait polling.
-    private Task RunFilterChangeAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
-        var loggedReadFailure = false;
-        short? polled = null;
-        return Command.RunAsync(new DeviceCommandRequest($"filter change to position {target}",
-            Call: () => SendPosition(client, target),
-            IsLive: () => _lifecycle.IsLive(client),
-            CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
-            Terminal: () => {
-                polled = PollPosition(client);
-                if (polled is null && !loggedReadFailure) {
-                    LogPositionPollFailed();
-                    loggedReadFailure = true;
+    // #2450 — a wheel can still turn for the first-connect home, after a connect or for a change by the person, and some refuse
+    // a position then. That is no jam: the change is sent once more when the wheel rests, or fails at the bound of a change.
+    private async Task RunFilterChangeAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
+        bool turns;
+        lock (_gate) {
+            _focusBaseline ??= _runtime.CurrentSlot; // it can have come since the change began
+            turns = _runtime.CurrentSlot is null;
+        }
+        await RunAsync(() => {
+            try {
+                if (!turns) {
+                    SendPosition(client, target);
                 }
-                return polled is short position ? position == target : null;
-            },
-            Rests: () => polled >= 0), ct);
+            } catch (Exception) {
+                if (PollPosition(client) is not < 0) {
+                    throw;
+                }
+                turns = true;
+            }
+        }, position => turns ? position >= 0 : position == target).ConfigureAwait(false);
+        if (turns) {
+            lock (_gate) {
+                _focusBaseline ??= _runtime.CurrentSlot; // not known before
+            }
+            await RunAsync(() => SendPosition(client, target), position => position == target).ConfigureAwait(false);
+        }
+
+        Task RunAsync(Action call, Func<short, bool> isDone) {
+            var loggedReadFailure = false;
+            short? polled = null;
+            return Command.RunAsync(new DeviceCommandRequest($"filter change to position {target}",
+                Call: call,
+                IsLive: () => _lifecycle.IsLive(client),
+                CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
+                Terminal: () => {
+                    polled = PollPosition(client);
+                    if (polled is null && !loggedReadFailure) {
+                        LogPositionPollFailed();
+                        loggedReadFailure = true;
+                    }
+                    return polled is short position ? isDone(position) : null;
+                },
+                Rests: () => polled >= 0), ct);
+        }
     }
 
     // One Position read of a change that waits for the wheel (null: it failed), folded straight into the §32.4 runtime

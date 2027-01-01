@@ -320,6 +320,23 @@ namespace OpenAstroAra.Test {
             Assert.That(_log.Warnings, Is.Empty);
         }
 
+        [Test]
+        public async Task A_position_that_comes_while_a_change_waits_for_the_list_of_filters_is_the_filter_before() {
+            short slot = -1;
+            using var device = new FakeFilterWheelDevice { PositionScript = () => slot, OnSetPosition = p => slot = p, FocusOffsets = [100, 40], NamesFail = true };
+            using var wheel = new FilterWheelService(focusOffset: Offsets()) { DeviceFactory = _ => device, RefreshPeriod = TimeSpan.FromMilliseconds(20) };
+            await wheel.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false)), null, CancellationToken.None);
+            await WaitForAsync(() => wheel.GetReading().Connected, "no wheel");
+
+            var change = wheel.ChangeFilter(new FilterInfo("R", 0, 1));
+            slot = 0;
+            await WaitForAsync(() => wheel.GetAsync(CancellationToken.None).Result?.Runtime.CurrentSlot == 0, "no position");
+            device.NamesFail = false;
+            await change.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(_moves, Is.EqualTo(new[] { -60 }));
+        }
+
         [TestCase(true, 1)]
         [TestCase(false, 0)]
         public async Task An_offset_that_is_not_applied_because_the_filter_before_is_not_known_is_a_warning(bool on, int warnings) {
