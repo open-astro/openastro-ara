@@ -965,11 +965,15 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
     title: w.guideDecMode,
     body:
         'Como o OpenAstro Guider corrige a declinação:\n\n'
-        '* **Auto**: corrige no sentido em que o erro aparecer (o ajuste do próprio OpenAstro Guider fica como está; '
-        'o Ara não envia Auto).\n'
+        '* **Auto**: corrige no sentido em que o erro aparecer.\n'
         '* **North / South** (norte / sul): só empurra nesse sentido. É útil em montagens com muita folga em Dec: '
         'escolha o lado da subida, para a folga ficar sempre tomada.\n'
-        '* **Off** (desligado): sem guiagem em Dec (só AR).',
+        '* **Off** (desligado): sem guiagem em Dec (só AR).\n\n'
+        '**Depois de uma virada de meridiano** a mesma deriva pode precisar do outro sentido, e um modo North ou South '
+        'deixa de corrigi-la. Se o modo veio de uma medição (**${w.gsCardTitle}** ou o Assistente de Guiagem o define quando '
+        'a folga é grande demais para compensar), o Ara o volta para Auto antes da virada e avisa. Se foi você que o '
+        'escolheu nas configurações, ele fica como está e o Ara dá um alerta. Com outra montagem, ele sempre volta para Auto.\n\n'
+        'O Ara envia o modo ao OpenAstro Guider, inclusive Auto.',
   ),
   'eq.guider.dither_every_n': const HelpWords(
     title: 'Dithering a cada N quadros',

@@ -58,8 +58,9 @@ public sealed partial class GuiderService {
             return;
         }
         var advanced = _profileStore.GetGuiderAdvancedSettings();
-        if (advanced.DitherRaOnly != true) {
-            _profileStore.PutGuiderAdvancedSettings(advanced with { DitherRaOnly = true });
+        var next = advanced with { DitherRaOnly = true, DitherRaOnlySetBy = SettingSetBy.AfterApply(advanced.DitherRaOnly, true, advanced.DitherRaOnlySetBy) };
+        if (next != advanced) {
+            _profileStore.PutGuiderAdvancedSettings(next);
         }
     }
 
@@ -80,6 +81,8 @@ public sealed partial class GuiderService {
         MinimumMove = v.MinMoveRaPx is > 0 and var ra && double.IsFinite(ra) ? ra : p.MinimumMove,
         DecMinimumMove = v.MinMoveDecPx is > 0 and var dec && double.IsFinite(dec) ? dec : p.DecMinimumMove,
         DecGuideMode = DecGuideModeFromGuider(v.DecGuideMode) ?? p.DecGuideMode,
+        DecGuideModeSetBy = DecGuideModeFromGuider(v.DecGuideMode) is { } mode
+            ? SettingSetBy.AfterApply(p.DecGuideMode, mode, p.DecGuideModeSetBy) : p.DecGuideModeSetBy,
     };
 
     /// <summary>The advanced block with the applied Dec algorithm and backlash compensation. The backlash

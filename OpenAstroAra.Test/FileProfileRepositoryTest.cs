@@ -130,6 +130,27 @@ public class FileProfileRepositoryTest {
         }
     }
 
+    [TestCase("AM5_1", "auto")]
+    [TestCase("CGX_1", "north")]
+    public async Task A_copied_profile_knows_the_mount_its_Dec_values_are_from(string connected, string expected) {
+        // #2518 — the CGX's North reached the AM5 through a copy of the profile.
+        _store.PutEquipmentIdentity(new EquipmentIdentityDto(new Dictionary<string, DeviceIdentityDto> {
+            ["camera"] = new("ZWO_SN_1", "ZWO ASI533MC Pro", DateTimeOffset.UtcNow),
+            ["telescope"] = new("CGX_1", "Mount", DateTimeOffset.UtcNow),
+        }));
+        _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Person });
+        _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { BacklashEnabled = true, BacklashPulseMs = 420, DitherRaOnly = true });
+        _repo.Create("AM5", settings: null, makeActive: true);
+        _store.GetEquipmentIdentity().Devices.Keys.Should().Equal("telescope");
+        using var reconciler = new EquipmentIdentityReconciler(_store, Moq.Mock.Of<IAlpacaManagementClient>(), _ => null);
+
+        await reconciler.ObserveAsync(GearSlot.Telescope, new AlpacaConfiguredDevice("Mount", connected), CancellationToken.None);
+
+        _store.GetPhd2Settings().DecGuideMode.Should().Be(expected);
+        var advanced = _store.GetGuiderAdvancedSettings();
+        (advanced.BacklashEnabled, advanced.DitherRaOnly).Should().Be((expected == "north", expected == "north"));
+    }
+
     [Test]
     public void Create_inactive_keeps_current_active() {
         var before = _repo.ActiveId;
@@ -137,6 +158,19 @@ public class FileProfileRepositoryTest {
         _repo.List().Profiles.Should().HaveCount(2);
         _repo.ActiveId.Should().Be(before, "creating with makeActive:false must not switch");
         meta.Name.Should().Be("Second");
+    }
+
+    [Test]
+    public void A_body_does_not_say_who_set_the_Dec_mode_or_the_dither() {
+        _store.PutPhd2Settings(_store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+        _store.PutGuiderAdvancedSettings(_store.GetGuiderAdvancedSettings() with { DitherRaOnly = true, DitherRaOnlySetBy = SettingSetBy.Ara });
+        var copy = _repo.GetProfile(_repo.Create("Copy", settings: null, makeActive: false).Id)!.Settings;
+        copy.Phd2.DecGuideModeSetBy.Should().Be("ara", "the daemon's own copy keeps it");
+
+        var sent = _repo.GetProfile(_repo.Create("Sent", copy, makeActive: false).Id)!.Settings;
+
+        (sent.Phd2.DecGuideMode, sent.Phd2.DecGuideModeSetBy).Should().Be(("north", null));
+        (sent.GuiderAdvanced!.DitherRaOnly, sent.GuiderAdvanced.DitherRaOnlySetBy).Should().Be((true, null));
     }
 
     [Test]

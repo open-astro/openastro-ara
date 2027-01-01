@@ -8133,6 +8133,7 @@ paths:
       tags:
         - Profile
       summary: Replace the active profile's guider-advanced settings.
+      description: '`dither_ra_only_set_by` is ignored here: the daemon keeps it. It is `ara`, `person` or null (not known), and becomes `person` when the request changes `dither_ra_only`.'
       operationId: PutGuiderAdvancedSettings
       parameters:
         - name: If-Match
@@ -8295,6 +8296,7 @@ paths:
       tags:
         - Profile
       summary: Replace the active profile's PHD2 settings.
+      description: '`dec_guide_mode_set_by` is ignored here: the daemon keeps it. It is `ara`, `person` or null (not known), and becomes `person` when the request changes `dec_guide_mode`.'
       operationId: PutPhd2Settings
       parameters:
         - name: If-Match
@@ -13977,6 +13979,10 @@ components:
           type:
             - 'null'
             - boolean
+        dither_ra_only_set_by:
+          type:
+            - 'null'
+            - string
     GuiderAdvancedViewDto:
       required:
         - connected
@@ -14996,6 +15002,9 @@ components:
             - integer
             - string
           format: int32
+        dither_both_axes:
+          type: boolean
+          default: false
     GuidingTuneCheckDto:
       required:
         - id
@@ -16376,6 +16385,10 @@ components:
             - integer
             - string
           format: int32
+        dec_guide_mode_set_by:
+          type:
+            - 'null'
+            - string
     PlanningFilterDto:
       required:
         - name

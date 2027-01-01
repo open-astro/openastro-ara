@@ -143,7 +143,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         }
                         msg = AlgoParam(p.Axis, wire.Name, wire.Value);
                     }
-                    var resp = await SendMessage<GenericPhdMethodResponse>(msg, notifyOnError: false);
+                    var resp = msg is Phd2SetDecGuideMode
+                        ? await SendProfileDecModeAsync(ct)
+                        : await SendMessage<GenericPhdMethodResponse>(msg, notifyOnError: false);
                     if (nearestExposure && msg is Phd2SetExposure { Parameters: int[] and [var asked] } && resp?.error is { code: not NoAnswerCode }
                             && await SetNearestExposureAsync(asked, ct) is int used) {
                         applied++;
@@ -262,7 +264,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// (2026-10-04 07:09 BST: stop_capture + set_connected(false) right after Tune Guiding → Apply).
         /// Returns the RPC method names attempted. Requires a connected guider.
         /// </summary>
-        public async Task<IReadOnlyList<string>> RepushGuiderTuningAsync(CancellationToken ct) {
+        /// <param name="keepNotApplied">#2518 — this push only follows one that nobody has read yet: what that one did not
+        /// land stays in <see cref="LastPushNotApplied"/>.</param>
+        public async Task<IReadOnlyList<string>> RepushGuiderTuningAsync(CancellationToken ct, bool keepNotApplied = false) {
             if (!Connected) {
                 throw new InvalidOperationException("guider is not connected");
             }
@@ -270,7 +274,12 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             await PushCameraGainAsync(ct);
             // Never empty: the Dec mode is always among the runtime-safe messages (#1448).
             var messages = BuildGuiderTuningMessages(profileService.ActiveProfile.GuiderSettings, AdvancedSettingsQuietly());
+            var before = _lastPushNotApplied;
             await SendEngineConfigMessagesAsync(messages, " (tuning only, equipment left connected)", ct);
+            if (keepNotApplied) {
+                var now = _lastPushNotApplied;
+                _lastPushNotApplied = [.. now, .. before.Where(b => now.All(n => n.Setting != b.Setting))];
+            }
             return messages.Select(m => m.Method).Append(CameraGainSetter).Distinct().ToList();
         }
 
@@ -530,7 +539,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             // dec-guide-mode is always pushed, Auto included: Ara owns it (§63.5). Auto used to be skipped as
             // an "unset" sentinel, so a North the guider's profile picked up (Guiding Assistant Apply) outlived
             // the user's Auto in Ara and Dec drift that needed a South pulse was never corrected (#1448).
-            messages.Add(new Phd2SetDecGuideMode { Parameters = new() { Mode = MapDecGuideMode(guider.DecGuideMode) } });
+            messages.Add(DecModeMessage(guider));
             // #1364 — the rest of the advanced settings Ara keeps; all runtime-safe.
             messages.AddRange(advancedMessages.Where(m => m.Method != AlgorithmSetter));
             return messages;

@@ -3364,7 +3364,7 @@ const List<Setting> settingsRegistry = [
     id: 'eq.guider.dec_guide_mode',
     tier: SettingTier.advanced,
     label: 'Dec guide mode',
-    description: 'How OpenAstro Guider corrects declination: Auto (either direction), North/South only (for backlash-prone mounts), or Off (RA-only). Auto leaves OpenAstro Guider\'s own setting alone.',
+    description: 'How OpenAstro Guider corrects declination: Auto (either direction), North/South only (for backlash-prone mounts), or Off (RA-only). Ara always sends it, Auto too. A one-way mode from a measurement goes back to Auto at a meridian flip; one you picked stays, with a warning.',
     keywords: [
       'dec',
       'declination',

@@ -1492,9 +1492,13 @@ const Map<String, Help> helpRegistry = {
     title: 'Dec guide mode',
     body:
         'How OpenAstro Guider corrects declination:\n\n'
-        '* **Auto**: correct in whichever direction the error appears (leaves OpenAstro Guider\'s own setting alone — ARA won\'t push Auto).\n'
+        '* **Auto**: correct in whichever direction the error appears.\n'
         '* **North / South**: only ever push that direction. Useful on mounts with bad Dec backlash — pick the uphill side so backlash is always taken up.\n'
-        '* **Off**: no Dec guiding (RA only).',
+        '* **Off**: no Dec guiding (RA only).\n\n'
+        '**After a meridian flip** the same drift can need the other direction, and a North or South mode then no longer corrects it. '
+        'If the mode came from a measurement (**Get guiding ready** or the Guiding Assistant sets it when the backlash is too large to compensate), Ara sets it back to Auto before the mount flips and tells you. '
+        'If you picked it in the settings, it stays and Ara warns you. With another mount it always goes back to Auto.\n\n'
+        'Ara sends the mode to OpenAstro Guider, Auto too.',
     relatedSettings: ['eq.guider.dec_aggressiveness'],
   ),
 

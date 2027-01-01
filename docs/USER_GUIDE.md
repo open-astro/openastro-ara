@@ -474,6 +474,14 @@ fault, the open issues, what runs, and whether the guider still builds darks or 
   dialog is reopened. **Start** waits while the guider is guiding (a run's or your own): stop guiding
   first, because the assistant needs the star to drift uncorrected. Run it on a calm night after polar alignment, and again after you change the
   guide camera, scope or mount.
+- **Dec one way only.** When the backlash is too large to compensate, **Get guiding ready** sets the Dec guide mode to North or
+  South and dithers in RA only. It takes both back when a later run finds a backlash that it can work with, and **Undo** covers that too.
+  After a meridian flip, Undo does not bring North or South back. While a North or South that you picked stays, dither stays in RA
+  only.
+  After a meridian flip the same drift can need the other direction, so Ara sets a mode it chose back to **Auto** before the mount
+  turns, and tells you. A mode you applied from the Guiding Assistant counts as Ara's too, because it comes from a measurement. A mode you picked
+  in the settings stays, and Ara warns you at each flip. With another mount, also in a copy of a profile, Ara sets the Dec guide
+  mode to **Auto** and turns RA-only dither and the Dec backlash compensation off, whoever set them.
 - **Starting Polar Align.** Send the mount **Home** first (tube at the pole, counterweights down),
   then start. From Home its two RA turns are safe on any equatorial mount. With no view of the
   pole, point the scope at clear sky and start from there: Ara checks the whole turn first. A mount that can find Home by itself and is not there is refused ("The mount is

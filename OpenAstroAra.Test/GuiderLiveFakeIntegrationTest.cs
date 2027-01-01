@@ -36,6 +36,8 @@ namespace OpenAstroAra.Test {
     [Category("bench")]
     public class GuiderLiveFakeIntegrationTest {
 
+        private static readonly string[] NorthThenAuto = ["North", "Auto"];
+
         private sealed class NoFrames : IPolarAlignFrameFetcher {
             public Task FetchAsync(string host, int rpcPort, string filename, string destinationPath, CancellationToken ct) => Task.CompletedTask;
             public Task<byte[]> FetchLiveFrameJpegAsync(string host, int rpcPort, CancellationToken ct) => throw new System.Net.Http.HttpRequestException("404");
@@ -49,7 +51,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static async Task<(FakeGuider Fake, GuiderService Svc)> ConnectedAsync(Action<FakeGuider>? setup = null,
-                InMemoryProfileStore? store = null, StoreBackedProfileService? profiles = null) {
+                InMemoryProfileStore? store = null, StoreBackedProfileService? profiles = null, Func<Guid?>? activeProfile = null) {
             var fake = FakeGuider.Start();
             fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
             fake.OnRpc("get_pixel_scale", JsonValue.Create(1.5));
@@ -61,7 +63,7 @@ namespace OpenAstroAra.Test {
             var svc = new GuiderService(profiles is null ? new HeadlessProfileService() : profiles,
                 new GuiderRecoveryCoordinator(Mock.Of<IGuiderProcessSupervisor>(), Mock.Of<INotificationService>(),
                     Mock.Of<IDiagnosticsService>(), NullLogger<GuiderRecoveryCoordinator>.Instance),
-                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), profileStore: store);
+                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), profileStore: store, activeProfileIdResolver: activeProfile);
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None)
                 .ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.ConnectedGuiderOrNull()?.PixelScale > 0).ConfigureAwait(false), Is.True, "precondition: connected");
@@ -414,6 +416,7 @@ namespace OpenAstroAra.Test {
             Assert.That((emptyApply as Microsoft.AspNetCore.Http.IStatusCodeHttpResult)?.StatusCode, Is.EqualTo(400));
         }
 
+        private static readonly string[] DecSetters = { "set_dec_guide_mode", "set_backlash_comp", "set_dither_settings" };
         private static readonly string[] JustDecMode = { "dec_guide_mode" };
         private static readonly string[] DecModeAndRaOnlyDither = { "dec_guide_mode", "dither_ra_only" };
         private static readonly string[] EveryRecommendation = { "exposure", "min_move_ra", "min_move_dec", "dec_backlash", "dec_guide_mode", "dec_algorithm" };
@@ -482,6 +485,201 @@ namespace OpenAstroAra.Test {
             Assert.That(store.GetGuiderAdvancedSettings().DitherRaOnly, Is.True, "kept for every later push");
             Assert.That(profiles.ActiveProfile.GuiderSettings.DitherRAOnly, Is.True, "and every dither Ara sends asks for RA only");
             Assert.That(store.GetPhd2Settings().DecGuideMode, Is.EqualTo("north"));
+        }
+
+        [Test]
+        public async Task The_Guiding_steps_Dec_mode_is_Aras_also_when_the_guider_then_refuses_the_dither() {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            var (fake, svc) = await ConnectedAsync(f => {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = f.Port });
+                f.OnRpc("guiding_assistant_apply", _ => new JsonObject { ["applied"] = new JsonArray("dec_guide_mode") });
+                f.OnRpc("get_dec_guide_mode", JsonValue.Create("North"));
+            }, store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            fake.OnRpc("set_dither_settings", _ => throw new InvalidOperationException("no"));
+            var step = new GuidingTuneRig(svc, new GuiderLiveService(svc, new NoFrames()), Mock.Of<ITelescopeService>(), store);
+
+            await Assert.ThatAsync(() => step.ApplyAssistantAsync(DecModeAndRaOnlyDither, CancellationToken.None), Throws.Exception).ConfigureAwait(false);
+
+            Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("north", "ara")));
+        }
+
+        [Test]
+        public async Task A_Stop_while_the_guider_takes_the_results_still_writes_them_into_the_profile() {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            using var stop = new CancellationTokenSource();
+            var (fake, svc) = await ConnectedAsync(f => {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = f.Port });
+                f.OnRpc("guiding_assistant_apply", _ => {
+                    stop.Cancel();
+                    return new JsonObject { ["applied"] = new JsonArray("dec_guide_mode") };
+                });
+                f.OnRpc("get_dec_guide_mode", _ => JsonValue.Create("North"));
+                f.OnRpc("set_dither_settings", _ => JsonValue.Create(0));
+            }, store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            var step = new GuidingTuneRig(svc, new GuiderLiveService(svc, new NoFrames()), Mock.Of<ITelescopeService>(), store);
+
+            await step.ApplyAssistantAsync(DecModeAndRaOnlyDither, stop.Token).ConfigureAwait(false);
+
+            Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("north", "ara")));
+            Assert.That((store.GetGuiderAdvancedSettings().DitherRaOnly, store.GetGuiderAdvancedSettings().DitherRaOnlySetBy), Is.EqualTo(((bool?)true, "ara")));
+        }
+
+        /// <summary>#2518 — Ara takes North back between the connect's own push and "Connected".</summary>
+        private static async Task<(List<string> Modes, string? Told, int ProfileLooks, string? OutOfStep)> ResetWhileConnectingAsync(bool switchProfile, bool camerasGoAway = false) {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            var modes = new List<string>();
+            var profile = Guid.NewGuid();
+            var reset = 0;
+            var (fake, svc) = await ConnectedAsync(f => {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = f.Port, DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+                f.OnRpc("set_dec_guide_mode", req => {
+                    lock (modes) { modes.Add(req["params"]!["mode"]!.GetValue<string>()); }
+                    return JsonValue.Create(0);
+                });
+                bool Away() => camerasGoAway && Volatile.Read(ref reset) == 1;
+                f.OnRpc("get_connected", _ => !Away());
+                f.OnRpc("set_connected", _ => Away() ? throw new InvalidOperationException("no camera") : JsonValue.Create(0));
+                f.OnRpc("get_pixel_scale", _ => {
+                    bool pushed;
+                    lock (modes) { pushed = modes.Count > 0; }
+                    if (pushed && Interlocked.Exchange(ref reset, 1) == 0) {
+                        OneWayDecMode.TakeBack(store);
+                        profile = switchProfile ? Guid.NewGuid() : profile;
+                    }
+                    return JsonValue.Create(1.5);
+                });
+            }, store, profiles, () => profile).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            Assert.That(store.GetPhd2Settings().DecGuideMode, Is.EqualTo("auto"), "precondition: reset while it connected");
+            Assert.That(await WaitUntilAsync(() => svc.ReconcileStarts > 0).ConfigureAwait(false), Is.True);
+            await svc.ReconcileTask.ConfigureAwait(false);
+            await Task.Delay(300).ConfigureAwait(false); // the last step of the connect
+            var outOfStep = svc.OutOfStepReason;
+            fake.OnRpc("set_dec_guide_mode", _ => throw new InvalidOperationException("no mount"));
+            var told = await svc.PushResetDecTuningAsync(CancellationToken.None).ConfigureAwait(false);
+            await svc.DisconnectAsync(null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await svc.PushResetDecTuningAsync(CancellationToken.None).ConfigureAwait(false), Is.EqualTo(GuiderService.DecTuningOnConnect));
+            lock (modes) { return (modes.ToList(), told, fake.ReceivedMethods.Count(m => m == "get_profiles"), outOfStep); }
+        }
+
+        [Test]
+        public async Task A_Dec_mode_reset_while_the_guider_connects_reaches_it_once_it_is_connected() {
+            var (modes, told, _, _) = await ResetWhileConnectingAsync(switchProfile: false).ConfigureAwait(false);
+            Assert.That(modes, Is.EqualTo(NorthThenAuto));
+            Assert.That(told, Is.EqualTo(GuiderService.DecTuningNotTaken), "a guider that refuses it later is told to the person");
+        }
+
+        [Test]
+        public async Task A_profile_picked_while_the_guider_connects_is_sent_whole_after_its_own_guider_profile_is_selected() {
+            var (_, _, looksAlone, _) = await ResetWhileConnectingAsync(switchProfile: false).ConfigureAwait(false);
+            var (modes, _, looks, outOfStep) = await ResetWhileConnectingAsync(switchProfile: true).ConfigureAwait(false);
+            Assert.That(modes, Is.EqualTo(NorthThenAuto), "the switch's own push found the guider not connected");
+            Assert.That(looks, Is.GreaterThan(looksAlone), "the guider's profiles are looked through again for this profile's own");
+            Assert.That(outOfStep, Is.Null);
+        }
+
+        [Test]
+        public async Task A_guider_that_did_not_take_the_profile_picked_while_it_connected_stays_out_of_step() {
+            var (_, _, _, outOfStep) = await ResetWhileConnectingAsync(switchProfile: true, camerasGoAway: true).ConfigureAwait(false);
+            Assert.That(outOfStep, Is.Not.Null, "guiding would use the profile before");
+        }
+
+        /// <summary>#2518 — a flip takes North back while a push of the settings is on its way: the guider ends on Auto.</summary>
+        [TestCase("set_exposure")] // the push is before its Dec mode
+        [TestCase("set_dec_guide_mode")] // its Dec mode is on its way
+        public async Task A_Dec_mode_taken_back_during_a_push_is_the_last_one_the_guider_gets(string during) {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            var (fake, svc) = await ConnectedAsync(f => store.PutPhd2Settings(store.GetPhd2Settings() with {
+                Host = "127.0.0.1", Port = f.Port, GuideExposureMs = 1000, DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara,
+            }), store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            await WaitUntilAsync(() => svc.ReconcileStarts > 0).ConfigureAwait(false);
+            await svc.ReconcileTask.ConfigureAwait(false);
+            var modes = new List<string>();
+            var flip = Task.CompletedTask;
+            var once = 0;
+            void Flip(string method) {
+                if (method != during || Interlocked.Exchange(ref once, 1) != 0) {
+                    return;
+                }
+                flip = Task.Run(async () => {
+                    OneWayDecMode.TakeBack(store);
+                    await svc.SendDecGuideModeAsync(CancellationToken.None).ConfigureAwait(false);
+                });
+                flip.Wait(TimeSpan.FromSeconds(1)); // the guider is slow with this one; its next answers are not
+            }
+            fake.OnRpc("set_exposure", _ => { Flip("set_exposure"); return JsonValue.Create(0); });
+            fake.OnRpc("set_dec_guide_mode", req => {
+                Flip("set_dec_guide_mode");
+                lock (modes) { modes.Add(req["params"]!["mode"]!.GetValue<string>()); }
+                return JsonValue.Create(0);
+            });
+
+            await svc.PushGuiderTuningAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await flip.ConfigureAwait(false);
+
+            lock (modes) { Assert.That((modes[^1], modes.Count), Is.EqualTo(("Auto", 2)), string.Join(",", modes)); }
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = "south", DecGuideModeSetBy = SettingSetBy.Person });
+            await svc.SendDecGuideModeAsync(CancellationToken.None).ConfigureAwait(false);
+            lock (modes) { Assert.That(modes[^1], Is.EqualTo("South"), "one that the person saved just before the send is the one that goes"); }
+        }
+
+        [Test]
+        public async Task A_connected_guider_gets_Auto_and_no_backlash_compensation_and_no_RA_only_dither_with_another_mount() {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            var (fake, svc) = await ConnectedAsync(f => store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = f.Port }), store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            svc.RequireConnectedGuider().AdvancedSettings = () => GuiderAdvancedSettingsMapping.ToEngine(store.GetGuiderAdvancedSettings()); // as Program wires it
+            using var identity = new EquipmentIdentityReconciler(store, Mock.Of<IAlpacaManagementClient>(), _ => null,
+                pushGuiderTuning: svc.PushResetDecTuningAsync);
+            await identity.ObserveAsync(GearSlot.Telescope, new("Celestron CGX", "CGX_1"), CancellationToken.None).ConfigureAwait(false);
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Person });
+            store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { BacklashEnabled = true, BacklashPulseMs = 420, DitherRaOnly = true });
+            var sent = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+            foreach (var method in DecSetters) {
+                fake.OnRpc(method, req => { sent[method] = req["params"]!.ToJsonString(); return JsonValue.Create(0); });
+            }
+
+            await identity.ObserveAsync(GearSlot.Telescope, new("ZWO AM5", "AM5_1"), CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(sent["set_dec_guide_mode"], Does.Contain("\"Auto\""));
+            Assert.That(sent["set_backlash_comp"], Does.Contain("\"Enabled\":false"));
+            Assert.That(sent["set_dither_settings"], Does.Contain("\"RaOnly\":false"));
+        }
+
+        [Test]
+        public async Task Auto_picked_by_the_person_later_reaches_the_guider_and_stays() {
+            var store = new InMemoryProfileStore();
+            using var profiles = new StoreBackedProfileService(store);
+            var modes = new List<string>();
+            var (fake, svc) = await ConnectedAsync(f => {
+                store.PutPhd2Settings(store.GetPhd2Settings() with { Host = "127.0.0.1", Port = f.Port, DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
+                f.OnRpc("set_dec_guide_mode", req => {
+                    lock (modes) { modes.Add(req["params"]!["mode"]!.GetValue<string>()); }
+                    return JsonValue.Create(0);
+                });
+            }, store, profiles).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = "auto", DecGuideModeSetBy = SettingSetBy.Person });
+
+            await svc.PushGuiderTuningAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            lock (modes) { Assert.That(modes, Is.EqualTo(NorthThenAuto)); }
+            Assert.That(OneWayDecMode.TakeBack(store), Is.Null, "a flip or a good backlash test has nothing to take back");
+            Assert.That((store.GetPhd2Settings().DecGuideMode, store.GetPhd2Settings().DecGuideModeSetBy), Is.EqualTo(("auto", "person")));
         }
 
         [Test]
