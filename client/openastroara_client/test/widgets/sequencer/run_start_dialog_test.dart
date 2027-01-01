@@ -42,8 +42,12 @@ class _Rig implements SequenceClient {
   Object? readError;
   String? modified;
 
+  /// The next read, or save, gets no answer before this completes.
+  Completer<void>? slowRead, slowSave;
+
   @override
   Future<SequenceDetail> getSequenceDetail(String id) async {
+    await slowRead?.future;
     if (readError case final e?) throw e;
     return SequenceDetail(id: id, name: 'M31', body: stored, modifiedUtc: modified);
   }
@@ -52,6 +56,7 @@ class _Rig implements SequenceClient {
   Future<SequenceDetail> updateSequence(String id,
       {String? name, String? description, Map<String, dynamic>? body}) async {
     calls.add('save');
+    await slowSave?.future;
     stored = body!;
     return SequenceDetail(id: id, name: 'M31', body: stored, modifiedUtc: 'v2');
   }
@@ -582,9 +587,64 @@ void main() {
       rig.readError = DioException(requestOptions: RequestOptions(), type: DioExceptionType.receiveTimeout);
       await yes(tester);
       expect(rig.calls, ['save']);
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.textContaining("The sequence couldn't be read"), findsOneWidget);
       expect(c.read(sequenceCommandBusyProvider), isFalse);
     });
+  });
+
+  group('while Run waits for the rig', () {
+    /// Start run, with the read or the save of the start not answered yet.
+    Future<Completer<void>> startSlow(WidgetTester tester, {required bool read}) async {
+      await pressRun(tester, now: _night);
+      c.read(sequenceEditorProvider.notifier)
+          .load(SequenceDetail(id: 'seq-1', name: 'M31', body: rig.stored, modifiedUtc: 'v1'));
+      final slow = Completer<void>();
+      read ? rig.slowRead = slow : rig.slowSave = slow;
+      await tester.tap(find.widgetWithText(FilledButton, 'Start run'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      return slow;
+    }
+
+    /// As a switch to Simple Mode: the toolbar goes, the app stays.
+    Future<void> toolbarGoes(WidgetTester tester) => tester.pumpWidget(UncontrolledProviderScope(
+          container: c,
+          child: const MaterialApp(home: Scaffold(body: SizedBox())),
+        ));
+
+    testWidgets('the toolbar goes during the read: nothing starts, and a message says so', (tester) async {
+      final slow = await startSlow(tester, read: true);
+      await toolbarGoes(tester);
+      slow.complete();
+      await tester.pumpAndSettle();
+      expect(rig.calls, isEmpty);
+      expect(find.textContaining("so the run didn't start"), findsOneWidget);
+      expect(c.read(sequenceCommandBusyProvider), isFalse);
+    });
+
+    testWidgets('the toolbar goes during the save: the plan starts', (tester) async {
+      final slow = await startSlow(tester, read: false);
+      await toolbarGoes(tester);
+      slow.complete();
+      await tester.pumpAndSettle();
+      expect(rig.calls, ['save', 'start']);
+      expect(c.read(sequenceEditorProvider)!.body, rig.stored);
+      expect(c.read(sequenceCommandBusyProvider), isFalse);
+    });
+
+    for (final (during, read) in [('read', true), ('save', false)]) {
+      testWidgets('an edit typed during the $during stays, not saved yet', (tester) async {
+        final slow = await startSlow(tester, read: read);
+        c.read(sequenceEditorProvider.notifier).setNodeField(const [], 'Name', 'mine');
+        slow.complete();
+        await tester.pumpAndSettle();
+        expect(rig.calls, ['save', 'start']);
+        final editor = c.read(sequenceEditorProvider)!;
+        expect(editor.body['Name'], 'mine');
+        expect(editor.isDirty, isTrue);
+        expect(editor.baseModified, 'v1');
+      });
+    }
   });
 
   testWidgets('at midnight the hour of the plan says tomorrow no more', (tester) async {

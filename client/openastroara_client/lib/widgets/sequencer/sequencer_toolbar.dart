@@ -725,7 +725,17 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
             // another device can change the plan: the answers go into the
             // rig's copy as it is now.
             if (start != null) {
-              final stored = await api.getSequenceDetail(id);
+              SequenceDetail? stored;
+              try {
+                stored = await api.getSequenceDetail(id);
+              } on Exception catch (e) {
+                debugPrint('[sequencer] run: reading the sequence failed: $e');
+              }
+              // The toolbar can go meanwhile (a switch to Simple Mode).
+              if (stored == null || !context.mounted) {
+                refuse(l.runStartReadFailed);
+                return ''; // no operation: nothing started
+              }
               final editor = _editorFor(read, id);
               const same = DeepCollectionEquality();
               if (editor != null &&
@@ -735,9 +745,8 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
               }
               final run = answered(stored.body);
               if (!same.equals(run, stored.body) &&
-                  (!context.mounted ||
-                      !await _saveBeforeRun(context, read, id,
-                          from: stored.body, to: run))) {
+                  !await _saveBeforeRun(context, read, id,
+                      from: stored.body, to: run)) {
                 return ''; // no operation: nothing started
               }
             }
@@ -800,24 +809,29 @@ Future<bool?> _askWhichVersion(BuildContext context) => showDialog<bool>(
 /// Save [to] as the sequence about to run: the editor's unsaved edits and the
 /// start dialog's answers. [from] is the body the dialog was shown for. True
 /// when there was nothing to save or it saved; false (with the reason) when
-/// the daemon refused, so the run doesn't start on the old copy.
+/// the daemon refused, so the run doesn't start on the old copy. An edit typed
+/// during the save stays in the editor, not saved yet.
 Future<bool> _saveBeforeRun(BuildContext context, ProviderReader read, String id,
     {required Map<String, dynamic> from, required Map<String, dynamic> to}) async {
   final editor = _editorFor(read, id);
   final api = read(sequenceApiProvider);
-  final answered = !const DeepCollectionEquality().equals(from, to);
+  const same = DeepCollectionEquality();
+  final answered = !same.equals(from, to);
   if (api == null || !(answered || (editor?.isDirty ?? false))) return true;
   final messenger = ScaffoldMessenger.of(context);
   final l = context.l10n;
+  // [read] ends with the toolbar, which can go during the save.
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     final saved = await api.updateSequence(id, body: to);
-    final editing = read(sequenceEditorProvider.notifier);
-    if (editor != null) {
-      answered
-          // The editor shows the steps the answers put in.
-          ? editing.load(SequenceDetail(
-              id: id, name: saved.name, body: to, modifiedUtc: saved.modifiedUtc))
-          : editing.markSaved(to, modifiedUtc: saved.modifiedUtc);
+    final editing = container.read(sequenceEditorProvider.notifier);
+    final now = _editorFor(container.read, id);
+    if (now != null && !answered) {
+      editing.markSaved(to, modifiedUtc: saved.modifiedUtc);
+    } else if (now != null && same.equals(now.body, from)) {
+      // The editor shows the steps the answers put in.
+      editing.load(SequenceDetail(
+          id: id, name: saved.name, body: to, modifiedUtc: saved.modifiedUtc));
     }
     return true;
   } on DioException catch (e) {
