@@ -6491,7 +6491,7 @@
       }
     }
   },
-  "equipmentReadFailed": "{device, select, camera{Camera read failed} guider{Guider read failed} mount{Mount read failed} focuser{Focuser read failed} filterWheel{Filter wheel read failed} rotator{Rotator read failed} flatPanel{Flat panel read failed} other{Device read failed}} — check the device.",
+  "equipmentReadFailed": "{device, select, camera{Camera read failed} mount{Mount read failed} focuser{Focuser read failed} filterWheel{Filter wheel read failed} rotator{Rotator read failed} flatPanel{Flat panel read failed} other{Device read failed}} — check the device.",
   "@equipmentReadFailed": {
     "description": "Standard, a device page: the rig could not read the connected device; device is the type",
     "placeholders": {

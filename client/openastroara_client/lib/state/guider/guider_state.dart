@@ -55,7 +55,11 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   int _generation = 0;
 
   final _missed = MissedReads();
-  late final _live = LivePoll(refresh, connected: () => state.value?.isConnected ?? false);
+  // An error too: the next good read takes it away, also that of a refused connect.
+  late final _live = LivePoll(
+    refresh,
+    connected: () => state.hasError || (state.value?.isConnected ?? false),
+  );
 
   /// #1901 — the rig pushes nothing when its own connect after a boot ends, and
   /// the full UI reads the guider only when asked.

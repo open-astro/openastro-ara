@@ -15,6 +15,8 @@ String oldReadingText(
     EquipmentDeviceType.weather ||
     EquipmentDeviceType.safetyMonitor => l10n.deviceSensorReadFailed,
     EquipmentDeviceType.dome => l10n.deviceDomeReadFailed,
+    // A Connect or Disconnect that failed is such an error too.
+    EquipmentDeviceType.guider => l10n.guiderCardUnreachable,
     _ => l10n.equipmentReadFailed(device.name),
   },
 };

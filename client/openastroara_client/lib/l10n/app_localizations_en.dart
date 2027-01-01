@@ -5435,7 +5435,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String equipmentReadFailed(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Camera read failed',
-      'guider': 'Guider read failed',
       'mount': 'Mount read failed',
       'focuser': 'Focuser read failed',
       'filterWheel': 'Filter wheel read failed',

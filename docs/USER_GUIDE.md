@@ -188,8 +188,8 @@ says since when the monitor reads unsafe. Wind past its limit makes the rig unsa
 monitor reads Safe.
 
 Ara shows a device's state only while the device answers. When it misses four reads in a row, or the
-app loses its link to the rig, its page says so and shows no state, so you never see an old "Safe"
-or "Moving…". Fewer missed reads change nothing. A device that moved keeps its **Stop** there.
+app loses its link to the rig, its page says so in place of an old "Safe" or "Moving…". Fewer missed
+reads change nothing, so after a lost link comes back the last state can show again for some 40 s. A device that moved keeps its **Stop** there.
 Monitor keeps the last figures and marks them "Last known"; its top line names the device that does not
 answer. The guiding lines go too, and **Stop guiding** stays.
 

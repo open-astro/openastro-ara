@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/screens/simple/simple_preview_panel.dart'
     show PreviewCamera, SimpleShutterButton, previewCameraProvider;
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/widgets/equipment/guider_chip.dart';
 import 'package:openastroara/widgets/equipment_chip.dart';
@@ -18,6 +21,8 @@ import 'way_in.dart';
 /// controls that stop it stay.
 
 final _guider = devicePath('guider');
+
+const _unreachable = 'Could not reach the guider. Check the connection and try again.';
 
 Finder _key(String key) => find.byKey(Key(key));
 
@@ -68,6 +73,40 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final (how, state) in [
+    ('Connect to a known guider', 'disconnected'),
+    ('Connect with no guider on the rig', null),
+    ('Disconnect', 'connected'),
+  ]) {
+    testWidgets('Simple: a refused $how is no failed read, and its message goes by itself', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      if (state == null) {
+        rig.answers.remove(_guider);
+      } else {
+        rig.answers[_guider] = {...rig.answers[_guider]! as Map<String, Object?>, 'state': state};
+      }
+      final shell = await showLook(tester, Look.phone, rig, socket: link.call);
+      shell.read(selectedSettingsPanelProvider.notifier).select('eq.guider');
+      shell.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex);
+      await settle(tester);
+      rig.refuse['$_guider/connect'] = (503, 'no');
+      rig.refuse['$_guider/disconnect'] = (503, 'no');
+      final guider = shell.read(guiderStatusProvider.notifier);
+      unawaited(state == 'connected' ? guider.disconnect() : guider.connect());
+      await settle(tester);
+      expect(find.text(_unreachable).hitTestable(), findsOneWidget);
+      expect(find.textContaining('read failed'), findsNothing);
+      if (state == null) {
+        await dropLink(tester, link);
+        link.comeBack();
+      }
+      await passTime(tester, link, const Duration(seconds: 20));
+      expect(find.text(_unreachable), findsNothing);
+      await closeLook(tester, shell);
+    });
+  }
+
   for (final (how, down) in howOld) {
     for (final (name, size) in [('upright', null), ('sideways', const Size(844, 390))]) {
       testWidgets("Simple, $name: $how the Guider panel shows no guiding, and its Stop works", (tester) async {
@@ -86,7 +125,7 @@ void main() {
         expect(
           find.descendant(
             of: panel,
-            matching: find.text(down ? 'Rig not connected' : 'Guider read failed — check the device.'),
+            matching: find.text(down ? 'Rig not connected' : _unreachable),
           ),
           findsOneWidget,
         );
